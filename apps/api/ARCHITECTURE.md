@@ -13,20 +13,23 @@ plus the shared foundation they all build on:
 ```
 apps/api/
   shared/          shared foundation (internal package; consumed by every app)
-  bff/             Backend For Frontend — the ONLY public HTTP surface
-  services/
+  tier/
+    bff/           Backend For Frontend — the ONLY public HTTP surface
+    health/        health registry + status aggregation
     identity/      users, permissions, push
     project/       projects, services, domains, environments
     runtime/       deployments, containers, images, runners
     fleet/         nodes, cluster, providers, reachability
-    configurator/  configurator sessions + the pass-through tunnel
+    node-agent/    the on-node agent
+    orchestrator/  boot authority: setup wizard, handover, install job
 ```
 
-> **There is no orchestrator and no supervision app.** Node supervision belongs
-> to the **swarm** (restart + reschedule) and boot belongs to the **CLI**
-> (`deployer start`). A process whose job is to report whether the platform is up
-> has a failure mode indistinguishable from the failure it reports.
-> See `docs/architecture/07-swarm-runtime.md` §7.6.
+> **Node supervision is not an app.** Restart and reschedule belong to the
+> **swarm**; boot and setup belong to the **orchestrator**
+> (`apps/api/tier/orchestrator`), driven by the CLI (`deployer start`). A process
+> whose only job is to report whether the platform is up has a failure mode
+> indistinguishable from the failure it reports; operational status is aggregated
+> by the BFF instead. See `docs/architecture/07-swarm-runtime.md` §7.6.
 
 ## The two roles
 
@@ -167,7 +170,7 @@ and it is the transport:
 
 ## The contract IS the service boundary
 
-`packages/contracts/api/modules/<domain>/` already isolates one contract per
+`packages/contracts/<service>/modules/<domain>/` already isolates one contract per
 domain. The rule:
 
 - the contract package name and the service name are the same word;
@@ -193,8 +196,9 @@ schemas.
 ## Non-negotiables (restated here because they bite)
 
 - **Type-check must pass** in every app. No `as any`, no `@ts-ignore`.
-- **Bundling breaks Nest DI.** Each app transpiles `src/**` 1:1 (`scripts/build.ts`)
-  so `design:paramtypes` is emitted. Never `bun build` an app.
+- **Bundling breaks Nest DI.** Each app runs `src/**` 1:1 through Bun (`build` is
+  `bun --bun run type-check`; there is no bundling or transpile step), which emits
+  `design:paramtypes` at load. Never `bun build` an app.
 - **No compatibility layers.** When code moves, the old location is deleted in
   the same change set.
 - **No cross-domain imports** inside a service: `runtime/` may not import

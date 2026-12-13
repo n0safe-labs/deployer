@@ -7,7 +7,7 @@ import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { AccessReview } from '../access-review.access'
 import {

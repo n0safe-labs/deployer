@@ -20,8 +20,8 @@ import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { type SupervisorOrchestratorShape } from '@deployer/supervision'
 
-import { EDGE_CONNECTOR_SUPERVISOR_ID } from '../../../supervisors/platform/edge-connector.supervisor'
-import { PLATFORM_INGRESS_SUPERVISOR_ID } from '../../../supervisors/platform/traefik.supervisor'
+import { EDGE_CONNECTOR_SUPERVISOR_ID } from '../../../supervisors/platform/edge-connector/edge-connector.supervisor'
+import { PLATFORM_INGRESS_SUPERVISOR_ID } from '../../../supervisors/platform/traefik/traefik.supervisor'
 
 export type TraefikConfigRefresherShape = {
     /** Re-converge the ingress and the edge connector. Never throws. */

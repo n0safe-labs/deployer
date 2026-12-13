@@ -11,7 +11,7 @@ import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { NotificationRoutingSettings } from '../notifications.access'
 import { notificationActor } from '../notifications.actor'

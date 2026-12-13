@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { organizationsContract } from '@deployer/bff-contracts/modules/organizations'
 import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { OrganizationsService } from '../services/organizations.service'
 

@@ -31,7 +31,7 @@ import { DeploymentCoreModule } from '@deployer/shared/core/modules/deployment/d
 import { PreviewCleanupPolicyService } from '@deployer/shared/core/modules/deployment/services/preview-cleanup-policy.service'
 import { PreviewNamingService } from '@deployer/shared/core/modules/deployment/services/preview-naming.service'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
     EdgeProviderRegistry,
     type EdgeProviderRegistryShape,

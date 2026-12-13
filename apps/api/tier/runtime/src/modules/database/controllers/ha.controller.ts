@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 
 import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { databaseContract } from '@deployer/runtime-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'

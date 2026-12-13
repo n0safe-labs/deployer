@@ -9,7 +9,7 @@ import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { RequestsReadService } from '../services/requests-read.service'
 

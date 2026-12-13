@@ -81,11 +81,11 @@ import type {
     RequestedEnvironment,
     ResolvedRuntimeConfiguration,
 } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
-import type { RuntimeConfigurationAccessorServiceShape } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import type { RuntimeConfigurationAccessorServiceShape } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import type { DeploymentStateMachineScopeConfigInput } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { DeploymentStateMachineShape } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { PreviewEnvOverlayServiceShape } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
-import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import type { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import type { CoreEventSyncServiceShape } from '@deployer/shared/core/modules/events/index'
 import type { LocalEventOutboxRepositoryShape } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 import {

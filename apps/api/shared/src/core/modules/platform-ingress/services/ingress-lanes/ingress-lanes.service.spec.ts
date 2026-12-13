@@ -11,14 +11,14 @@ import {
 import {
     ClusterSettings,
     ClusterSettingsConflict,
-} from '../../../mesh-node/cluster-settings'
+} from '../../../mesh-node/cluster-settings/cluster-settings'
 
 import {
     INGRESS_LANES_SETTING,
     IngressLanesService,
 } from './ingress-lanes.service'
 
-import type { ClusterSettingsShape } from '../../../mesh-node/cluster-settings'
+import type { ClusterSettingsShape } from '../../../mesh-node/cluster-settings/cluster-settings'
 
 const settings = (stored: IngressLanes | undefined) =>
     ({

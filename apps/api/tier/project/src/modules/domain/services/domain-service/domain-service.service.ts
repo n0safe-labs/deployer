@@ -21,7 +21,7 @@ import {
     DomainConflictService,
     validateBasePath,
     validateSubdomain,
-} from '@deployer/shared/core/modules/domain/services/domain-conflict.service'
+} from '@deployer/shared/core/modules/domain/services/domain-conflict/domain-conflict.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { ProjectConflict } from '@/modules/project/domain/project/project.errors'

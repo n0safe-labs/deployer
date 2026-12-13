@@ -39,6 +39,7 @@
         "@deployer/platform-supervisors": "*",
         "@deployer/mesh-service": "*",
         "@deployer/env": "*",
+        "@deployer/release": "*",
         "@deployer/nest-effect": "*",
         "@deployer/effect-orpc": "*",
         "@deployer/orpc-utils": "*",
@@ -53,6 +54,7 @@
         "express": "catalog:api:nest",
         "zod": "catalog:utils",
         "drizzle-orm": "catalog:database",
+        "pg": "catalog:api:nest",
         "@deployer/setup-contracts": "*"
     },
     "devDependencies": {
@@ -61,6 +63,7 @@
         "@deployer/environment": "*",
         "@nestjs/testing": "catalog:api:nest",
         "@types/express": "catalog:api:nest",
+        "@types/pg": "^8.23.1",
         "@types/node": "catalog:build",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",

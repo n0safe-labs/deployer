@@ -6,9 +6,9 @@ import { TraefikCoreModule } from '../traefik/traefik.module'
 
 import { ProjectDomainRepository } from './repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from './repositories/service-domain-mapping.repository'
-import { DomainConflictService } from './services/domain-conflict.service'
-import { DomainRoutingService } from './services/domain-routing.service'
-import { DomainVerificationService } from './services/domain-verification.service'
+import { DomainConflictService } from './services/domain-conflict/domain-conflict.service'
+import { DomainRoutingService } from './services/domain-routing/domain-routing.service'
+import { DomainVerificationService } from './services/domain-verification/domain-verification.service'
 
 import type { ProjectDomainRepositoryShape } from './repositories/project-domain.repository'
 import type { Context } from 'effect'

@@ -12,7 +12,7 @@ import {
     requireAuth,
     requirePlatformRole,
     requireSystemActor,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology/preview-topology.service'
 

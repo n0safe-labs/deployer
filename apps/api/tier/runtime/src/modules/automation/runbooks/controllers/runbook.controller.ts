@@ -23,7 +23,7 @@ import {
     requireAuth,
     requirePlatformRole,
     requireSystemActor,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { RUNBOOK_PLATFORM_ROLES } from '../runbook.rules'
 import { RunbookService } from '../services/runbook/runbook.service'

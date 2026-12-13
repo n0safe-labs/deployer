@@ -14,7 +14,10 @@ import {
     withLegacyDefaults,
 } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 import { NodeIdentity } from '../../../mesh/services/node-identity.service'
 import { secretInventoryOf } from '../../secret-inventory'
 import { SecretRotationRefused } from '../../secret-rotation.errors'

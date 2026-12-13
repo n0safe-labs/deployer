@@ -15,6 +15,7 @@ import {
     DEPENDENCIES,
     HealthModule,
     PreflightModule,
+    ServiceClientModule,
     ServiceHealthModule,
     createOrpcModule,
 } from '@deployer/shared/server'
@@ -73,6 +74,9 @@ export class HealthServiceModule extends createModuleContext({
         // binding the same plugin everywhere buys. This is the identical wiring the
         // BFF uses, deliberately: the two sides must agree on what a session is.
         AuthModule,
+        // The transport to a peer. Health calls none today; it is here so `ROLE_CATALOGUE_SOURCE=identity` (a service with its own
+        // database asking identity for the role catalogue) can reach identity.
+        ServiceClientModule.forRoot(),
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.platform }),
         ServiceHealthModule,
         // The real probes: Terminus indicators with a streaming registry. Declared

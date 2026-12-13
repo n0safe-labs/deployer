@@ -1,6 +1,6 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- the spec sets the runtime-door env vars before compiling the app; they are runtime inputs, not build inputs */
-import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,44 +11,75 @@ import { RuntimeClient, RuntimeHttpError } from '@deployer/runtime-sdk'
 import type { UnixTransportShape } from '@deployer/effect-unix'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
+import type { AgentStore } from '../local/agent-store/agent-store'
 import type { MeshDirectoryShape } from '../modules/mesh/services/directory/directory.service'
+import type { NodeIdentity } from '../modules/mesh/services/node-identity.service'
+import type { NodeState } from '../modules/node/services/node-state/node-state.service'
 
 import type { INestApplication } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
 
-const FAR_FUTURE = 4_102_444_800_000
+/** The secret seeded into the booted node; the verifier checks every token against it. */
+const PLATFORM_SECRET = 'test-secret'
 
-const sha256 = (token: string): string =>
-    createHash('sha256').update(token).digest('hex')
+/** Epoch seconds and the seven-day span `mintWorkloadToken` writes. */
+const NOW_SECONDS = Math.floor(Date.now() / 1000)
+const TTL_SECONDS = 7 * 24 * 60 * 60
 
-const testTokenEntry = {
-    tokenHash: sha256('test-token'),
-    workloadId: 'wl-api',
+const HEADER = { alg: 'HS256', typ: 'DEPLOYER-WORKLOAD' } as const
+
+const encode = (value: unknown): string =>
+    Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+
+/**
+ * A token in `mintWorkloadToken`'s format (`apps/api/tier/runtime`), copied
+ * rather than imported across apps: HS256 over the two encoded parts, keyed
+ * by the platform secret's raw UTF-8 bytes.
+ */
+const mint = (claims: {
+    readonly serviceId: string
+    readonly deploymentId: string
+    readonly projectId: string | null
+    readonly environment: string
+    readonly scopes: readonly string[]
+}): string => {
+    const payload = {
+        aud: 'deployer-runtime',
+        sub: claims.serviceId,
+        deployment: claims.deploymentId,
+        project: claims.projectId,
+        environment: claims.environment,
+        scopes: claims.scopes,
+        iat: NOW_SECONDS,
+        exp: NOW_SECONDS + TTL_SECONDS,
+    }
+    const signingInput = `${encode(HEADER)}.${encode(payload)}`
+    const signature = createHmac('sha256', Buffer.from(PLATFORM_SECRET, 'utf8'))
+        .update(signingInput)
+        .digest('base64url')
+    return `${signingInput}.${signature}`
+}
+
+const fullToken = mint({
     serviceId: 'api',
     deploymentId: 'dep-api-1',
     projectId: 'proj-1',
     environment: 'production',
-    node: 'node-a',
     scopes: ['identity', 'discovery'],
-    expiresAt: FAR_FUTURE,
-}
+})
 
-const limitedTokenEntry = {
-    tokenHash: sha256('limited-token'),
-    workloadId: 'wl-limited',
+const limitedToken = mint({
     serviceId: 'limited',
     deploymentId: 'dep-limited-1',
     projectId: 'proj-1',
     environment: 'production',
-    node: 'node-a',
     scopes: ['identity'],
-    expiresAt: FAR_FUTURE,
-}
+})
 
 /**
  * Every env key this spec touches, saved before the first boot and restored
  * after the last. `NODE_AGENT_SOCKET_UID/GID` go beyond the runtime-door
- * five on purpose: `RuntimeTransportModule` passes
+ * four on purpose: `RuntimeTransportModule` passes
  * `resolveSocketOwnership(...)` — default `0:0` — to the transport, and the
  * socket-files port treats a failed `chown` as fatal, so a non-root spec
  * process naming any other owner cannot bind. Naming this process's own
@@ -57,7 +88,6 @@ const limitedTokenEntry = {
 const ENV_KEYS = [
     'NODE_AGENT_RUNTIME_ENABLED',
     'NODE_AGENT_RUNTIME_SOCKET',
-    'NODE_AGENT_RUNTIME_TOKENS_FILE',
     'NODE_AGENT_DATA_DIR',
     'MESH_NODE_ID',
     'NODE_AGENT_SOCKET_UID',
@@ -96,15 +126,13 @@ const setEnv = (key: EnvKey, value: string): void => {
 /** The deployment env both boots share, apart from enabled + socket path. */
 const setCommonEnv = (paths: {
     readonly socketPath: string
-    readonly tokensFile: string
     readonly dataDir: string
 }): void => {
     setEnv('NODE_AGENT_RUNTIME_SOCKET', paths.socketPath)
-    setEnv('NODE_AGENT_RUNTIME_TOKENS_FILE', paths.tokensFile)
     setEnv('NODE_AGENT_DATA_DIR', paths.dataDir)
     // The pin seeds a fresh store's identity (`AgentLocalModule`'s factory
     // calls `store.identity(pin)`), so the booted node is `node-a` — the
-    // node both token entries are pinned to.
+    // node every verified principal names.
     setEnv('MESH_NODE_ID', 'node-a')
     setEnv('NODE_AGENT_SOCKET_UID', String(process.getuid?.() ?? 1001))
     setEnv('NODE_AGENT_SOCKET_GID', String(process.getgid?.() ?? 1001))
@@ -115,6 +143,7 @@ type BootedRuntime = {
     readonly transport: UnixTransportShape
     readonly directory: MeshDirectoryShape
     readonly host: EffectHostShape
+    readonly moduleRef: TestingModule
 }
 
 /**
@@ -124,9 +153,10 @@ type BootedRuntime = {
  *
  * - Dynamic imports after `vi.resetModules()`, in the boot-agent style, so
  *   every Nest/Effect class the app graph holds is the same generation as
- *   the tokens this helper resolves with; the static `RuntimeClient` is
- *   Nest-free and needs no such care. `NODE_AGENT_DATA_DIR` is a fresh
- *   temp dir, so identity/credential are generated for this boot alone.
+ *   the spec's own dynamic imports (the secret seeding below); the static
+ *   `RuntimeClient` is Nest-free and needs no such care.
+ *   `NODE_AGENT_DATA_DIR` is a fresh temp dir, so identity/credential are
+ *   generated for this boot alone.
  * - The two preloads patch `@orpc/server` for `procedure().effect()`
  *   (mesh + runtime controllers), re-imported after each reset because a
  *   reset hands the new graph a fresh, unpatched copy (boot-agent/main).
@@ -182,7 +212,47 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
             strict: false,
         }),
         host: moduleRef.get<EffectHostShape>(EffectHost, { strict: false }),
+        moduleRef,
     }
+}
+
+/**
+ * Configures the booted node the way setup does: `NodeState.configure` writes
+ * the platform secret through the app's own store and identity, and the
+ * verifier reads it back from `NodeState` on every request. Dynamic imports
+ * keep this helper on the graph's module generation — no token file exists any
+ * more, so this is the whole seeding the door needs.
+ */
+async function seedPlatformSecret(moduleRef: TestingModule): Promise<void> {
+    const { Effect } = await import('effect')
+    const { AgentStore: AgentStoreTag } =
+        await import('../local/agent-store/agent-store')
+    const { NodeIdentity: NodeIdentityTag } =
+        await import('../modules/mesh/services/node-identity.service')
+    const { NodeState: NodeStateTag } =
+        await import('../modules/node/services/node-state/node-state.service')
+
+    const nodeState = moduleRef.get<NodeState['Service']>(NodeStateTag, {
+        strict: false,
+    })
+    const store = moduleRef.get<AgentStore['Service']>(AgentStoreTag, {
+        strict: false,
+    })
+    const identity = moduleRef.get<NodeIdentity['Service']>(NodeIdentityTag, {
+        strict: false,
+    })
+
+    // Only the secret: the stored `nodeId` must be a UUID and this graph's
+    // identity is the `MESH_NODE_ID` pin ('node-a'), so leaving it null is the
+    // valid record here. The verifier reads the secret and nothing else.
+    await Effect.runPromise(
+        nodeState
+            .configure({ platformSecret: PLATFORM_SECRET })
+            .pipe(
+                Effect.provideService(AgentStoreTag, store),
+                Effect.provideService(NodeIdentityTag, identity)
+            )
+    )
 }
 
 const httpStatusOf = async (call: Promise<unknown>): Promise<number> => {
@@ -197,7 +267,6 @@ const httpStatusOf = async (call: Promise<unknown>): Promise<number> => {
 describe('runtime transport', () => {
     let rootDir = ''
     let dataDir = ''
-    let tokensFile = ''
     let enabledSocketPath = ''
     let disabledSocketPath = ''
 
@@ -205,11 +274,6 @@ describe('runtime transport', () => {
         saveEnv()
         rootDir = mkdtempSync(join(tmpdir(), 'node-agent-runtime-'))
         dataDir = join(rootDir, 'data')
-        tokensFile = join(rootDir, 'tokens.json')
-        writeFileSync(
-            tokensFile,
-            JSON.stringify([testTokenEntry, limitedTokenEntry])
-        )
         enabledSocketPath = join(rootDir, 'runtime.sock')
         disabledSocketPath = join(rootDir, 'disabled-runtime.sock')
     }, 30_000)
@@ -233,13 +297,17 @@ describe('runtime transport', () => {
             setEnv('NODE_AGENT_RUNTIME_ENABLED', 'true')
             setCommonEnv({
                 socketPath: enabledSocketPath,
-                tokensFile,
                 dataDir,
             })
 
             const bootedRuntime = await bootRuntimeTransport()
             app = bootedRuntime.app
             transport = bootedRuntime.transport
+
+            // The verifier checks each token's HS256 signature against this
+            // node's platform secret, so configure the node before the first
+            // request (the real setup path, not an env var).
+            await seedPlatformSecret(bootedRuntime.moduleRef)
 
             // Seed one replica through the real directory, on the app
             // runtime, so discovery has something to resolve.
@@ -256,7 +324,7 @@ describe('runtime transport', () => {
 
             client = new RuntimeClient({
                 socketPath: enabledSocketPath,
-                token: 'test-token',
+                token: fullToken,
             })
             wrongTokenClient = new RuntimeClient({
                 socketPath: enabledSocketPath,
@@ -264,7 +332,7 @@ describe('runtime transport', () => {
             })
             limitedClient = new RuntimeClient({
                 socketPath: enabledSocketPath,
-                token: 'limited-token',
+                token: limitedToken,
             })
             booted = true
         }, 30_000)
@@ -296,15 +364,15 @@ describe('runtime transport', () => {
             })
         })
 
-        it('returns whoami for the verified test-token principal', async () => {
+        it('returns whoami for the verified api principal', async () => {
             await expect(client.whoami()).resolves.toEqual({
-                workloadId: testTokenEntry.workloadId,
-                serviceId: testTokenEntry.serviceId,
-                deploymentId: testTokenEntry.deploymentId,
-                projectId: testTokenEntry.projectId,
-                environment: testTokenEntry.environment,
-                node: testTokenEntry.node,
-                scopes: [...testTokenEntry.scopes],
+                workloadId: 'api:dep-api-1',
+                serviceId: 'api',
+                deploymentId: 'dep-api-1',
+                projectId: 'proj-1',
+                environment: 'production',
+                node: 'node-a',
+                scopes: ['identity', 'discovery'],
                 protocolVersion: 1,
             })
         })
@@ -341,13 +409,13 @@ describe('runtime transport', () => {
 
         it('still answers whoami for the identity-only token', async () => {
             await expect(limitedClient.whoami()).resolves.toEqual({
-                workloadId: limitedTokenEntry.workloadId,
-                serviceId: limitedTokenEntry.serviceId,
-                deploymentId: limitedTokenEntry.deploymentId,
-                projectId: limitedTokenEntry.projectId,
-                environment: limitedTokenEntry.environment,
-                node: limitedTokenEntry.node,
-                scopes: [...limitedTokenEntry.scopes],
+                workloadId: 'limited:dep-limited-1',
+                serviceId: 'limited',
+                deploymentId: 'dep-limited-1',
+                projectId: 'proj-1',
+                environment: 'production',
+                node: 'node-a',
+                scopes: ['identity'],
                 protocolVersion: 1,
             })
         })
@@ -366,9 +434,11 @@ describe('runtime transport', () => {
 
         beforeAll(async () => {
             Reflect.deleteProperty(process.env, 'NODE_AGENT_RUNTIME_ENABLED')
+            // The same data dir as the enabled boot: the identity and the
+            // seeded platform secret are already there. Nothing on the
+            // disabled door verifies a token, so it needs no other setup.
             setCommonEnv({
                 socketPath: disabledSocketPath,
-                tokensFile,
                 dataDir,
             })
 

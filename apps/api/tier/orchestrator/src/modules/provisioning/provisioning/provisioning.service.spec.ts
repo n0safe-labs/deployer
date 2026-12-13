@@ -30,6 +30,41 @@ describe('ProvisioningService', () => {
         })
     })
 
+    it('forwards a single-service image override to the tier', async () => {
+        const ensureTier = vi.fn().mockResolvedValue(provisioned)
+        const service = make(ensureTier)
+
+        await run(service.provision(null, { runtime: 'svc-runtime:next' }))
+
+        expect(ensureTier).toHaveBeenCalledWith(
+            null,
+            { runtime: 'svc-runtime:next' },
+            {}
+        )
+    })
+
+    it('forwards a single-service version override to the tier', async () => {
+        const ensureTier = vi.fn().mockResolvedValue(provisioned)
+        const service = make(ensureTier)
+
+        await run(service.provision(null, {}, { runtime: 'runtime@3.0.0' }))
+
+        expect(ensureTier).toHaveBeenCalledWith(
+            null,
+            {},
+            { runtime: 'runtime@3.0.0' }
+        )
+    })
+
+    it('passes empty override maps when the caller names none', async () => {
+        const ensureTier = vi.fn().mockResolvedValue(provisioned)
+        const service = make(ensureTier)
+
+        await run(service.provision(null))
+
+        expect(ensureTier).toHaveBeenCalledWith(null, {}, {})
+    })
+
     it('joins an in-flight provision instead of scheduling the tier twice', async () => {
         let release: (value: typeof provisioned) => void = () => undefined
         const ensureTier = vi

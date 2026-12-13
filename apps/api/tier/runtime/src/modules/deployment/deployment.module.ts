@@ -11,7 +11,7 @@ import {
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
-import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
@@ -25,7 +25,7 @@ import {
 } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import { CoreEgressModule } from '@deployer/shared/core/modules/egress/egress.module'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 import {

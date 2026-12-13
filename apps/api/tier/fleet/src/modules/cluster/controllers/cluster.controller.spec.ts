@@ -24,11 +24,11 @@ import { ClusterController } from './cluster.controller'
 const auth = vi.hoisted(() => ({ requireAuth: vi.fn() }))
 
 vi.mock(
-    '@deployer/shared/core/modules/auth/orpc/middlewares',
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
     async (importOriginal) => {
         const actual =
             await importOriginal<
-                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares')
+                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares')
             >()
         const { os } = await import('@orpc/server')
         auth.requireAuth.mockImplementation(() =>

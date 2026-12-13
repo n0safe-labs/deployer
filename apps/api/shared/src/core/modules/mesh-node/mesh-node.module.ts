@@ -13,12 +13,12 @@ import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule } from '../../../config/env/env.module'
 
-import { AgentRollout, agentRolloutLifecycle } from './agent-rollout.service'
-import { ClusterSettings } from './cluster-settings'
+import { AgentRollout, agentRolloutLifecycle } from './agent-rollout/agent-rollout.service'
+import { ClusterSettings } from './cluster-settings/cluster-settings'
 import {
     NodeAgentBootstrap,
     nodeAgentBootstrapLifecycle,
-} from './node-agent-bootstrap.service'
+} from './node-agent-bootstrap/node-agent-bootstrap.service'
 
 export const MeshNodeModule = createGlobalModule({
     imports: [EnvModule],

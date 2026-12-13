@@ -50,7 +50,7 @@ import type {
 } from '@deployer/fleet-contracts/modules/reachability/contracts'
 import type { NodeDoorStatus, NodeDoorView } from '@deployer/mesh-client'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
-import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,

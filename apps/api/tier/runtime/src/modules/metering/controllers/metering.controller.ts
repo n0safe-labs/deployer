@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { meteringContract } from '@deployer/runtime-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { MeteringReadService } from '../services/metering-read.service'
 

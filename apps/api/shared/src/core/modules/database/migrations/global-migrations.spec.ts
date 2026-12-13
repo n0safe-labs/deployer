@@ -5,7 +5,7 @@ import {
     MigrationFailedError,
 } from './global-migrations'
 
-import type { GlobalDatabase } from '../global/global-database.service'
+import type { GlobalDatabase } from '../global/global-database/global-database.service'
 
 const db = {} as GlobalDatabase
 const migrationsFolder = '/tmp/migrations'

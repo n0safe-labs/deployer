@@ -13,7 +13,7 @@ import type {
 import { imageDigestFromReference, toRegistryConfig } from '@deployer/docker'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
-import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
+import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 import type { BuildStage } from '@deployer/runtime-contracts/modules/builds'
 
 import { attempt } from '@deployer/shared/core/utils/effects'

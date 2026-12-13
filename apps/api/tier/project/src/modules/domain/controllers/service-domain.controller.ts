@@ -7,7 +7,7 @@ import {
     procedure,
 } from '@deployer/nest-effect'
 import { domainContract } from '@deployer/project-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 
 import { Project, ServiceDomain } from '@project/core/access/project.resources'

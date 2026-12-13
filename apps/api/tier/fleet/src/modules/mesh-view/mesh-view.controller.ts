@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { meshContract } from '@deployer/fleet-contracts'
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Cluster, Mesh, Node } from '../../core/access/fleet.resources'
 

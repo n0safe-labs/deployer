@@ -20,12 +20,12 @@ import {
     gitCredentialEnv,
     redactCredential,
     type GitCredential,
-} from './git-credential'
+} from './git-credential/git-credential'
 import {
     gitRefProblem,
     repositoryUrlProblem,
     type GitRefField,
-} from './git-input'
+} from './git-input/git-input'
 
 export type CommitInfo = {
     sha: string

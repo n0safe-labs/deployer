@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { buildsContract } from '@deployer/runtime-contracts/modules/builds'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'
 

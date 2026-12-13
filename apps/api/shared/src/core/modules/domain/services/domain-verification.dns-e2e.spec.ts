@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { DatabasePort } from '../../database/storage'
 
-import { DomainVerificationService } from './domain-verification.service'
+import { DomainVerificationService } from './domain-verification/domain-verification.service'
 
 import type { Socket } from 'node:dgram'
 

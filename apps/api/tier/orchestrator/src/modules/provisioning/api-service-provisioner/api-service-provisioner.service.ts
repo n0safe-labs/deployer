@@ -11,7 +11,11 @@ import { platformOverlayForPrefix } from '@deployer/docker'
 import { apiServiceName } from '@deployer/env'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 
-import { ServicesTierProvisioner } from '../services-tier-provisioner/services-tier-provisioner.service'
+import {
+    ServicesTierProvisioner,
+    type TierImageOverrides,
+    type TierVersionOverrides,
+} from '../services-tier-provisioner/services-tier-provisioner.service'
 
 /** What provisioning came to: the BFF's address on the overlay, and the apps that were converged. */
 export interface ProvisionedTier {
@@ -72,9 +76,15 @@ class ApiServiceProvisionerImpl {
      * backend is a swarm service and which apps were converged.
      */
     async ensureTier(
-        managedWeb: boolean | null = null
+        managedWeb: boolean | null = null,
+        imageOverrides: TierImageOverrides = {},
+        versionOverrides: TierVersionOverrides = {}
     ): Promise<ProvisionedTier> {
-        return await this.scheduleTier(managedWeb)
+        return await this.scheduleTier(
+            managedWeb,
+            imageOverrides,
+            versionOverrides
+        )
     }
 
     /**
@@ -107,9 +117,18 @@ class ApiServiceProvisionerImpl {
      * network must exist before any service is scheduled onto it.
      */
     private async scheduleTier(
-        managedWeb: boolean | null
+        managedWeb: boolean | null,
+        imageOverrides: TierImageOverrides,
+        versionOverrides: TierVersionOverrides
     ): Promise<ProvisionedTier> {
-        const bffImage = this.env.get('DEPLOYER_BFF_IMAGE')
+        // An override for the BFF is a real answer for a single-service upgrade,
+        // so it is honoured here too: refusing on an absent ambient tag while the
+        // caller named one would be a false failure, not a safety check.
+        const overriddenBff = imageOverrides.bff?.trim() ?? ''
+        const bffImage =
+            overriddenBff !== ''
+                ? overriddenBff
+                : this.env.get('DEPLOYER_BFF_IMAGE')
         if (bffImage === undefined || bffImage.length === 0) {
             throw new Error(
                 'DEPLOYER_BFF_IMAGE (and the DEPLOYER_SVC_*_IMAGE tags) is required: the orchestrator schedules the microservices tier'
@@ -140,7 +159,11 @@ class ApiServiceProvisionerImpl {
         // process dials. The network is created `attachable` for exactly this.
         await this.ensureSelfOnOverlay()
 
-        const apps = await this.tier.ensureTier(managedWeb)
+        const apps = await this.tier.ensureTier(
+            managedWeb,
+            imageOverrides,
+            versionOverrides
+        )
 
         const bff = apps.find((app) => app.name === this.tierBffName())
         if (bff === undefined) {

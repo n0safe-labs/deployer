@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * The URL trust boundary (`repositoryUrlProblem`) is covered by `git-input.spec.ts`; here it is
  * bypassed so the clone strategy can run against `file://` fixtures instead of the network.
  */
-vi.mock('./git-input', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('./git-input')>()
+vi.mock('./git-input/git-input', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./git-input/git-input')>()
     return { ...actual, repositoryUrlProblem: () => undefined }
 })
 

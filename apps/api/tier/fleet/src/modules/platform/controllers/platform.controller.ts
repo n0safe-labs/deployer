@@ -22,7 +22,7 @@ import {
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
 import { standardErrorOptions } from '@deployer/orpc-utils'
 import { rateLimit } from '@deployer/rate-limit'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 import {
     AppInstanceService,

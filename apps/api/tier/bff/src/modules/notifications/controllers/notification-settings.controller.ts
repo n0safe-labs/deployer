@@ -6,7 +6,7 @@ import {
     notificationPreferencesUpdateContract,
 } from '@deployer/bff-contracts/modules/notifications'
 import { accessSelf, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { notificationActor } from '../notifications.actor'
 import { NotificationSettingsService } from '../services/notification-settings.service'

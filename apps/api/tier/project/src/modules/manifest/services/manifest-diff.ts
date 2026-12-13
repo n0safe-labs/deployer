@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto'
-
 import { hasBuiltinVariable } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
 import {
     deployerManifestSchema,
@@ -20,6 +18,8 @@ import {
     type ReleasePolicy,
     toReleasePolicyManifest,
 } from '@deployer/project-contracts'
+import { canonicalJson } from '@deployer/shared-utils/canonical-json'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import {
     isFileManagedServiceMetadata,
@@ -35,24 +35,10 @@ import { resolvePreviewTopology } from '@/modules/service/services/preview-topol
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Deterministic JSON: object keys sorted, arrays kept in order. */
-export function stableStringify(value: unknown): string {
-    if (value === null || typeof value !== 'object') {
-        return JSON.stringify(value ?? null)
-    }
-    if (Array.isArray(value)) {
-        return `[${value.map((entry) => stableStringify(entry)).join(',')}]`
-    }
-    const record = value as Record<string, unknown>
-    const keys = Object.keys(record)
-        .filter((key) => record[key] !== undefined)
-        .sort()
-    return `{${keys
-        .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-        .join(',')}}`
-}
+export { canonicalJson as stableStringify } from '@deployer/shared-utils/canonical-json'
 
 export function hashValue(value: unknown): string {
-    return createHash('sha256').update(stableStringify(value)).digest('hex')
+    return sha256Hex(canonicalJson(value))
 }
 
 /** Hash of the normalized manifest — the "fingerprint" the lock stores. */
@@ -531,7 +517,7 @@ const asSet = (values: readonly string[]): string[] =>
     [...new Set(values)].sort((a, b) => a.localeCompare(b))
 
 const same = (a: unknown, b: unknown): boolean =>
-    stableStringify(a) === stableStringify(b)
+    canonicalJson(a) === canonicalJson(b)
 
 function field(
     fieldName: string,

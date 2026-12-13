@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto'
-
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { canonicalJson } from '@deployer/capabilities'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 import type {
     AutoscalingPolicy,
     AutoSleepSchedule,
@@ -301,7 +300,7 @@ function summarizeConfigFile(file: ServiceConfigFile) {
         target: file.target,
         readOnly: file.readOnly !== false,
         sizeBytes: Buffer.byteLength(file.content, 'utf8'),
-        sha256: createHash('sha256').update(file.content).digest('hex'),
+        sha256: sha256Hex(file.content),
     }
 }
 
@@ -1772,9 +1771,7 @@ export type ReleaseManifest = {
     planHash: string
 }
 
-function sha256(value: string): string {
-    return createHash('sha256').update(value).digest('hex')
-}
+const sha256 = sha256Hex
 
 export function hashReleasePlan(input: {
     source: DeploymentTriggerSource

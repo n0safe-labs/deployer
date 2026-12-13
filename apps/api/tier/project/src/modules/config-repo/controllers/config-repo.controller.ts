@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { configRepoContract } from '@deployer/project-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     actorFromContext,

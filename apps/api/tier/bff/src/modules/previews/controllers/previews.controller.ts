@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { previewsBffContract } from '@deployer/bff-contracts/modules/previews'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { PreviewsService } from '../services/previews.service'
 

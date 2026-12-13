@@ -7,7 +7,7 @@ import {
 import { installScopeCapabilitySource } from '@deployer/shared/core/authz/access-policy/access-policy'
 import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.source'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'

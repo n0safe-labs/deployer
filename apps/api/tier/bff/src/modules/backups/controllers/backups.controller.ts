@@ -7,7 +7,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { BackupScheduleService } from '../services/backup-schedule/backup-schedule.service'
 import { BackupsService } from '../services/backups/backups.service'

@@ -13,7 +13,7 @@ import {
     type SupervisedRoute,
 } from './platform-routes-source.service'
 
-import type { GlobalDatabase } from '../../../database/global/global-database.service'
+import type { GlobalDatabase } from '../../../database/global/global-database/global-database.service'
 
 /**
  * Fake drizzle client: every `select()` returns a thenable query chain that

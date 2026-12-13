@@ -42,9 +42,9 @@ import {
     type SupervisorEventBusFacade,
 } from '../../supervision/index'
 
-import { makeDatabaseServiceRegistration } from './database-service.supervisor'
-import { makeGlobalDbRegistration } from './global-db.supervisor'
-import { makeLocalDbRegistration } from './local-db.supervisor'
+import { makeDatabaseServiceRegistration } from './database-service/database-service.supervisor'
+import { makeGlobalDbRegistration } from './global-db/global-db.supervisor'
+import { makeLocalDbRegistration } from './local-db/local-db.supervisor'
 
 const DATABASE_SUPERVISORS = Symbol('DATABASE_SUPERVISORS')
 

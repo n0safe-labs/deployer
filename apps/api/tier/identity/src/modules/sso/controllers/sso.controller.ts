@@ -11,7 +11,7 @@ import {
 import {
     publicAccess,
     requireAuth,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ScimTokenService } from '@identity/modules/scim/scim-token.service'
 

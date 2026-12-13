@@ -14,7 +14,7 @@ import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { DnsProvider } from '@/core/access/fleet.resources'
 import { attempt } from '@deployer/shared/core/utils/effects'

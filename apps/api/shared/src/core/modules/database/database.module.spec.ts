@@ -15,7 +15,7 @@ import {
     LOCAL_DATABASE_CONNECTION,
 } from './database-connection'
 import { DatabaseModule } from './database.module'
-import { GlobalDatabaseService } from './global/global-database.service'
+import { GlobalDatabaseService } from './global/global-database/global-database.service'
 import { BackgroundDatabasePort } from './storage'
 
 // Mock heavy sub-modules that trigger env validation and real DB connections
@@ -29,7 +29,7 @@ vi.mock('./global/global-database.module', async () => {
         GLOBAL_DATABASE_POOL,
     } = await import('./database-connection')
     const { GlobalDatabaseService } =
-        await import('./global/global-database.service')
+        await import('./global/global-database/global-database.service')
     return {
         GlobalDatabaseModule: {
             global: true,

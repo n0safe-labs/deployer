@@ -17,7 +17,7 @@ import {
     roleUpdateContract,
 } from '@deployer/identity-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Role } from '../access/role.resource'
 import { RoleService } from '../role.service'

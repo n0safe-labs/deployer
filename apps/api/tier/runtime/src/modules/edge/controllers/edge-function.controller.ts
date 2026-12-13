@@ -17,7 +17,7 @@ import {
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { EDGE_PLATFORM_ROLES } from '../edge.rules'
 import { EdgeFunctionService } from '../services/edge-function.service'

@@ -8,7 +8,7 @@ import {
 import type { CoreEventStreamListInput } from '@deployer/fleet-contracts'
 import { coreEventStreams } from '@deployer/schema/global/platform/events'
 
-import { listBuilder } from '../../../utils/drizzle-filter.utils'
+import { listBuilder } from '../../../utils/drizzle-filter/drizzle-filter.utils'
 import {
     DatabasePort,
     storage,

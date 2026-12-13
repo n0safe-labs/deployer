@@ -65,11 +65,11 @@ import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 import { adminBootstrapDecisionFromProcessEnv } from '../../admin-bootstrap/admin-bootstrap-policy'
 import { ensureDefaultAdmin } from '../../admin-bootstrap/default-admin.bootstrap'
 import { applyGlobalMigrations } from '../database/migrations/global-migrations'
-import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../supervisors/platform/swarm-app-wiring.supervisor'
+import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../supervisors/platform/swarm-app-wiring/swarm-app-wiring.supervisor'
 
 import { BootstrapFailed } from './bootstrap.errors'
 
-import type { GlobalDatabase } from '../database/global/global-database.service'
+import type { GlobalDatabase } from '../database/global/global-database/global-database.service'
 import type { BootstrapAdvisoryLockServiceShape } from '../database/services/bootstrap-advisory-lock.service'
 import type { DatabaseStartupGuardShape } from '../database/services/database-startup-guard.service'
 import type { ManagedServicesShape } from '../managed-services'

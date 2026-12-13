@@ -17,7 +17,7 @@ import { GiteaApi, type GiteaApiShape } from '../services/gitea-api/gitea-api.se
 
 import { GiteaRepositoriesController } from './gitea-repositories.controller'
 
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', async () => {
+vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', async () => {
     const { os } = await import('@orpc/server')
     const passThrough = () => os.$context().middleware(({ next }) => next())
     return { requireAuth: passThrough, requirePlatformRole: passThrough }

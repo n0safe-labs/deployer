@@ -9,7 +9,7 @@ import {
     organizationMembersTransferOwnershipContract,
 } from '@deployer/identity-contracts'
 import { accessDeferred, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { OrganizationService } from '../services/organization.service'
 

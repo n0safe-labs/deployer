@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 
-import { EDGE_CONNECTOR_SUPERVISOR_ID } from '../../../supervisors/platform/edge-connector.supervisor'
-import { PLATFORM_INGRESS_SUPERVISOR_ID } from '../../../supervisors/platform/traefik.supervisor'
+import { EDGE_CONNECTOR_SUPERVISOR_ID } from '../../../supervisors/platform/edge-connector/edge-connector.supervisor'
+import { PLATFORM_INGRESS_SUPERVISOR_ID } from '../../../supervisors/platform/traefik/traefik.supervisor'
 
 import { TraefikConfigRefresher } from './traefik-config-refresher.service'
 

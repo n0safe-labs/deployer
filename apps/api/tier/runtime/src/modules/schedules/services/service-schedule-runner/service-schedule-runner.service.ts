@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import { EffectHost } from '@deployer/nest-effect'
-import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { SwarmCluster } from '@deployer/swarm'
 

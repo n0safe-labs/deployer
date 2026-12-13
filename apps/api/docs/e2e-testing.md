@@ -1,6 +1,6 @@
 # E2E testing the API tier
 
-> Applies to `apps/api/{bff,services/*}`. The harness lives in `shared/src/e2e-harness`.
+> Applies to `apps/api/tier/*`. The harness lives in `shared/src/e2e-harness`.
 > Carried over, and rewritten for the tier, from the monolith's `E2E_HANDBOOK.md` and
 > `E2E_TESTING_STRATEGY.md` (both under the removed monolith's `apps/api`, former path). The history of those files is in git.
 

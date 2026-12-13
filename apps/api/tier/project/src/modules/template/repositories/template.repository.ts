@@ -22,7 +22,7 @@ import {
     templateCatalogueState,
     templateInstallations,
 } from '@deployer/schema/global/project/template'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import {
     ProjectConflict,

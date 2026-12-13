@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
 import { ConfigurationDefinitionService } from '@deployer/shared/core/modules/configuration/services/configuration-definition.service'
-import { ConfigurationResolverService } from '@deployer/shared/core/modules/configuration/services/configuration-resolver.service'
-import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import { ConfigurationResolverService } from '@deployer/shared/core/modules/configuration/services/configuration-resolver/configuration-resolver.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 import { runtimeConfigurationStoragePolicyResolver } from './runtime-configuration-storage-policy-resolver.service'
 import { serviceCustomDataStoragePolicyResolver } from './service-custom-data-storage-policy-resolver.service'

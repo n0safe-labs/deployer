@@ -6,7 +6,7 @@ import { bffContract } from '@deployer/bff-contracts'
 import type { PlatformHealthView } from '@deployer/bff-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     PlatformHealthService,

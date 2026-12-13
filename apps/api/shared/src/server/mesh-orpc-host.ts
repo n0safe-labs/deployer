@@ -16,7 +16,7 @@ import {
 } from '../core/modules/auth/orpc/index'
 
 import type { ORPCGlobalContext } from '../core/modules/auth/orpc/orpc-context'
-import type { ORPCAuthContext } from '../core/modules/auth/orpc/types'
+import type { ORPCAuthContext } from '../core/modules/auth/orpc/types/types'
 import type { DynamicModule, ExecutionContext } from '@nestjs/common'
 import type { StandardHandlerInterceptor } from '@orpc/server/standard'
 

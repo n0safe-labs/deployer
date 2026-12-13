@@ -9,7 +9,7 @@ import {
     EgressRequestError,
     EgressService,
 } from '@deployer/shared/core/modules/egress/egress.service'
-import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import { PublicAccessPointService } from '@deployer/shared/core/modules/reachability/services/public-access-point.service'

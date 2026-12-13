@@ -96,7 +96,7 @@ import {
     buildFilterCondition,
     listBuilder,
     type FilterResolvers,
-} from '@deployer/shared/core/utils/drizzle-filter.utils'
+} from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 import {
     decodeKeysetCursor,
     encodeKeysetCursor,

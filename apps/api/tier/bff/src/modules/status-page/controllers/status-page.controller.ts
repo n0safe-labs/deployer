@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { StatusPageService } from '../services/status-page.service'
 

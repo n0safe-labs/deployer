@@ -6,7 +6,7 @@ import {
     dockerContainerRuntimeEventSchema,
     dockerImageRuntimeEventSchema,
 } from '@deployer/contracts-entities'
-import { resetHeavyWorkForTests } from '@deployer/shared/core/utils/heavy-work.registry'
+import { resetHeavyWorkForTests } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 
 import { setScanPressureForTests } from '../../../services/scan-concurrency'
 

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import type { AiSuggestionKind } from '@deployer/bff-contracts/modules/ai'
 import type { AiEvidence } from '@deployer/bff-contracts/modules/ai'
@@ -75,10 +75,7 @@ const KIND_TITLE: Record<AiSuggestionKind, string> = {
     runbook_step: 'Suggest the next runbook steps a human could take.',
 }
 
-/** Stable SHA-256 helper shared by the prompt and the input reference. */
-export function sha256Hex(text: string): string {
-    return createHash('sha256').update(text, 'utf8').digest('hex')
-}
+export { sha256Hex }
 
 function composeUser(prompt: AiPromptInput): string {
     const lines: string[] = [KIND_TITLE[prompt.kind], '']

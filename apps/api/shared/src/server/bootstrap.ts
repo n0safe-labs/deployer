@@ -11,7 +11,7 @@ import {
     buildAllowedOrigins,
     resolveCorsDecision,
     CORS_ALLOWED_HEADERS,
-} from '../core/utils/cors.utils'
+} from '../core/utils/cors/cors.utils'
 
 import {
     enforceAccessAudit,

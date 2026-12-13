@@ -1,4 +1,4 @@
-import type { ORPCAuthContext } from '../modules/auth/orpc/types'
+import type { ORPCAuthContext } from '../modules/auth/orpc/types/types'
 
 /**
  * The oRPC context every API app's handlers and middlewares see.

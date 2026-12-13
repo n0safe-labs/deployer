@@ -6,7 +6,7 @@ import { meshContract } from '@deployer/fleet-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
 import { ServiceClients } from '@/clients/service-clients'
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 /**
  * `mesh.describe` — "what would this token admit?", answered without consuming it.

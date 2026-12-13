@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { gitlabApps } from '@deployer/schema/global/fleet/gitlab-provider'
-import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential'
+import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential/git-credential'
 
 import {
     RuntimeDatabasePort,

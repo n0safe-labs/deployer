@@ -22,7 +22,7 @@ import {
 import {
     ClusterSettings,
     type ClusterSettingsShape,
-} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+} from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import { EnvHostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import {
     IngressLanesService,

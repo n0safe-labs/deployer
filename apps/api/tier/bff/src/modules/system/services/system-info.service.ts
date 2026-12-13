@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect'
 import { BFF_CONTRACT_VERSION } from '@deployer/bff-contracts'
 import type { SystemInfo } from '@deployer/bff-contracts'
 import { PROTOCOL_VERSION } from '@deployer/configurator-protocol'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
 /**
  * When this process began serving, for `startedAt`. Module load is the closest

@@ -120,7 +120,7 @@ orchestrator for the supervisor state and converge action through
   profile: `infra/docker/compose/docker-compose.services.dev.yml` (compose-managed)
   and `docker-compose.prod.yml` (platform-owned).
   Shared networks and volumes are centralised there.
-- Full model: `apps/doc/content/docs/deployment/api-centric-deployment-architecture.mdx`
+- Full model: `apps/doc/content-archive/docs-v1/deployment/api-centric-deployment-architecture.mdx`
   ("Compose-managed platform services", "WireGuard: private mesh overlay", "Database service
   primitive").
 
@@ -146,7 +146,7 @@ The public lane is served by ONE edge provider, chosen by the operator. Provider
 `EdgeProviderRegistry` from their constructor. Core code (the Traefik supervisor,
 the edge-connector supervisor, the DNS plane, the domain gate) only ever talks to the registry or
 `PublicEdgeService`: never name a provider in core. Built in: `direct` (`core/modules/edge/providers`)
-and `cloudflare-tunnel` (`services/fleet/src/modules/providers/edge/cloudflare-tunnel`).
+and `cloudflare-tunnel` (`apps/api/tier/fleet/src/modules/providers/edge/cloudflare-tunnel`).
 Cluster-wide state goes through `ClusterSettings` (replicated by the mesh), never a
 node-local store.
 

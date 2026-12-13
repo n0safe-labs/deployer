@@ -11,7 +11,7 @@ import {
 } from '../access-policy/access-policy'
 import { ProjectScopeCapabilitySource } from './project-scope-capability.source'
 
-import type { GlobalDatabase } from '../../modules/database/global/global-database.service'
+import type { GlobalDatabase } from '../../modules/database/global/global-database/global-database.service'
 
 /**
  * A database whose single membership read answers with `row`.

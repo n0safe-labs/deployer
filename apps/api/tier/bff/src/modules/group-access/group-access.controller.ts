@@ -5,7 +5,7 @@ import { groupAccessContract } from '@deployer/bff-contracts/modules/group-acces
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 const DELEGATED =
     'the project service owns the grants, the inherited effective role and the role ladder; the BFF forwards the credentials'

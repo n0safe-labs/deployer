@@ -9,7 +9,7 @@ import {
     accessSelf,
     procedure,
 } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Session, User } from '../access/user.resource'
 import { UserSecurityService } from '../services/user-security.service'

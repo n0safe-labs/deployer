@@ -7,10 +7,10 @@ import {
 import { PLATFORM_MANAGED_WEB_SUPERVISOR_ID } from '@deployer/platform-supervisors'
 import { PLATFORM_REDIS_SUPERVISOR_ID } from '@deployer/platform-supervisors'
 
-import { DATABASE_SERVICE_SUPERVISOR_ID } from './database/database-service.supervisor'
-import { GLOBAL_DB_SUPERVISOR_ID } from './database/global-db.supervisor'
-import { EDGE_CONNECTOR_SUPERVISOR_ID } from './platform/edge-connector.supervisor'
-import { PLATFORM_INGRESS_SUPERVISOR_ID } from './platform/traefik.supervisor'
+import { DATABASE_SERVICE_SUPERVISOR_ID } from './database/database-service/database-service.supervisor'
+import { GLOBAL_DB_SUPERVISOR_ID } from './database/global-db/global-db.supervisor'
+import { EDGE_CONNECTOR_SUPERVISOR_ID } from './platform/edge-connector/edge-connector.supervisor'
+import { PLATFORM_INGRESS_SUPERVISOR_ID } from './platform/traefik/traefik.supervisor'
 import { PLATFORM_SUPERVISOR_TOPOLOGY } from './supervisor-topology'
 
 /**

@@ -38,6 +38,7 @@
         "@deployer/orpc-utils": "*",
         "@deployer/runtime-contracts": "*",
         "@deployer/shared": "*",
+        "@deployer/shared-utils": "*",
         "@deployer/swarm": "*",
         "@n0safe-labs/type-guards": "^1.0.0",
         "@nestjs/common": "catalog:api:nest",

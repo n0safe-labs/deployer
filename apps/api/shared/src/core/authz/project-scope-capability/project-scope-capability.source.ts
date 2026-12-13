@@ -16,7 +16,7 @@ import {
 } from '@deployer/schema/global/project/deployment'
 import { environments } from '@deployer/schema/global/project/environment'
 
-import type { GlobalDatabase } from '../../modules/database/global/global-database.service'
+import type { GlobalDatabase } from '../../modules/database/global/global-database/global-database.service'
 
 const NONE: CapabilitySet = { permissions: [], sources: [] }
 

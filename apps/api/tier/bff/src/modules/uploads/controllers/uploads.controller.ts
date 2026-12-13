@@ -7,7 +7,7 @@ import {
 } from '@deployer/bff-contracts/modules/uploads'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ArchiveStoreService } from '../services/archive-store.service'
 

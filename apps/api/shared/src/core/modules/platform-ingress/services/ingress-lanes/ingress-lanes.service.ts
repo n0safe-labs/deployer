@@ -21,7 +21,7 @@ import {
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
 
-import { ClusterSettings } from '../../../mesh-node/cluster-settings'
+import { ClusterSettings } from '../../../mesh-node/cluster-settings/cluster-settings'
 import {
     IngressLanesConflict,
     IngressLanesInvalid,

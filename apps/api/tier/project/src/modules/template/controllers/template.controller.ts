@@ -8,7 +8,7 @@ import {
     procedure,
 } from '@deployer/nest-effect'
 import { templateContract } from '@deployer/project-contracts/modules/template/index'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
 

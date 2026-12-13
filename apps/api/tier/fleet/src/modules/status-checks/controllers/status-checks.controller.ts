@@ -7,7 +7,7 @@ import {
     publicAccess,
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Edge } from '@/core/access/fleet.resources'
 

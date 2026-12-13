@@ -33,7 +33,6 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { Context } from 'effect'
 import { Client, Pool } from 'pg'
 
-import { resolveManagedGlobalDbUrl } from '@deployer/env'
 import {
     createGlobalModule,
     effectHostProvider,
@@ -41,7 +40,7 @@ import {
 } from '@deployer/nest-effect'
 import * as globalSchema from '@deployer/schema/global'
 
-import { EnvModule } from '../../../../config/env/env.module'
+import { EnvModule, EnvService } from '../../../../config/env/env.module'
 import {
     ManagedServices,
     ManagedServicesModule,
@@ -61,9 +60,11 @@ import {
 } from '../database-connection'
 import { LocalDatabaseModule } from '../local/local-database.module'
 
-import { DatabasePoolMetricsService } from './database-pool-metrics.service'
-import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle.service'
-import { GlobalDatabaseService } from './global-database.service'
+import { DatabasePoolMetricsService } from './database-pool-metrics/database-pool-metrics.service'
+import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle/global-database-lifecycle.service'
+import { GlobalDatabaseService } from './global-database/global-database.service'
+import { resolveProcessDatabaseUrl } from './process-database-url'
+import { ServiceMigrationBootstrap } from './service-migration-bootstrap'
 
 const logger = new Logger('GlobalDatabaseModule')
 
@@ -206,11 +207,15 @@ export class GlobalDatabasePool extends Context.Service<
 
         constructor(
             snapshot: NodeConfigSnapshotShape,
-            managed: ManagedServicesShape
+            managed: ManagedServicesShape,
+            env: EnvService
         ) {
             // Both pools share ONE resolver: a URL the orchestrator writes after
             // boot reaches the request pool and the background pool alike.
-            const resolveUrl = buildDatabaseUrlResolver(snapshot, managed)
+            const resolveUrl = buildDatabaseUrlResolver(snapshot, managed, env)
+            // A split-mode misconfiguration (no DB_SERVICE, no credentials) must stop the boot HERE, once and with its reason, not
+            // surface as a connection error on every query. Shared mode resolves lazily as before: its URL may not exist yet.
+            if (env.get('SERVICE_DB_MODE') === 'split') resolveUrl()
             this.pool = buildPool(resolveUrl, POOL_SIZING, 'main')
             this.backgroundPool = buildPool(
                 resolveUrl,
@@ -229,15 +234,20 @@ export type GlobalDatabasePoolShape = {
 
 function buildDatabaseUrlResolver(
     snapshot: Pick<NodeConfigSnapshotShape, 'current'>,
-    managedServices: ManagedServicesShape
+    managedServices: ManagedServicesShape,
+    env: EnvService
 ): () => string {
     let announced = false
 
     return (): string => {
-        const managed = managedServices.configFor('globalDb')
-        const url = managed.enabled
-            ? resolveManagedGlobalDbUrl(managed)
-            : (snapshot.current()?.databaseUrl?.trim() ?? '')
+        const { url, origin } = resolveProcessDatabaseUrl({
+            mode: env.get('SERVICE_DB_MODE'),
+            service: env.get('DB_SERVICE'),
+            url: env.get('SERVICE_DB_URL'),
+            password: env.get('SERVICE_DB_PASSWORD'),
+            managed: managedServices.configFor('globalDb'),
+            snapshotUrl: snapshot.current()?.databaseUrl?.trim() ?? '',
+        })
 
         if (!announced) {
             announced = true
@@ -245,9 +255,13 @@ function buildDatabaseUrlResolver(
                 logger.warn(
                     '⚠️  No database URL yet — the pool will connect once onboarding provisions one.'
                 )
+            } else if (origin === 'service') {
+                logger.log(
+                    `📦 Own database for ${String(env.get('DB_SERVICE'))} (SERVICE_DB_MODE=split) — pool URL from env`
+                )
             } else {
                 logger.log(
-                    managed.enabled
+                    origin === 'managed'
                         ? '📦 Compose-managed global DB (MANAGED_GLOBAL_DB_ENABLED=true) — pool URL from env'
                         : '📦 Creating shared database pools (main + background)'
                 )
@@ -303,9 +317,10 @@ export const GlobalDatabaseModule = createGlobalModule({
             provide: GlobalDatabasePool,
             useFactory: (
                 snapshot: NodeConfigSnapshotShape,
-                managed: ManagedServicesShape
-            ) => new GlobalDatabasePool.live(snapshot, managed),
-            inject: [NodeConfigSnapshot, ManagedServices],
+                managed: ManagedServicesShape,
+                env: EnvService
+            ) => new GlobalDatabasePool.live(snapshot, managed, env),
+            inject: [NodeConfigSnapshot, ManagedServices, EnvService],
         },
         {
             provide: GLOBAL_DATABASE_POOL,
@@ -368,6 +383,26 @@ export const GlobalDatabaseModule = createGlobalModule({
             inject: [GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_BACKGROUND_POOL],
         },
         serviceLifecycle(DatabasePoolMetricsService),
+        // The ORCHESTRATOR applies service migrations; the boot only VERIFIES that the journal matches the service's own
+        // folder and fails closed when it does not. `SERVICE_DB_MIGRATE_ON_BOOT=true` is the standalone/dev opt-in that
+        // applies here instead. In `shared` mode this does nothing, because the BFF migrates the shared database.
+        {
+            provide: ServiceMigrationBootstrap,
+            useFactory: (
+                env: EnvService,
+                pool: Pool,
+                database: GlobalDatabaseService['Service']
+            ) =>
+                new ServiceMigrationBootstrap.live({
+                    mode: env.get('SERVICE_DB_MODE'),
+                    service: env.get('DB_SERVICE'),
+                    database,
+                    pool,
+                    migrateOnBoot: env.get('SERVICE_DB_MIGRATE_ON_BOOT'),
+                }),
+            inject: [EnvService, GLOBAL_DATABASE_POOL, GlobalDatabaseService],
+        },
+        serviceLifecycle(ServiceMigrationBootstrap),
     ],
     // NodeConfigRepository is NOT re-exported: it is owned by NodeStateModule,
     // which this module imports. NestJS validates exports against the module's

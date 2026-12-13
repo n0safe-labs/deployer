@@ -39,7 +39,7 @@ import {
     buildFilterCondition,
     listBuilder,
     existsIn,
-} from '@deployer/shared/core/utils/drizzle-filter.utils'
+} from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'

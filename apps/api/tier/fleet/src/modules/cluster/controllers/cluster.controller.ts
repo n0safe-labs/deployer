@@ -12,8 +12,8 @@ import {
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     SwarmCluster,
     SwarmParticipationDefaultsService,

@@ -17,7 +17,7 @@ import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type {
     DomainRoutingService,
     RouteSyncResult,
-} from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+} from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 

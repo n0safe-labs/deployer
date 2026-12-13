@@ -1,3 +1,4 @@
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
 import { Context, Effect } from 'effect'
 
 import {
@@ -160,9 +161,7 @@ function requireOptionalDnsSubdomain(
     return normalized
 }
 
-function stripTrailingSlash(value: string): string {
-    return value.replace(/\/+$/, '')
-}
+const stripTrailingSlash = trimTrailingSlash
 
 type NormalizedClusterInput = {
     readonly name: string

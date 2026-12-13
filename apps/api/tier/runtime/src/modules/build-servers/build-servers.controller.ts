@@ -6,7 +6,7 @@ import { buildServerContract } from '@deployer/runtime-contracts'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { BuildServers } from './build-server.service'
 import { BuildServerSettings } from './build-servers.resources'

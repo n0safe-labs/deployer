@@ -17,7 +17,7 @@ import { appConfig } from '@deployer/schema/global/platform/app-config'
 
 import { AUTHZ_MODE_PREFIX } from './area-modes'
 
-import type { GlobalDatabase } from '../modules/database/global/global-database.service'
+import type { GlobalDatabase } from '../modules/database/global/global-database/global-database.service'
 
 /** The catalogue as the tables hold it, plus the rollout settings read with it. */
 export type RoleCatalogue = {

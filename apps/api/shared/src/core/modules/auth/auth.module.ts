@@ -19,7 +19,7 @@ import {
     MODULE_OPTIONS_TOKEN,
     type AuthModuleOptions,
 } from './definitions/auth-module-definition'
-import { SessionResolver } from './orpc/session-resolver'
+import { SessionResolver } from './orpc/session-resolver/session-resolver'
 import {
     AuthCoreService,
     type AuthCoreServiceShape,

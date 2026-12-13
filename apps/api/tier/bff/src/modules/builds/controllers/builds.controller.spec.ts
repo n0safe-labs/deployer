@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
     AuthUtilsEmpty,
     type UserSession,
-} from '@/core/modules/auth/orpc/auth-utils'
-import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver'
+} from '@/core/modules/auth/orpc/auth-utils/auth-utils'
+import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { BuildsService } from '../services/builds.service'
 

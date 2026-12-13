@@ -20,7 +20,7 @@ import {
 import {
     requireAuth,
     requireSystemActor,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ServiceScheduleService } from '../services/service-schedule/service-schedule.service'
 

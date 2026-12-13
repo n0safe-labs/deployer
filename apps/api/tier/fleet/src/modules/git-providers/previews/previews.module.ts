@@ -25,7 +25,7 @@ import {
 } from '@deployer/nest-effect'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
     EventConsumerRegistry,
     type EventConsumerRegistryShape,

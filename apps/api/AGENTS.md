@@ -247,11 +247,10 @@ bun --bun x vitest run <pattern>  # one spec
 The suites share one local SQLite file. **Run them sequentially** — in parallel
 they fail with `database is locked`, which looks like a real failure.
 
-The BFF also has generators; run them from the repo root:
+The BFF also has a parity check; run it from the repo root:
 
 ```bash
 bun --bun scripts/check-service-surface-parity.ts   # fails if the two copies diverge
-python3 scripts/gen-bff-delegation.py               # regenerates src/modules/delegation/generated
 ```
 
 ## Boundaries

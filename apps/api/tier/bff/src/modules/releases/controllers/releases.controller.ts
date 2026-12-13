@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { recordDeployTrigger } from '../../platform-audit/services/platform-audit.recorded-events'
 import { ReleaseInsightsService } from '../services/release-insights.service'

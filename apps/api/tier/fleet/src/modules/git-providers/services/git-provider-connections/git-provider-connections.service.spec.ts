@@ -9,7 +9,7 @@ import type {
 } from '@deployer/schema/global/platform/git-provider-connection'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
-import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { ReachabilityService } from '@deployer/shared/core/modules/reachability/services/reachability.service'
 

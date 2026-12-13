@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 
 import { accessSelf, procedure } from '@deployer/nest-effect'
 import { groupContract } from '@deployer/project-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 

@@ -18,7 +18,7 @@ export {
     type DependencyQuotaUsage,
     type PlannedDependency,
     type ResourceClaim,
-} from './dependency-plan'
+} from './dependency-plan/dependency-plan'
 
 export {
     assertPreviewDatabaseName,
@@ -33,7 +33,7 @@ export {
     type PreviewDatabaseCommand,
     type PreviewDatabaseSeed,
     type PreviewDatabaseSeedStrategy,
-} from './preview-database'
+} from './preview-database/preview-database'
 
 export {
     planDatabaseBranch,
@@ -49,10 +49,10 @@ export {
     type EnvLink,
     type EnvRefField,
     type SeedPolicy,
-} from './db-branching'
+} from './db-branching/db-branching'
 
 export {
     selectPreviewEnvironmentVariables,
     type PreviewScopedRow,
     type SelectedPreviewVariable,
-} from './preview-env-scope'
+} from './preview-env-scope/preview-env-scope'

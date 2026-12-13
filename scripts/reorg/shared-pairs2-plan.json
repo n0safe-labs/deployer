@@ -1,0 +1,769 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-13T23:00:35.732Z",
+  "workspace": "apps/api/shared",
+  "dirFilter": null,
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 171,
+    "dirsQualifying": 13,
+    "pairsInQualifyingDirs": 48,
+    "moves": 96
+  },
+  "directCounts": {
+    "apps/api/shared/src/core/utils": {
+      "before": 18,
+      "after": 8,
+      "moved": 10,
+      "pairs": 5
+    },
+    "apps/api/shared/src/core/observability": {
+      "before": 10,
+      "after": 4,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/shared/src/core/modules/database/global": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/shared/src/core/modules/configuration/services": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/shared/src/core/modules/egress": {
+      "before": 9,
+      "after": 3,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/shared/src/core/modules/auth/orpc": {
+      "before": 13,
+      "after": 3,
+      "moved": 10,
+      "pairs": 5
+    },
+    "apps/api/shared/src/core/modules/setup/services": {
+      "before": 10,
+      "after": 2,
+      "moved": 8,
+      "pairs": 4
+    },
+    "apps/api/shared/src/core/modules/mesh-node": {
+      "before": 9,
+      "after": 1,
+      "moved": 8,
+      "pairs": 4
+    },
+    "apps/api/shared/src/core/modules/supervisors/database": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/shared/src/core/modules/supervisors/platform": {
+      "before": 12,
+      "after": 2,
+      "moved": 10,
+      "pairs": 5
+    },
+    "apps/api/shared/src/core/modules/deployment/preview": {
+      "before": 9,
+      "after": 1,
+      "moved": 8,
+      "pairs": 4
+    },
+    "apps/api/shared/src/core/modules/domain/services": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    },
+    "apps/api/shared/src/core/modules/git/git/services": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/auth-utils.spec.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/auth-utils/auth-utils.spec.ts",
+      "prefix": "auth-utils",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'auth-utils' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/auth-utils.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/auth-utils/auth-utils.ts",
+      "prefix": "auth-utils",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'auth-utils' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/interceptors.spec.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/interceptors/interceptors.spec.ts",
+      "prefix": "interceptors",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'interceptors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/interceptors.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/interceptors/interceptors.ts",
+      "prefix": "interceptors",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'interceptors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/middlewares.spec.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/middlewares/middlewares.spec.ts",
+      "prefix": "middlewares",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'middlewares' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/middlewares.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/middlewares/middlewares.ts",
+      "prefix": "middlewares",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'middlewares' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/session-resolver.spec.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/session-resolver/session-resolver.spec.ts",
+      "prefix": "session-resolver",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'session-resolver' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/session-resolver.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/session-resolver/session-resolver.ts",
+      "prefix": "session-resolver",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'session-resolver' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/types.spec.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/types/types.spec.ts",
+      "prefix": "types",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'types' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/auth/orpc/types.ts",
+      "to": "apps/api/shared/src/core/modules/auth/orpc/types/types.ts",
+      "prefix": "types",
+      "dir": "apps/api/shared/src/core/modules/auth/orpc",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'types' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/configuration/services/configuration-resolver.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/configuration/services/configuration-resolver/configuration-resolver.service.spec.ts",
+      "prefix": "configuration-resolver",
+      "dir": "apps/api/shared/src/core/modules/configuration/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'configuration-resolver' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/configuration/services/configuration-resolver.service.ts",
+      "to": "apps/api/shared/src/core/modules/configuration/services/configuration-resolver/configuration-resolver.service.ts",
+      "prefix": "configuration-resolver",
+      "dir": "apps/api/shared/src/core/modules/configuration/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'configuration-resolver' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/configuration/services/configuration-state-machine-builder.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/configuration/services/configuration-state-machine-builder/configuration-state-machine-builder.service.spec.ts",
+      "prefix": "configuration-state-machine-builder",
+      "dir": "apps/api/shared/src/core/modules/configuration/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'configuration-state-machine-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/configuration/services/configuration-state-machine-builder.service.ts",
+      "to": "apps/api/shared/src/core/modules/configuration/services/configuration-state-machine-builder/configuration-state-machine-builder.service.ts",
+      "prefix": "configuration-state-machine-builder",
+      "dir": "apps/api/shared/src/core/modules/configuration/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'configuration-state-machine-builder' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service.spec.ts",
+      "prefix": "runtime-configuration-accessor",
+      "dir": "apps/api/shared/src/core/modules/configuration/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runtime-configuration-accessor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor.service.ts",
+      "to": "apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service.ts",
+      "prefix": "runtime-configuration-accessor",
+      "dir": "apps/api/shared/src/core/modules/configuration/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'runtime-configuration-accessor' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/database/global/database-pool-metrics.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/database/global/database-pool-metrics/database-pool-metrics.service.spec.ts",
+      "prefix": "database-pool-metrics",
+      "dir": "apps/api/shared/src/core/modules/database/global",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'database-pool-metrics' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/database/global/database-pool-metrics.service.ts",
+      "to": "apps/api/shared/src/core/modules/database/global/database-pool-metrics/database-pool-metrics.service.ts",
+      "prefix": "database-pool-metrics",
+      "dir": "apps/api/shared/src/core/modules/database/global",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'database-pool-metrics' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/database/global/global-database-lifecycle.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/database/global/global-database-lifecycle/global-database-lifecycle.service.spec.ts",
+      "prefix": "global-database-lifecycle",
+      "dir": "apps/api/shared/src/core/modules/database/global",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'global-database-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/database/global/global-database-lifecycle.service.ts",
+      "to": "apps/api/shared/src/core/modules/database/global/global-database-lifecycle/global-database-lifecycle.service.ts",
+      "prefix": "global-database-lifecycle",
+      "dir": "apps/api/shared/src/core/modules/database/global",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'global-database-lifecycle' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/database/global/global-database.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/database/global/global-database/global-database.service.spec.ts",
+      "prefix": "global-database",
+      "dir": "apps/api/shared/src/core/modules/database/global",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'global-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/database/global/global-database.service.ts",
+      "to": "apps/api/shared/src/core/modules/database/global/global-database/global-database.service.ts",
+      "prefix": "global-database",
+      "dir": "apps/api/shared/src/core/modules/database/global",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'global-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/db-branching.spec.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/db-branching/db-branching.spec.ts",
+      "prefix": "db-branching",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'db-branching' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/db-branching.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/db-branching/db-branching.ts",
+      "prefix": "db-branching",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'db-branching' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/dependency-plan.spec.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/dependency-plan/dependency-plan.spec.ts",
+      "prefix": "dependency-plan",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'dependency-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/dependency-plan.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/dependency-plan/dependency-plan.ts",
+      "prefix": "dependency-plan",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'dependency-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/preview-database.spec.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/preview-database/preview-database.spec.ts",
+      "prefix": "preview-database",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'preview-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/preview-database.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/preview-database/preview-database.ts",
+      "prefix": "preview-database",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'preview-database' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/preview-env-scope.spec.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/preview-env-scope/preview-env-scope.spec.ts",
+      "prefix": "preview-env-scope",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'preview-env-scope' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/deployment/preview/preview-env-scope.ts",
+      "to": "apps/api/shared/src/core/modules/deployment/preview/preview-env-scope/preview-env-scope.ts",
+      "prefix": "preview-env-scope",
+      "dir": "apps/api/shared/src/core/modules/deployment/preview",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'preview-env-scope' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/domain/services/domain-conflict.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/domain/services/domain-conflict/domain-conflict.service.spec.ts",
+      "prefix": "domain-conflict",
+      "dir": "apps/api/shared/src/core/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-conflict' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/domain/services/domain-conflict.service.ts",
+      "to": "apps/api/shared/src/core/modules/domain/services/domain-conflict/domain-conflict.service.ts",
+      "prefix": "domain-conflict",
+      "dir": "apps/api/shared/src/core/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-conflict' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/domain/services/domain-routing.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/domain/services/domain-routing/domain-routing.service.spec.ts",
+      "prefix": "domain-routing",
+      "dir": "apps/api/shared/src/core/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-routing' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/domain/services/domain-routing.service.ts",
+      "to": "apps/api/shared/src/core/modules/domain/services/domain-routing/domain-routing.service.ts",
+      "prefix": "domain-routing",
+      "dir": "apps/api/shared/src/core/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-routing' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/domain/services/domain-verification.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/domain/services/domain-verification/domain-verification.service.spec.ts",
+      "prefix": "domain-verification",
+      "dir": "apps/api/shared/src/core/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-verification' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/domain/services/domain-verification.service.ts",
+      "to": "apps/api/shared/src/core/modules/domain/services/domain-verification/domain-verification.service.ts",
+      "prefix": "domain-verification",
+      "dir": "apps/api/shared/src/core/modules/domain/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'domain-verification' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/egress/egress-policy.spec.ts",
+      "to": "apps/api/shared/src/core/modules/egress/egress-policy/egress-policy.spec.ts",
+      "prefix": "egress-policy",
+      "dir": "apps/api/shared/src/core/modules/egress",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'egress-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/egress/egress-policy.ts",
+      "to": "apps/api/shared/src/core/modules/egress/egress-policy/egress-policy.ts",
+      "prefix": "egress-policy",
+      "dir": "apps/api/shared/src/core/modules/egress",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'egress-policy' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/egress/workload-egress.spec.ts",
+      "to": "apps/api/shared/src/core/modules/egress/workload-egress/workload-egress.spec.ts",
+      "prefix": "workload-egress",
+      "dir": "apps/api/shared/src/core/modules/egress",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'workload-egress' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/egress/workload-egress.ts",
+      "to": "apps/api/shared/src/core/modules/egress/workload-egress/workload-egress.ts",
+      "prefix": "workload-egress",
+      "dir": "apps/api/shared/src/core/modules/egress",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'workload-egress' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/git/git/services/git-credential.spec.ts",
+      "to": "apps/api/shared/src/core/modules/git/git/services/git-credential/git-credential.spec.ts",
+      "prefix": "git-credential",
+      "dir": "apps/api/shared/src/core/modules/git/git/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'git-credential' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/git/git/services/git-credential.ts",
+      "to": "apps/api/shared/src/core/modules/git/git/services/git-credential/git-credential.ts",
+      "prefix": "git-credential",
+      "dir": "apps/api/shared/src/core/modules/git/git/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'git-credential' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/git/git/services/git-input.spec.ts",
+      "to": "apps/api/shared/src/core/modules/git/git/services/git-input/git-input.spec.ts",
+      "prefix": "git-input",
+      "dir": "apps/api/shared/src/core/modules/git/git/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'git-input' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/git/git/services/git-input.ts",
+      "to": "apps/api/shared/src/core/modules/git/git/services/git-input/git-input.ts",
+      "prefix": "git-input",
+      "dir": "apps/api/shared/src/core/modules/git/git/services",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'git-input' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/agent-rollout.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/agent-rollout/agent-rollout.service.spec.ts",
+      "prefix": "agent-rollout",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'agent-rollout' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/agent-rollout.service.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/agent-rollout/agent-rollout.service.ts",
+      "prefix": "agent-rollout",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'agent-rollout' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/agent-rollout.spec.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/agent-rollout/agent-rollout.spec.ts",
+      "prefix": "agent-rollout",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'agent-rollout' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/agent-rollout.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/agent-rollout/agent-rollout.ts",
+      "prefix": "agent-rollout",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'agent-rollout' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/cluster-settings.spec.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/cluster-settings/cluster-settings.spec.ts",
+      "prefix": "cluster-settings",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'cluster-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/cluster-settings.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/cluster-settings/cluster-settings.ts",
+      "prefix": "cluster-settings",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'cluster-settings' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/node-agent-bootstrap.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/node-agent-bootstrap/node-agent-bootstrap.service.spec.ts",
+      "prefix": "node-agent-bootstrap",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'node-agent-bootstrap' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/mesh-node/node-agent-bootstrap.service.ts",
+      "to": "apps/api/shared/src/core/modules/mesh-node/node-agent-bootstrap/node-agent-bootstrap.service.ts",
+      "prefix": "node-agent-bootstrap",
+      "dir": "apps/api/shared/src/core/modules/mesh-node",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'node-agent-bootstrap' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/initialization.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/initialization/initialization.service.spec.ts",
+      "prefix": "initialization",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'initialization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/initialization.service.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/initialization/initialization.service.ts",
+      "prefix": "initialization",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'initialization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/local-initialization.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/local-initialization/local-initialization.service.spec.ts",
+      "prefix": "local-initialization",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'local-initialization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/local-initialization.service.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/local-initialization/local-initialization.service.ts",
+      "prefix": "local-initialization",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'local-initialization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.spec.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/remote-initialization/remote-initialization.service.spec.ts",
+      "prefix": "remote-initialization",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'remote-initialization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/remote-initialization/remote-initialization.service.ts",
+      "prefix": "remote-initialization",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'remote-initialization' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/setup-step-tracker.spec.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/setup-step-tracker/setup-step-tracker.spec.ts",
+      "prefix": "setup-step-tracker",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'setup-step-tracker' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/setup/services/setup-step-tracker.ts",
+      "to": "apps/api/shared/src/core/modules/setup/services/setup-step-tracker/setup-step-tracker.ts",
+      "prefix": "setup-step-tracker",
+      "dir": "apps/api/shared/src/core/modules/setup/services",
+      "reason": "pair-fold: dir has 4 pairs (>=3); group 'setup-step-tracker' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/database/database-service.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/database/database-service/database-service.supervisor.spec.ts",
+      "prefix": "database-service",
+      "dir": "apps/api/shared/src/core/modules/supervisors/database",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'database-service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/database/database-service.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/database/database-service/database-service.supervisor.ts",
+      "prefix": "database-service",
+      "dir": "apps/api/shared/src/core/modules/supervisors/database",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'database-service' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/database/global-db.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/database/global-db/global-db.supervisor.spec.ts",
+      "prefix": "global-db",
+      "dir": "apps/api/shared/src/core/modules/supervisors/database",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'global-db' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/database/global-db.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/database/global-db/global-db.supervisor.ts",
+      "prefix": "global-db",
+      "dir": "apps/api/shared/src/core/modules/supervisors/database",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'global-db' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/database/local-db.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/database/local-db/local-db.supervisor.spec.ts",
+      "prefix": "local-db",
+      "dir": "apps/api/shared/src/core/modules/supervisors/database",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'local-db' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/database/local-db.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/database/local-db/local-db.supervisor.ts",
+      "prefix": "local-db",
+      "dir": "apps/api/shared/src/core/modules/supervisors/database",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'local-db' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/edge-connector.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/edge-connector/edge-connector.supervisor.spec.ts",
+      "prefix": "edge-connector",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'edge-connector' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/edge-connector.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/edge-connector/edge-connector.supervisor.ts",
+      "prefix": "edge-connector",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'edge-connector' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/managed-web.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/managed-web/managed-web.supervisor.spec.ts",
+      "prefix": "managed-web",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'managed-web' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/managed-web.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/managed-web/managed-web.supervisor.ts",
+      "prefix": "managed-web",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'managed-web' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/redis.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/redis/redis.supervisor.spec.ts",
+      "prefix": "redis",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'redis' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/redis.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/redis/redis.supervisor.ts",
+      "prefix": "redis",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'redis' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/swarm-app-wiring.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/swarm-app-wiring/swarm-app-wiring.supervisor.spec.ts",
+      "prefix": "swarm-app-wiring",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'swarm-app-wiring' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/swarm-app-wiring.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/swarm-app-wiring/swarm-app-wiring.supervisor.ts",
+      "prefix": "swarm-app-wiring",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'swarm-app-wiring' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/traefik.supervisor.spec.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/traefik/traefik.supervisor.spec.ts",
+      "prefix": "traefik",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'traefik' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/modules/supervisors/platform/traefik.supervisor.ts",
+      "to": "apps/api/shared/src/core/modules/supervisors/platform/traefik/traefik.supervisor.ts",
+      "prefix": "traefik",
+      "dir": "apps/api/shared/src/core/modules/supervisors/platform",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'traefik' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/observability/job-context.spec.ts",
+      "to": "apps/api/shared/src/core/observability/job-context/job-context.spec.ts",
+      "prefix": "job-context",
+      "dir": "apps/api/shared/src/core/observability",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'job-context' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/observability/job-context.ts",
+      "to": "apps/api/shared/src/core/observability/job-context/job-context.ts",
+      "prefix": "job-context",
+      "dir": "apps/api/shared/src/core/observability",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'job-context' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/observability/propagation.spec.ts",
+      "to": "apps/api/shared/src/core/observability/propagation/propagation.spec.ts",
+      "prefix": "propagation",
+      "dir": "apps/api/shared/src/core/observability",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'propagation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/observability/propagation.ts",
+      "to": "apps/api/shared/src/core/observability/propagation/propagation.ts",
+      "prefix": "propagation",
+      "dir": "apps/api/shared/src/core/observability",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'propagation' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/observability/sampling.spec.ts",
+      "to": "apps/api/shared/src/core/observability/sampling/sampling.spec.ts",
+      "prefix": "sampling",
+      "dir": "apps/api/shared/src/core/observability",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'sampling' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/observability/sampling.ts",
+      "to": "apps/api/shared/src/core/observability/sampling/sampling.ts",
+      "prefix": "sampling",
+      "dir": "apps/api/shared/src/core/observability",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'sampling' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/cors.utils.spec.ts",
+      "to": "apps/api/shared/src/core/utils/cors/cors.utils.spec.ts",
+      "prefix": "cors",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'cors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/cors.utils.ts",
+      "to": "apps/api/shared/src/core/utils/cors/cors.utils.ts",
+      "prefix": "cors",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'cors' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/deployer-version.spec.ts",
+      "to": "apps/api/shared/src/core/utils/deployer-version/deployer-version.spec.ts",
+      "prefix": "deployer-version",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'deployer-version' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/deployer-version.ts",
+      "to": "apps/api/shared/src/core/utils/deployer-version/deployer-version.ts",
+      "prefix": "deployer-version",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'deployer-version' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/drizzle-filter.utils.spec.ts",
+      "to": "apps/api/shared/src/core/utils/drizzle-filter/drizzle-filter.utils.spec.ts",
+      "prefix": "drizzle-filter",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'drizzle-filter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/drizzle-filter.utils.ts",
+      "to": "apps/api/shared/src/core/utils/drizzle-filter/drizzle-filter.utils.ts",
+      "prefix": "drizzle-filter",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'drizzle-filter' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/heavy-work.registry.spec.ts",
+      "to": "apps/api/shared/src/core/utils/heavy-work/heavy-work.registry.spec.ts",
+      "prefix": "heavy-work",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'heavy-work' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/heavy-work.registry.ts",
+      "to": "apps/api/shared/src/core/utils/heavy-work/heavy-work.registry.ts",
+      "prefix": "heavy-work",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'heavy-work' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/live-snapshot.utils.spec.ts",
+      "to": "apps/api/shared/src/core/utils/live-snapshot/live-snapshot.utils.spec.ts",
+      "prefix": "live-snapshot",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'live-snapshot' has >=1 complete pair"
+    },
+    {
+      "from": "apps/api/shared/src/core/utils/live-snapshot.utils.ts",
+      "to": "apps/api/shared/src/core/utils/live-snapshot/live-snapshot.utils.ts",
+      "prefix": "live-snapshot",
+      "dir": "apps/api/shared/src/core/utils",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'live-snapshot' has >=1 complete pair"
+    }
+  ]
+}

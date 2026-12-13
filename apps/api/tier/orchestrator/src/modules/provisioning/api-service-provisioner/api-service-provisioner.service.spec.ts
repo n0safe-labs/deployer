@@ -134,7 +134,45 @@ describe('ApiServiceProvisioner', () => {
 
             await provisioner.ensureTier(true)
 
-            expect(tier.ensureTier).toHaveBeenCalledWith(true)
+            expect(tier.ensureTier).toHaveBeenCalledWith(true, {}, {})
+        })
+
+        it('forwards a single-service image override to the tier', async () => {
+            const { provisioner, tier } = makeProvisioner({
+                DEPLOYER_BFF_IMAGE: 'svc-bff:local',
+            })
+
+            await provisioner.ensureTier(null, { health: 'svc-health:next' })
+
+            expect(tier.ensureTier).toHaveBeenCalledWith(
+                null,
+                { health: 'svc-health:next' },
+                {}
+            )
+        })
+
+        it('forwards single-service version overrides to the tier', async () => {
+            const { provisioner, tier } = makeProvisioner({
+                DEPLOYER_BFF_IMAGE: 'svc-bff:local',
+            })
+
+            await provisioner.ensureTier(null, {}, { health: 'health@3.0.0' })
+
+            expect(tier.ensureTier).toHaveBeenCalledWith(
+                null,
+                {},
+                { health: 'health@3.0.0' }
+            )
+        })
+
+        it("honours a BFF override when this process carries no ambient tag", async () => {
+            const { provisioner } = makeProvisioner({}, {}, [
+                { name: 'svc-bff', image: 'svc-bff:next', port: 3005 },
+            ])
+
+            await expect(
+                provisioner.ensureTier(null, { bff: 'svc-bff:next' })
+            ).resolves.toMatchObject({ serviceName: 'svc-bff' })
         })
 
         it('prefixes the BFF name so tenants stay distinguishable, matching the tier provisioner', async () => {

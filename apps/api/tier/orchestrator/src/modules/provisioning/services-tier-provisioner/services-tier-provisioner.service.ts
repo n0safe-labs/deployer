@@ -9,8 +9,11 @@ import { platformOverlayForPrefix } from '@deployer/docker'
 import {
     apiServiceName,
     apiServicePort,
+    DB_SERVICES,
+    serviceDbModeFor,
     type ApiEnv,
     type ApiServiceName,
+    type DbService,
 } from '@deployer/env'
 import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 import {
@@ -59,46 +62,74 @@ export const SERVICE_TIER = [
         pkg: '@deployer/svc-health',
         src: 'api/tier/health',
         imageVar: 'DEPLOYER_SVC_HEALTH_IMAGE',
+        versionVar: 'DEPLOYER_SVC_HEALTH_VERSION',
     },
     {
         name: 'identity',
         pkg: '@deployer/svc-identity',
         src: 'api/tier/identity',
         imageVar: 'DEPLOYER_SVC_IDENTITY_IMAGE',
+        versionVar: 'DEPLOYER_SVC_IDENTITY_VERSION',
     },
     {
         name: 'project',
         pkg: '@deployer/svc-project',
         src: 'api/tier/project',
         imageVar: 'DEPLOYER_SVC_PROJECT_IMAGE',
+        versionVar: 'DEPLOYER_SVC_PROJECT_VERSION',
     },
     {
         name: 'fleet',
         pkg: '@deployer/svc-fleet',
         src: 'api/tier/fleet',
         imageVar: 'DEPLOYER_SVC_FLEET_IMAGE',
+        versionVar: 'DEPLOYER_SVC_FLEET_VERSION',
     },
     {
         name: 'runtime',
         pkg: '@deployer/svc-runtime',
         src: 'api/tier/runtime',
         imageVar: 'DEPLOYER_SVC_RUNTIME_IMAGE',
+        versionVar: 'DEPLOYER_SVC_RUNTIME_VERSION',
     },
 ] as const satisfies readonly {
     name: ApiServiceName
     pkg: string
     src: string
     imageVar: EnvKey
+    // `string`, not `EnvKey`: the per-service versions are not in `apiEnvSchema`
+    // yet (B05 integration note), so the process's own environment is the only
+    // source. The names match the release manifest's, not a schema key.
+    versionVar: string
 }[]
+
+/** Every app the tier schedules, by bare name: the key an image override is looked up by. */
+export type TierAppName = (typeof SERVICE_TIER)[number]['name'] | 'bff'
+
+/**
+ * The image to schedule for ONE app, when it differs from this process's own
+ * environment: a single-service upgrade names one app and leaves the rest on the
+ * tags the orchestrator already holds.
+ */
+export type TierImageOverrides = Partial<Record<TierAppName, string>>
+
+/**
+ * The version to report for ONE app, when it differs from this process's own
+ * environment: a single-service upgrade names one app, and every other app keeps
+ * the version the orchestrator was started with.
+ */
+export type TierVersionOverrides = Partial<Record<TierAppName, string>>
 
 /** One scheduled app, as the provisioner needs to describe it. */
 export interface ScheduledApp {
     /** The swarm service name, which is also the DNS name on the overlay. */
     name: string
     /** The bare catalog name (`health`, `bff`, …), used to choose the replica policy. */
-    bareName: string
+    bareName: TierAppName
     /** The image tag the orchestrator schedules (built by compose, or pulled from a registry). */
     image: string
+    /** The app's OWN version, or null when the deployment names none. Never a sibling's. */
+    version: string | null
     /** The in-container port the app binds. */
     port: number
 }
@@ -205,6 +236,10 @@ export function planTierReplicas(app: string, flags: TierReplicaFlags): number {
  * database, the auth secret or the service URLs, which is the class of bug that
  * produced the 401s and the split database described in
  * `docker-compose.config.services.yml`.
+ *
+ * Two things are per-app by definition: the version identity (`DEPLOYER_VERSION`
+ * names THIS image, never a sibling's) and, in split mode, the service's own
+ * database name and credential.
  */
 class ServicesTierProvisionerImpl {
     private readonly logger = new Logger('ServicesTierProvisioner')
@@ -258,7 +293,9 @@ class ServicesTierProvisionerImpl {
      * differs, so a no-op re-run stays a no-op.
      */
     async ensureTier(
-        managedWeb: boolean | null = null
+        managedWeb: boolean | null = null,
+        imageOverrides: TierImageOverrides = {},
+        versionOverrides: TierVersionOverrides = {}
     ): Promise<ScheduledApp[]> {
         if (!this.bootstrapped) {
             await this.bootstrap()
@@ -279,12 +316,22 @@ class ServicesTierProvisionerImpl {
                 await this.ensureApp(
                     overlay,
                     this.serviceApp(service),
-                    managedWeb
+                    managedWeb,
+                    imageOverrides,
+                    versionOverrides
                 )
             )
         }
 
-        scheduled.push(await this.ensureApp(overlay, this.bffApp(), managedWeb))
+        scheduled.push(
+            await this.ensureApp(
+                overlay,
+                this.bffApp(),
+                managedWeb,
+                imageOverrides,
+                versionOverrides
+            )
+        )
 
         this.logger.log(
             `Microservices tier scheduled: ${scheduled.map((a) => a.name).join(', ')}`
@@ -301,6 +348,10 @@ class ServicesTierProvisionerImpl {
             // it; `ApiServiceProvisioner` refuses to hand over in prod without it. Narrowed
             // to a string here because `ensureApp` rejects an empty image by name.
             image: this.env.get('DEPLOYER_BFF_IMAGE') ?? '',
+            // Read from `process.env` directly: the per-app version keys are not in
+            // `apiEnvSchema` yet (B05 integration note), and an empty value is not a
+            // version — the app then reports none rather than an empty string.
+            version: versionOf(process.env.DEPLOYER_BFF_VERSION),
             port: this.env.get('SETUP_API_PORT'),
         }
     }
@@ -315,6 +366,9 @@ class ServicesTierProvisionerImpl {
             // rejected by name in `ensureApp` rather than becoming an unpullable
             // service whose failure mentions a manifest.
             image: this.env.get(service.imageVar) ?? '',
+            // THIS service's version, never a sibling's: the release manifest gives
+            // each app its own. `process.env` for the same reason as the BFF above.
+            version: versionOf(process.env[service.versionVar]),
             port: this.servicePort(service.name),
         }
     }
@@ -348,13 +402,29 @@ class ServicesTierProvisionerImpl {
     private async ensureApp(
         overlay: string,
         app: ScheduledApp,
-        managedWeb: boolean | null
+        managedWeb: boolean | null,
+        imageOverrides: TierImageOverrides,
+        versionOverrides: TierVersionOverrides
     ): Promise<ScheduledApp> {
+        // ── ONE APP'S IMAGE, WITHOUT A SECOND SOURCE OF TRUTH ────────────────
+        // An override names ONE app for a single-service upgrade; every other app
+        // keeps the tag from this process's own environment. `process.env` is never
+        // written, so the ambient tags stay what the next convergence reads.
+        const override = imageOverrides[app.bareName]?.trim() ?? ''
+        const image = override !== '' ? override : app.image
+
+        // ── THE VERSION THAT MATCHES THE IMAGE ───────────────────────────────
+        // A single-service upgrade moves one app to a new image, so the rest of the
+        // tier must NOT start reporting that version. `app.version` is the ambient
+        // answer from this process's own environment; a blank override is absent.
+        const versionOverride = versionOverrides[app.bareName]?.trim() ?? ''
+        const version = versionOverride !== '' ? versionOverride : app.version
+
         // An EMPTY image (not undefined) is the failure mode: the schema already
         // guarantees the variable is a string when present, so the operator needs
         // the name to fix it rather than a service created with `Image: ""` that
         // fails to pull with a message about a manifest.
-        if (app.image.length === 0) {
+        if (image.length === 0) {
             throw new Error(
                 `No image configured for ${app.name}. Set the image tag for this app ` +
                     `(produced by the compose build services) before onboarding.`
@@ -363,14 +433,14 @@ class ServicesTierProvisionerImpl {
 
         const spec: SwarmServiceSpecInput = {
             name: app.name,
-            image: app.image,
+            image,
             mode: 'replicated',
             // HA is opt-in and stateful-aware: `planTierReplicas` keeps an SSE app at ONE
             // unless the operator has wired the Redis fan-out that makes a second replica
             // correct. Singleton duties are leader-gated either way, so the decision here
             // is about event delivery, not about double execution.
             replicas: planTierReplicas(app.bareName, tierReplicaFlags()),
-            env: this.appEnvironment(app, managedWeb),
+            env: this.appEnvironment(app, managedWeb, version),
             // ── ROOT, FOR TWO STRUCTURAL REASONS ─────────────────────────────
             // 1. THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
             //    given a supplementary group (ContainerSpec has `User`, no
@@ -443,10 +513,13 @@ class ServicesTierProvisionerImpl {
 
         // Created when missing, updated in place (retried against a fresh version) when it exists.
         this.logger.log(
-            `Converging ${app.name} from image ${app.image} on ${overlay}`
+            `Converging ${app.name} from image ${image} on ${overlay}` +
+                (override !== '' ? ' (override)' : '')
         )
         await runPromiseUnwrapped(this.docker.swarmServices.reconcile(spec))
-        return app
+        // The scheduled app reports the image and version actually converged, so a
+        // caller's log names the override rather than the ambient values.
+        return { ...app, image, version }
     }
 
     /**
@@ -460,7 +533,8 @@ class ServicesTierProvisionerImpl {
      */
     private appEnvironment(
         app: ScheduledApp,
-        managedWeb: boolean | null
+        managedWeb: boolean | null,
+        version: string | null
     ): string[] {
         const env = [
             `NODE_ENV=production`,
@@ -471,6 +545,52 @@ class ServicesTierProvisionerImpl {
             `API_PORT=${String(app.port)}`,
             `NODE_LOCAL_DB_PATH=/app/data/local.db`,
         ]
+
+        // ── THIS APP'S OWN VERSION IDENTITY ──────────────────────────────────
+        // A release gives every app its own version, and the upgrade report is per
+        // app. Forwarding the orchestrator's own `DEPLOYER_VERSION` would make five
+        // services claim to be one image; forwarding a sibling's would be worse.
+        // Null means "this deployment names none", so no variable is passed at all
+        // — an empty string is not a version. The RELEASE version is the one value
+        // that names the whole deployment, so every app gets it.
+        if (version !== null) env.push(`DEPLOYER_VERSION=${version}`)
+        const releaseVersion = process.env.DEPLOYER_RELEASE_VERSION?.trim()
+        if (releaseVersion !== undefined && releaseVersion !== '')
+            env.push(`DEPLOYER_RELEASE_VERSION=${releaseVersion}`)
+
+        // ── THE SERVICE'S OWN DATABASE (database-per-service) ────────────────
+        // The switch is PER SERVICE (`SERVICE_DB_<SVC>_MODE`, falling back to
+        // `SERVICE_DB_MODE`); `serviceDbModeFor` is the one place that reads it, so
+        // this file does not restate the precedence. Every service is TOLD its mode
+        // — `shared` is a real answer, not an absent one — while only a selected
+        // service gets a database name, its OWN URL and its OWN credential: never a
+        // sibling's, and none invented when the password is absent (SEC-020). The
+        // BFF owns no domain tables and is not a `DbService` at all, so it gets none
+        // of this: a name outside the catalog emits nothing rather than a guessed mode.
+        if (isDbService(app.bareName)) {
+            const dbMode = serviceDbModeFor(app.bareName, process.env)
+            env.push(`SERVICE_DB_MODE=${dbMode}`)
+            if (dbMode === 'split') {
+                env.push(`DB_SERVICE=${app.bareName}`)
+                // The explicit URL WINS over the derived one inside the app, so an
+                // operator's override travels; like the password it is THIS service's.
+                const url =
+                    process.env[
+                        `SERVICE_DB_${app.bareName.toUpperCase()}_URL`
+                    ]?.trim() ?? ''
+                if (url !== '') env.push(`SERVICE_DB_URL=${url}`)
+                const password =
+                    process.env[
+                        `SERVICE_DB_${app.bareName.toUpperCase()}_PASSWORD`
+                    ]?.trim() ?? ''
+                if (password !== '')
+                    env.push(`SERVICE_DB_PASSWORD=${password}`)
+                // identity OWNS the role tables; the other four ask it for the
+                // catalogue instead of reading a database they no longer share.
+                if (app.bareName !== 'identity')
+                    env.push(`ROLE_CATALOGUE_SOURCE=identity`)
+            }
+        }
 
         // ── THE DATABASE ─────────────────────────────────────────────────────
         // `MANAGED_GLOBAL_DB_ENABLED=false` is the correct answer ON A SUPERVISED
@@ -856,6 +976,28 @@ class ServicesTierProvisionerImpl {
         // reachable — composing one would be dead code pretending to be defensive.
         return this.env.get('TRAEFIK_CONFIG_VOLUME')
     }
+}
+
+/**
+ * Whether a scheduled app's bare name is one of the DB-backed services.
+ *
+ * The name arrives as a plain string; `serviceDbModeFor` takes a `DbService`, so
+ * this is the one narrowing point. A name outside the catalog (the BFF, and any
+ * future app that owns no domain tables) is NOT a service and gets no DB env.
+ */
+const isDbService = (name: string): name is DbService =>
+    DB_SERVICES.some((service) => service === name)
+
+/**
+ * A version the deployment names, or null when it names none.
+ *
+ * An empty (or blank) value is the same as absent: compose renders `${VAR:-}` as an
+ * empty string, and an empty `DEPLOYER_VERSION` would make an app report a version it
+ * does not have. Trimmed, because a trailing newline is not part of a version either.
+ */
+function versionOf(raw: string | undefined): string | null {
+    const value = raw?.trim() ?? ''
+    return value === '' ? null : value
 }
 
 /**

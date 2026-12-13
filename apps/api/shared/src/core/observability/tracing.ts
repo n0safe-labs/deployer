@@ -29,7 +29,7 @@ import {
 
 import { logger } from '@n0safe-labs/logger'
 
-import { makeSampler, resolveSampling } from './sampling'
+import { makeSampler, resolveSampling } from './sampling/sampling'
 
 const log = logger.scope('observability/tracing')
 

@@ -5,7 +5,7 @@ import type {
     DatabaseImportExecution,
     DatabaseImportInput,
 } from '@deployer/runtime-contracts'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
 import {
     RuntimeConflict,

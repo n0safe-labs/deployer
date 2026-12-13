@@ -6,7 +6,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
-import type { UserSession } from '@/core/modules/auth/orpc/auth-utils'
+import type { UserSession } from '@/core/modules/auth/orpc/auth-utils/auth-utils'
 
 import { viewerOf } from '../../access/access.mapper'
 

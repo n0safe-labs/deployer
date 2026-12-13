@@ -11,6 +11,8 @@ import {
     planTierReplicas,
     ServicesTierProvisioner,
     tierReplicaFlags,
+    type TierImageOverrides,
+    type TierVersionOverrides,
 } from './services-tier-provisioner.service'
 
 const IMAGES = {
@@ -102,7 +104,9 @@ class TestTier extends ServicesTierProvisioner.live {
 async function schedule(
     env: Record<string, string>,
     managedWeb: boolean | null = null,
-    status: NodeDoorStatus | null = null
+    status: NodeDoorStatus | null = null,
+    imageOverrides: TierImageOverrides = {},
+    versionOverrides: TierVersionOverrides = {}
 ) {
     const created: CreatedSpec[] = []
     // The engine's `reconcile` takes the platform's spec; the Docker spec it becomes is what the
@@ -127,7 +131,11 @@ async function schedule(
         doorWith(status)
     )
     // The first provision asks the agent for its address, once.
-    const apps = await tier.ensureTier(managedWeb)
+    const apps = await tier.ensureTier(
+        managedWeb,
+        imageOverrides,
+        versionOverrides
+    )
     const envOf = (name: string): string[] => {
         const spec = created.find((s) => s.Name === name)
         if (spec === undefined)
@@ -597,6 +605,356 @@ describe('ServicesTierProvisioner', () => {
             expect(
                 runtime?.TaskTemplate.ContainerSpec.Mounts
             ).toContainEqual(adminMount)
+        })
+    })
+
+    describe('per-app version identity', () => {
+        /** Every app's OWN version, keyed by the swarm name it is scheduled under. */
+        const OWN_VERSION: readonly (readonly [string, string])[] = [
+            ['svc-health', 'health@2.0.0'],
+            ['svc-identity', 'identity@2.1.0'],
+            ['svc-project', 'project@2.2.0'],
+            ['svc-fleet', 'fleet@2.3.0'],
+            ['svc-runtime', 'runtime@2.4.0'],
+            ['svc-bff', 'bff@2.5.0'],
+        ]
+
+        const VERSIONS: Record<string, string> = {
+            DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0',
+            DEPLOYER_SVC_IDENTITY_VERSION: 'identity@2.1.0',
+            DEPLOYER_SVC_PROJECT_VERSION: 'project@2.2.0',
+            DEPLOYER_SVC_FLEET_VERSION: 'fleet@2.3.0',
+            DEPLOYER_SVC_RUNTIME_VERSION: 'runtime@2.4.0',
+            DEPLOYER_BFF_VERSION: 'bff@2.5.0',
+            DEPLOYER_RELEASE_VERSION: '2.0.0',
+            // The orchestrator's OWN version: forwarding it to the tier (or to an
+            // app that names none) is exactly the defect the per-app keys fix.
+            DEPLOYER_VERSION: 'orchestrator@9.9.9',
+        }
+
+        const versionEntries = (env: string[]): string[] =>
+            env.filter((entry) => entry.startsWith('DEPLOYER_VERSION='))
+
+        it("gives every app its OWN DEPLOYER_VERSION, never a sibling's", async () => {
+            const { envOf } = await withProcessEnv(VERSIONS, () => schedule({}))
+
+            for (const [name, version] of OWN_VERSION) {
+                expect(versionEntries(envOf(name))).toEqual([
+                    `DEPLOYER_VERSION=${version}`,
+                ])
+            }
+        })
+
+        it('gives every app the deployment release version', async () => {
+            const { apps, envOf } = await withProcessEnv(VERSIONS, () =>
+                schedule({})
+            )
+
+            for (const app of apps) {
+                expect(envOf(app.name)).toContain(
+                    'DEPLOYER_RELEASE_VERSION=2.0.0'
+                )
+            }
+        })
+
+        it('treats an absent or empty version as no version at all', async () => {
+            const { apps, envOf } = await withProcessEnv(
+                {
+                    DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0',
+                    DEPLOYER_SVC_IDENTITY_VERSION: '',
+                    DEPLOYER_SVC_PROJECT_VERSION: undefined,
+                    DEPLOYER_SVC_FLEET_VERSION: undefined,
+                    DEPLOYER_SVC_RUNTIME_VERSION: undefined,
+                    DEPLOYER_BFF_VERSION: undefined,
+                    DEPLOYER_RELEASE_VERSION: '',
+                },
+                () => schedule({})
+            )
+
+            expect(envOf('svc-health')).toContain(
+                'DEPLOYER_VERSION=health@2.0.0'
+            )
+            for (const app of apps) {
+                const env = envOf(app.name)
+                if (app.name !== 'svc-health')
+                    expect(versionEntries(env)).toEqual([])
+                expect(
+                    env.some((entry) =>
+                        entry.startsWith('DEPLOYER_RELEASE_VERSION=')
+                    )
+                ).toBe(false)
+            }
+        })
+
+        it('gives ONLY the named app its override version, leaving the rest on ambient', async () => {
+            const { apps, envOf } = await withProcessEnv(
+                {
+                    DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0',
+                    DEPLOYER_BFF_VERSION: 'bff@2.5.0',
+                },
+                () =>
+                    schedule({}, null, null, {}, { health: 'health@3.0.0' })
+            )
+
+            expect(versionEntries(envOf('svc-health'))).toEqual([
+                'DEPLOYER_VERSION=health@3.0.0',
+            ])
+            // The BFF keeps the version THIS process was started with.
+            expect(versionEntries(envOf('svc-bff'))).toEqual([
+                'DEPLOYER_VERSION=bff@2.5.0',
+            ])
+            expect(
+                apps.find((app) => app.name === 'svc-health')?.version
+            ).toBe('health@3.0.0')
+        })
+
+        it('treats a blank override version as absent, so the ambient version wins', async () => {
+            const { envOf } = await withProcessEnv(
+                { DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0' },
+                () => schedule({}, null, null, {}, { health: '  ' })
+            )
+
+            expect(versionEntries(envOf('svc-health'))).toEqual([
+                'DEPLOYER_VERSION=health@2.0.0',
+            ])
+        })
+    })
+
+    describe('database-per-service (per service, never per tier)', () => {
+        const DB_KEYS = [
+            'SERVICE_DB_MODE=',
+            'DB_SERVICE=',
+            'SERVICE_DB_URL=',
+            'SERVICE_DB_PASSWORD=',
+            'ROLE_CATALOGUE_SOURCE=',
+        ] as const
+
+        const dbEntries = (env: string[]): string[] =>
+            env.filter((entry) =>
+                DB_KEYS.some((prefix) => entry.startsWith(prefix))
+            )
+
+        it('tells each service its own mode, and gives a selected one its own database and credential', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'shared',
+                    SERVICE_DB_HEALTH_MODE: 'split',
+                    SERVICE_DB_HEALTH_URL: undefined,
+                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
+                    SERVICE_DB_PROJECT_MODE: 'split',
+                    SERVICE_DB_PROJECT_URL: undefined,
+                    SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(dbEntries(envOf('svc-health'))).toEqual([
+                'SERVICE_DB_MODE=split',
+                'DB_SERVICE=health',
+                'SERVICE_DB_PASSWORD=health-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            expect(dbEntries(envOf('svc-project'))).toEqual([
+                'SERVICE_DB_MODE=split',
+                'DB_SERVICE=project',
+                'SERVICE_DB_PASSWORD=project-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+        })
+
+        it('keeps unselected services shared: a mode, and none of the split-only values', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'shared',
+                    SERVICE_DB_HEALTH_MODE: 'split',
+                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_PROJECT_MODE: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                },
+                () => schedule({})
+            )
+
+            for (const name of [
+                'svc-identity',
+                'svc-project',
+                'svc-fleet',
+                'svc-runtime',
+            ]) {
+                expect(dbEntries(envOf(name))).toEqual([
+                    'SERVICE_DB_MODE=shared',
+                ])
+            }
+        })
+
+        it('falls back to the global SERVICE_DB_MODE and invents no password', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'split',
+                    SERVICE_DB_HEALTH_MODE: 'shared',
+                    SERVICE_DB_HEALTH_URL: undefined,
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_IDENTITY_URL: undefined,
+                    SERVICE_DB_PROJECT_MODE: undefined,
+                    SERVICE_DB_PROJECT_URL: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_FLEET_URL: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_RUNTIME_URL: undefined,
+                    SERVICE_DB_IDENTITY_PASSWORD: 'identity-pw',
+                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
+                    SERVICE_DB_PROJECT_PASSWORD: undefined,
+                },
+                () => schedule({})
+            )
+
+            // The per-service mode wins over the global one, in BOTH directions.
+            expect(dbEntries(envOf('svc-health'))).toEqual([
+                'SERVICE_DB_MODE=shared',
+            ])
+            // identity is selected but OWNS the role tables: it keeps `database`.
+            expect(dbEntries(envOf('svc-identity'))).toEqual([
+                'SERVICE_DB_MODE=split',
+                'DB_SERVICE=identity',
+                'SERVICE_DB_PASSWORD=identity-pw',
+            ])
+            // Selected with no credential: named, but no password is invented.
+            expect(dbEntries(envOf('svc-project'))).toEqual([
+                'SERVICE_DB_MODE=split',
+                'DB_SERVICE=project',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+        })
+
+        it("forwards the selected service's own database URL, and never a sibling's", async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'shared',
+                    SERVICE_DB_HEALTH_MODE: 'split',
+                    SERVICE_DB_HEALTH_URL: 'postgresql://health@db/health_db',
+                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
+                    SERVICE_DB_PROJECT_MODE: 'split',
+                    SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
+                    SERVICE_DB_PROJECT_URL: undefined,
+                    // Set, but identity is NOT selected: a shared service gets no URL.
+                    SERVICE_DB_IDENTITY_URL:
+                        'postgresql://identity@db/identity_db',
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(dbEntries(envOf('svc-health'))).toEqual([
+                'SERVICE_DB_MODE=split',
+                'DB_SERVICE=health',
+                'SERVICE_DB_URL=postgresql://health@db/health_db',
+                'SERVICE_DB_PASSWORD=health-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            // Selected with only a password: no URL, and certainly not health's.
+            expect(dbEntries(envOf('svc-project'))).toEqual([
+                'SERVICE_DB_MODE=split',
+                'DB_SERVICE=project',
+                'SERVICE_DB_PASSWORD=project-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            expect(envOf('svc-project')).not.toContain(
+                'SERVICE_DB_URL=postgresql://health@db/health_db'
+            )
+            expect(dbEntries(envOf('svc-identity'))).toEqual([
+                'SERVICE_DB_MODE=shared',
+            ])
+        })
+
+        it("never leaks a sibling's password", async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'split',
+                    SERVICE_DB_HEALTH_MODE: undefined,
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_PROJECT_MODE: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
+                },
+                () => schedule({})
+            )
+
+            // health has no password of its own: it must not receive project's.
+            expect(
+                envOf('svc-health').some((entry) =>
+                    entry.startsWith('SERVICE_DB_PASSWORD=')
+                )
+            ).toBe(false)
+            expect(envOf('svc-project')).toContain(
+                'SERVICE_DB_PASSWORD=project-pw'
+            )
+        })
+
+        it('keeps the BFF on the shared database: no split keys at all', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'split',
+                    SERVICE_DB_HEALTH_MODE: undefined,
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_PROJECT_MODE: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_IDENTITY_PASSWORD: 'identity-pw',
+                },
+                () => schedule({})
+            )
+
+            expect(dbEntries(envOf('svc-bff'))).toEqual([])
+        })
+    })
+
+    describe('single-service image overrides', () => {
+        const imageOf = (
+            created: CreatedSpec[],
+            name: string
+        ): string | undefined =>
+            created.find((spec) => spec.Name === name)?.TaskTemplate
+                .ContainerSpec.Image
+
+        it('converges only the named app from the override, and never writes process.env', async () => {
+            const ambient = process.env.DEPLOYER_SVC_HEALTH_IMAGE
+            const { apps, created } = await schedule({}, null, null, {
+                health: 'svc-health:next',
+            })
+
+            expect(imageOf(created, 'svc-health')).toBe('svc-health:next')
+            expect(imageOf(created, 'svc-identity')).toBe('svc-identity:t')
+            expect(imageOf(created, 'svc-bff')).toBe('svc-bff:t')
+            // The returned app reports the image that was scheduled, not the ambient tag.
+            expect(apps.find((app) => app.name === 'svc-health')?.image).toBe(
+                'svc-health:next'
+            )
+            expect(process.env.DEPLOYER_SVC_HEALTH_IMAGE).toBe(ambient)
+        })
+
+        it('overrides the BFF when it is the named app', async () => {
+            const { created } = await schedule({}, null, null, {
+                bff: 'svc-bff:next',
+            })
+
+            expect(created.at(-1)?.TaskTemplate.ContainerSpec.Image).toBe(
+                'svc-bff:next'
+            )
+        })
+
+        it('treats a blank override as no override, so an empty ambient tag still fails by name', async () => {
+            await expect(
+                schedule({ DEPLOYER_SVC_FLEET_IMAGE: '' }, null, null, {
+                    fleet: '  ',
+                })
+            ).rejects.toThrow(/svc-fleet/)
         })
     })
 })

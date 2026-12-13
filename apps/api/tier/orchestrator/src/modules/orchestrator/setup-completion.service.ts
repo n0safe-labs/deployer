@@ -1,8 +1,11 @@
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
+
+import { deployedEnvSeed } from '../service-release/deployed-release'
+import type { UpgradeRepository } from '../upgrade/upgrade.repository'
 
 /**
  * The node cannot be marked configured: either the wizard never persisted a row,
@@ -46,7 +49,10 @@ export class SetupCompletionService extends Context.Service<
     SetupCompletionShape
 >()('orchestrator/SetupCompletionService') {
     static readonly live = class implements SetupCompletionShape {
-        constructor(private readonly nodeConfig: NodeConfigRepositoryShape) {}
+        constructor(
+            private readonly nodeConfig: NodeConfigRepositoryShape,
+            private readonly repository: UpgradeRepository['Service']
+        ) {}
 
         markDone(
             configuredAt?: string
@@ -88,7 +94,47 @@ export class SetupCompletionService extends Context.Service<
                         ),
                         Effect.asVoid
                     )
+
+                yield* this.seedDeployedRelease()
             }).pipe(Effect.asVoid)
+        }
+
+        /**
+         * Record the release the environment already runs, once. Setup truth
+         * wins: a failed seed warns and never fails completion — the next boot
+         * or upgrade records the real row.
+         */
+        private seedDeployedRelease(): Effect.Effect<void> {
+            return Effect.gen({ self: this }, function* () {
+                const existing = yield* this.repository.deployedRelease()
+                if (existing !== null) return
+
+                const seed = deployedEnvSeed()
+                if (
+                    seed.releaseVersion === null ||
+                    seed.releaseVersion.length === 0
+                )
+                    return
+                if (seed.services.length === 0) return
+
+                const saved =
+                    yield* this.repository
+                        .saveDeployedRelease({
+                            releaseVersion: seed.releaseVersion,
+                            services: seed.services,
+                        })
+                        .pipe(
+                            Effect.catchCause((cause) =>
+                                Effect.logWarning(
+                                    `deployed release seed not recorded: ${Cause.pretty(cause)}`
+                                ).pipe(Effect.as(null))
+                            )
+                        )
+                if (saved === null)
+                    yield* Effect.logWarning(
+                        'deployed release seed not recorded; the next boot or upgrade records it'
+                    )
+            })
         }
     }
 }

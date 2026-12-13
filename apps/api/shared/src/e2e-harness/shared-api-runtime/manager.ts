@@ -25,7 +25,7 @@ import {
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
-} from '../../core/modules/database/global/global-database.service'
+} from '../../core/modules/database/global/global-database/global-database.service'
 import {
     TraefikFileSystemService,
     type TraefikFileSystemShape,

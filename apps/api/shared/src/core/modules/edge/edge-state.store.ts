@@ -13,7 +13,7 @@ import { Context, Effect } from 'effect'
 
 import { EdgeStateConflict, EdgeStateFailure } from './edge.errors'
 
-import type { ClusterSettingsShape } from '../mesh-node/cluster-settings'
+import type { ClusterSettingsShape } from '../mesh-node/cluster-settings/cluster-settings'
 import type z from 'zod/v4'
 
 export function edgeStateKey(providerId: string): string {

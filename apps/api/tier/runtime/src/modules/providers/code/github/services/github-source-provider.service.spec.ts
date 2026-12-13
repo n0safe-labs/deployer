@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential'
+import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential/git-credential'
 import {
     GitService,
     type GitServiceShape,

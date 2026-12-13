@@ -16,7 +16,7 @@ import { createGlobalModule } from '@deployer/nest-effect'
 import {
     ClusterSettings,
     type ClusterSettingsShape,
-} from '../mesh-node/cluster-settings'
+} from '../mesh-node/cluster-settings/cluster-settings'
 import { MeshNodeModule } from '../mesh-node/mesh-node.module'
 
 import {

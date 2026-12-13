@@ -6,10 +6,10 @@ import { setupContract } from '@deployer/bff-contracts'
 import { accessPublic, inBoundary, procedure } from '@deployer/nest-effect'
 import { NodeConfigRepository } from '@deployer/node-state'
 import { DatabaseProbeService } from '@deployer/shared/core/modules/database/services/database-probe.service'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
-import { InitializationService } from '@/core/modules/setup/services/initialization.service'
+import { publicAccess } from '@/core/modules/auth/orpc/middlewares/middlewares'
+import { InitializationService } from '@/core/modules/setup/services/initialization/initialization.service'
 import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
 
 import { PostSetupDestinationService } from '../services/post-setup-destination.service'

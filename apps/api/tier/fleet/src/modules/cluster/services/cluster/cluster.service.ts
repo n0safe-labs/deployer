@@ -43,7 +43,7 @@ import {
     withPlatformRole,
 } from '@deployer/node-state'
 import type { ClusterNodesRow } from '@deployer/schema/local'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     checkNodeOperationQuorum,
     SwarmInvalid,

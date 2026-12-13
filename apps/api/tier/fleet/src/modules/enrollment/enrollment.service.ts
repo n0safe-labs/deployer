@@ -7,7 +7,7 @@ import type {
     MeshEnrollmentEnrollInput,
     MeshEnrollmentEnrollResult,
 } from '@deployer/contracts-entities'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 import type { SwarmJoinGrantPorts } from '@deployer/swarm'
 
 import {

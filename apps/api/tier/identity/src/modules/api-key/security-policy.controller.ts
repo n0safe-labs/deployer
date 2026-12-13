@@ -5,7 +5,7 @@ import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import { securityContract } from '@deployer/identity-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { SecurityPolicyService } from './security-policy.service'
 import { SecuritySettings } from './security.resource'

@@ -41,7 +41,7 @@ import { SupervisorsPlatformModule } from '../supervisors/platform/platform-supe
 
 import { BootstrapOrchestratorService } from './bootstrap-orchestrator.service'
 
-import type { GlobalDatabase } from '../database/global/global-database.service'
+import type { GlobalDatabase } from '../database/global/global-database/global-database.service'
 import type { Pool } from 'pg'
 
 /**

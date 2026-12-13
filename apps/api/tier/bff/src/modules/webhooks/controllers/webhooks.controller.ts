@@ -7,7 +7,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 import { WebhooksService } from '../services/webhooks.service'
 
