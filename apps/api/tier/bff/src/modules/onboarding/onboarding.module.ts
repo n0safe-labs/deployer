@@ -4,6 +4,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
+import { ScreenReadService } from '../shared/services/screen-read.service'
 import { TemplateService } from '../template/services/template.service'
 import { TemplateClientsPort } from '../template/template.ports'
 
@@ -40,6 +41,7 @@ export class OnboardingModule extends createModuleContext(
                 useExisting: ServiceClientRegistry,
             },
             { provide: TemplateService, useClass: TemplateService.live },
+            { provide: ScreenReadService, useClass: ScreenReadService.live },
             {
                 provide: ProjectsWriteService,
                 useClass: ProjectsWriteService.live,
@@ -63,5 +65,7 @@ export class OnboardingModule extends createModuleContext(
             { provide: OnboardingService, useClass: OnboardingService.live },
         ],
     },
-    DatabasePort
+    DatabasePort,
+    ProjectsWriteService,
+    ScreenReadService
 ) {}
