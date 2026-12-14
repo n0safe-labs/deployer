@@ -28,7 +28,7 @@ import { RELAY_MTU, relayPortFor } from '../relay-plan/relay-plan'
 
 // No real interface on the test host: the LAN source is decided by each case.
 const lan = vi.hoisted(() => ({ addresses: [] as string[] }))
-vi.mock('./host-addresses', () => ({
+vi.mock('../host-addresses/host-addresses', () => ({
     lanAddresses: () => lan.addresses,
 }))
 
@@ -43,7 +43,7 @@ const stun = vi.hoisted(() => ({
         portTrusted: boolean
     } | null,
 }))
-vi.mock('./endpoint-discovery', async (importOriginal) => ({
+vi.mock('../endpoint-discovery/endpoint-discovery', async (importOriginal) => ({
     ...(await importOriginal<
         typeof import('../endpoint-discovery/endpoint-discovery')
     >()),
