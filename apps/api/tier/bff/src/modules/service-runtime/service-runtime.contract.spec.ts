@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     serviceRuntimeApplyEnvironmentChangesBodySchema,
     serviceRuntimeApplyEnvironmentChangesResultSchema,
+    serviceRuntimeImageUpdateSchema,
     serviceRuntimePlacementConfigSchema,
     serviceRuntimeSaveBodySchema,
     serviceRuntimeUpdateConfigSchema,
@@ -147,6 +148,56 @@ describe('apply environment changes contract', () => {
                 environment: 'Production',
                 affectedKeys: -1,
                 message: 'Redeployed',
+            }).success
+        ).toBe(false)
+    })
+})
+
+describe('image update comparison contract (E10)', () => {
+    const base = {
+        serviceId: '11111111-1111-4111-8111-111111111111',
+        image: 'ghcr.io/acme/app:latest',
+        runningDigest: `sha256:${'a'.repeat(64)}`,
+        registryDigest: `sha256:${'b'.repeat(64)}`,
+        verdict: 'update_available',
+        source: 'registry',
+        reason: null,
+        checkedAt: '2026-01-05T12:00:00.000Z',
+    }
+
+    it('accepts each verdict with an honest source', () => {
+        expect(serviceRuntimeImageUpdateSchema.safeParse(base).success).toBe(
+            true
+        )
+        expect(
+            serviceRuntimeImageUpdateSchema.safeParse({
+                ...base,
+                verdict: 'unknown',
+                source: 'none',
+                registryDigest: null,
+                reason: 'the registry answered 401',
+            }).success
+        ).toBe(true)
+        expect(
+            serviceRuntimeImageUpdateSchema.safeParse({
+                ...base,
+                verdict: 'current',
+                source: 'pinned_reference',
+            }).success
+        ).toBe(true)
+    })
+
+    it('refuses an invented verdict or source', () => {
+        expect(
+            serviceRuntimeImageUpdateSchema.safeParse({
+                ...base,
+                verdict: 'probably-current',
+            }).success
+        ).toBe(false)
+        expect(
+            serviceRuntimeImageUpdateSchema.safeParse({
+                ...base,
+                source: 'guess',
             }).success
         ).toBe(false)
     })

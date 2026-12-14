@@ -1,16 +1,16 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     DeploymentRepositoryPort,
     ImageAutoUpdateDeploymentsPort,
-} from '../deployment.ports'
+} from '../../ports/deployment.ports'
 
 import { DeploymentImageAutoUpdate } from './deployment-image-auto-update.service'
-import { RegistryImageDigest } from './registry-image-digest.service'
+import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
-import type { ImageAutoUpdateCandidate } from '../repositories/deployment.repository'
+import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
 
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const OLD_DIGEST = `sha256:${'a'.repeat(64)}`
@@ -351,6 +351,105 @@ describe('image auto-update manual check', () => {
         expect(result.serviceId).toBe(SERVICE_ID)
         expect(result.status.lastAction).toBe('updated')
         expect(result.message).toContain('queued deployment deployment-2')
+    })
+
+    it('compares read-only: current when the tag still resolves to the running digest', async () => {
+        const harnessed = harness({ digest: OLD_DIGEST })
+
+        const result = await harnessed.run(
+            harnessed.service.compare(SERVICE_ID, 'user-1', null)
+        )
+
+        expect(
+            harnessed.deployments.assertServiceWriteAccess
+        ).toHaveBeenCalledWith(SERVICE_ID, 'user-1', null)
+        expect(result).toMatchObject({
+            serviceId: SERVICE_ID,
+            image: 'ghcr.io/acme/app:latest',
+            runningDigest: OLD_DIGEST,
+            registryDigest: OLD_DIGEST,
+            verdict: 'current',
+            source: 'registry',
+            reason: null,
+        })
+        expect(Date.parse(result.checkedAt)).toBeGreaterThan(0)
+        // Read-only: nothing queued and no stored status written.
+        expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
+        expect(harnessed.repository.mergeServiceMetadata).not.toHaveBeenCalled()
+        expect(harnessed.repository.mergeMetadata).not.toHaveBeenCalled()
+        expect(
+            harnessed.repository.recordReleaseArtifact
+        ).not.toHaveBeenCalled()
+    })
+
+    it('compares read-only: update_available when the tag moved, without queueing', async () => {
+        const harnessed = harness({ digest: NEW_DIGEST })
+
+        const result = await harnessed.run(
+            harnessed.service.compare(SERVICE_ID, 'user-1', null)
+        )
+
+        expect(result).toMatchObject({
+            runningDigest: OLD_DIGEST,
+            registryDigest: NEW_DIGEST,
+            verdict: 'update_available',
+            source: 'registry',
+            reason: null,
+        })
+        expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
+        expect(harnessed.repository.mergeServiceMetadata).not.toHaveBeenCalled()
+        expect(harnessed.repository.mergeMetadata).not.toHaveBeenCalled()
+        expect(
+            harnessed.repository.recordReleaseArtifact
+        ).not.toHaveBeenCalled()
+    })
+
+    it('compares read-only: unknown with the registry reason when resolution fails', async () => {
+        const harnessed = harness({
+            digest: new Error('the registry answered 401'),
+        })
+
+        const result = await harnessed.run(
+            harnessed.service.compare(SERVICE_ID, 'user-1', null)
+        )
+
+        expect(result.verdict).toBe('unknown')
+        expect(result.source).toBe('none')
+        expect(result.registryDigest).toBeNull()
+        expect(result.runningDigest).toBe(OLD_DIGEST)
+        expect(result.reason).toContain('401')
+        expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
+        expect(harnessed.repository.mergeServiceMetadata).not.toHaveBeenCalled()
+    })
+
+    it('compares read-only: a pinned reference names itself as the source', async () => {
+        const pinned = `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`
+        const harnessed = harness({
+            candidate: candidate({
+                providerConfig: { image: pinned },
+                deployment: {
+                    id: 'deployment-1',
+                    serviceId: SERVICE_ID,
+                    environment: 'production',
+                    status: 'success',
+                    containerImage: pinned,
+                    imageDigest: OLD_DIGEST,
+                    releaseManifest: null,
+                },
+            }),
+            digest: OLD_DIGEST,
+        })
+
+        const result = await harnessed.run(
+            harnessed.service.compare(SERVICE_ID, 'user-1', null)
+        )
+
+        expect(result).toMatchObject({
+            image: pinned,
+            verdict: 'current',
+            source: 'pinned_reference',
+        })
+        expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
     })
 
     it('records unsupported when the policy is disabled but makes no deployment', async () => {

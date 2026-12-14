@@ -10,11 +10,11 @@ import {
     splitImageReference,
 } from '@deployer/docker'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
-} from '../../runners/registry-credentials.service'
+} from '../../../runners/registry-credentials.service'
 
 /**
  * FEAT-069: resolve the digest a configured image TAG currently names.

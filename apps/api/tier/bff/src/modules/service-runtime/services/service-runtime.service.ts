@@ -8,6 +8,7 @@ import {
     type ServiceRuntimeAutoSleepSchedule,
     type ServiceRuntimeCheckImageUpdateResult,
     type ServiceRuntimeImageAutoUpdate,
+    type ServiceRuntimeImageUpdate,
     type ServiceRuntimeImageAutoUpdateStatus,
     type ServiceRuntimeOverview,
     type ServiceRuntimePlacement,
@@ -38,6 +39,7 @@ import {
     deploymentPeerContract,
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
+import { deploymentImageUpdateRouter } from '@deployer/runtime-contracts/modules/deployment/image-auto-update'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import {
@@ -1511,6 +1513,26 @@ class ServiceRuntimeServiceImpl {
                 params: { serviceId },
             })
             return result satisfies ServiceRuntimeCheckImageUpdateResult
+        })
+    }
+
+    /**
+     * E10: the read-only image comparison. Forwarded unchanged: the runtime
+     * resolves the registry digest and compares it with the deployment in
+     * force, queueing nothing and writing no status. A typed runtime failure
+     * (404/403) propagates as-is.
+     */
+    imageUpdate(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const deployments = clients.effectFor(
+                'runtime',
+                deploymentImageUpdateRouter
+            )
+            const result = yield* deployments.compareImageUpdate({
+                params: { serviceId },
+            })
+            return result satisfies ServiceRuntimeImageUpdate
         })
     }
 }

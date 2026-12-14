@@ -21,6 +21,7 @@ import {
     errorMessage,
     Field,
     formatBytes,
+    formatNumber,
     FormSheet,
     IconButton,
     InlineAlert,
@@ -45,6 +46,12 @@ import {
     encryptionKeyStatus,
 } from '@/domains/backups/model'
 import {
+    useDockerCleanupStatus,
+    useRunDockerCleanup,
+} from '@/domains/docker-cleanup/hooks'
+import { cleanupReason } from '@/domains/docker-cleanup/model'
+import { useFleetImages, usePruneImages } from '@/domains/fleet/hooks'
+import {
     NumberField,
     QuantityField,
     UnsavedBar,
@@ -66,6 +73,7 @@ import {
     useCheckImageUpdate,
     useRestartService,
     useRestoreVolumeBackup,
+    useRuntimeImageUpdate,
     useRuntimeOverview,
     useRuntimePlacement,
     useRuntimeVolumeBackups,
@@ -84,6 +92,12 @@ import { useServiceEnvironments } from '@/domains/services/hooks'
 import { AppLink } from '@/lib/nav/app-link'
 import { ReleasesReleaseId, ServicesServiceId } from '@/routes'
 import { usePush } from '@/routes/hooks'
+
+import {
+    imageUpdateLines,
+    imageUpdateVerdictTone,
+    unusedImagePreview,
+} from './image-update-model'
 
 const STRATEGY_OPTIONS = [
     {
@@ -1104,6 +1118,10 @@ function RuntimeEditor({
                 }}
             />
 
+            <ImageUpdateComparisonPanel serviceId={serviceId} />
+
+            <NodeMaintenancePanel />
+
             <HealthCheckPanel health={saved.healthCheck} />
             <RetentionPanel retention={saved.retention} />
             <ProcessesPanel
@@ -1955,6 +1973,428 @@ function ImageAutoUpdatePanel({
                     },
                 ]}
             />
+        </Panel>
+    )
+}
+
+function ImageUpdateComparisonPanel({ serviceId }: { serviceId: string }) {
+    const comparison = useRuntimeImageUpdate(serviceId)
+    const data = comparison.data
+    const lines = data === undefined ? null : imageUpdateLines(data)
+
+    return (
+        <Panel
+            title="Image comparison"
+            description="The configured image tag resolved now, against the digest the deployment in force recorded. This is a read: no deployment is queued and no status is stored."
+            padded
+            actions={
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={comparison.isFetching}
+                    onClick={() => {
+                        void comparison.refetch()
+                    }}
+                >
+                    Check again
+                </Button>
+            }
+        >
+            {comparison.isError ? (
+                <ReadError
+                    what="the image comparison"
+                    onRetry={() => {
+                        void comparison.refetch()
+                    }}
+                />
+            ) : data === undefined || lines === null ? (
+                <SkeletonCard lines={3} />
+            ) : (
+                <>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <StatusMark
+                            tone={imageUpdateVerdictTone(data.verdict)}
+                            word={lines.verdictWord}
+                        />
+                        <span className="text-muted-foreground text-sm">
+                            Source: {lines.sourceWord}
+                        </span>
+                    </div>
+                    <KeyValueList
+                        className="mt-4"
+                        items={[
+                            { label: 'Image', value: data.image, mono: true },
+                            {
+                                label: 'Running digest',
+                                value: data.runningDigest,
+                                mono: true,
+                            },
+                            {
+                                label: 'Registry digest',
+                                value: data.registryDigest,
+                                mono: true,
+                            },
+                            {
+                                label: 'Checked',
+                                value: <Time value={data.checkedAt} />,
+                            },
+                            { label: 'Reason', value: lines.reason },
+                        ]}
+                    />
+                </>
+            )}
+        </Panel>
+    )
+}
+
+interface CleanupDiskLike {
+    usedBytes: number
+    freeBytes: number
+    totalBytes: number
+}
+
+interface CleanupScopeLike {
+    planned: number
+    removed: number
+}
+
+interface CleanupRunLike {
+    reclaimedBytes: number
+    error: string | null
+    diskBefore: CleanupDiskLike | null
+    diskAfter: CleanupDiskLike | null
+    counts: {
+        builderCache: CleanupScopeLike
+        images: CleanupScopeLike
+        containers: CleanupScopeLike
+        volumes: CleanupScopeLike
+        networks: CleanupScopeLike
+    }
+}
+
+interface CleanupTriggerLike {
+    accepted: boolean
+    reason: string | null
+    run: CleanupRunLike | null
+}
+
+function diskWords(disk: CleanupDiskLike | null): string {
+    if (disk === null) return 'not reported'
+    return `${formatBytes(disk.usedBytes)} used of ${formatBytes(disk.totalBytes)} (${formatBytes(disk.freeBytes)} free)`
+}
+
+function NodeMaintenancePanel() {
+    const images = useFleetImages({ q: '', limit: 200, offset: 0 })
+    const pruneImages = usePruneImages()
+    const [pruneOpen, setPruneOpen] = useState(false)
+    const [pruneResult, setPruneResult] = useState<{
+        deleted: number
+        reclaimedBytes: number
+    } | null>(null)
+
+    const cleanupStatus = useDockerCleanupStatus()
+    const runCleanup = useRunDockerCleanup()
+    const [cleanupOpen, setCleanupOpen] = useState(false)
+    const [previewResult, setPreviewResult] =
+        useState<CleanupTriggerLike | null>(null)
+    const [cleanupResult, setCleanupResult] =
+        useState<CleanupTriggerLike | null>(null)
+
+    const preview =
+        images.data === undefined ? null : unusedImagePreview(images.data.items)
+    const policy = cleanupStatus.data?.policy
+
+    return (
+        <Panel
+            title="Node maintenance — THIS NODE"
+            description="These actions act on this node's Docker engine, not on this service alone. Previews report what the engine listed; reclaimed bytes are shown only after the engine answers."
+            padded
+        >
+            <div className="space-y-8">
+                <section>
+                    <h3 className="font-display text-lg font-semibold">
+                        Remove unused images
+                    </h3>
+                    <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                        Untagged images the engine listed on this node. The size
+                        shown is the sum the engine reported listing them; what
+                        removal actually reclaims is reported by the engine
+                        afterwards.
+                    </p>
+                    {images.isError ? (
+                        <ReadError
+                            what="this node's images"
+                            onRetry={() => {
+                                void images.refetch()
+                            }}
+                        />
+                    ) : preview === null ? (
+                        <SkeletonCard lines={2} />
+                    ) : preview.kind === 'refused' ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="Preview refused — nothing will be removed"
+                        >
+                            {preview.reason} ({preview.count} unused{' '}
+                            {preview.count === 1 ? 'image' : 'images'} listed.)
+                        </InlineAlert>
+                    ) : (
+                        <div className="mt-3 flex flex-wrap items-center gap-3">
+                            <p className="text-sm">
+                                {formatNumber(preview.count)} unused{' '}
+                                {preview.count === 1 ? 'image' : 'images'}{' '}
+                                listed, {formatBytes(preview.totalBytes)} as
+                                listed by the engine.
+                            </p>
+                            <Button
+                                variant="secondary"
+                                disabled={preview.count === 0}
+                                onClick={() => {
+                                    setPruneOpen(true)
+                                }}
+                            >
+                                Remove unused images…
+                            </Button>
+                        </div>
+                    )}
+                    {pruneResult !== null ? (
+                        <p className="mt-3 text-sm">
+                            The engine removed{' '}
+                            {formatNumber(pruneResult.deleted)}{' '}
+                            {pruneResult.deleted === 1 ? 'image' : 'images'};
+                            reported reclaimed:{' '}
+                            {formatBytes(pruneResult.reclaimedBytes)}.
+                        </p>
+                    ) : null}
+                    <ConfirmDialog
+                        open={pruneOpen}
+                        onOpenChange={setPruneOpen}
+                        title="Remove unused images on this node?"
+                        consequence={
+                            preview?.kind === 'ready'
+                                ? `The engine removes the ${formatNumber(preview.count)} untagged image(s) listed above (${formatBytes(preview.totalBytes)} as listed). The bytes actually reclaimed are reported by the engine after removal; nothing is promised here.`
+                                : 'The engine removes untagged images on this node and reports what it reclaimed afterwards.'
+                        }
+                        confirmLabel="Remove images"
+                        pending={pruneImages.pending}
+                        onConfirm={async () => {
+                            const result = await pruneImages.mutateAsync(false)
+                            setPruneResult(result)
+                        }}
+                    />
+                </section>
+
+                <section className="border-border border-t pt-6">
+                    <h3 className="font-display text-lg font-semibold">
+                        Prune builder cache
+                    </h3>
+                    {cleanupStatus.isError ? (
+                        <ReadError
+                            what="the cleanup policy on this node"
+                            onRetry={() => {
+                                void cleanupStatus.refetch()
+                            }}
+                        />
+                    ) : policy === undefined ? (
+                        <SkeletonCard lines={2} />
+                    ) : (
+                        <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                            Stored cleanup policy on this node:{' '}
+                            {policy.enabled ? 'enabled' : 'disabled'}
+                            {policy.dryRun
+                                ? '; dry-run is on, so a run records a preview and removes nothing'
+                                : ''}
+                            . Scopes: builder cache{' '}
+                            {policy.scopes.builderCache ? 'in' : 'out'}, images{' '}
+                            {policy.scopes.images ? 'in' : 'out'}, stopped
+                            containers{' '}
+                            {policy.scopes.stoppedContainers ? 'in' : 'out'},
+                            dangling volumes{' '}
+                            {policy.scopes.danglingVolumes ? 'in' : 'out'},
+                            unused networks{' '}
+                            {policy.scopes.unusedNetworks ? 'in' : 'out'}. The
+                            engine reports reclaimed bytes only AFTER the prune,
+                            so no byte number is promised here.
+                        </p>
+                    )}
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <Button
+                            variant="secondary"
+                            loading={runCleanup.pending}
+                            disabled={
+                                cleanupStatus.isPending ||
+                                previewResult?.accepted === true
+                            }
+                            onClick={async () => {
+                                const result = await runCleanup.mutateAsync({
+                                    dryRun: true,
+                                })
+                                setPreviewResult(result)
+                            }}
+                        >
+                            Preview prune (dry run)
+                        </Button>
+                        <Button
+                            disabled={previewResult?.accepted !== true}
+                            onClick={() => {
+                                setCleanupOpen(true)
+                            }}
+                        >
+                            Prune builder cache…
+                        </Button>
+                    </div>
+                    {previewResult !== null ? (
+                        previewResult.accepted ? (
+                            previewResult.run === null ? (
+                                <p className="mt-3 text-sm">
+                                    Preview accepted; the engine recorded no run
+                                    to list planned counts from.
+                                </p>
+                            ) : (
+                                <div className="mt-3 space-y-2 text-sm">
+                                    <p>
+                                        Planned:{' '}
+                                        {formatNumber(
+                                            previewResult.run.counts
+                                                .builderCache.planned
+                                        )}{' '}
+                                        builder-cache entries,{' '}
+                                        {formatNumber(
+                                            previewResult.run.counts.images
+                                                .planned
+                                        )}{' '}
+                                        images. No bytes are promised — the
+                                        engine reports reclaimed bytes only
+                                        after a real prune.
+                                    </p>
+                                    {previewResult.run.error !== null ? (
+                                        <InlineAlert
+                                            tone="danger"
+                                            title="Preview run reported an error"
+                                        >
+                                            {previewResult.run.error}
+                                        </InlineAlert>
+                                    ) : null}
+                                </div>
+                            )
+                        ) : (
+                            <InlineAlert
+                                tone="danger"
+                                title="Preview refused"
+                                className="mt-3"
+                            >
+                                {cleanupReason(previewResult.reason) ??
+                                    previewResult.reason ??
+                                    'The runtime declined the preview.'}
+                            </InlineAlert>
+                        )
+                    ) : null}
+                    {cleanupResult !== null ? (
+                        cleanupResult.accepted ? (
+                            cleanupResult.run === null ? (
+                                <p className="mt-3 text-sm">
+                                    The prune was accepted; the engine recorded
+                                    no run to report numbers from.
+                                </p>
+                            ) : cleanupResult.run.error !== null ? (
+                                <InlineAlert
+                                    tone="danger"
+                                    title="Cleanup finished with an error — partial result"
+                                    className="mt-3"
+                                >
+                                    {cleanupResult.run.error} Reported reclaimed
+                                    by the engine:{' '}
+                                    {formatBytes(
+                                        cleanupResult.run.reclaimedBytes
+                                    )}
+                                    ; builder cache removed:{' '}
+                                    {formatNumber(
+                                        cleanupResult.run.counts.builderCache
+                                            .removed
+                                    )}
+                                    , images removed:{' '}
+                                    {formatNumber(
+                                        cleanupResult.run.counts.images.removed
+                                    )}
+                                    . Disk before:{' '}
+                                    {diskWords(cleanupResult.run.diskBefore)};
+                                    after:{' '}
+                                    {diskWords(cleanupResult.run.diskAfter)}.
+                                </InlineAlert>
+                            ) : (
+                                <div className="mt-3 space-y-1 text-sm">
+                                    <p>
+                                        The engine reclaimed{' '}
+                                        {formatBytes(
+                                            cleanupResult.run.reclaimedBytes
+                                        )}
+                                        . Removed — builder cache:{' '}
+                                        {formatNumber(
+                                            cleanupResult.run.counts
+                                                .builderCache.removed
+                                        )}
+                                        , images:{' '}
+                                        {formatNumber(
+                                            cleanupResult.run.counts.images
+                                                .removed
+                                        )}
+                                        , containers:{' '}
+                                        {formatNumber(
+                                            cleanupResult.run.counts.containers
+                                                .removed
+                                        )}
+                                        , volumes:{' '}
+                                        {formatNumber(
+                                            cleanupResult.run.counts.volumes
+                                                .removed
+                                        )}
+                                        , networks:{' '}
+                                        {formatNumber(
+                                            cleanupResult.run.counts.networks
+                                                .removed
+                                        )}
+                                        .
+                                    </p>
+                                    <p>
+                                        Disk before:{' '}
+                                        {diskWords(
+                                            cleanupResult.run.diskBefore
+                                        )}
+                                        ; after:{' '}
+                                        {diskWords(cleanupResult.run.diskAfter)}
+                                        .
+                                    </p>
+                                </div>
+                            )
+                        ) : (
+                            <InlineAlert
+                                tone="danger"
+                                title="Prune refused"
+                                className="mt-3"
+                            >
+                                {cleanupReason(cleanupResult.reason) ??
+                                    cleanupResult.reason ??
+                                    'The runtime declined the prune.'}
+                            </InlineAlert>
+                        )
+                    ) : null}
+                    <ConfirmDialog
+                        open={cleanupOpen}
+                        onOpenChange={setCleanupOpen}
+                        title="Prune the builder cache on this node?"
+                        consequence="A real cleanup run follows the stored policy's scopes on this node. The engine reports reclaimed bytes only after it runs; the preview promised no byte number."
+                        confirmLabel="Prune now"
+                        pending={runCleanup.pending}
+                        onConfirm={async () => {
+                            const result = await runCleanup.mutateAsync({
+                                dryRun: false,
+                            })
+                            setCleanupResult(result)
+                            setPreviewResult(null)
+                        }}
+                    />
+                </section>
+            </div>
         </Panel>
     )
 }

@@ -22,6 +22,7 @@ import {
     deploymentRedeployPlanContract,
     deploymentTimelineContract,
 } from '@deployer/runtime-contracts/modules/deployment/depth'
+import { deploymentImageUpdateRouter } from '@deployer/runtime-contracts/modules/deployment/image-auto-update'
 import {
     requireAuth,
     requirePlatformRole,
@@ -30,7 +31,7 @@ import {
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
-import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update.service'
+import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from '../services/deployment-preview.service'
 import { DeploymentProbeService } from '../services/deployment-probe.service'
 import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
@@ -550,6 +551,30 @@ export class DeploymentController {
             .effect(function* ({ input, context }) {
                 const updates = yield* DeploymentImageAutoUpdate
                 return yield* updates.checkNow(
+                    input.params.serviceId,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    /**
+     * E10: compare the configured image tag with the deployment in force,
+     * read-only. The service proves the same deploy access as the manual
+     * check, resolves the registry digest, and queues/writes nothing.
+     */
+    // The ROUTER child carries the `/deployments` OpenAPI prefix; the bare
+    // procedure contract does not, so implementing it directly would register
+    // `/{serviceId}/image-update` while the BFF calls
+    // `/deployments/{serviceId}/image-update`.
+    @Implement(deploymentImageUpdateRouter.compareImageUpdate)
+    compareImageUpdate() {
+        return procedure(deploymentImageUpdateRouter.compareImageUpdate)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const updates = yield* DeploymentImageAutoUpdate
+                return yield* updates.compare(
                     input.params.serviceId,
                     callerId(context),
                     DeploymentController.resolvePlatformRole(context)
