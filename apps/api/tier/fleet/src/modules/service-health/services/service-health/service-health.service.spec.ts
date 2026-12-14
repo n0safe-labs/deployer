@@ -14,30 +14,30 @@ import {
     type ServiceHealthJobRow,
     type ServiceHealthRepositoryShape,
     type ServiceHealthServiceRow,
-} from '../repositories/service-health.repository'
+} from '../../repositories/service-health.repository'
 import {
     nextRun,
     SERVICE_HEALTH_JOB_NAME,
     SERVICE_HEALTH_RETENTION_MS,
     SERVICE_HEALTH_SWEEP_INTERVAL_MS,
-} from '../service-health.model'
-import { ServiceHealthEventPort } from '../service-health.ports'
+} from '../../service-health.model'
+import { ServiceHealthEventPort } from '../../service-health.ports'
 
 import {
     ServiceHealthNodeProbe,
     type ServiceHealthContainerProbeResult,
     type ServiceHealthNodeProbeShape,
-} from './service-health-node-probe.service'
+} from '../service-health-node-probe.service'
 import {
     ServiceHealthProbe,
     type ServiceHealthProbeResult,
     type ServiceHealthProbeShape,
-} from './service-health-probe.service'
+} from '../service-health-probe/service-health-probe.service'
 import {
     ServiceHealthTargets,
     type ServiceHealthTarget,
     type ServiceHealthTargetsShape,
-} from './service-health-targets.service'
+} from '../service-health-targets.service'
 import { ServiceHealthService } from './service-health.service'
 
 const NOW = new Date('2026-12-08T12:00:00.000Z')

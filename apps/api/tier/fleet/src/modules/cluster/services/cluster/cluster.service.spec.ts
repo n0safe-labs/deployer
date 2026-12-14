@@ -16,7 +16,7 @@ import {
     SwarmParticipationDefaultsService,
 } from '@deployer/swarm'
 
-import { FleetInvalid } from '../../../core/fleet.errors'
+import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     IngressDnsPort,
     MeshMemberRevokePort,
@@ -26,7 +26,7 @@ import {
     SwarmClusterPort,
     SwarmFleetPort,
     SwarmParticipationPort,
-} from '../cluster.ports'
+} from '../../cluster.ports'
 
 import { ClusterService, type ClusterServiceShape } from './cluster.service'
 

@@ -50,8 +50,8 @@ import {
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
-import { attempt, attemptSync, describeFailure } from '../../../core/effects'
-import { FleetInvalid } from '../../../core/fleet.errors'
+import { attempt, attemptSync, describeFailure } from '../../../../core/effects'
+import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     IngressDnsPort,
     MeshMemberRevokePort,
@@ -61,7 +61,7 @@ import {
     SwarmClusterPort,
     SwarmFleetPort,
     SwarmParticipationPort,
-} from '../cluster.ports'
+} from '../../cluster.ports'
 
 type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
 

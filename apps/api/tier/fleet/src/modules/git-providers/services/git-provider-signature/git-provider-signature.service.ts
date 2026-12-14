@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 
 import { FleetUnauthorized } from '@/core/fleet.errors'
 
-import type { GitProviderWebhookCandidate } from './git-provider.types'
+import type { GitProviderWebhookCandidate } from '../git-provider.types'
 
 /** The headers a provider signs with, as the ORPC codec decodes them. */
 export type GitProviderWebhookHeaderBag = Readonly<

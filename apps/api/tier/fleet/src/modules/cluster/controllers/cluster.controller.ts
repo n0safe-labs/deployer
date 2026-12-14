@@ -23,9 +23,9 @@ import { Cluster, Node } from '../../../core/access/fleet.resources'
 import { attemptSync } from '../../../core/effects'
 import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
-import { ClusterService } from '../services/cluster.service'
-import { NodeEvacuationService } from '../services/node-evacuation.service'
-import { RegionFailoverService } from '../services/region-failover.service'
+import { ClusterService } from '../services/cluster/cluster.service'
+import { NodeEvacuationService } from '../services/node-evacuation/node-evacuation.service'
+import { RegionFailoverService } from '../services/region-failover/region-failover.service'
 
 /**
  * Re-evaluation cadence for `streamSwarmConfig` — the interval the dashboard used

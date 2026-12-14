@@ -1,4 +1,4 @@
-import { describeFailure } from '@/core/effects'
+import { describeFailure } from '../../../core/effects'
 import {
     FleetInvalid,
     FleetNotFound,

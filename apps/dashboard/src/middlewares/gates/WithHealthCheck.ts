@@ -12,7 +12,7 @@ import type {
 
 /**
  * Health gate — and its cost, stated plainly: every PROTECTED page request
- * pays one upstream `GET ${API_URL}/health/platform` fetch before it may
+ * pays one upstream `GET ${API_URL}/health/status` fetch before it may
  * proceed, bounded at 2s (`AbortSignal.timeout(2000)`), so the worst case
  * stays inside a 3s budget. Public/API/static paths never probe.
  *
@@ -51,7 +51,7 @@ export async function probePlatformHealth(): Promise<HealthProbeResult> {
     const base = getBaseApiUrl().trim().replace(/\/+$/, '')
     if (base === '') return { kind: 'error' }
     try {
-        const response = await fetch(`${base}/health/platform`, {
+        const response = await fetch(`${base}/health/status`, {
             cache: 'no-store',
             signal: AbortSignal.timeout(2_000),
         })
@@ -60,11 +60,11 @@ export async function probePlatformHealth(): Promise<HealthProbeResult> {
         if (
             typeof body === 'object' &&
             body !== null &&
-            'state' in body &&
-            typeof (body as { state: unknown }).state === 'string' &&
-            (body as { state: string }).state !== ''
+            'status' in body &&
+            typeof (body as { status: unknown }).status === 'string' &&
+            (body as { status: string }).status !== ''
         ) {
-            return { kind: 'ok', state: (body as { state: string }).state }
+            return { kind: 'ok', state: (body as { status: string }).status }
         }
         return { kind: 'error' }
     } catch {

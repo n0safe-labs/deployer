@@ -12,7 +12,7 @@ import { callProcedure } from '@deployer/orpc-utils/testing'
 import {
     ClusterService,
     type ClusterServiceShape,
-} from '../services/cluster.service'
+} from '../services/cluster/cluster.service'
 
 import { ClusterController } from './cluster.controller'
 

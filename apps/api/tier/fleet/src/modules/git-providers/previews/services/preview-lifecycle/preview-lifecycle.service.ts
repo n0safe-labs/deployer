@@ -29,13 +29,13 @@ import type {
     PullRequestPreviewStatus,
 } from '@deployer/schema/global/platform/preview-environment'
 
-import { describeFailure } from '@/core/effects'
+import { describeFailure } from '../../../../../core/effects'
 import { FleetInvalid, FleetUnauthorized } from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
 import {
     GitProviderSignatureService,
     type GitProviderWebhookHeaderBag,
-} from '@/modules/git-providers/services/git-provider-signature.service'
+} from '@/modules/git-providers/services/git-provider-signature/git-provider-signature.service'
 import type {
     GitProviderConnectionSecrets,
     GitProviderName,
@@ -44,30 +44,30 @@ import type {
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from '@/modules/providers/code/github/services/deployment-trigger.gateway'
+} from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from '@/modules/providers/code/github/services/preview-provisioning.service'
+} from '@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service'
 
 import {
     PullRequestPreviewsStore,
     type LinkedServiceRow,
     type PullRequestPreviewsStoreShape,
-} from '../repositories/pull-request-previews.repository'
+} from '../../repositories/pull-request-previews.repository'
 
 import {
     parsePreviewEvent,
     previewDeliveryId,
     previewEventKey,
-} from './preview-event.parser'
+} from '../preview-event/preview-event.parser'
 import {
     PreviewStatusService,
     type PreviewStatusServiceShape,
     type PreviewStatusTransitionInput,
-} from './preview-status.service'
+} from '../preview-status/preview-status.service'
 
-import type { ParsedPullRequestEvent } from './preview-event.parser'
+import type { ParsedPullRequestEvent } from '../preview-event/preview-event.parser'
 
 /** The environment a PR preview runs in. A constant, never caller input. */
 export const PREVIEW_ENVIRONMENT = 'preview'

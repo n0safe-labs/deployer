@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto'
 
-import type { GitProviderWebhookHeaderBag } from '@/modules/git-providers/services/git-provider-signature.service'
+import type { GitProviderWebhookHeaderBag } from '@/modules/git-providers/services/git-provider-signature/git-provider-signature.service'
 import type { GitProviderName } from '@/modules/git-providers/services/git-provider.types'
 
 export type PreviewEventAction =

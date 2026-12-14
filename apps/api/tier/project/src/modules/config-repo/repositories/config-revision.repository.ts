@@ -37,8 +37,8 @@ import type {
     ManifestDiff,
     ManifestState,
 } from '@/modules/manifest/services/manifest-diff'
-import type { ProjectManifestLock } from '@/modules/project/services/project.service'
-import { maskEnvValues } from '@/modules/service/services/env-secrets'
+import type { ProjectManifestLock } from '@/modules/project/services/project/project.service'
+import { maskEnvValues } from '@/modules/service/services/env-secrets/env-secrets'
 import {
     defaultProviderConfig,
     defaultRunnerConfig,

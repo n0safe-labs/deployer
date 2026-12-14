@@ -1,6 +1,6 @@
 import type { DependencyTemplateConfig } from '@deployer/contracts-entities'
 
-import { FleetInvalid } from '../../../core/fleet.errors'
+import { FleetInvalid } from '../../../../core/fleet.errors'
 
 export type ServiceDagEdge = {
     from: string

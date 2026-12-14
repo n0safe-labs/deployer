@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { DatabasePort } from '@project/core/database/database.port'
 
-import { GroupStore } from '../repositories/group.repository'
+import { GroupStore } from '../../repositories/group.repository'
 
 import { GroupSettingsService } from './group-settings.service'
 

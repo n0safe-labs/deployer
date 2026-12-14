@@ -20,16 +20,16 @@ import {
     StatusCheckRepository,
     type StatusCheckRepositoryShape,
     type StatusCheckUptimeCounts,
-} from '../repositories/status-check.repository'
+} from '../../repositories/status-check.repository'
 import {
     NO_PUBLISHED_ROUTE_REASON,
     type StatusCheckTarget,
-} from '../status-check-targets.model'
+} from '../../status-check-targets.model'
 import {
     StatusCheckServiceNotFoundError,
     StatusCheckTargetMissingError,
     StatusCheckTargetsUnavailableError,
-} from '../status-checks.errors'
+} from '../../status-checks.errors'
 import {
     certificateFromSample,
     retentionCutoff,
@@ -40,18 +40,18 @@ import {
     UNKNOWN_CERTIFICATE,
     uptimeWindow,
     uptimeWindowStart,
-} from '../status-checks.model'
+} from '../../status-checks.model'
 
 import {
     StatusCheckProbe,
     type StatusCheckProbeShape,
-} from './status-check-probe.service'
-import { StatusCheckTargets } from './status-check-targets.service'
+} from '../status-check-probe/status-check-probe.service'
+import { StatusCheckTargets } from '../status-check-targets.service'
 
 import type {
     StatusCheckConfigRow,
     StatusCheckSampleRow,
-} from '../status-checks.tables'
+} from '../../status-checks.tables'
 
 export type StatusChecksServiceShape = {
     /** The operator view: one row per known service, with host and reasons. */

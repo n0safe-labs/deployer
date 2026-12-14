@@ -17,20 +17,20 @@ import {
 import {
     PreviewLifecycleEventService,
     type PreviewLifecycleEventServiceShape,
-} from '../events/preview-lifecycle-event.service'
+} from '../../events/preview-lifecycle-event.service'
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
-} from '../repositories/preview-environment.repository'
+} from '../../repositories/preview-environment.repository'
 
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from './deployment-trigger.gateway'
+} from '../deployment-trigger/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     type GithubDeploymentRuleServiceShape,
-} from './github-deployment-rule.service'
+} from '../github-deployment-rule/github-deployment-rule.service'
 import {
     GithubWebhookDispatchService,
     type GithubPrEvent,
@@ -38,7 +38,7 @@ import {
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from './preview-provisioning.service'
+} from '../preview-provisioning/preview-provisioning.service'
 
 const event: GithubPrEvent = {
     action: 'opened',

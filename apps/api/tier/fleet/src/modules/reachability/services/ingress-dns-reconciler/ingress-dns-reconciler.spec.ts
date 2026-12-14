@@ -9,7 +9,7 @@ import { startIngressDnsReconciler } from './ingress-dns-reconciler'
 import {
     IngressEdgeService,
     type IngressEdgeServiceShape,
-} from './ingress-edge.service'
+} from '../ingress-edge/ingress-edge.service'
 
 /** What the ingress edge's methods leave open while they run — its collaborators and their needs. */
 type IngressEdgePorts = RequirementsOf<IngressEdgeServiceShape>

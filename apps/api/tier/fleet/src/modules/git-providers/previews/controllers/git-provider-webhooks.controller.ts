@@ -13,7 +13,7 @@ import { Implement } from '@orpc/nest'
 import { gitProvidersContract } from '@deployer/fleet-contracts/modules/git-providers/index'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
-import { PreviewLifecycleService } from '../services/preview-lifecycle.service'
+import { PreviewLifecycleService } from '../services/preview-lifecycle/preview-lifecycle.service'
 
 @Controller()
 export class GitProviderWebhooksController {

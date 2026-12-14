@@ -15,23 +15,23 @@ import {
     FleetInvalid,
     FleetUpstreamFailed,
 } from '@/core/fleet.errors'
-import { RegionLabelService } from '@/modules/cluster/services/region-label.service'
+import { RegionLabelService } from '@/modules/cluster/services/region-label/region-label.service'
 
-import { CloudJoinPort, type CloudJoinShape } from '../cloud.ports'
-import { CloudProviderApis } from '../providers/cloud-provider-apis.service'
-import { CloudProviderError } from '../providers/cloud-provider.error'
+import { CloudJoinPort, type CloudJoinShape } from '../../cloud.ports'
+import { CloudProviderApis } from '../../providers/cloud-provider-apis.service'
+import { CloudProviderError } from '../../providers/cloud-provider.error'
 import {
     CloudAccountsStore,
     type CloudAccountsStoreShape,
-} from '../repositories/cloud-accounts.repository'
+} from '../../repositories/cloud-accounts.repository'
 import {
     CloudServersStore,
     type CloudServersStoreShape,
-} from '../repositories/cloud-servers.repository'
+} from '../../repositories/cloud-servers.repository'
 
 import { CloudProvisioningService } from './cloud-provisioning.service'
 
-import type { CloudProviderApi } from '../providers/cloud-provider.types'
+import type { CloudProviderApi } from '../../providers/cloud-provider.types'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)

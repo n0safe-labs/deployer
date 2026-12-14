@@ -15,10 +15,10 @@ import { BitbucketAppsController } from './controllers/bitbucket-account.control
 import { BitbucketRepositoriesController } from './controllers/bitbucket-repositories.controller'
 import { BitbucketWebhooksController } from './controllers/bitbucket.webhooks.controller'
 import { BitbucketAppsStore } from './repositories/bitbucket-apps.repository'
-import { BitbucketApi } from './services/bitbucket-api.service'
-import { BitbucketPreviewReporter } from './services/bitbucket-preview-reporter.service'
+import { BitbucketApi } from './services/bitbucket-api/bitbucket-api.service'
+import { BitbucketPreviewReporter } from './services/bitbucket-preview-reporter/bitbucket-preview-reporter.service'
 import { BitbucketSourceProviderService } from './services/bitbucket-source-provider.service'
-import { BitbucketWebhookDispatchService } from './services/bitbucket-webhook-dispatch.service'
+import { BitbucketWebhookDispatchService } from './services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service'
 
 /** Controllers to append to `ProvidersModule.controllers`. */
 export const BITBUCKET_CONTROLLERS = [

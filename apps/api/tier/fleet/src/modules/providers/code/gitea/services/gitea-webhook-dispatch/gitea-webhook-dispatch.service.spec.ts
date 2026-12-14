@@ -17,24 +17,24 @@ import {
 import {
     PreviewLifecycleEventService,
     type PreviewLifecycleEventServiceShape,
-} from '../../github/events/preview-lifecycle-event.service'
+} from '../../../github/events/preview-lifecycle-event.service'
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
-} from '../../github/repositories/preview-environment.repository'
+} from '../../../github/repositories/preview-environment.repository'
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from '../../github/services/deployment-trigger.gateway'
+} from '../../../github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from '../../github/services/preview-provisioning.service'
+} from '../../../github/services/preview-provisioning/preview-provisioning.service'
 
 import {
     GiteaPreviewReporter,
     type GiteaPreviewReporterShape,
-} from './gitea-preview-reporter.service'
+} from '../gitea-preview-reporter/gitea-preview-reporter.service'
 import {
     GiteaWebhookDispatchService,
     type GiteaPullRequestEvent,

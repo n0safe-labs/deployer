@@ -18,7 +18,7 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { refuse, type AttemptFailure } from '@/modules/project/project-effects'
 import { ProjectInfraFailure } from '@/modules/project/project.failures'
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'

@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/preview-environment'
 
-import { PullRequestPreviewsStore } from '../repositories/pull-request-previews.repository'
+import { PullRequestPreviewsStore } from '../../repositories/pull-request-previews.repository'
 
-import { PreviewLifecycleService } from './preview-lifecycle.service'
+import { PreviewLifecycleService } from '../preview-lifecycle/preview-lifecycle.service'
 import { PreviewTtlService } from './preview-ttl.service'
 
 function makeRow(

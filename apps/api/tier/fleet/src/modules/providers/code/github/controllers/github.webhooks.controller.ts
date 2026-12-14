@@ -27,17 +27,21 @@ import {
 } from '@deployer/fleet-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '../../../../../core/effects'
 import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhook-auth.middleware'
 
 import { GithubAppsStore } from '../repositories/github-apps.repository'
-import { isTagRef, shortRef, skipMarker } from '../services/deployment-gate'
-import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
+import {
+    isTagRef,
+    shortRef,
+    skipMarker,
+} from '../services/deployment-gate/deployment-gate'
+import { DeploymentTriggerGateway } from '../services/deployment-trigger/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     globMatch,
-} from '../services/github-deployment-rule.service'
+} from '../services/github-deployment-rule/github-deployment-rule.service'
 import {
     GithubPreviewReporter,
     type PreviewReportState,
@@ -45,7 +49,7 @@ import {
 import {
     GithubWebhookDispatchService,
     type PreviewDispatchResult,
-} from '../services/github-webhook-dispatch.service'
+} from '../services/github-webhook-dispatch/github-webhook-dispatch.service'
 
 type WebhookAck = {
     received: true

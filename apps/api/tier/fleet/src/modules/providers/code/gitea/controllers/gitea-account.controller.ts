@@ -31,7 +31,7 @@ import {
     GiteaAppsStore,
     type GiteaLastDelivery,
 } from '../repositories/gitea-apps.repository'
-import { GiteaApi } from '../services/gitea-api.service'
+import { GiteaApi } from '../services/gitea-api/gitea-api.service'
 
 /** Gitea instance URLs are http(s); anything else cannot be called. */
 const INSTANCE_URL_SCHEMA = z.url()

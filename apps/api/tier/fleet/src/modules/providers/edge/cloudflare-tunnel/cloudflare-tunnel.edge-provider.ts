@@ -38,11 +38,11 @@ import {
 } from '@deployer/shared/core/modules/edge/edge-state.store'
 
 import { FleetInvalid } from '../../../../core/fleet.errors'
-import { CloudflareDomainService } from '../../dns/cloudflare/services/cloudflare-domain.service'
+import { CloudflareDomainService } from '../../dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service'
 import {
     CloudflareTunnelService,
     type CloudflareTunnelServiceShape,
-} from '../../dns/cloudflare/services/cloudflare-tunnel.service'
+} from '../../dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service'
 
 import { CloudflaredSettings } from './cloudflare-tunnel.edge-ports'
 

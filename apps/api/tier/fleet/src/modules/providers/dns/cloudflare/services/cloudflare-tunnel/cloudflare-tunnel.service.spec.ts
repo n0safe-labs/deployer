@@ -9,11 +9,11 @@ import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
     type DnsProviderAppView,
-} from './cloudflare-app.service'
+} from '../cloudflare-app/cloudflare-app.service'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
-} from './cloudflare-dns-provider.service'
+} from '../cloudflare-dns-provider/cloudflare-dns-provider.service'
 import { CloudflareTunnelService } from './cloudflare-tunnel.service'
 
 /** Run an Effect and reject with the ORIGINAL failure, so `rejects.toBeInstanceOf(...)` reads the real error. */

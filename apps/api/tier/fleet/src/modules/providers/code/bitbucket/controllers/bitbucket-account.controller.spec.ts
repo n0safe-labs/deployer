@@ -21,7 +21,7 @@ import {
 import {
     BitbucketApi,
     type BitbucketApiShape,
-} from '../services/bitbucket-api.service'
+} from '../services/bitbucket-api/bitbucket-api.service'
 
 import {
     BitbucketAppsController,

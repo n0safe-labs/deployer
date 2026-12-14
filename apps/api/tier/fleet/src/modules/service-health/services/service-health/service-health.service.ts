@@ -6,7 +6,7 @@ import type { StorageFailure } from '@deployer/shared/core/modules/database/stor
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source.service'
 
-import { describeFailure } from '@/core/effects'
+import { describeFailure } from '../../../../core/effects'
 import type { StatusCheckTargets } from '@/modules/status-checks/services/status-check-targets.service'
 
 import {
@@ -14,7 +14,7 @@ import {
     type ServiceHealthConfigRecord,
     type ServiceHealthRepositoryShape,
     type ServiceHealthServiceRow,
-} from '../repositories/service-health.repository'
+} from '../../repositories/service-health.repository'
 import {
     isFailureTransition,
     isRecoveryTransition,
@@ -33,18 +33,18 @@ import {
     SERVICE_HEALTH_PROBE_TIMEOUT_MIN_SECONDS,
     SERVICE_HEALTH_SWEEP_INTERVAL_MS,
     type ServiceHealthStatus,
-} from '../service-health.model'
-import { ServiceHealthEventPort } from '../service-health.ports'
+} from '../../service-health.model'
+import { ServiceHealthEventPort } from '../../service-health.ports'
 
 import {
     ServiceHealthNodeProbe,
     type ServiceHealthContainerProbeResult,
-} from './service-health-node-probe.service'
-import { ServiceHealthProbe } from './service-health-probe.service'
+} from '../service-health-node-probe.service'
+import { ServiceHealthProbe } from '../service-health-probe/service-health-probe.service'
 import {
     ServiceHealthTargets,
     type ServiceHealthTarget,
-} from './service-health-targets.service'
+} from '../service-health-targets.service'
 
 /**
  * The service-health sweep.

@@ -17,9 +17,9 @@ import {
 import {
     ProjectConflict,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
-import { ProjectService } from '@/modules/project/services/project.service'
-import { ServiceService } from '@/modules/service/services/service.service'
+} from '@/modules/project/domain/project/project.errors'
+import { ProjectService } from '@/modules/project/services/project/project.service'
+import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import type { Actor } from '@project/core/utils/actor.utils'
 

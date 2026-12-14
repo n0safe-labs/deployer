@@ -8,11 +8,11 @@ import type { EffectHostShape } from '@deployer/nest-effect'
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
-} from './deployment-trigger.gateway'
+} from '../deployment-trigger/deployment-trigger.gateway'
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from './preview-provisioning.service'
+} from '../preview-provisioning/preview-provisioning.service'
 import {
     PreviewTtlCleanupService,
     startPreviewTtlCleanup,

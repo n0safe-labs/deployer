@@ -8,30 +8,30 @@ import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ing
 import {
     StatusCheckRepository,
     type StatusCheckRepositoryShape,
-} from '../repositories/status-check.repository'
+} from '../../repositories/status-check.repository'
 import {
     StatusCheckServiceNotFoundError,
     StatusCheckTargetMissingError,
-} from '../status-checks.errors'
-import { STATUS_CHECK_RETENTION_MS } from '../status-checks.model'
+} from '../../status-checks.errors'
+import { STATUS_CHECK_RETENTION_MS } from '../../status-checks.model'
 
 import {
     StatusCheckProbe,
     type StatusCheckProbeResult,
     type StatusCheckProbeShape,
-} from './status-check-probe.service'
+} from '../status-check-probe/status-check-probe.service'
 import {
     StatusCheckTargets,
     type StatusCheckTargetResolution,
     type StatusCheckTargetsShape,
-} from './status-check-targets.service'
+} from '../status-check-targets.service'
 import { StatusChecksService } from './status-checks.service'
 
 import type {
     StatusCheckConfigRow,
     StatusCheckSampleInsert,
     StatusCheckSampleRow,
-} from '../status-checks.tables'
+} from '../../status-checks.tables'
 
 const NOW = new Date('2026-12-08T12:00:00.000Z')
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'

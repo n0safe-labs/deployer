@@ -20,7 +20,7 @@ import type { PreviewStatusCheckRow } from '@deployer/schema/global/platform/pre
 
 import { GitHub } from '@/core/ports/github.port'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
-import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client.registry'
+import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
 import {
     GitProviderApiError,
     type GitProviderConnectionSecrets,
@@ -30,7 +30,7 @@ import {
 import {
     PreviewStatusChecksStore,
     type PreviewStatusChecksStoreShape,
-} from '../repositories/preview-status-checks.repository'
+} from '../../repositories/preview-status-checks.repository'
 
 /** The one check name the console and the provider both show. */
 export const PREVIEW_STATUS_CONTEXT = 'deployer/preview'

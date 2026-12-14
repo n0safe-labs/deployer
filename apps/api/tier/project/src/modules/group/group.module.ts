@@ -8,7 +8,7 @@ import { GroupAccessRepository } from './repositories/group-access.repository'
 import { GroupDependenciesRepository } from './repositories/group-dependencies.repository'
 import { GroupStore } from './repositories/group.repository'
 import { GroupDependenciesService } from './services/group-dependencies.service'
-import { GroupSettingsService } from './services/group-settings.service'
+import { GroupSettingsService } from './services/group-settings/group-settings.service'
 
 /**
  * The tree of groups: rows owned by the project service, beside the projects and services they link.

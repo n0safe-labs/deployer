@@ -10,7 +10,7 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceMissing,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import type { AttemptFailure } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'

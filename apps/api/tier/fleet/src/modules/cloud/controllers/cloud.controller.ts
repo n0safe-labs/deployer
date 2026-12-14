@@ -9,8 +9,8 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Cloud } from '../../../core/access/fleet.resources'
-import { CloudAccountsService } from '../services/cloud-accounts.service'
-import { CloudProvisioningService } from '../services/cloud-provisioning.service'
+import { CloudAccountsService } from '../services/cloud-accounts/cloud-accounts.service'
+import { CloudProvisioningService } from '../services/cloud-provisioning/cloud-provisioning.service'
 
 /** A cloud credential and a machine that costs money: every procedure is an operator act. */
 const CLOUD_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']

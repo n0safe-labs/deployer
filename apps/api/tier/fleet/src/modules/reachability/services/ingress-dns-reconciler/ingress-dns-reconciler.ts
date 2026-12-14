@@ -3,12 +3,12 @@ import { Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '../../../../core/effects'
 
 import {
     DNS_RECONCILE_INTERVAL_MS,
     IngressEdgeService,
-} from './ingress-edge.service'
+} from '../ingress-edge/ingress-edge.service'
 
 export const INGRESS_DNS_RECONCILER = Symbol('fleet:ingress-dns-reconciler')
 

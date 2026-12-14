@@ -10,7 +10,7 @@ import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
     type TriggerRelayResult,
-} from '../../github/services/deployment-trigger.gateway'
+} from '../../github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     GitlabAppsStore,
     type GitlabAppsStoreShape,
@@ -18,7 +18,7 @@ import {
 import {
     GitlabWebhookDispatchService,
     type GitlabWebhookDispatchServiceShape,
-} from '../services/gitlab-webhook-dispatch.service'
+} from '../services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service'
 
 import { GitlabWebhooksController } from './gitlab.webhooks.controller'
 

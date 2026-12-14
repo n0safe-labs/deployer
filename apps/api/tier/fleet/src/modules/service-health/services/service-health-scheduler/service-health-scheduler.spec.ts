@@ -9,7 +9,7 @@ import {
     ServiceHealthScheduler,
     serviceHealthSweep,
 } from './service-health-scheduler'
-import { ServiceHealthService } from './service-health.service'
+import { ServiceHealthService } from '../service-health/service-health.service'
 
 /** A host that records the program instead of running it. */
 function fakeHost() {

@@ -13,8 +13,8 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { FleetInvalid } from '@/core/fleet.errors'
 
-import { CloudflareDnsProviderService } from '../cloudflare/services/cloudflare-dns-provider.service'
-import { Route53DnsProviderService } from '../route53/services/route53-dns-provider.service'
+import { CloudflareDnsProviderService } from '../../modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service'
+import { Route53DnsProviderService } from '../../modules/providers/dns/route53/services/route53-dns-provider.service'
 
 import type {
     CreateDnsRecordInput,
@@ -22,8 +22,8 @@ import type {
     DnsProviderRecord,
     DnsProviderZone,
 } from './dns-provider.interface'
-import type { CloudflareDnsProviderServiceShape } from '../cloudflare/services/cloudflare-dns-provider.service'
-import type { Route53DnsProviderServiceShape } from '../route53/services/route53-dns-provider.service'
+import type { CloudflareDnsProviderServiceShape } from '../../modules/providers/dns/cloudflare/services/cloudflare-dns-provider/cloudflare-dns-provider.service'
+import type { Route53DnsProviderServiceShape } from '../../modules/providers/dns/route53/services/route53-dns-provider.service'
 
 /**
  * The registered adapters, by the lowercase provider type the registry dispatches on.

@@ -113,6 +113,7 @@ class FakeRepository implements NodeLifecycleRepositoryShape {
             swarmNodeId: server.swarmNodeId,
             maxCpuMillicores: server.maxCpuMillicores,
             maxMemoryMb: server.maxMemoryMb,
+            labels: server.labels ?? {},
             cpuUsage: null,
             reportedAt: null,
         }))

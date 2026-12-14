@@ -30,19 +30,19 @@ import { accessPublic, procedure } from '@deployer/nest-effect'
 import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGitlabWebhook } from '@/modules/providers/middleware/gitlab-webhook-auth.middleware'
 
-import { skipMarker } from '../../github/services/deployment-gate'
-import { DeploymentTriggerGateway } from '../../github/services/deployment-trigger.gateway'
+import { skipMarker } from '../../github/services/deployment-gate/deployment-gate'
+import { DeploymentTriggerGateway } from '../../github/services/deployment-trigger/deployment-trigger.gateway'
 import { GitlabAppsStore } from '../repositories/gitlab-apps.repository'
 import {
     GitlabWebhookDispatchService,
     type PreviewDispatchResult,
-} from '../services/gitlab-webhook-dispatch.service'
+} from '../services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service'
 import {
     gitlabMrLifecycleAction,
     gitlabSkipLabel,
     isDraftMergeRequest,
     isForkMergeRequest,
-} from '../services/gitlab-webhook-gates'
+} from '../services/gitlab-webhook-gates/gitlab-webhook-gates'
 
 type WebhookAck = {
     received: true

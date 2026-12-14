@@ -6,7 +6,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     GitlabAppsStore,
     type GitlabAppsStoreShape,
-} from '../repositories/gitlab-apps.repository'
+} from '../../repositories/gitlab-apps.repository'
 
 import {
     GITLAB_NOTE_MARKER,

@@ -22,12 +22,12 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '../../../../../../core/effects'
 
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
-} from './preview-provisioning.service'
+} from '../preview-provisioning/preview-provisioning.service'
 
 export const TTL_CLEANUP_INTERVAL_MS = 10 * 60 * 1000 // 10 minutes
 export const ORPHAN_GC_INTERVAL_MS = 24 * 60 * 60 * 1000 // daily

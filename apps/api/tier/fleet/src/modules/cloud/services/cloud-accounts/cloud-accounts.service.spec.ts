@@ -11,16 +11,16 @@ import {
     FleetUnauthorized,
 } from '@/core/fleet.errors'
 
-import { CloudProviderApis } from '../providers/cloud-provider-apis.service'
-import { CloudProviderError } from '../providers/cloud-provider.error'
+import { CloudProviderApis } from '../../providers/cloud-provider-apis.service'
+import { CloudProviderError } from '../../providers/cloud-provider.error'
 import {
     CloudAccountsStore,
     type CloudAccountsStoreShape,
-} from '../repositories/cloud-accounts.repository'
+} from '../../repositories/cloud-accounts.repository'
 import {
     CloudServersStore,
     type CloudServersStoreShape,
-} from '../repositories/cloud-servers.repository'
+} from '../../repositories/cloud-servers.repository'
 
 import { CloudAccountsService } from './cloud-accounts.service'
 

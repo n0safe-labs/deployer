@@ -29,14 +29,14 @@ import { ManifestService } from '@/modules/manifest/services/manifest.service'
 import {
     ProjectConflict,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { refuse, type AttemptFailure } from '@/modules/project/project-effects'
 import {
     EnvironmentVariableStore,
     type EnvironmentVariableRecord,
 } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
-import { ServiceService } from '@/modules/service/services/service.service'
+import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'

@@ -8,7 +8,7 @@ import {
     type GroupDependencyView,
 } from '../repositories/group-dependencies.repository'
 
-import { resolveEffectiveDependencies } from './group-dependency-resolution'
+import { resolveEffectiveDependencies } from './group-dependency-resolution/group-dependency-resolution'
 
 export type GroupDependenciesShape = {
     readonly list: (

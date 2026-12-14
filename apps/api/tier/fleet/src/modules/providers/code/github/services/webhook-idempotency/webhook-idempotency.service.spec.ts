@@ -6,7 +6,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import {
     GithubAppsStore,
     type GithubAppsStoreShape,
-} from '../repositories/github-apps.repository'
+} from '../../repositories/github-apps.repository'
 
 import { WebhookIdempotencyService } from './webhook-idempotency.service'
 

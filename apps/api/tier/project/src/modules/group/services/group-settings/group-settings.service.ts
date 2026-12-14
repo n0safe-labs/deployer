@@ -8,12 +8,12 @@ import type {
 
 import { DatabasePort } from '@project/core/database/database.port'
 
-import { ProjectInvalid as GroupInvalid } from '../../project/domain/project.errors'
+import { ProjectInvalid as GroupInvalid } from '../../../project/domain/project/project.errors'
 import {
     validateGroupSettingRows,
     validateGroupSettingValues,
-} from '../group-settings-validation'
-import { GroupStore } from '../repositories/group.repository'
+} from '../../group-settings-validation/group-settings-validation'
+import { GroupStore } from '../../repositories/group.repository'
 
 /**
  * A group's own settings, with the ladder and the effective value (`20e-group-settings.md`).

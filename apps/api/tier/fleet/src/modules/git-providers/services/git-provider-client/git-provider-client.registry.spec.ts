@@ -6,7 +6,7 @@ import type { GitHubShape } from '@/core/ports/github.port'
 
 import { GitProviderClientRegistry } from './git-provider-client.registry'
 
-import type { GitProviderConnectionSecrets } from './git-provider.types'
+import type { GitProviderConnectionSecrets } from '../git-provider.types'
 
 /** Recorded fetch inputs read as text without String()-ing a Request object. */
 function urlText(input: string | URL | Request | undefined): string {

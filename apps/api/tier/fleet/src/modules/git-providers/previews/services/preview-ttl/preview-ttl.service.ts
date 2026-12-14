@@ -14,17 +14,17 @@ import { Context, Effect } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '../../../../../core/effects'
 
 import {
     PullRequestPreviewsStore,
     type PullRequestPreviewsStoreShape,
-} from '../repositories/pull-request-previews.repository'
+} from '../../repositories/pull-request-previews.repository'
 
 import {
     PreviewLifecycleService,
     type PreviewLifecycleServiceShape,
-} from './preview-lifecycle.service'
+} from '../preview-lifecycle/preview-lifecycle.service'
 
 /** How many rows one sweep claims; the next tick picks up the rest. */
 export const PREVIEW_TTL_SWEEP_LIMIT = 25

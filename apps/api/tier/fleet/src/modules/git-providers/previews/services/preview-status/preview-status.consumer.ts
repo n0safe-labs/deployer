@@ -20,21 +20,21 @@ import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/e
 
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'
-import { describeFailure } from '@/core/effects'
+import { describeFailure } from '../../../../../core/effects'
 import type { GitHubShape } from '@/core/ports/github.port'
 import { GitHub } from '@/core/ports/github.port'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
-import type { GitProviderClientRegistryShape } from '@/modules/git-providers/services/git-provider-client.registry'
-import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client.registry'
+import type { GitProviderClientRegistryShape } from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
+import { GitProviderClientRegistry } from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
 
-import { PreviewStatusChecksStore } from '../repositories/preview-status-checks.repository'
-import { PullRequestPreviewsStore } from '../repositories/pull-request-previews.repository'
+import { PreviewStatusChecksStore } from '../../repositories/preview-status-checks.repository'
+import { PullRequestPreviewsStore } from '../../repositories/pull-request-previews.repository'
 
 import { PreviewStatusService } from './preview-status.service'
 
 import type { PreviewStatusServiceShape } from './preview-status.service'
-import type { PreviewStatusChecksStoreShape } from '../repositories/preview-status-checks.repository'
-import type { PullRequestPreviewsStoreShape } from '../repositories/pull-request-previews.repository'
+import type { PreviewStatusChecksStoreShape } from '../../repositories/preview-status-checks.repository'
+import type { PullRequestPreviewsStoreShape } from '../../repositories/pull-request-previews.repository'
 
 export const PREVIEW_STATUS_CONSUMER_NAME = 'fleet.preview-status'
 

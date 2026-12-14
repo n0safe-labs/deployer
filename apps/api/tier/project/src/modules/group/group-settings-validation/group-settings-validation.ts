@@ -16,8 +16,8 @@ import {
     approvalsSettingProblem,
     approversSettingProblem,
     parseFreezeWindowsSetting,
-} from './releases-settings'
-import { SETTINGS_SCHEMA } from './settings-schema.data'
+} from '../releases-settings/releases-settings'
+import { SETTINGS_SCHEMA } from '../settings-schema/settings-schema.data'
 
 /**
  * The declared keys a GROUP may set (`20f-settings-audit.md` D1).

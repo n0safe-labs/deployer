@@ -14,7 +14,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     GiteaAppsStore,
     type GiteaAppsStoreShape,
-} from '../repositories/gitea-apps.repository'
+} from '../../repositories/gitea-apps.repository'
 
 /** The comment marker: the one comment the bot edits in place. */
 export const GITEA_NOTE_MARKER = '<!-- deployer-preview -->'

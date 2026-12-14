@@ -14,7 +14,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     GitlabAppsStore,
     type GitlabAppsStoreShape,
-} from '../repositories/gitlab-apps.repository'
+} from '../../repositories/gitlab-apps.repository'
 
 /** The note marker: the one note the bot edits in place. */
 export const GITLAB_NOTE_MARKER = '<!-- deployer-preview -->'

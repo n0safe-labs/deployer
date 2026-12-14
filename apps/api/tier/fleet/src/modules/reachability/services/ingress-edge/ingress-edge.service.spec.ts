@@ -36,14 +36,14 @@ import {
     type TraefikConfigRefresherShape,
 } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
-import { DnsProviderRegistryService } from '@/modules/providers/dns/shared/dns-provider-registry.service'
+import { DnsProviderRegistryService } from '@/shared/dns/dns-provider-registry.service'
 
-import { HostnamesPort, NodeAgentPort } from '../reachability.ports'
+import { HostnamesPort, NodeAgentPort } from '../../reachability.ports'
 
-import { EdgeDnsService } from './edge-dns.service'
+import { EdgeDnsService } from '../edge-dns/edge-dns.service'
 import { IngressEdgeService } from './ingress-edge.service'
 
-import type { EdgeDnsServiceShape } from './edge-dns.service'
+import type { EdgeDnsServiceShape } from '../edge-dns/edge-dns.service'
 
 /** Run an Effect and reject with the ORIGINAL failure, so `toThrow(/text/)` reads the real message. */
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {

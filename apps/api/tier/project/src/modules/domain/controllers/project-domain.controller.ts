@@ -8,7 +8,7 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 import { ProjectDomain } from '@project/core/access/project.resources'
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
-import { DomainProjectService } from '../services/domain-project.service'
+import { DomainProjectService } from '../services/domain-project/domain-project.service'
 
 /**
  * Project-domain procedures.

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import type { DependencyTemplateConfig } from '@deployer/contracts-entities'
 
 import { FleetRolloutPlannerService } from './fleet-rollout-planner.service'
-import { ServiceDagService } from './service-dag.service'
+import { ServiceDagService } from '../service-dag/service-dag.service'
 
 const mkConfig = (
     rolloutMode: DependencyTemplateConfig['rolloutMode']

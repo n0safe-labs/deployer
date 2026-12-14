@@ -13,12 +13,15 @@ import {
     type TargetGuardOptions,
 } from '@deployer/shared/core/modules/notifications/ssrf'
 
-import { isProbeableHost, isProbeablePath } from '../status-check-targets.model'
+import {
+    isProbeableHost,
+    isProbeablePath,
+} from '../../status-check-targets.model'
 import {
     STATUS_CHECK_PROBE_TIMEOUT_MS,
     STATUS_CHECK_RESOLVE_TIMEOUT_MS,
     probeOutcome,
-} from '../status-checks.model'
+} from '../../status-checks.model'
 
 /**
  * The one network boundary of the checker.

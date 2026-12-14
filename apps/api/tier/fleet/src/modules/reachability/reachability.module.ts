@@ -37,17 +37,17 @@ import { ProvidersModule } from '@/modules/providers/providers.module'
 
 import { ReachabilityController } from './controllers/reachability.controller'
 import { HostnamesPort, NodeAgentPort } from './reachability.ports'
-import { EdgeDnsService } from './services/edge-dns.service'
+import { EdgeDnsService } from './services/edge-dns/edge-dns.service'
 import {
     INGRESS_DNS_RECONCILER,
     startIngressDnsReconciler,
-} from './services/ingress-dns-reconciler'
-import { IngressEdgeService } from './services/ingress-edge.service'
+} from './services/ingress-dns-reconciler/ingress-dns-reconciler'
+import { IngressEdgeService } from './services/ingress-edge/ingress-edge.service'
 import {
     MESH_HEALTH_MONITOR,
     startMeshHealthMonitor,
 } from './services/mesh-health-monitor'
-import { NodeReachabilityService } from './services/node-reachability.service'
+import { NodeReachabilityService } from './services/node-reachability/node-reachability.service'
 
 import type { Context } from 'effect'
 

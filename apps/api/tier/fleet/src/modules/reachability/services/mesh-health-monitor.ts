@@ -6,14 +6,14 @@ import { Effect, Schedule } from 'effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
 
-import { describeFailure, recover } from '@/core/effects'
+import { describeFailure, recover } from '../../../core/effects'
 
-import { IngressEdgeService } from './ingress-edge.service'
+import { IngressEdgeService } from './ingress-edge/ingress-edge.service'
 import {
     planMeshHealth,
     type MeshHealthTransition,
     type MeshLinkHealth,
-} from './mesh-health-plan'
+} from './mesh-health-plan/mesh-health-plan'
 
 export const MESH_HEALTH_MONITOR = Symbol('fleet:mesh-health-monitor')
 

@@ -21,7 +21,7 @@ import type { Actor } from '@project/core/utils/actor.utils'
 import {
     ProjectForbidden,
     ResourceNotFound,
-} from '../../project/domain/project.errors'
+} from '../../project/domain/project/project.errors'
 import { ProjectEventService } from '../../project/services/project-event.service'
 import {
     GroupAccessRepository,

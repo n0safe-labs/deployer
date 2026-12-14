@@ -20,41 +20,44 @@ import type {
     CloudServerRow,
 } from '@deployer/schema/global/fleet/cloud'
 
-import { attempt, describeFailure } from '@/core/effects'
+import { attempt, describeFailure } from '../../../../core/effects'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import {
     RegionLabelService,
     type RegionLabelServiceShape,
-} from '@/modules/cluster/services/region-label.service'
+} from '@/modules/cluster/services/region-label/region-label.service'
 
-import { readCloudNodeConfig, type CloudNodeConfig } from '../cloud-node.config'
-import { CloudJoinPort } from '../cloud.ports'
+import {
+    readCloudNodeConfig,
+    type CloudNodeConfig,
+} from '../../cloud-node.config'
+import { CloudJoinPort } from '../../cloud.ports'
 import {
     CLOUD_MANAGED_LABEL,
     isOwnedByPlatform,
     platformLabels,
-} from '../providers/cloud-ownership'
-import { CloudProviderApis } from '../providers/cloud-provider-apis.service'
-import { CloudProviderError } from '../providers/cloud-provider.error'
+} from '../../providers/cloud-ownership'
+import { CloudProviderApis } from '../../providers/cloud-provider-apis.service'
+import { CloudProviderError } from '../../providers/cloud-provider.error'
 import {
     cloudProviderFailure,
     redactSecret,
-} from '../providers/cloud-provider.failure'
+} from '../../providers/cloud-provider.failure'
 import {
     CloudAccountsStore,
     type CloudAccountsStoreShape,
-} from '../repositories/cloud-accounts.repository'
+} from '../../repositories/cloud-accounts.repository'
 import {
     CloudServersStore,
     type CloudServersStoreShape,
-} from '../repositories/cloud-servers.repository'
+} from '../../repositories/cloud-servers.repository'
 
-import { buildCloudInit } from './cloud-init'
+import { buildCloudInit } from '../cloud-init/cloud-init'
 
 import type {
     CloudProviderApi,
     CloudProviderKind,
-} from '../providers/cloud-provider.types'
+} from '../../providers/cloud-provider.types'
 
 /** The account service's fact, mapped to the response shape. Kept out of the service body. */
 function toServerView(

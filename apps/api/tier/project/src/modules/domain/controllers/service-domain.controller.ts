@@ -13,7 +13,7 @@ import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/re
 import { Project, ServiceDomain } from '@project/core/access/project.resources'
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
-import { DomainServiceService } from '../services/domain-service.service'
+import { DomainServiceService } from '../services/domain-service/domain-service.service'
 
 /** Service-domain mapping procedures. Rules live in the service. */
 @Controller()

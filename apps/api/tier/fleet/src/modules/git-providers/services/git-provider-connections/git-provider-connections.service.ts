@@ -26,16 +26,16 @@ import {
     GitProviderNotConnected,
     GitProviderUnauthorized,
     GitProviderUnsupported,
-} from '../git-providers.errors'
+} from '../../git-providers.errors'
 import {
     GitProviderConnectionsStore,
     type GitProviderConnectionsStoreShape,
-} from '../repositories/git-provider-connections.repository'
+} from '../../repositories/git-provider-connections.repository'
 
 import {
     GitProviderClientRegistry,
     type GitProviderClientRegistryShape,
-} from './git-provider-client.registry'
+} from '../git-provider-client/git-provider-client.registry'
 import {
     type GitProviderApiError,
     type GitProviderBranch,
@@ -46,7 +46,7 @@ import {
     type GitProviderProbeResult,
     type GitProviderRepository,
     type GitProviderWebhookRegistration,
-} from './git-provider.types'
+} from '../git-provider.types'
 
 /** Defaults where the provider has ONE public API root; Gitea is self-hosted only. */
 const PROVIDER_DEFAULTS: Record<GitProviderName, string | null> = {

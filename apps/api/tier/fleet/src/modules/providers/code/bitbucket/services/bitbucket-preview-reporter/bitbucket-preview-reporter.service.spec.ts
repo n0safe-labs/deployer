@@ -6,7 +6,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import {
     BitbucketAppsStore,
     type BitbucketAppsStoreShape,
-} from '../repositories/bitbucket-apps.repository'
+} from '../../repositories/bitbucket-apps.repository'
 
 import {
     BITBUCKET_COMMENT_MARKER,

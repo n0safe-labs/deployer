@@ -30,21 +30,21 @@ import { accessPublic, procedure } from '@deployer/nest-effect'
 import { FleetInvalid } from '@/core/fleet.errors'
 import { guardBitbucketWebhook } from '@/modules/providers/middleware/bitbucket-webhook-auth.middleware'
 
-import { skipMarker } from '../../github/services/deployment-gate'
-import { DeploymentTriggerGateway } from '../../github/services/deployment-trigger.gateway'
+import { skipMarker } from '../../github/services/deployment-gate/deployment-gate'
+import { DeploymentTriggerGateway } from '../../github/services/deployment-trigger/deployment-trigger.gateway'
 import { BitbucketAppsStore } from '../repositories/bitbucket-apps.repository'
-import { BitbucketApi } from '../services/bitbucket-api.service'
+import { BitbucketApi } from '../services/bitbucket-api/bitbucket-api.service'
 import {
     BitbucketWebhookDispatchService,
     type PreviewDispatchResult,
-} from '../services/bitbucket-webhook-dispatch.service'
+} from '../services/bitbucket-webhook-dispatch/bitbucket-webhook-dispatch.service'
 import {
     bitbucketPullRequestUrl,
     bitbucketRepositoryUrl,
     bitbucketSkipLabel,
     isDraftBitbucketPullRequest,
     isForkBitbucketPullRequest,
-} from '../services/bitbucket-webhook-gates'
+} from '../services/bitbucket-webhook-gates/bitbucket-webhook-gates'
 
 type WebhookAck = {
     received: true

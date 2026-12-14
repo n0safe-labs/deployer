@@ -21,17 +21,17 @@ import {
 } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { ProjectConflict } from '@/modules/project/domain/project.errors'
+import { ProjectConflict } from '@/modules/project/domain/project/project.errors'
 import { toFailure, refuse } from '@/modules/project/project-effects'
 import {
     orphanedRecordReason,
     releaseServiceDnsRecords,
-} from '@/modules/service/services/service-network.service'
+} from '@/modules/service/services/service-network/service-network.service'
 
 import {
     resyncProjectDomainRoutes,
     resyncServiceRoutes,
-} from './resync-domain-routes'
+} from '../resync-domain-routes'
 
 export type AddProjectDomainInput = {
     readonly projectId: string

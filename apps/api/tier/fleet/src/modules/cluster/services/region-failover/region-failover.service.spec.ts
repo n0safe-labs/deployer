@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { RegionFailoverDecisionRow } from '@deployer/schema/global/fleet/region-failover-decision'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { RegionFailoverDecisionRepository } from '../repositories/region-failover-decision.repository'
+import { RegionFailoverDecisionRepository } from '../../repositories/region-failover-decision.repository'
 
 import {
     REGION_FAILOVER_RUNBOOK,

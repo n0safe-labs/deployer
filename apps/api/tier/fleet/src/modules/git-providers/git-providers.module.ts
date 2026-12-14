@@ -13,9 +13,9 @@ import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
 
 import { GitProviderConnectionsController } from './controllers/git-provider-connections.controller'
 import { GitProviderConnectionsStore } from './repositories/git-provider-connections.repository'
-import { GitProviderClientRegistry } from './services/git-provider-client.registry'
-import { GitProviderConnectionsService } from './services/git-provider-connections.service'
-import { GitProviderSignatureService } from './services/git-provider-signature.service'
+import { GitProviderClientRegistry } from './services/git-provider-client/git-provider-client.registry'
+import { GitProviderConnectionsService } from './services/git-provider-connections/git-provider-connections.service'
+import { GitProviderSignatureService } from './services/git-provider-signature/git-provider-signature.service'
 
 /**
  * C06 — git providers, pull-request previews and status checks.

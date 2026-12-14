@@ -7,7 +7,7 @@ import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.modul
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { SwarmClusterPort } from '@/modules/cluster/cluster.ports'
-import { RegionLabelService } from '@/modules/cluster/services/region-label.service'
+import { RegionLabelService } from '@/modules/cluster/services/region-label/region-label.service'
 
 import { FleetDb } from '../../core/database/fleet-db'
 
@@ -16,8 +16,8 @@ import { CloudController } from './controllers/cloud.controller'
 import { CloudProviderApis } from './providers/cloud-provider-apis.service'
 import { CloudAccountsStore } from './repositories/cloud-accounts.repository'
 import { CloudServersStore } from './repositories/cloud-servers.repository'
-import { CloudAccountsService } from './services/cloud-accounts.service'
-import { CloudProvisioningService } from './services/cloud-provisioning.service'
+import { CloudAccountsService } from './services/cloud-accounts/cloud-accounts.service'
+import { CloudProvisioningService } from './services/cloud-provisioning/cloud-provisioning.service'
 
 /**
  * Cloud provisioning: provider accounts, the options their APIs list, the servers this platform

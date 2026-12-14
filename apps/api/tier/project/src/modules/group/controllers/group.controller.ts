@@ -8,11 +8,11 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 
 import { actorFromContext } from '@project/core/utils/actor.utils'
 
-import { ProjectInvalid as GroupInvalid } from '../../project/domain/project.errors'
+import { ProjectInvalid as GroupInvalid } from '../../project/domain/project/project.errors'
 import { GroupStore } from '../repositories/group.repository'
 import { GroupDependenciesService } from '../services/group-dependencies.service'
-import { GroupSettingsService } from '../services/group-settings.service'
-import { getSettingsSchema } from '../settings-schema.service'
+import { GroupSettingsService } from '../services/group-settings/group-settings.service'
+import { getSettingsSchema } from '../settings-schema/settings-schema.service'
 
 const DELEGATED =
     'the group store filters every row by its owner; the call only ever names the caller own account'

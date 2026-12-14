@@ -11,6 +11,7 @@ import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/s
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
+import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
     ProjectArchived,
@@ -117,6 +118,7 @@ describe('ServiceService', () => {
         | ProjectAccessRepository
         | RuntimeConfigurationAccessor
         | PreviewTopologyService
+        | ActivityStore
         | DatabasePort
         | HttpRequest
         | ActivityRecorder
@@ -166,6 +168,11 @@ describe('ServiceService', () => {
                 // D05 §g: the activity writer is a stub here (the comments
                 // spec precedent); a case overrides `recorder.record` to fail.
                 Effect.provideService(ActivityRecorder, recorder as never),
+                // The feed's store is the recorder's collaborator; recording is
+                // asserted through the recorder fake, so the store is inert here.
+                Effect.provideService(ActivityStore, {
+                    append: () => Effect.void,
+                } as never),
                 Effect.provideService(CoreEventSync, coreSync as never)
             )
         )

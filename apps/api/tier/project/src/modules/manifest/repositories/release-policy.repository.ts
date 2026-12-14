@@ -9,7 +9,7 @@ import { serviceSettings } from '@deployer/schema/global/project/service-setting
 import {
     ProjectConflict,
     ProjectInvalid,
-} from '@/modules/project/domain/project.errors'
+} from '@/modules/project/domain/project/project.errors'
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'

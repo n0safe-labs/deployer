@@ -15,7 +15,7 @@ import {
 
 import { DatabasePort } from '@project/core/database/database.port'
 
-import { ProjectConflict } from '../../project/domain/project.errors'
+import { ProjectConflict } from '../../project/domain/project/project.errors'
 import {
     attempt,
     conflictFromUniqueViolation,

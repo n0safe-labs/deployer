@@ -16,7 +16,7 @@ import { previewsContract } from '@deployer/fleet-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { PreviewProvisioningService } from '../services/preview-provisioning.service'
+import { PreviewProvisioningService } from '../services/preview-provisioning/preview-provisioning.service'
 
 import type { ProjectPreviewRow } from '../repositories/preview-environment.repository'
 

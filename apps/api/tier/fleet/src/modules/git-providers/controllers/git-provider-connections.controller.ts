@@ -19,7 +19,7 @@ import {
 
 import { Registry } from '@/core/access/fleet.resources'
 
-import { GitProviderConnectionsService } from '../services/git-provider-connections.service'
+import { GitProviderConnectionsService } from '../services/git-provider-connections/git-provider-connections.service'
 
 /** Mirrors the GitHub accounts controller: the wizard needs reads for every project member. */
 const CODE_READ_ROLES = ['superAdmin', 'admin', 'operator']

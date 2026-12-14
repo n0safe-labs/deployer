@@ -7,11 +7,11 @@ import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
     type DnsProviderAppView,
-} from './cloudflare-app.service'
+} from '../cloudflare-app/cloudflare-app.service'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
-} from './cloudflare-dns-provider.service'
+} from '../cloudflare-dns-provider/cloudflare-dns-provider.service'
 import {
     CloudflareDomainService,
     type DomainState,

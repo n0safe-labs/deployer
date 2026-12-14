@@ -39,7 +39,7 @@ import { ServiceController } from './controllers/service.controller'
 import { EnvImportRepository } from './repositories/env-import.repository'
 import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 import { ServiceStore } from './repositories/service.repository'
-import { PreviewTopologyService } from './services/preview-topology.service'
+import { PreviewTopologyService } from './services/preview-topology/preview-topology.service'
 import {
     registerServiceEventAdapter,
     SERVICE_EVENT_REGISTRATION,
@@ -49,9 +49,9 @@ import {
     ServiceEventServiceImpl,
 } from './services/service-event.service'
 import { EnvImportService } from './services/env-import/env-import.service'
-import { ServiceNetworkService } from './services/service-network.service'
-import { ServiceSettingsService } from './services/service-settings.service'
-import { ServiceService } from './services/service.service'
+import { ServiceNetworkService } from './services/service-network/service-network.service'
+import { ServiceSettingsService } from './services/service-settings/service-settings.service'
+import { ServiceService } from './services/service/service.service'
 
 /**
  * Services: the deployable units inside a project, their hierarchy, their

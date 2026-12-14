@@ -19,12 +19,12 @@ import type {
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ClusterNodesRow } from '@deployer/schema/local'
 
-import { describeFailure, recover } from '../../../core/effects'
+import { describeFailure, recover } from '../../../../core/effects'
 import {
     NodeEventPort,
     NodeInventoryPort,
     SwarmClusterPort,
-} from '../cluster.ports'
+} from '../../cluster.ports'
 
 import {
     decideServiceEvacuation,

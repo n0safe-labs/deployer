@@ -22,7 +22,7 @@ import {
 } from '@deployer/swarm'
 
 import { ReachabilityModule } from '@/modules/reachability/reachability.module'
-import { IngressEdgeService } from '@/modules/reachability/services/ingress-edge.service'
+import { IngressEdgeService } from '@/modules/reachability/services/ingress-edge/ingress-edge.service'
 
 import { FleetDb } from '../../core/database/fleet-db'
 
@@ -40,9 +40,9 @@ import { ClusterController } from './controllers/cluster.controller'
 import { ClusterEvents } from './events/cluster-events'
 import { NodeTransitionSubscriber } from './events/node-transition-subscriber'
 import { RegionFailoverDecisionRepository } from './repositories/region-failover-decision.repository'
-import { ClusterService } from './services/cluster.service'
-import { NodeEvacuationService } from './services/node-evacuation.service'
-import { RegionFailoverService } from './services/region-failover.service'
+import { ClusterService } from './services/cluster/cluster.service'
+import { NodeEvacuationService } from './services/node-evacuation/node-evacuation.service'
+import { RegionFailoverService } from './services/region-failover/region-failover.service'
 
 /**
  * `ClusterService` is a constant over the swarm ports. `ClusterEvents` is the live-state hub: stateful, so built once by a

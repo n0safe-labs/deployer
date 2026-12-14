@@ -16,7 +16,7 @@ import { DatabasePort } from '@project/core/database/database.port'
 import type {
     GroupDependencyEdge,
     ServiceDependencyEdge,
-} from '../services/group-dependency-resolution'
+} from '../services/group-dependency-resolution/group-dependency-resolution'
 
 export type GroupDependencyView = {
     readonly id: string
