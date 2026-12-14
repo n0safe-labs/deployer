@@ -299,7 +299,7 @@ export class NotificationDispatcher extends Context.Service<
             readonly nodeId: string | null
             readonly suppressed: boolean
             readonly reason: string
-        }): Effect.Effect<void, never> {
+        }): Effect.Effect<void> {
             const control = this.control
             if (control === null) return Effect.void
             const windowName = input.window?.name ?? 'unknown'

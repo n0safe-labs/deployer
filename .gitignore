@@ -20,9 +20,12 @@ coverage
 .next/
 out/
 build
-# The Build settings route is application code, not a build output.
+# The Build settings route and the docker image-build module are application
+# code, not build output.
 !apps/dashboard/src/app/**/build/
 !apps/dashboard/src/app/**/build/**
+!packages/docker/src/engine/images/build/
+!packages/docker/src/engine/images/build/**
 .swc/
 
 # misc

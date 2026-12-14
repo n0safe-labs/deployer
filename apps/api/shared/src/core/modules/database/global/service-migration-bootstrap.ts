@@ -80,12 +80,12 @@ export class ServiceMigrationBootstrap extends Context.Service<
                 Effect.flatMap((applied) => {
                     if (applied >= expected) {
                         return Effect.logInfo(
-                            `✅ ${service} database: schema verified (${applied}/${expected} migrations applied)`
+                            `✅ ${service} database: schema verified (${String(applied)}/${String(expected)} migrations applied)`
                         )
                     }
                     return Effect.fail(
                         new Error(
-                            `SERVICE_DB_MODE=split on "${service}" but its database has ${applied}/${expected} migrations applied: the orchestrator has not migrated it yet, or set SERVICE_DB_MIGRATE_ON_BOOT=true`
+                            `SERVICE_DB_MODE=split on "${service}" but its database has ${String(applied)}/${String(expected)} migrations applied: the orchestrator has not migrated it yet, or set SERVICE_DB_MIGRATE_ON_BOOT=true`
                         )
                     )
                 })

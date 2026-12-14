@@ -45,7 +45,7 @@ export class RemotePermissionStore implements PermissionStore {
         }
         if (catalogue.epoch < this.highestEpoch) {
             throw new Error(
-                `identity returned authz epoch ${catalogue.epoch}, behind the ${this.highestEpoch} already installed; keeping the previous snapshot`
+                `identity returned authz epoch ${String(catalogue.epoch)}, behind the ${String(this.highestEpoch)} already installed; keeping the previous snapshot`
             )
         }
 

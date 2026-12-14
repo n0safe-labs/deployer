@@ -58,11 +58,9 @@ describe('applyGlobalMigrations', () => {
     it('walks a wrapped cause to find the duplicate SQLSTATE', async () => {
         const migrate = vi.fn(() =>
             Promise.reject(
-                Object.assign(
-                    new Error('wrapped', {
-                        cause: driverError('42P07', 'relation already exists'),
-                    })
-                )
+                new Error('wrapped', {
+                    cause: driverError('42P07', 'relation already exists'),
+                })
             )
         )
 
@@ -74,11 +72,9 @@ describe('applyGlobalMigrations', () => {
     it('walks a wrapped cause and reports a non-duplicate SQLSTATE as a failure', async () => {
         const migrate = vi.fn(() =>
             Promise.reject(
-                Object.assign(
-                    new Error('wrapped', {
-                        cause: driverError('42P01', 'relation does not exist'),
-                    })
-                )
+                new Error('wrapped', {
+                    cause: driverError('42P01', 'relation does not exist'),
+                })
             )
         )
 
