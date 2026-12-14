@@ -3,7 +3,7 @@
 import { Bell, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
-import type { InboxItem } from '@deployer/bff-contracts'
+import type { InboxAttentionItem } from '@deployer/bff-contracts'
 import {
     Badge,
     ConfirmDialog,
@@ -31,8 +31,8 @@ import {
     useDismiss,
     useMarkSeen,
     useRestore,
-    useSnooze,
 } from '@/domains/inbox/hooks'
+import { useSession } from '@/lib/auth'
 import { AppLink } from '@/lib/nav/app-link'
 import { humanizeStamps } from '@/lib/format/text-humanize/humanize'
 import { param } from '@/lib/url-state/search-params/search-params'
@@ -40,23 +40,29 @@ import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Releases } from '@/routes'
 
 import { ApprovalSheet } from './_components/approval-sheet'
+import { AssignSheet } from './_components/assign-sheet'
 import {
     bellSummary,
     KINDS,
     kindFilterLabel,
     kindWord,
+    OWNER_FILTERS,
+    ownerFilterLabel,
+    ownerFilterValue,
+    ownerIsSomeoneElse,
+    ownerLabel,
     SEVERITY_FILTERS,
     severityFilterLabel,
     severityFilterValue,
     severityMark,
-    SNOOZE_CHOICES,
-    snoozeUntil,
     sourceFilterLabel,
     sourceFilterValue,
     SOURCE_FILTERS,
     sourceWords,
 } from './_components/inbox-model'
 import { InboxTabs } from './_components/inbox-tabs'
+import { MaintenanceStrip } from './_components/maintenance-strip'
+import { SnoozeDialog } from './_components/snooze-dialog'
 
 const STATES = ['open', 'snoozed', 'dismissed'] as const
 
@@ -66,6 +72,7 @@ const LIST = {
     kind: param.oneOf(KINDS, 'all'),
     source: param.oneOf(SOURCE_FILTERS, 'all'),
     severity: param.oneOf(SEVERITY_FILTERS, 'all'),
+    owner: param.oneOf(OWNER_FILTERS, 'all'),
     approval: param.string(),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
@@ -91,20 +98,27 @@ export default function InboxPage() {
     const kind = state.kind === 'all' ? undefined : state.kind
     const source = sourceFilterValue(state.source)
     const severity = severityFilterValue(state.severity)
+    const owner = ownerFilterValue(state.owner)
     const query = useAttention({
         state: state.state,
         ...(kind === undefined ? {} : { kind }),
         ...(source === undefined ? {} : { source }),
         ...(severity === undefined ? {} : { severity }),
+        ...(owner === undefined ? {} : { owner }),
         limit: 100,
         offset: 0,
     })
     const bell = useBell()
     const markSeen = useMarkSeen()
-    const snooze = useSnooze()
     const dismiss = useDismiss()
     const restore = useRestore()
-    const [dismissing, setDismissing] = useState<InboxItem | null>(null)
+    const { data: session } = useSession()
+    const viewerId = session?.user.id ?? null
+    const [dismissing, setDismissing] = useState<InboxAttentionItem | null>(
+        null
+    )
+    const [snoozing, setSnoozing] = useState<InboxAttentionItem | null>(null)
+    const [assigning, setAssigning] = useState<InboxAttentionItem | null>(null)
 
     const data = query.data
     const retry = () => {
@@ -127,11 +141,20 @@ export default function InboxPage() {
     const unread = data ? sourceWords(data.notChecked) : []
     const bellLine = bell.data === undefined ? null : bellSummary(bell.data)
 
-    const rowActions = (row: InboxItem): ActionMenuItem[] => {
+    const rowActions = (row: InboxAttentionItem): ActionMenuItem[] => {
         const open: ActionMenuItem = { label: 'Open', href: row.to }
+        // Assignment is allowed on every row, blocking included.
+        const assign: ActionMenuItem = {
+            label: 'Assign…',
+            separatorBefore: true,
+            onSelect: () => {
+                setAssigning(row)
+            },
+        }
         if (state.state === 'snoozed' || state.state === 'dismissed') {
             return [
                 open,
+                assign,
                 {
                     label:
                         state.state === 'snoozed'
@@ -147,6 +170,7 @@ export default function InboxPage() {
         if (!row.quietable) {
             return [
                 open,
+                assign,
                 {
                     label: 'Snooze and dismiss are off: a blocking row stays until it is fixed',
                     disabled: true,
@@ -156,16 +180,14 @@ export default function InboxPage() {
         }
         return [
             open,
-            ...SNOOZE_CHOICES.map((choice, index) => ({
-                label: choice.label,
-                separatorBefore: index === 0,
+            assign,
+            {
+                label: 'Snooze…',
+                separatorBefore: true,
                 onSelect: () => {
-                    snooze.mutate({
-                        fingerprint: row.fingerprint,
-                        until: snoozeUntil(new Date(), choice.hours),
-                    })
+                    setSnoozing(row)
                 },
-            })),
+            },
             {
                 label: 'Dismiss',
                 tone: 'danger' as const,
@@ -217,6 +239,7 @@ export default function InboxPage() {
                     </>
                 }
             />
+            <MaintenanceStrip />
             <InboxTabs />
 
             {bellLine !== null ? (
@@ -264,6 +287,16 @@ export default function InboxPage() {
                                 {row.snoozedUntil !== null ? (
                                     <span className="text-muted-foreground text-xs">
                                         Back <Time value={row.snoozedUntil} />
+                                        {row.snoozedByUserId !== null ? (
+                                            <>
+                                                {' — Snoozed by '}
+                                                {row.snoozedByName ??
+                                                    'another operator'}
+                                                {row.snoozeReason !== null
+                                                    ? ` — ${row.snoozeReason}`
+                                                    : ''}
+                                            </>
+                                        ) : null}
                                     </span>
                                 ) : null}
                             </span>
@@ -293,11 +326,24 @@ export default function InboxPage() {
                         ),
                     },
                     {
-                        id: 'createdAt',
-                        header: 'Since',
+                        id: 'age',
+                        header: 'Age',
                         align: 'end',
                         hideBelow: 'sm',
-                        cell: (row) => <Time value={row.createdAt} />,
+                        cell: (row) => <Time value={row.firstSeenAt} />,
+                    },
+                    {
+                        id: 'owner',
+                        header: 'Owner',
+                        hideBelow: 'md',
+                        cell: (row) => (
+                            <span className="flex flex-wrap items-center gap-2">
+                                <span>{ownerLabel(row, viewerId)}</span>
+                                {ownerIsSomeoneElse(row, viewerId) ? (
+                                    <Badge>Assigned to someone else</Badge>
+                                ) : null}
+                            </span>
+                        ),
                     },
                 ]}
                 toolbar={
@@ -362,6 +408,19 @@ export default function InboxPage() {
                                 label: severityFilterLabel(severityOption),
                             }))}
                         />
+                        <Select
+                            aria-label="Owner"
+                            value={state.owner}
+                            onValueChange={(next) => {
+                                set({
+                                    owner: next as (typeof OWNER_FILTERS)[number],
+                                })
+                            }}
+                            options={OWNER_FILTERS.map((ownerOption) => ({
+                                value: ownerOption,
+                                label: ownerFilterLabel(ownerOption),
+                            }))}
+                        />
                     </div>
                 }
                 pending={query.isPending || query.isFetching}
@@ -383,6 +442,7 @@ export default function InboxPage() {
                     state.kind === 'all' &&
                     state.source === 'all' &&
                     state.severity === 'all' &&
+                    state.owner === 'all' &&
                     (needle === '' || all.length === 0) ? (
                         <EmptyState {...STATE_COPY[state.state]} />
                     ) : (
@@ -405,6 +465,7 @@ export default function InboxPage() {
                                             kind: 'all',
                                             source: 'all',
                                             severity: 'all',
+                                            owner: 'all',
                                         })
                                     }}
                                 >
@@ -449,6 +510,21 @@ export default function InboxPage() {
                             fingerprint: dismissing.fingerprint,
                         })
                     }
+                }}
+            />
+
+            <SnoozeDialog
+                key={snoozing?.fingerprint ?? 'none'}
+                row={snoozing}
+                onClose={() => {
+                    setSnoozing(null)
+                }}
+            />
+
+            <AssignSheet
+                row={assigning}
+                onClose={() => {
+                    setAssigning(null)
                 }}
             />
 

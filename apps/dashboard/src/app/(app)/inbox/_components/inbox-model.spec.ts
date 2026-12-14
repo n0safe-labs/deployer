@@ -7,10 +7,18 @@ import {
     approvalFacts,
     bellSummary,
     kindWord,
+    maintenancePolicyWords,
+    maintenanceScopeWord,
+    ownerFilterLabel,
+    ownerFilterValue,
+    ownerIsSomeoneElse,
+    ownerLabel,
     severityFilterValue,
+    snoozeReasonProblem,
     snoozeUntil,
     sourceFilterLabel,
     sourceWords,
+    suppressedSummary,
 } from './inbox-model'
 
 const bell = (overrides: Partial<InboxBell> = {}): InboxBell => ({
@@ -89,6 +97,105 @@ describe('approvalAction', () => {
             'Deploy or change a deployment of'
         )
         expect(approvalAction('mesh:operate')).toBe('Use mesh:operate on')
+    })
+})
+
+describe('owner filter and label', () => {
+    it('maps `all` to no owner filter and labels each lens', () => {
+        expect(ownerFilterValue('all')).toBeUndefined()
+        expect(ownerFilterValue('mine')).toBe('mine')
+        expect(ownerFilterValue('unassigned')).toBe('unassigned')
+        expect(ownerFilterLabel('all')).toBe('All owners')
+        expect(ownerFilterLabel('mine')).toBe('Mine')
+        expect(ownerFilterLabel('unassigned')).toBe('Unassigned')
+    })
+
+    it('labels unassigned, yours, theirs, and an unloaded session without guessing', () => {
+        expect(ownerLabel({ ownerUserId: null, ownerName: null }, 'me')).toBe(
+            'Unassigned'
+        )
+        expect(ownerLabel({ ownerUserId: 'me', ownerName: 'Me' }, 'me')).toBe(
+            'You'
+        )
+        expect(
+            ownerLabel({ ownerUserId: 'them', ownerName: 'Bee' }, 'me')
+        ).toBe('Bee')
+        expect(ownerLabel({ ownerUserId: 'them', ownerName: null }, 'me')).toBe(
+            'Another operator'
+        )
+        expect(ownerLabel({ ownerUserId: 'them', ownerName: null }, null)).toBe(
+            'Assigned'
+        )
+        expect(
+            ownerLabel({ ownerUserId: 'them', ownerName: 'Bee' }, undefined)
+        ).toBe('Bee')
+    })
+
+    it('marks someone-else only when the viewer is known', () => {
+        expect(
+            ownerIsSomeoneElse({ ownerUserId: 'them', ownerName: null }, 'me')
+        ).toBe(true)
+        expect(
+            ownerIsSomeoneElse({ ownerUserId: 'me', ownerName: null }, 'me')
+        ).toBe(false)
+        expect(
+            ownerIsSomeoneElse({ ownerUserId: 'them', ownerName: null }, null)
+        ).toBe(false)
+        expect(
+            ownerIsSomeoneElse({ ownerUserId: null, ownerName: null }, 'me')
+        ).toBe(false)
+    })
+})
+
+describe('snoozeReasonProblem', () => {
+    it('requires 3..280 trimmed characters', () => {
+        expect(snoozeReasonProblem('')).not.toBeNull()
+        expect(snoozeReasonProblem('ab')).not.toBeNull()
+        expect(snoozeReasonProblem('  ab  ')).not.toBeNull()
+        expect(snoozeReasonProblem('deploy freeze')).toBeNull()
+        expect(snoozeReasonProblem('x'.repeat(280))).toBeNull()
+        expect(snoozeReasonProblem('x'.repeat(281))).not.toBeNull()
+    })
+})
+
+describe('maintenance words', () => {
+    it('names scopes, never-silenced events and suppressed counts', () => {
+        expect(
+            maintenanceScopeWord({
+                scope: 'platform',
+                projectId: null,
+                serviceId: null,
+            })
+        ).toBe('Platform')
+        expect(
+            maintenanceScopeWord({
+                scope: 'service',
+                projectId: null,
+                serviceId: 'svc-1',
+            })
+        ).toBe('Service')
+        expect(
+            maintenanceScopeWord({
+                scope: 'node',
+                projectId: null,
+                serviceId: 'node-1',
+            })
+        ).toBe('node-1')
+        expect(
+            maintenancePolicyWords([
+                'approval.requested',
+                'on_call.escalated',
+                'node.workloads.evacuated',
+                'custom.event_type',
+            ])
+        ).toEqual([
+            'approval requests',
+            'on-call escalations',
+            'node evacuations',
+            'custom event type',
+        ])
+        expect(suppressedSummary(1)).toContain('1 notification suppressed')
+        expect(suppressedSummary(3)).toContain('3 notifications suppressed')
     })
 })
 

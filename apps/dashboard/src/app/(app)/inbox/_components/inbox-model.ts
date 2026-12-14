@@ -1,5 +1,7 @@
 import type {
+    AttentionMaintenanceWindow,
     InboxAttentionKind,
+    InboxAttentionOwner,
     InboxAttentionSource,
     InboxBell,
     InboxIncident,
@@ -179,6 +181,120 @@ export const SNOOZE_CHOICES: readonly { hours: number; label: string }[] = [
     { hours: 4, label: 'Snooze for 4 hours' },
     { hours: 24, label: 'Snooze until tomorrow' },
 ]
+
+/** The durations the snooze dialog offers; the server caps at one day. */
+export const SNOOZE_HOURS: readonly { hours: number; label: string }[] = [
+    { hours: 1, label: '1 hour' },
+    { hours: 4, label: '4 hours' },
+    { hours: 8, label: '8 hours' },
+    { hours: 24, label: '24 hours' },
+]
+
+/** Why a snooze reason cannot be sent yet, or null when it can (3..280 trimmed). */
+export function snoozeReasonProblem(reason: string): string | null {
+    const trimmed = reason.trim()
+    if (trimmed.length < 3) {
+        return 'Give a reason of at least 3 characters'
+    }
+    if (trimmed.length > 280) {
+        return 'Keep the reason under 280 characters'
+    }
+    return null
+}
+
+export const OWNER_FILTERS = ['all', 'mine', 'unassigned'] as const
+export type OwnerFilter = (typeof OWNER_FILTERS)[number]
+
+export function ownerFilterLabel(owner: OwnerFilter): string {
+    return owner === 'all'
+        ? 'All owners'
+        : owner === 'mine'
+          ? 'Mine'
+          : 'Unassigned'
+}
+
+/** The contract's owner value for a filter, or undefined for `all`. */
+export function ownerFilterValue(
+    owner: OwnerFilter
+): InboxAttentionOwner | undefined {
+    return owner === 'all' ? undefined : owner
+}
+
+export type OwnerRow = {
+    readonly ownerUserId: string | null
+    readonly ownerName: string | null
+}
+
+/**
+ * Whose row this is, in the operator's words. A session that has not loaded
+ * (`viewerId` null) never guesses "You": it falls back to `Assigned`.
+ */
+export function ownerLabel(
+    row: OwnerRow,
+    viewerId: string | null | undefined
+): string {
+    if (row.ownerUserId === null) return 'Unassigned'
+    if (viewerId !== undefined && viewerId !== null) {
+        if (row.ownerUserId === viewerId) return 'You'
+        return row.ownerName ?? 'Another operator'
+    }
+    return row.ownerName ?? 'Assigned'
+}
+
+/** True only when the viewer is known and the row is assigned to someone else. */
+export function ownerIsSomeoneElse(
+    row: OwnerRow,
+    viewerId: string | null | undefined
+): boolean {
+    return (
+        row.ownerUserId !== null &&
+        viewerId !== undefined &&
+        viewerId !== null &&
+        row.ownerUserId !== viewerId
+    )
+}
+
+/** A window's scope in one word (a node scope names its id when it carries one). */
+export function maintenanceScopeWord(
+    window: Pick<
+        AttentionMaintenanceWindow,
+        'scope' | 'projectId' | 'serviceId'
+    >
+): string {
+    switch (window.scope) {
+        case 'platform':
+            return 'Platform'
+        case 'project':
+            return 'Project'
+        case 'service':
+            return 'Service'
+        case 'node':
+            return window.serviceId ?? window.projectId ?? 'Node'
+    }
+}
+
+const NEVER_WORDS: Record<string, string> = {
+    'approval.requested': 'approval requests',
+    'approval.expiring': 'expiring approvals',
+    'on_call.escalated': 'on-call escalations',
+    'api_token.expiring': 'expiring tokens',
+    'api_token.expired': 'expired tokens',
+    'node.workloads.evacuated': 'node evacuations',
+}
+
+/** The event types a window may never silence, as words. Unknown codes pass through spaced. */
+export function maintenancePolicyWords(never: readonly string[]): string[] {
+    return never.map(
+        (event) => NEVER_WORDS[event] ?? event.replace(/[_.-]+/g, ' ')
+    )
+}
+
+/** One window's suppressed count as a sentence fragment. */
+export function suppressedSummary(count: number): string {
+    return count === 1
+        ? '1 notification suppressed in the last 7 days'
+        : `${String(count)} notifications suppressed in the last 7 days`
+}
 
 export function incidentSeverityMark(severity: InboxIncident['severity']): {
     tone: 'fault' | 'idle'
