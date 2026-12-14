@@ -84,9 +84,7 @@ export const deploymentWindowEventSchema = z.object({
     serviceId: z.uuid(),
     environment: z.string(),
 })
-export type DeploymentWindowEvent = z.infer<
-    typeof deploymentWindowEventSchema
->
+export type DeploymentWindowEvent = z.infer<typeof deploymentWindowEventSchema>
 
 export const deploymentWindowSummarySchema = z.object({
     from: z.coerce.date(),

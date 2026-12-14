@@ -98,6 +98,7 @@ import { PublishedBuilderStrategy } from './builders/strategies/published-builde
 import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder.strategy'
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentReleaseSetController } from './controllers/deployment-release-set.controller'
+import { DeploymentWindowController } from './controllers/deployment-window.controller'
 import { DeploymentController } from './controllers/deployment.controller'
 import { LogDrainController } from './controllers/log-drain.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
@@ -150,6 +151,7 @@ import {
 import { DeploymentScalePreviewService } from './services/deployment-scale/deployment-scale-preview.service'
 import { DeploymentScaleService } from './services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
+import { DeploymentWindowService } from './services/deployment-window/deployment-window.service'
 import { DeploymentService } from './services/deployment.service'
 import {
     IMAGE_GARBAGE_COLLECTION,
@@ -245,6 +247,9 @@ export class DeploymentDomainModule extends createModuleContext({
         // (`findById`), so this controller must be registered before `DeploymentController`
         // or the param route captures the static one.
         DeploymentReleaseSetController,
+        // ROUTE ORDER: `/window-summary` is also a literal sibling of `GET /deployments/:id`;
+        // registered before `DeploymentController` so `:id` cannot capture it.
+        DeploymentWindowController,
         DeploymentController,
         LogDrainController,
         PreviewGatewayController,
@@ -254,6 +259,12 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentSettingsImpact,
             useClass: DeploymentSettingsImpact.live,
+        },
+        // E09: the read-only release window behind the chart. No lifecycle — one
+        // Effect per request, both reads issued together in the service.
+        {
+            provide: DeploymentWindowService,
+            useClass: DeploymentWindowService.live,
         },
         // D05 §g: the project-tier activity door. The runtime stamps its
         // deployment facts (`deployment_started`/`deployment_finished` in
