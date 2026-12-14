@@ -384,5 +384,9 @@
     "dependencies": {
         "detect-libc": "^2.1.2",
         "systeminformation": "^5.33.32"
+    },
+    "overrides": {
+        "minimatch": "^9.0.7",
+        "unzipper": "^0.12.5"
     }
 }
