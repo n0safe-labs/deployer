@@ -52,6 +52,7 @@ import {
 } from '@/modules/project/domain/project/project.entity'
 import {
     ResourceNotFound,
+    ProjectArchived,
     ProjectConflict,
     ProjectEntitlementExceeded,
     ProjectInvalid,
@@ -156,11 +157,18 @@ function assertProjectAccess(
 ) {
     return Effect.gen(function* () {
         const accessService = yield* ProjectAccessService
-        return yield* accessService.assertProjectAccess(
+        const project = yield* accessService.assertProjectAccess(
             projectId,
             requesterId,
             projectRules.rolesFor(access)
         )
+        // E02: the service tree writes through its own access wrapper, not the
+        // project module's guard. Refuse a non-read here so service create,
+        // update and delete cannot mutate an archived project either.
+        if (access !== 'read' && project.archivedAt != null) {
+            return yield* Effect.fail(new ProjectArchived({ projectId }))
+        }
+        return project
     })
 }
 

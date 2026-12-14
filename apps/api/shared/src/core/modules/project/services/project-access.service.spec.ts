@@ -13,10 +13,13 @@ const access = new ProjectAccessService.live()
 
 /** The repository as a value: the service yields it, so a spec hands in its own lookups. */
 const repositoryOver = (
-    project: { id: string; ownerId: string } | null,
+    project: { id: string; ownerId: string; archivedAt?: string | null } | null,
     role: 'owner' | 'maintainer' | 'deployer' | 'member' | null
 ): ProjectAccessRepositoryShape => ({
-    findProjectById: () => Effect.succeed(project),
+    findProjectById: () =>
+        Effect.succeed(
+            project === null ? null : { archivedAt: null, ...project }
+        ),
     findCollaboratorByUserAndProject: () =>
         Effect.succeed(role === null ? null : { role }),
 })
@@ -39,7 +42,11 @@ describe('ProjectAccessService', () => {
             check(repositoryOver({ id: 'proj-1', ownerId: 'user-1' }, null))
         )
 
-        expect(project).toEqual({ id: 'proj-1', ownerId: 'user-1' })
+        expect(project).toEqual({
+            id: 'proj-1',
+            ownerId: 'user-1',
+            archivedAt: null,
+        })
     })
 
     it('lets a collaborator whose role is allowed through', async () => {

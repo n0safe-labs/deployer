@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
@@ -12,10 +12,19 @@ import {
 
 import type { GlobalDatabase } from '../../database/services/global-database.service'
 
-/** The project row an access check needs: who owns it, and that it exists. */
+/** The project row an access check needs: who owns it, that it exists, and whether it is archived. */
 export type ProjectAccessProject = {
     readonly id: string
     readonly ownerId: string
+    /**
+     * E02: `projects.metadata->>'archivedAt'`; null means live.
+     *
+     * The access checks in every tier need this fact: an archived project
+     * refuses deploys, scale operations and writes, and the refusal has to
+     * happen before the owner/platform-operator bypass or those callers would
+     * be the ones allowed through.
+     */
+    readonly archivedAt: string | null
 }
 
 /** The query itself failed — a database that is not initialized, or a driver error. */
@@ -73,7 +82,16 @@ export class ProjectAccessRepository extends Context.Service<
                 )
                 const rows = yield* attempt('findProjectById', () =>
                     db
-                        .select({ id: projects.id, ownerId: projects.ownerId })
+                        .select({
+                            id: projects.id,
+                            ownerId: projects.ownerId,
+                            // The archive stamp is metadata JSONB (no column):
+                            // read it in the same row as the owner so the
+                            // access decision never needs a second query.
+                            archivedAt: sql<
+                                string | null
+                            >`${projects.metadata}->>'archivedAt'`,
+                        })
                         .from(projects)
                         .where(eq(projects.id, projectId))
                         .limit(1)

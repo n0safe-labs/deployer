@@ -1026,13 +1026,6 @@ export class DeploymentServiceImpl {
         allowedRoles: readonly ProjectRole[],
         requesterPlatformRole: PlatformRole | null = null
     ): Promise<void> {
-        if (
-            requesterPlatformRole !== null &&
-            DEPLOYMENT_MUTATION_PLATFORM_ROLES.includes(requesterPlatformRole)
-        ) {
-            return
-        }
-
         const projectId =
             await this.deploymentRepository.getServiceProjectId(serviceId)
         if (!projectId) {
@@ -1047,6 +1040,23 @@ export class DeploymentServiceImpl {
             throw new RuntimeNotFound({
                 reason: `Project '${projectId}' not found`,
             })
+        }
+
+        // E02: an archived project refuses new work. This check runs BEFORE
+        // the owner/platform-operator bypass on purpose: the owner and an
+        // operator are exactly the callers who would otherwise deploy into an
+        // archived project. Reads keep working; deploys and scale do not.
+        if (project.archivedAt != null) {
+            throw new RuntimeConflict({
+                reason: 'PROJECT_ARCHIVED: this project is archived. Restore it before deploying or scaling.',
+            })
+        }
+
+        if (
+            requesterPlatformRole !== null &&
+            DEPLOYMENT_MUTATION_PLATFORM_ROLES.includes(requesterPlatformRole)
+        ) {
+            return
         }
         if (project.ownerId === requesterId) {
             return

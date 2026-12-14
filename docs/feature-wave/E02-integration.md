@@ -355,3 +355,7 @@ Root `build:types`/turbo was never run.
    `apps/dashboard/src/app/(app)/projects/**`.
 6. `chore(integration): runtime archived guard + tree archived badge` — the
    shared-file snippets above (owner of those paths).
+
+## Closed after integration
+
+The runtime deploy/scale and project-tier service-write gap is closed: `ProjectAccessProject` now carries `archivedAt`, `assertDeploymentServiceAccess` refuses `PROJECT_ARCHIVED` before the owner/operator bypass (covering every deployment mutation and replica scale through the shared write gate), and the project tier refuses non-read service-tree access with `ProjectArchived`. Reads are untouched. Specs: project-access 5/5, scale 44/44, project service 64/64.

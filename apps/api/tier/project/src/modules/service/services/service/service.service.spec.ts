@@ -13,6 +13,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
+    ProjectArchived,
     ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
@@ -216,10 +217,18 @@ describe('ServiceService', () => {
 
         access = {
             assertProjectAccess: vi.fn(() =>
-                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+                Effect.succeed({
+                    id: 'proj-1',
+                    ownerId: 'user-1',
+                    archivedAt: null,
+                })
             ),
             findProjectById: vi.fn(() =>
-                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+                Effect.succeed({
+                    id: 'proj-1',
+                    ownerId: 'user-1',
+                    archivedAt: null,
+                })
             ),
             findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),
         }
@@ -939,6 +948,21 @@ describe('ServiceService', () => {
     describe('updateService', () => {
         beforeEach(() => {
             store.findById = vi.fn(() => Effect.succeed(mockService()))
+        })
+
+        it('refuses a write when the project is archived', async () => {
+            access.assertProjectAccess = vi.fn(() =>
+                Effect.succeed({
+                    id: 'proj-1',
+                    ownerId: 'user-1',
+                    archivedAt: '2026-01-01T00:00:00.000Z',
+                })
+            )
+
+            await expect(
+                run(service.updateService('svc-1', { name: 'api-2' }, 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectArchived)
+            expect(store.update).not.toHaveBeenCalled()
         })
 
         it('rejects making a service its own parent', async () => {
