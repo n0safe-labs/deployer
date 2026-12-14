@@ -1,7 +1,7 @@
 import { RPCLink } from '@orpc/client/websocket'
 import { WebSocket as NodeWebSocket } from 'ws'
 
-import type { PooledConnection } from './pooled-link'
+import type { PooledConnection } from './pooled-link/pooled-link'
 import type { ClientContext } from '@orpc/client'
 
 export type WebSocketConnectionOptions = {

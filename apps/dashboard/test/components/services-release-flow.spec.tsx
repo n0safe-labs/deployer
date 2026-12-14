@@ -120,7 +120,7 @@ vi.mock('@/domains/services-index/hooks', () => ({
     useBulkRedeploy: () => ({ pending: false, mutateAsync: vi.fn() }),
 }))
 
-vi.mock('@/domains/tree/store', () => ({
+vi.mock('@/domains/tree/core/store', () => ({
     useTree: () => ({ state: fixtures.tree, ready: true }),
 }))
 

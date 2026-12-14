@@ -4,9 +4,9 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { AttentionService } from './services/attention.service'
+import { AttentionService } from '@/modules/attention/services/attention/attention.service'
 
 const ASSIGN_REASON =
     'the attention queue is operator-visible and row ownership is decided per row: any authenticated operator may assign a shared row, while a personal row is assignable only by its owner, and identity decides which users are visible assignees'

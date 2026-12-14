@@ -10,7 +10,7 @@ import { Duration, Effect } from 'effect'
 import { EffectHost } from '@deployer/nest-effect'
 
 import { RelayConfig } from '../config/relay-config'
-import { SessionService } from '../session/session.service'
+import { SessionService } from '../session/control/session.service'
 
 /** One leased-in-process sweeper: expired sessions close their tunnel and stream. */
 @Injectable()

@@ -4,7 +4,7 @@
 [20](./20-service-settings-model.md) §20.5 (the `group` layer becomes one layer per group and
 gets a real project boundary) and [20c](./20c-restrictive-settings.md) (the narrowing mechanism
 is adopted, but from the server). It replaces
-`apps/dashboard/src/domains/tree/settings.ts` **and** `apps/dashboard/src/domains/tree/policy.ts`
+`apps/dashboard/src/domains/tree/settings-previews/settings.ts` **and** `apps/dashboard/src/domains/tree/routing-policy/policy.ts`
 as the authority: both remain as an optimistic preview until G4.
 
 **Decision in one paragraph.** A group setting is a server-stored row addressed by
@@ -25,21 +25,21 @@ same resolver, so a group change reaches a deployment through one algorithm rath
 
 | Concern                          | Today                                                                                                                                                                                           | Where                                                                                               |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Values, enforcement, value scope | `group_settings(group_id, key, value, enforced, env_kind)`, unique on `(group_id, key, coalesce(env_kind,'*'))`                                                                                 | `packages/nest/schema/src/global/project/group.ts`                                                  |
+| Values, enforcement, value scope | `group_settings(group_id, key, value, enforced, env_kind)`, unique on `(group_id, key, coalesce(env_kind,'*'))`                                                                                 | `packages/schema/src/global/project/group.ts`                                                  |
 | Narrowing                        | `group_setting_allows(group_id, key, env_kind, allow)`; `allow` is `{kind:'values',values}` or `{kind:'range',min?,max?}`                                                                       | same file                                                                                           |
 | Declared environments            | `group_environments` (`name`, `kind` ∈ production/staging/development/custom, `order`, `enforced`)                                                                                              | same file                                                                                           |
 | Creation defaults                | `group_blueprints` (stack, primitive, builder, runner kind, tier, owner)                                                                                                                        | same file                                                                                           |
 | Wire                             | `groupContract`: `tree`, `sync`, `save` (whole-tree apply), `setSetting`, `resetSetting`, `create/update/remove`, environments, blueprint, `moveService`, `schema`                              | `packages/contracts/project/modules/group/index.ts`                                                 |
 | Project-side write               | `setSetting` checks enforced ancestors by value only; `apply` deletes and reinserts every `group_settings`, `group_setting_allows`, `group_environments`, `group_blueprints` row of the tree    | `apps/api/tier/project/src/modules/group/repositories/group.repository.ts`                          |
-| Value equality                   | `containsSettingValue` / `sameValue` (JSON, order-insensitive)                                                                                                                                  | `apps/api/tier/project/src/modules/group/setting-value.ts`, re-exported by `@deployer/capabilities` |
-| Server resolution for services   | Layers `default → project → group → service → environment`; **root group is labelled `project`**; groups are collapsed nearest-wins into one `group` layer; allows use "nearest narrowing wins" | `apps/api/tier/project/src/modules/service/services/service-settings.service.ts` (`layersOf`)       |
-| Pure resolver                    | `resolveSettings`, `explainSetting`, `SettingLayer`, `ResolutionIssue`                                                                                                                          | `packages/capabilities/src/resolve.ts`                                                              |
+| Value equality                   | `containsSettingValue` / `sameValue` (JSON, order-insensitive)                                                                                                                                  | `apps/api/tier/project/src/modules/group/setting-value/setting-value.ts`, re-exported by `@deployer/capabilities` |
+| Server resolution for services   | Layers `default → project → group → service → environment`; **root group is labelled `project`**; groups are collapsed nearest-wins into one `group` layer; allows use "nearest narrowing wins" | `apps/api/tier/project/src/modules/service/services/service-settings/service-settings.service.ts` (`layersOf`)       |
+| Pure resolver                    | `resolveSettings`, `explainSetting`, `SettingLayer`, `ResolutionIssue`                                                                                                                          | `packages/capabilities/src/resolve/resolve.ts`                                                              |
 | Runtime seed                     | `getRuntimeConfigurationSeed` folds group rows itself: `isNull(envKind)` only, `enforced` wins as an overwrite, no allows, no project boundary                                                  | `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.ts`                |
-| Runtime projection               | `applySettingsToSavedService` maps registry keys onto the legacy service shape                                                                                                                  | `apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config.ts`               |
-| Dashboard authority              | `resolveSetting`, `validateWrite` (client); `allowedSet`, `constraintOf`, `violationsOf`, `blocksDeploy`, `ladderOf` (client narrowing)                                                         | `apps/dashboard/src/domains/tree/settings.ts`, `.../policy.ts`                                      |
-| Dashboard writes                 | every change is one `groups.save(toApply(state))`; failures are swallowed by `.catch()` → invalidate                                                                                            | `apps/dashboard/src/domains/tree/store.ts`                                                          |
-| Optimistic UI                    | `lock-impact.ts` counts groups/services a lock would change, in the browser                                                                                                                     | `.../components/settings/lock-impact.ts`                                                            |
-| Audit                            | `config_revisions` with `resource_type ∈ {project, service, environment}`                                                                                                                       | `packages/nest/schema/src/global/project/config-revision.ts`                                        |
+| Runtime projection               | `applySettingsToSavedService` maps registry keys onto the legacy service shape                                                                                                                  | `apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config/settings-to-service-config.ts`               |
+| Dashboard authority              | `resolveSetting`, `validateWrite` (client); `allowedSet`, `constraintOf`, `violationsOf`, `blocksDeploy`, `ladderOf` (client narrowing)                                                         | `apps/dashboard/src/domains/tree/settings-previews/settings.ts`, `apps/dashboard/src/domains/tree/routing-policy/policy.ts`                                      |
+| Dashboard writes                 | every change is one `groups.save(toApply(state))`; failures are swallowed by `.catch()` → invalidate                                                                                            | `apps/dashboard/src/domains/tree/core/store.ts`                                                          |
+| Optimistic UI                    | `lock-impact.ts` counts groups/services a lock would change, in the browser                                                                                                                     | `apps/dashboard/src/domains/tree/components/settings/lock-impact/lock-impact.ts`                                                            |
+| Audit                            | `config_revisions` with `resource_type ∈ {project, service, environment}`                                                                                                                       | `packages/schema/src/global/project/config-revision.ts`                                        |
 
 Six defects make the aggregate not-first-class:
 
@@ -123,7 +123,7 @@ One rule per role, because values and restrictions must not be escapable the sam
 
 - **Values**: at one level and one key, a row with `env_kind = K` **replaces** the unscoped row
   for that level when resolving for `K`. No scoped row means the unscoped row applies. This
-  matches `entriesAt` in `apps/dashboard/src/domains/tree/settings.ts`, and is why a level can
+  matches `entriesAt` in `apps/dashboard/src/domains/tree/settings-previews/settings.ts`, and is why a level can
   say "replicas are 3 in production, otherwise inherit".
 - **Allows**: a row with `env_kind = K` is **intersected** with every unscoped allow from the
   root down to the node. Scoping can therefore never widen a restriction. This matches
@@ -191,16 +191,16 @@ never locks one. The invariants:
 
 | File                                                                                      | Role                                                                                           |
 | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `packages/contracts/project/modules/group/settings.ts` (new)                              | zod shapes + five contracts; re-exported from `.../group/index.ts`                             |
-| `apps/api/tier/project/src/modules/group/controllers/group-settings.controller.ts` (new)  | `@Implement` wiring; mirrors `group.controller.ts`                                             |
-| `apps/api/tier/project/src/modules/group/services/group-settings.service.ts` (new)        | read, patch, enforcement, allow, explain                                                       |
-| `apps/api/tier/project/src/modules/group/services/group-settings-write.ts` (new)          | the single write gate: validation, cascade assertion, revision recording                       |
-| `apps/api/tier/project/src/modules/group/services/group-settings-impact.ts` (new)         | subtree enumeration + per-service before/after severity                                        |
-| `apps/api/tier/project/src/modules/group/services/group-settings.snapshot.ts` (new)       | redacted snapshot for `config_revisions`                                                       |
-| `apps/api/tier/project/src/modules/group/repositories/group-settings.repository.ts` (new) | row read by lineage, diff write, etag, subtree query                                           |
-| `apps/api/tier/project/src/modules/group/domain/group-settings.errors.ts` (new)           | typed refusals                                                                                 |
-| `packages/capabilities/src/cascade.ts` (new)                                              | `buildCascadeLayers`, `resolveCascade`, `allowedSetAt`, `explainCascade`, `postPassExclusions` |
-| `packages/capabilities/src/cascade.spec.ts` (new)                                         | the algorithm's table tests                                                                    |
+| `packages/contracts/project/modules/group/settings.ts` (new)                              | zod shapes + five contracts; re-exported from `packages/contracts/project/modules/group/index.ts` |
+| `apps/api/tier/project/src/modules/group/controllers/group-settings.controller.ts` (planned; wired in `group.controller.ts` today) | `@Implement` wiring; mirrors `group.controller.ts`                                             |
+| `apps/api/tier/project/src/modules/group/services/group-settings/group-settings.service.ts` (new) | read, patch, enforcement, allow, explain                                                       |
+| `apps/api/tier/project/src/modules/group/services/group-settings-write.ts` (new; planned)          | the single write gate: validation, cascade assertion, revision recording                       |
+| `apps/api/tier/project/src/modules/group/services/group-settings-impact.ts` (new; planned)         | subtree enumeration + per-service before/after severity                                        |
+| `apps/api/tier/project/src/modules/group/services/group-settings.snapshot.ts` (new; planned)       | redacted snapshot for `config_revisions`                                                       |
+| `apps/api/tier/project/src/modules/group/repositories/group-settings.repository.ts` (new; planned) | row read by lineage, diff write, etag, subtree query                                           |
+| `apps/api/tier/project/src/modules/group/domain/group-settings.errors.ts` (new; planned)           | typed refusals                                                                                 |
+| `packages/capabilities/src/cascade.ts` (planned)                                              | `buildCascadeLayers`, `resolveCascade`, `allowedSetAt`, `explainCascade`, `postPassExclusions` |
+| `packages/capabilities/src/cascade.spec.ts` (planned)                                         | the algorithm's table tests                                                                    |
 
 `groupSettingsContract` is mounted in `groupContract` as `settings`:
 
@@ -466,7 +466,7 @@ narrows CPU to 1.
 ### 3.4 Error codes
 
 Two typed failures are added in
-`apps/api/tier/project/src/modules/group/domain/group-settings.errors.ts`. Both are domain
+`apps/api/tier/project/src/modules/group/domain/group-settings.errors.ts` (planned). Both are domain
 errors, so they map onto the existing effect-oRPC kinds (`validation`, `conflict`) and need no
 transport change.
 
@@ -550,7 +550,7 @@ the form can mark the exact field instead of re-deriving the rule.
 
 ### 4.1 Layers
 
-`buildCascadeLayers(input)` in `packages/capabilities/src/cascade.ts` is the only place rows become
+`buildCascadeLayers(input)` in `packages/capabilities/src/cascade.ts` (planned) is the only place rows become
 layers. It takes rows already filtered to the lineage and returns low → high:
 
 ```ts
@@ -764,7 +764,7 @@ AND settings_version = $expected` for the target; zero rows updated ⇒ `stale_e
 ### 5.4 Audit and revision
 
 - Add `'group'` to `configRevisionResourceTypeEnum` in
-  `packages/nest/schema/src/global/project/config-revision.ts` (G0, additive enum value).
+  `packages/schema/src/global/project/config-revision.ts` (G0, additive enum value).
 - `recordGroupSettingsRevision(tx, { groupId, actorId, before, after, operation, parentRevisionId })`
   in `group-settings.snapshot.ts` writes `source: 'dashboard'`, `resourceType: 'group'`,
   `snapshot: { values, allows }` **redacted** (a `secret: true` key stores
@@ -840,7 +840,7 @@ today's behaviour for a row the backfill could not classify.
    (`group` or `subtree`).
 3. For every service in the subtree: `resolveCascade` before and after, project both through the
    same `artifactsOf` the service impact uses
-   (`apps/api/tier/project/src/modules/service/services/service-settings.service.ts`), and
+   (`apps/api/tier/project/src/modules/service/services/service-settings/service-settings.service.ts`), and
    `diffWorkloads`.
 4. Classify each changed artifact with `ChangeSeverity`; a service whose proposed row is refused
    by the write gate is `blocked` with the gate's code, not a severity.
@@ -875,7 +875,7 @@ The existing kit is reused unchanged: `FormSheet`, `Field`, `ConfirmDialog`, `In
 `state-marker.tsx` from `domains/tree/components/settings/`. The new part is where their data
 comes from.
 
-The route is a page, not the sheet `group-view.tsx` opens today. `openSettings` on the group header
+The route is a page, not the sheet `apps/dashboard/src/domains/tree/components/groups-projects/group-view.tsx` opens today. `openSettings` on the group header
 links to `/groups/<path>/settings`; the sheet stays for the one-off "this setting" popover from a
 tree row, now reading the same `groups.settings.read` with a preselected key.
 
@@ -940,7 +940,7 @@ This replaces `lockImpact` and the client-only peer count, and it is the same ob
 - Undo is the inverse patch (`{ set: previousOwn, unset: keysAdded }`), recorded by `history.ts`.
   It is not a `groups.save` of the whole tree, which is why two tabs can now edit different groups
   without clobbering each other.
-- The tree store (`domains/tree/store.ts`) keeps `groups.save` for structure only. A settings
+- The tree store (`domains/tree/core/store.ts`) keeps `groups.save` for structure only. A settings
   write no longer calls `save`, so a settings failure can no longer be swallowed by the
   `.catch()` that currently hides it.
 
@@ -952,11 +952,11 @@ This replaces `lockImpact` and the client-only peer count, and it is the same ob
 
 | Phase                              | Change                                                                                                                                                                                                                                                                                                       | Exit criterion                                                                                                                                     | Rollback                                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **G0 — storage + pure resolver**   | add `groups.settings_version`, `version` on `group_settings`/`group_setting_allows`, DB checks from §2.6, `environments.cascade_kind` + backfill, `'group'` in the revision enum; add `packages/capabilities/src/cascade.ts` and its spec; `SettingLayer.levelId`; `appliesTo`/`narrowable` in `SettingSpec` | `cascade.spec.ts` reproduces every fixture of `resolve.spec.ts`, `policy.spec.ts` and the service-settings specs; no reader changed                | additive columns/enum; drop them                                                                                  |
+| **G0 — storage + pure resolver**   | add `groups.settings_version`, `version` on `group_settings`/`group_setting_allows`, DB checks from §2.6, `environments.cascade_kind` + backfill, `'group'` in the revision enum; add `packages/capabilities/src/cascade.ts` (planned) and its spec; `SettingLayer.levelId`; `appliesTo`/`narrowable` in `SettingSpec` | `cascade.spec.ts` reproduces every fixture of `resolve.spec.ts`, `policy.spec.ts` and the service-settings specs; no reader changed                | additive columns/enum; drop them                                                                                  |
 | **G1 — dual-read, shadow**         | service settings and a new `groups.settings.read` use `resolveCascade`; the dashboard still resolves locally; a shadow comparator logs mismatches (`group-settings-shadow.ts`)                                                                                                                               | a fixture of current stored trees has zero mismatches on values, locks and allowed sets; mismatches are reported, never refused                    | delete the route; readers fall back                                                                               |
 | **G2 — switch settings writes**    | `groups.settings.*` becomes the only settings writer; `groups.save` stops accepting `settings`/`allows` (rejects a non-empty list with `apply_legacy_settings`) and diffs whatever it still accepts; `setSetting`/`resetSetting` become aliases for one release window, then 410                             | `group-settings-write.spec.ts`, `group-settings.repository.spec.ts`; no service id reaches `group_settings`; a tree save changes only changed rows | re-enable the old `apply` path behind `groupSettingsWrite=legacy`; data is unchanged by the switch                |
 | **G3 — enforcement authoritative** | the server refuses what the browser refuses; violations and impact come from the server; the runtime seed uses `resolveCascade` with `cascade_kind`                                                                                                                                                          | `group-settings-enforcement.spec.ts`, `group-settings.runtime-seed.spec.ts`; a group change reaches a deployment plan in an integration test       | `enforcement=report` makes G3 refuse nothing; the old seed path still exists as `legacySeed=true` for one release |
-| **G4 — delete**                    | remove `tree/settings.ts`'s resolver, `tree/policy.ts`, `lock-impact.ts`'s subtree walk, `settings-schema.data.ts`, `groups.setSetting`/`resetSetting`, `groupSettingSchema` in the tree view; the ladder reads the server only                                                                              | grep for `resolveSetting(`/`allowedSet(`/`violationsOf(` under `apps/dashboard/src/domains/tree` is empty except tests; `bun check` green          | the code is deleted only after G3 has shipped for a release; a revert is a git revert, data untouched             |
+| **G4 — delete**                    | remove `tree/settings-previews/settings.ts`'s resolver, `tree/routing-policy/policy.ts`, `lock-impact.ts`'s subtree walk, `settings-schema.data.ts`, `groups.setSetting`/`resetSetting`, `groupSettingSchema` in the tree view; the ladder reads the server only                                                                              | grep for `resolveSetting(`/`allowedSet(`/`violationsOf(` under `apps/dashboard/src/domains/tree` is empty except tests; `bun check` green          | the code is deleted only after G3 has shipped for a release; a revert is a git revert, data untouched             |
 
 Compatibility rules:
 
@@ -984,7 +984,7 @@ Two migrations, both idempotent:
    are deleted from `settings-schema.data.ts` at G4.
 2. **Allow-only entries.** The dashboard already stores a narrowing without a value as an entry
    whose value is `null` and which `toApply` writes only to `allows`
-   (`domains/tree/store.ts`, `isAllowOnly`). The server read model keeps that meaning: an allow
+   (`domains/tree/core/store.ts`, `isAllowOnly`). The server read model keeps that meaning: an allow
    row with no value row is not a value, and `hasValue` is false. No data move is needed; the
    server must simply stop requiring a value beside an allow.
 
@@ -1008,17 +1008,17 @@ Unit (Vitest, colocated):
 
 | File                                                                                      | Asserts                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/capabilities/src/cascade.spec.ts`                                               | layer order with a project group nested under the root; one layer per group; `env_kind` replaces a value and intersects an allow; `override`/`default`/`merge`; scalar lock, merge floor; post-pass skip of an inherited excluded value; a node's own excluded value stays as `violation`; unknown key reported; `A.empty` ⇒ `blocked`; no-consumer key never resolves |
-| `packages/capabilities/src/cascade.spec.ts` (table)                                       | the same fixtures as `apps/dashboard/src/domains/tree/policy.spec.ts` and `.../settings.spec.ts`, so the deleted browser resolver cannot have meant something else                                                                                                                                                                                                     |
-| `apps/api/tier/project/src/modules/group/services/group-settings.service.spec.ts`         | read model: `source`/`levelId` for project vs group vs own, `lockedBy`, `allowed.excludedBy`; `explain` returns the same steps as `read`                                                                                                                                                                                                                               |
-| `.../group-settings-write.spec.ts`                                                        | every row of §5.1: unknown key, no consumer, `not_settable`, `scope_env`, reserved, `enforced` set/unset, merge floor, `not_allowed`, `enforce_no_value`, `not_enforceable`, widening allow, empty allow, allow excluding an enforced value, idempotent allow clear                                                                                                    |
-| `.../group-settings.repository.spec.ts`                                                   | diff apply inserts/updates/deletes exactly the changed rows, keeps ids and `created_at`, bumps `settings_version` once per touched group, rejects a service id in `settings[]`, rolls back entirely on a refused row                                                                                                                                                   |
-| `.../group-settings-impact.spec.ts`                                                       | subtree counts include nested groups; per-service severity from `diffWorkloads`; a service refused by the gate is `blocked`, not `noop`; `truncated` at the cap; `summary.affected` matches `items`                                                                                                                                                                    |
+| `packages/capabilities/src/cascade.spec.ts` (planned)                                      | layer order with a project group nested under the root; one layer per group; `env_kind` replaces a value and intersects an allow; `override`/`default`/`merge`; scalar lock, merge floor; post-pass skip of an inherited excluded value; a node's own excluded value stays as `violation`; unknown key reported; `A.empty` ⇒ `blocked`; no-consumer key never resolves |
+| `packages/capabilities/src/cascade.spec.ts` (planned; table)                               | the same fixtures as `apps/dashboard/src/domains/tree/routing-policy/policy.spec.ts` and `apps/dashboard/src/domains/tree/settings-previews/settings.spec.ts`, so the deleted browser resolver cannot have meant something else                                                                                                                                                                                                     |
+| `apps/api/tier/project/src/modules/group/services/group-settings/group-settings.service.spec.ts` | read model: `source`/`levelId` for project vs group vs own, `lockedBy`, `allowed.excludedBy`; `explain` returns the same steps as `read`                                                                                                                                                                                                                               |
+| `.../group-settings-write.spec.ts` (planned)                                               | every row of §5.1: unknown key, no consumer, `not_settable`, `scope_env`, reserved, `enforced` set/unset, merge floor, `not_allowed`, `enforce_no_value`, `not_enforceable`, widening allow, empty allow, allow excluding an enforced value, idempotent allow clear                                                                                                    |
+| `.../group-settings.repository.spec.ts` (planned)                                          | diff apply inserts/updates/deletes exactly the changed rows, keeps ids and `created_at`, bumps `settings_version` once per touched group, rejects a service id in `settings[]`, rolls back entirely on a refused row                                                                                                                                                   |
+| `.../group-settings-impact.spec.ts` (planned)                                              | subtree counts include nested groups; per-service severity from `diffWorkloads`; a service refused by the gate is `blocked`, not `noop`; `truncated` at the cap; `summary.affected` matches `items`                                                                                                                                                                    |
 | `apps/api/tier/runtime/src/modules/deployment/repositories/deployment.repository.spec.ts` | `getCascadeSeed` returns the lineage root → service group; `resolveCascade` at `cascade_kind = production` applies a production-scoped group value the old `isNull` fold dropped; enforced merge floor survives a service row                                                                                                                                          |
-| `apps/api/tier/project/src/modules/group/group-settings.contract.spec.ts`                 | zod: defaults (`environmentKind: null`, `scope: 'group'`, `dryRun: false`), `strict()` rejects an extra key, `jsonSchema` accepts every registry value fixture, `set`/`unset` overlap refused, error payloads carry `etag` and `issues`                                                                                                                                |
+| `apps/api/tier/project/src/modules/group/group-settings.contract.spec.ts` (planned)        | zod: defaults (`environmentKind: null`, `scope: 'group'`, `dryRun: false`), `strict()` rejects an extra key, `jsonSchema` accepts every registry value fixture, `set`/`unset` overlap refused, error payloads carry `etag` and `issues`                                                                                                                                |
 
 Browser (Playwright harness, `qa/cases.mjs` DSL: `goto`, `click`, `fill`, `choose`, `assertText`,
-`assertPath`, `waitForText`, `capturePath`, `apiGet`). New `qa/cases/group-settings.mjs`,
+`assertPath`, `waitForText`, `capturePath`, `apiGet`). New `qa/cases/group-settings.mjs` (planned),
 registered in `qa/cases.mjs`, one scenario per phase:
 
 1. **G1** — open `/groups/{{projectGroupPath}}/settings`; assert the ladder for

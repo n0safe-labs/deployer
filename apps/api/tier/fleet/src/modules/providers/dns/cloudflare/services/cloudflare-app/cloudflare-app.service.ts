@@ -23,7 +23,7 @@ import z from 'zod/v4'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { AppError } from '@n0safe-labs/errors'
 
-import { attempt, attemptSync } from '../../../../../../core/effects'
+import { attempt, attemptSync } from '@deployer/shared/core/utils/effects'
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import { EdgeProviders } from '@/core/ports/edge-providers.port'
 import {

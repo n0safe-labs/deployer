@@ -9,7 +9,7 @@ import { resolveSetting } from '../../settings-previews/settings'
 
 import { nodeName } from './ladder-model'
 import { kindLabel } from './lens'
-import { pageOf, type VisiblePage } from './pages'
+import { pageOf, type VisiblePage } from './pages/pages'
 import { Reason } from './reason'
 import { ownEntries } from './sections'
 import { summarise } from './value-editor'

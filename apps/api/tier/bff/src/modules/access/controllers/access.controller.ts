@@ -4,12 +4,12 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess, requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { AccessAuditService } from '../services/access-audit.service'
-import { AccessCredentialsService } from '../services/access-credentials.service'
+import { AccessAuditService } from '../services/access-audit/access-audit.service'
+import { AccessCredentialsService } from '../services/access-credentials/access-credentials.service'
 import { AccessDirectoryService } from '../services/access-directory.service'
-import { AccessRolesService } from '../services/access-roles.service'
+import { AccessRolesService } from '../services/access-roles/access-roles.service'
 
 const access = bffContract.access
 

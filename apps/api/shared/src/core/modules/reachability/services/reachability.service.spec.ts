@@ -16,16 +16,16 @@ import {
     type TestTunnelEdgeProvider,
 } from '../../edge/testing/edge-registry.fixture'
 import { EgressService, EgressRequestError } from '../../egress/egress.service'
-import { ClusterSettings } from '../../mesh-node/cluster-settings'
-import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes.service'
+import { ClusterSettings } from '../../mesh-node/cluster-settings/cluster-settings'
+import { IngressLanesService } from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { NodeNetworkConfigRepository } from '../repositories/node-network-config.repository'
 
 import { PublicEdgeService } from './public-edge.service'
 import { ReachabilityService } from './reachability.service'
 
 import type { ReachabilityServiceShape } from './reachability.service'
-import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings'
-import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes.service'
+import type { ClusterSettingsShape } from '../../mesh-node/cluster-settings/cluster-settings'
+import type { IngressLanesServiceShape } from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { NodeNetworkConfigRepositoryShape } from '../repositories/node-network-config.repository'
 
 const tunnelLane = {

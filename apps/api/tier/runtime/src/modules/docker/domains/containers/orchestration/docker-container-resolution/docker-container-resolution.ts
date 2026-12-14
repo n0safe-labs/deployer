@@ -11,7 +11,7 @@ import type {
     DockerContainerListInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { attempt } from '../../../../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { DockerRepository } from '../../../../repositories/facade/docker.repository'
 
 import {

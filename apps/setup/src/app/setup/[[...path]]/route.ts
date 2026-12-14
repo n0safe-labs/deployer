@@ -1,7 +1,7 @@
 import { readSetupEnv } from '@/lib/env'
-import { markTriggerOutcome } from '@/lib/server/claim'
-import { getClaimRuntime } from '@/lib/server/claim-runtime'
-import { buildUpstreamUrl, forward } from '@/lib/server/forward'
+import { markTriggerOutcome } from '@/lib/server/claim/claim'
+import { getClaimRuntime } from '@/lib/server/claim/claim-runtime'
+import { buildUpstreamUrl, forward } from '@/lib/server/forward/forward'
 
 import type { NextRequest } from 'next/server'
 
@@ -9,7 +9,7 @@ import type { NextRequest } from 'next/server'
  * `/setup/*` → the orchestrator, byte for byte.
  *
  * A prefix pass-through rather than a procedure per route, so the contract can grow without a
- * second, drifting list here. See `lib/server/forward.ts` for why this is a Route Handler and not
+ * second, drifting list here. See `lib/server/forward/forward.ts` for why this is a Route Handler and not
  * a `rewrites()` entry: streaming, the upstream's own Host, every Set-Cookie, and a 503 when the
  * orchestrator is not up yet.
  *

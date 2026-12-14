@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { savedViewsContract } from '@deployer/bff-contracts/modules/saved-views'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { SavedViewsService } from '../services/saved-views.service'
 

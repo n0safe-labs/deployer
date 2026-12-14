@@ -7,15 +7,15 @@ import { PlatformAuditService } from '../platform-audit/services/platform-audit.
 import { ProjectsModule } from '../projects/projects.module'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { ServiceCatalogRepository } from './repositories/service-catalog.repository'
-import { ServiceCatalogService } from './services/service-catalog.service'
-import { ServiceComposeReviewService } from './services/service-compose-review.service'
-import { ServiceHistoryService } from './services/service-history.service'
-import { ServiceImportService } from './services/service-import.service'
-import { ServiceListService } from './services/service-list.service'
-import { ServicePortsService } from './services/service-ports.service'
+import { ServiceCatalogService } from './service-catalog.service'
+import { ServiceComposeReviewService } from './service-compose-review.service'
+import { ServiceHistoryService } from './service-history.service'
+import { ServiceImportService } from './service-import.service'
+import { ServiceListService } from './service-list.service'
+import { ServicePortsService } from './service-ports.service'
 import { ServicesController } from './services.controller'
 
 /** Services addressed by id: the migration target for the old project-scoped service routes. */

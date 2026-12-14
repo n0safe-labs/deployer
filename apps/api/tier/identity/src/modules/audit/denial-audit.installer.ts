@@ -3,8 +3,10 @@ import { Effect } from 'effect'
 
 import { HttpRequest, systemRequest } from '@n0safe-labs/effect-core'
 
-import type { DatabaseShape } from '@identity/core/database/database.port'
-import { DatabasePort } from '@identity/core/database/database.port'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { setDenialSink } from '@identity/core/orpc/denial'
 
 import { AuditService, type AuditServiceShape } from './audit.service'

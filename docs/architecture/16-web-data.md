@@ -9,6 +9,12 @@
 > that rewrite.
 > **Answers (historical):** where the old app's first fetch happened, how it
 > reached the client, and what could be cached.
+>
+> **Historical scope:** this page describes the removed `apps/dashboard` server-loader
+> app. The paths it names (`apps/dashboard/src/lib/server/loader.tsx`, `page({ loader })`,
+> `hydrateCached`) no longer exist — `src/lib/server/` is gone. Today's data path is
+> `src/lib/orpc` (client), `src/lib/query` (TanStack wrappers) and `src/lib/url-state`
+> (URL state); `/api/*` is rewritten by `apps/dashboard/next.config.ts`.
 
 ## 16.1 The rule
 
@@ -164,9 +170,12 @@ Nothing above `children` may read request data. Four rules produce those numbers
    A fallback that draws header *bones* below a real header shows two headers; a
    fallback with no block leaves the page empty until data lands.
 
-Consequence: no global loading screen. `app/loading.tsx` returns `null` (the
-boundary is load-bearing, the spinner was not), and `(app)/layout.tsx` renders
-`children` directly instead of behind a `Loader`.
+Consequence in the removed app: no global loading screen. Its `app/loading.tsx`
+returned `null` (the boundary was load-bearing, the spinner was not), and
+`(app)/layout.tsx` rendered `children` directly instead of behind a `Loader`.
+Today there is no `app/loading.tsx`: `app/(app)/loading.tsx` exists and renders
+`<RouteLoading variant="detail" label="Loading the page" />`, while `(app)/layout.tsx`
+renders `children` inside `<AppShell>`.
 
 Two URL reads used to defeat that and were removed:
 
@@ -185,13 +194,16 @@ Two URL reads used to defeat that and were removed:
 A shell that is only `animate-pulse` divs is a regression, not a feature: the test is
 the visible text in `.next/server/app/<route>.html`, not the `◐` marker.
 
-## 16.3 Cache control (`cacheComponents: true`)
+## 16.3 Cache control (`cacheComponents: true`) — historical
 
-This app enables `cacheComponents`, which changes three things:
+The removed app enabled `cacheComponents`. Today's `apps/dashboard` does not: its
+`next.config.ts` sets no `cacheComponents` key, and `export const dynamic` is
+accepted — `src/app/health/route.ts` uses `export const dynamic = 'force-dynamic'`.
+For the old app, `cacheComponents` changed three things:
 
 | Under `cacheComponents` | Consequence |
 |---|---|
-| pages are dynamic by default | `export const dynamic` / `revalidate` are **rejected** by the build |
+| pages are dynamic by default | in that app, `export const dynamic` / `revalidate` were **rejected** by the build |
 | unstable values abort prerender | `Date.now()`, `Math.random()` must not run during render |
 | caching is opt-in | `'use cache'` + `cacheLife` / `cacheTag` on a standalone function |
 

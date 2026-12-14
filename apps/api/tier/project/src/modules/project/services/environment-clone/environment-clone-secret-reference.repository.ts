@@ -5,7 +5,7 @@ import { secretReferences } from '@deployer/schema/global/project/secret-referen
 
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 /**

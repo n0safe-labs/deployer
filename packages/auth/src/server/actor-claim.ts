@@ -18,7 +18,7 @@ import type {
     CredentialConstraint,
     CredentialScope,
     MfaMethods,
-} from '../authz/actor'
+} from '../authz/actor/actor'
 import type { Permission } from '../authz/definition'
 
 /**

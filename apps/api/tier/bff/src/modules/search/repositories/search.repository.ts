@@ -11,7 +11,7 @@ import { projectDomains } from '@deployer/schema/global/project/domain'
 import { groups } from '@deployer/schema/global/project/group'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import {
     DatabasePort,
     storage,
@@ -29,7 +29,7 @@ import {
     type ServiceSearchRow,
 } from '../search.model'
 
-import type { IncidentRowView } from '../../inbox/incident-read-model'
+import type { IncidentRowView } from '@/modules/inbox/incident-read-model/incident-read-model'
 
 /**
  * The search store: one visibility-scoped read per kind.

@@ -5,7 +5,7 @@ import type { ConfigRevisionRow } from '@deployer/schema/global/project/config-r
 
 import { ConfigRepoInvalid } from '@/modules/config-repo/domain/config-repo.errors'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { redactSnapshot } from '../domain/config-snapshot'
 import {

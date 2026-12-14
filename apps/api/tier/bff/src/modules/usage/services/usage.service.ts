@@ -20,8 +20,8 @@ import {
 } from '@deployer/runtime-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { IncidentService } from '../../inbox/services/incident.service'
-import { toPlatformSloSummary } from '../../platform-metrics/platform-metrics.model'
+import { IncidentService } from '../../inbox/services/incident/incident.service'
+import { toPlatformSloSummary } from '../../platform-metrics/domain/platform-metrics.model'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import {
@@ -36,9 +36,9 @@ import {
     type OperationalReportView,
 } from '../repositories/operational-report.repository'
 import { UsageReportNotReadyError } from '../usage.errors'
-import { UsageClientsPort } from '../usage.ports'
+import { UsageClientsPort } from '../usage.clients.port'
 
-import type { AttentionClientsPort } from '../../attention/attention.ports'
+import type { AttentionClientsPort } from '../../attention/attention.clients.port'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'
 
 type DateLike = Date | string

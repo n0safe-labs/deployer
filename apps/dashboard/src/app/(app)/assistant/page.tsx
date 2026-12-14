@@ -98,7 +98,7 @@ export default function AssistantPage() {
         ? 'Offline — the assistant is read-only. No request is queued, and any action is refused with offline_read_only.'
         : status.data === undefined && status.isPending
           ? 'Checking whether the assistant is available…'
-          : status.data === undefined && status.isError
+          : status.data === undefined
             ? 'The assistant status could not be checked. Refresh before asking; no request is sent while the state is unknown.'
             : !hasReference
               ? 'Choose an incident or a deployment first, so the suggestion has evidence to cite.'
@@ -122,8 +122,7 @@ export default function AssistantPage() {
         })
     }
 
-    const latestSuggestion =
-        suggest.isSuccess && !suggest.isPending ? suggest.data : null
+    const latestSuggestion = suggest.isSuccess ? suggest.data : null
     const items = suggestions.data?.items ?? []
 
     return (

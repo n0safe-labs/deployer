@@ -1,5 +1,5 @@
-import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf'
-import { assertSafeNotificationUrl } from '@deployer/shared/core/modules/notifications/ssrf'
+import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
+import { assertSafeNotificationUrl } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import { buildLogDrainPayload } from './log-drain.payloads'
 import {

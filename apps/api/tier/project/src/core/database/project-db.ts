@@ -9,7 +9,7 @@ import {
 } from '@deployer/effect-infra'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { DatabasePort } from './database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /**
  * The project service's database with fiber-scoped transactions.

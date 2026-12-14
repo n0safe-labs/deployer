@@ -7,9 +7,9 @@ import {
 import {
     ConfigurationResolverService,
     type ConfigurationResolverServiceShape,
-} from './services/configuration-resolver.service'
-import { ConfigurationStateMachineBuilderService } from './services/configuration-state-machine-builder.service'
-import { RuntimeConfigurationAccessorService } from './services/runtime-configuration-accessor.service'
+} from './services/configuration-resolver/configuration-resolver.service'
+import { ConfigurationStateMachineBuilderService } from './services/configuration-state-machine-builder/configuration-state-machine-builder.service'
+import { RuntimeConfigurationAccessorService } from './services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 export class ConfigurationCoreModule extends createModuleContext({
     providers: [

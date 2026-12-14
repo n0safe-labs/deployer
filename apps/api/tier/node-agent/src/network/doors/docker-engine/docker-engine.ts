@@ -90,6 +90,8 @@ export type ContainerLogOptions = {
     readonly tail?: number
     readonly follow?: boolean
     readonly since?: string
+    /** Prefix each line with the engine's RFC 3339 timestamp. */
+    readonly timestamps?: boolean
 }
 
 /** One bounded `docker exec` result. The output is capped and never stored by the probe. */
@@ -412,6 +414,9 @@ export const SocketDockerEngine = {
                         ...(options.since === undefined
                             ? {}
                             : { since: options.since }),
+                        ...(options.timestamps === undefined
+                            ? {}
+                            : { timestamps: options.timestamps }),
                     })
                     if (
                         typeof raw === 'string' ||

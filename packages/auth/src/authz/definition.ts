@@ -1,4 +1,4 @@
-import { createAuthzBuilder } from './builder'
+import { createAuthzBuilder } from './builder/builder'
 
 /**
  * THE authz declaration.
@@ -574,7 +574,7 @@ export const capabilitiesOfRole = (role: string): readonly Permission[] =>
 export const roleGrants = (role: string, permission: Permission): boolean =>
     authz.roleGrants(role as SystemRole, permission)
 
-export type { Risk, ScopeKind } from './builder'
+export type { Risk, ScopeKind } from './builder/builder'
 /** A permission's definition (risk + description); the name the catalog used before the builder owned it. */
 export type PermissionDefinition = (typeof PERMISSIONS)[Permission]
 export type Permission = keyof typeof PERMISSIONS

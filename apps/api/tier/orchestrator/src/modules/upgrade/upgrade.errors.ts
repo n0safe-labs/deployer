@@ -65,7 +65,10 @@ export const upgradeReason = (error: unknown): string => {
         const publicMessage = (error as { publicMessage?: unknown })
             .publicMessage
         if (typeof publicMessage === 'function') {
-            const message = (publicMessage as () => unknown)()
+            // Call on the error, not detached: the method reads its own fields.
+            const message: unknown = (
+                publicMessage as (this: unknown) => unknown
+            ).call(error)
             if (typeof message === 'string') return message
         }
         if (error instanceof Error) return error.message

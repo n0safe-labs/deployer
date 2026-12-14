@@ -12,7 +12,7 @@ import type {
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import type { IdentityReadsPort } from '@/clients/service-clients.ports'
+import type { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import { decodeJwt, verifyRs256Jwt } from '../jwt'
 import {

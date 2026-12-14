@@ -33,7 +33,8 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import { auditExportFilename, isForbiddenError } from '@/domains/access/models/format'
+import { auditExportFilename } from '@/domains/access/models/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useAccessCapabilities,
     useAuditExport,

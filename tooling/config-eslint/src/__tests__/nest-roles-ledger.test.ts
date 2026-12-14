@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { readLedger } from '../rules/nest-roles-ledger'
+import { readLedger } from '../rules/nest/nest-roles-ledger'
 
 /** An app: `src/a.ts` and a ledger next to where its eslint config would be. */
 function app(ledger: unknown) {

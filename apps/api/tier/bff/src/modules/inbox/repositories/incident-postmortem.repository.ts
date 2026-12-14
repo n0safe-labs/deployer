@@ -19,7 +19,7 @@ import {
 import type {
     PostmortemActionRecord,
     PostmortemRecord,
-} from '../incident-postmortem.model'
+} from '../incident-postmortem/incident-postmortem.model'
 
 /**
  * The postmortem store.

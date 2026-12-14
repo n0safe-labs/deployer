@@ -537,6 +537,91 @@ describe('DockerRuntimeRunner', () => {
         )
     })
 
+    it('rejects a user mount on the docker socket before creating the container', async () => {
+        await expect(
+            run(
+                service.executeRuntime({
+                    deployment: {
+                        deploymentId: 'deployment-mount-1',
+                        serviceId: 'service-mount-1',
+                        deploymentContainerName: null,
+                        deploymentContainerImage: null,
+                        healthCheckUrl: null,
+                        mounts: [
+                            {
+                                type: 'bind',
+                                source: '/var/run/docker.sock',
+                                target: '/sock',
+                            },
+                        ],
+                    },
+                    artifact: {
+                        containerImage: 'nginx:alpine',
+                        containerName: 'runtime-container-mount-1',
+                        artifactDigest: null,
+                        artifactSizeBytes: null,
+                        buildLogsUrl: null,
+                    },
+                    healthGateConfig: {
+                        maxRetries: 3,
+                        retryIntervalMs: 200,
+                    },
+                    storageBinding: null,
+                })
+            )
+        ).rejects.toThrow(/docker\.sock/)
+
+        expect(containers.create).not.toHaveBeenCalled()
+    })
+
+    it('passes a legitimate user bind through to HostConfig.Mounts', async () => {
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-mount-2',
+                    serviceId: 'service-mount-2',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                    mounts: [
+                        {
+                            type: 'bind',
+                            source: '/srv/data',
+                            target: '/data',
+                        },
+                    ],
+                },
+                artifact: {
+                    containerImage: 'nginx:alpine',
+                    containerName: 'runtime-container-mount-2',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: {
+                    maxRetries: 3,
+                    retryIntervalMs: 200,
+                },
+                storageBinding: null,
+            })
+        )
+
+        expect(containers.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                HostConfig: expect.objectContaining({
+                    Mounts: expect.arrayContaining([
+                        {
+                            Type: 'bind',
+                            Source: '/srv/data',
+                            Target: '/data',
+                            ReadOnly: false,
+                        },
+                    ]),
+                }),
+            })
+        )
+    })
+
     it('drops invalid executor labels and trims startup command', async () => {
         await run(
             service.executeRuntime({

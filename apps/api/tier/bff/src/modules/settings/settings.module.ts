@@ -8,7 +8,7 @@ import { SettingsSecretsController } from './controllers/secrets.controller'
 import { AccountService } from './services/account.service'
 import { NodeService } from './services/node.service'
 import { SecretsService } from './services/secrets.service'
-import { SettingsClientsPort } from './settings.ports'
+import { SettingsClientsPort } from './settings.clients.port'
 
 /**
  * Settings — the dashboard's Settings section (account, this node, secrets).

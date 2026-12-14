@@ -286,13 +286,13 @@ not fan out to the services again.
 
 ## 34.12 Private container probes
 
-A service with no public route used to be unmonitorable. The fleet sweep now selects a probe
-lane from the declaration:
+A service with no public route used to be unmonitorable. The health service's probe sweep now
+selects a probe lane from the declaration:
 
 | Declaration                                       | Lane                                                                                                                   |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `healthCheckCommand` set                          | node-agent re-runs it inside the container, and only when the container's Docker healthcheck declares the same command |
-| public DNS `healthCheckHost`, or a verified route | fleet's public HTTP probe (unchanged, SSRF-guarded)                                                                    |
+| public DNS `healthCheckHost`, or a verified route | health service's public HTTP probe (unchanged, SSRF-guarded)                                                           |
 | loopback/private host with a port                 | node-agent runs a fixed curl/wget probe inside the container                                                           |
 | no port and no command                            | node-agent reads Docker's own healthcheck verdict                                                                      |
 

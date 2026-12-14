@@ -24,7 +24,7 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import { previewDatabaseName } from '@deployer/shared/core/modules/deployment/preview/db-branching'
+import { previewDatabaseName } from '@deployer/shared/core/modules/deployment/preview/db-branching/db-branching'
 import {
     isPreviewDatabaseName,
     previewDatabaseCreateCommand,
@@ -33,7 +33,7 @@ import {
     previewDatabaseSchemaCopyCommand,
     previewDatabaseSeedStrategy,
     shouldProvisionPreviewDatabase,
-} from '@deployer/shared/core/modules/deployment/preview/preview-database'
+} from '@deployer/shared/core/modules/deployment/preview/preview-database/preview-database'
 
 import {
     RuntimeDb,

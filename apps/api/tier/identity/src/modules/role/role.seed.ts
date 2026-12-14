@@ -11,7 +11,7 @@ import { installAuthzBootReadiness } from '@deployer/shared/core/authz/boot-inva
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@identity/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import {
     countActiveUsersWithRole,

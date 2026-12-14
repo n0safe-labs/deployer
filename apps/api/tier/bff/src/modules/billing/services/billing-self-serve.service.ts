@@ -50,7 +50,7 @@ import {
     toInvoiceLine,
     toPlanChange,
 } from '../billing.mapper'
-import { BillingClientsPort } from '../billing.ports'
+import { BillingClientsPort } from '@/modules/billing/billing.clients.port'
 import { renderInvoicePdf, type InvoicePdfParty } from '../domain/invoice-pdf'
 import { budgetPeriodWindow, meteringWindowFor } from '../domain/period'
 import {
@@ -69,7 +69,7 @@ import { CostAllocationRepository } from '../repositories/cost-allocation.reposi
 import { InvoiceRepository } from '../repositories/invoice.repository'
 import { BillingSelfServeRepository } from '../repositories/self-serve.repository'
 
-import { BillingAccountService } from './billing-account.service'
+import { BillingAccountService } from '@/modules/billing/services/billing-account/billing-account.service'
 
 import type { PlatformAuditActor } from '../../platform-audit/services/platform-audit.service'
 

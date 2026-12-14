@@ -13,7 +13,7 @@ import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requireSystemActor,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ApiKeyService } from './api-key.service'
 

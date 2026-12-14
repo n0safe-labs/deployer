@@ -6,10 +6,10 @@ import type {
     PermissionStore,
 } from '@deployer/auth/permissions'
 
-import { roleTableStore } from './access-policy'
+import { roleTableStore } from './access-policy/access-policy'
 import { loadRoleCatalogue } from './role-catalogue.loader'
 
-import type { GlobalDatabase } from '../modules/database/global/global-database.service'
+import type { GlobalDatabase } from '../modules/database/global/global-database/global-database.service'
 
 /**
  * The process's `PermissionStore` (`AUTHZ-019`): the ONE place a service reaches identity's authz tables.

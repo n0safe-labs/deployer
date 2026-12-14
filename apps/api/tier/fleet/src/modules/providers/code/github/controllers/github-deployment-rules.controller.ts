@@ -10,7 +10,7 @@ import { Implement } from '@orpc/nest'
 
 import { providersContract } from '@deployer/fleet-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import { GithubDeploymentRules } from '@/core/ports/github-deployment-rules.port'

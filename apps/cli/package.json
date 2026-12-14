@@ -50,6 +50,7 @@
         "@deployer/shared": "*",
         "@deployer/sdk": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "@orpc/client": "catalog:orpc",

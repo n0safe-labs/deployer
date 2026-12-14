@@ -11,8 +11,8 @@ import {
     type UpdateEnvironmentVariablesInput,
 } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
-import { selectPreviewEnvironmentVariables } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
-import type { SelectedPreviewVariable } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
+import { selectPreviewEnvironmentVariables } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope/preview-env-scope'
+import type { SelectedPreviewVariable } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope/preview-env-scope'
 import {
     applySecretScanPolicy,
     describeFindings,
@@ -21,7 +21,7 @@ import {
     type SecretScanPolicy,
 } from '@deployer/shared/core/modules/secrets/scan'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import {

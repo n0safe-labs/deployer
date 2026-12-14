@@ -1,5 +1,9 @@
 import { nodeAtPath } from '@/domains/tree/core/path'
-import type { GroupNode, ServiceNode, TreeState } from '@/domains/tree/core/types'
+import type {
+    GroupNode,
+    ServiceNode,
+    TreeState,
+} from '@/domains/tree/core/types'
 
 /**
  * Which stored tree object a graph node names. The graph writes groups and services by their

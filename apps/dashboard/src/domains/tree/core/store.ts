@@ -7,7 +7,7 @@ import { useCallback, useEffect } from 'react'
 import type { GroupApplyView, GroupTreeView } from '@deployer/bff-contracts'
 import { notify, toast } from '@deployer/ui/dashboard'
 
-import { useQuery } from '@/lib/query/tanstack'
+import { useQuery } from '@/lib/query'
 import { createStore, useStore, type Store } from '@/lib/state/store'
 
 import { treeEndpoints } from '../endpoints'

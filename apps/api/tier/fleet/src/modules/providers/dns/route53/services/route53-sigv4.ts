@@ -1,4 +1,6 @@
-import { createHash, createHmac } from 'node:crypto'
+import { createHmac } from 'node:crypto'
+
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 /**
  * AWS Signature Version 4 for Route 53.
@@ -18,8 +20,7 @@ export type AwsCredentials = {
     readonly sessionToken?: string | null
 }
 
-const sha256 = (value: string): string =>
-    createHash('sha256').update(value, 'utf8').digest('hex')
+const sha256 = sha256Hex
 
 const hmac = (key: Buffer | string, value: string): Buffer =>
     createHmac('sha256', key).update(value, 'utf8').digest()

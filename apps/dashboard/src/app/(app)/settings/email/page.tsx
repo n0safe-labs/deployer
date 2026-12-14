@@ -26,7 +26,7 @@ import {
     useTestEmail,
     useUpdateEmailSettings,
 } from '@/domains/email/hooks'
-import { isNotFound } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { Settings } from '@/routes'
 
 /**

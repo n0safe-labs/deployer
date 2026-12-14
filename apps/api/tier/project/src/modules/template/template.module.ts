@@ -11,7 +11,7 @@ import { ConfigHistoryModule } from '@/modules/config-history/config-history.mod
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { TemplateController } from './controllers/template.controller'
 import { TemplateStore } from './repositories/template.repository'

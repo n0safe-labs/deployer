@@ -9,7 +9,7 @@ import { ProjectScopeLive } from '@project/core/access/scope-resolvers'
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@project/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ComposeReviewController } from './controllers/compose-review.controller'
 import { ServiceComposeReviewRepository } from './repositories/service-compose-review.repository'

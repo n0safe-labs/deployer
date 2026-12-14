@@ -12,7 +12,7 @@ import {
     incidentTitleOf,
     parseResourceKey,
     type IncidentRowView,
-} from '../inbox/incident-read-model'
+} from '@/modules/inbox/incident-read-model/incident-read-model'
 
 /**
  * Global-search model: the caller's visibility scope, the ranking ladder and

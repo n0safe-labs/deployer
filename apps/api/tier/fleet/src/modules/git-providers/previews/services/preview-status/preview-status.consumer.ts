@@ -18,9 +18,9 @@ import type { PullRequestPreviewStatus } from '@deployer/schema/global/platform/
 import type { PreviewStatusCheckState } from '@deployer/schema/global/platform/preview-status-check'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 
-import { DatabasePort } from '@/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
-import { describeFailure } from '../../../../../core/effects'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
 import type { GitHubShape } from '@/core/ports/github.port'
 import { GitHub } from '@/core/ports/github.port'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'

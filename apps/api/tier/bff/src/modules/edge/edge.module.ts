@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { EdgeController } from './controllers/edge.controller'
-import { EdgeClientsPort } from './edge.ports'
+import { EdgeClientsPort } from './edge.clients.port'
 import { EdgeService } from './services/edge.service'
 
 /**

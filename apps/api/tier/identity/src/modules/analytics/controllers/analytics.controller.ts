@@ -5,19 +5,19 @@ import { Context, Effect } from 'effect'
 import type { RequestContextInput } from '@deployer/effect-orpc'
 import { analyticsContract } from '@deployer/identity-contracts'
 import { accessRequired, inBoundary, procedure } from '@deployer/nest-effect'
-import { roleNamesWithPermission } from '@deployer/shared/core/authz/role-catalog'
+import { roleNamesWithPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { Analytics } from '../access/analytics.resource'
-import { csvOfReportContent } from '../domain/analytics.csv'
-import { AnalyticsFieldRequired } from '../domain/analytics.errors'
-import { pdfOfReportContent } from '../domain/analytics.report-render'
+import { csvOfReportContent } from '../domain/analytics/analytics.csv'
+import { AnalyticsFieldRequired } from '../domain/analytics/analytics.errors'
+import { pdfOfReportContent } from '../domain/analytics/analytics.report-render'
 import { AnalyticsRepository } from '../repositories/analytics.repository'
 import {
     AnalyticsService,

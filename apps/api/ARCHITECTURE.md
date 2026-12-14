@@ -6,6 +6,8 @@
 > **Companion docs:** `docs/architecture/04-services-and-bff.md` (the model),
 > `docs/architecture/05-service-anatomy.md` (this file's detail),
 > `docs/architecture/06-networking-and-dns.md` (how apps reach each other).
+> **Placement rules:** [`docs/architecture/19-file-structure.md`](../../docs/architecture/19-file-structure.md)
+> (where a file goes, scope folders, thresholds, pins, the move workflow).
 
 `apps/api` is not one application. It is a **small monorepo of NestJS servers**
 plus the shared foundation they all build on:
@@ -13,20 +15,23 @@ plus the shared foundation they all build on:
 ```
 apps/api/
   shared/          shared foundation (internal package; consumed by every app)
-  bff/             Backend For Frontend — the ONLY public HTTP surface
-  services/
+  tier/
+    bff/           Backend For Frontend — the ONLY public HTTP surface
+    health/        health registry + status aggregation
     identity/      users, permissions, push
     project/       projects, services, domains, environments
     runtime/       deployments, containers, images, runners
     fleet/         nodes, cluster, providers, reachability
-    configurator/  configurator sessions + the pass-through tunnel
+    node-agent/    the on-node agent
+    orchestrator/  boot authority: setup wizard, handover, install job
 ```
 
-> **There is no orchestrator and no supervision app.** Node supervision belongs
-> to the **swarm** (restart + reschedule) and boot belongs to the **CLI**
-> (`deployer start`). A process whose job is to report whether the platform is up
-> has a failure mode indistinguishable from the failure it reports.
-> See `docs/architecture/07-swarm-runtime.md` §7.6.
+> **Node supervision is not an app.** Restart and reschedule belong to the
+> **swarm**; boot and setup belong to the **orchestrator**
+> (`apps/api/tier/orchestrator`), driven by the CLI (`deployer start`). A process
+> whose only job is to report whether the platform is up has a failure mode
+> indistinguishable from the failure it reports; operational status is aggregated
+> by the BFF instead. See `docs/architecture/07-swarm-runtime.md` §7.6.
 
 ## The two roles
 
@@ -54,70 +59,70 @@ is this directory tree or it is wrong.
 
 ```
 <app>/
-  package.json
+  package.json            scripts: `main`, and `dev`/`start`/`prod` → `src/main.ts`
   tsconfig.json
-  nest-cli.json
   eslint.config.ts
   vitest.config.mts
-  scripts/
-    build.ts              1:1 transpile (bundling breaks Nest DI — see below)
-    entrypoint.dev.ts     dev boot (waits for deps, then runs)
   src/
     main.ts               composition root: build app, listen, shutdown hooks
-    app.config.ts         the ONE place NestFactory options are decided
-    app.module.ts         the root module — imports only
-    config/               env schema/service for THIS app (zod-validated)
-    <domain>/             one folder per domain (see below)
+    app.module.ts         the root module — imports only (BFF: `bff.module.ts`)
+    modules/              one folder per module (see below)
 ```
 
-### Per-domain structure (services)
+There is no `nest-cli.json`: each workspace is wired by `package.json` and
+`infra/docker/builder/api/Dockerfile.api.prod`. Env configuration is the shared
+`EnvModule` from `@deployer/shared/config/env/env.module`, not a per-app file.
 
-Feature-first, never layer-first. One folder per **entity**, containing every
-layer that entity needs:
+### Per-module structure (services)
+
+Feature-first, never layer-first. `tier/<svc>/src/modules/<module>/` is the whole
+module scope; its root keeps the module file and the module's own files, everything
+else is grouped by role:
 
 ```
-src/<domain>/
-  <domain>.module.ts      wires providers, exports what other modules may use
-  domain/
-    <entity>.entity.ts    the entity model + invariants (no Nest, no Drizzle)
-    <entity>.errors.ts    domain errors (extend AppError)
-  dto/
-    create-<entity>.dto.ts
-    update-<entity>.dto.ts
-    <entity>-query.dto.ts
+src/modules/<module>/
+  <module>.module.ts      wires providers, exports what other modules may use
+  <module>.errors.ts      domain errors (extend AppError)
   controllers/
     <entity>.controller.ts   oRPC handlers via @Implement — thin, delegates
   services/
     <entity>.service.ts      business rules, orchestration, transactions
   repositories/
     <entity>.repository.ts   Drizzle only — no business rules
+  rules/                  module policy
+  ports/                  Pick<…> + Context.Service tags for Nest-owned collaborators
 ```
+
+**Never `module/module/`.** A folder repeating the module name is a defect, not a
+sub-scope: its files belong one level up, in the module dir.
 
 Layering is one-directional and enforced by review:
 
 ```
 controller → service → repository
-     │            │
-     └────────────┴──→ domain/ (pure types + errors, importable everywhere)
 ```
 
 - A **repository** never calls a service. It executes queries.
 - A **service** never touches Drizzle. It orchestrates repositories and policy.
 - A **controller** never contains a rule. It binds a contract and delegates.
-- **domain/** imports nothing from the app — it is the vocabulary.
+- **`domain/` (where present) imports nothing from the app** — it is the module's
+  pure vocabulary.
 
 ### Per-screen structure (BFF)
 
-The BFF groups by **screen**, because that is the unit that changes together:
+The BFF groups by **screen** under `src/modules/<screen>/` — the same module shape
+as a service, because the screen is the unit that changes together:
 
 ```
-src/screens/<screen>/
-  <screen>.module.ts
-  <screen>.controller.ts       the endpoints the screen calls
-  <screen>.service.ts          composes service calls into view models
-  view-models/
-    <screen>.view.ts           the exact shape the screen consumes
+src/modules/<screen>/
+  <screen>.module.ts        wires the screen's providers
+  controllers/
+    <screen>.controller.ts  the endpoints the screen calls
+  services/                 optional: composes service calls into view models
 ```
+
+A screen with no composition need has no `services/` folder (`mesh` is a controller
+plus its module).
 
 A screen service **has no repository** — it owns no table. It calls services
 through typed clients and composes. If it needs three services, it makes three
@@ -125,27 +130,35 @@ calls.
 
 ## Shared foundation (`shared/`)
 
-Everything used by more than one app lives in `apps/api/shared` and is imported
-as `@/core/*`, `@/config/*`, `@/auth` (the aliases each app's tsconfig maps into
-`shared/src`). Nothing else is shared:
+Everything used by more than one app lives in `apps/api/shared` and is reached
+through its subpath exports (`@deployer/shared/core/*`, `config/*`, `server`,
+`auth`, `e2e-harness/*`) or a tier app's `@/core/*`, `@/config/*`, `@/auth`
+tsconfig alias into `shared/src`. Nothing else is shared:
 
 ```
 shared/src/
-  core/          platform machinery: auth, database, supervisors, swarm, mesh,
-                 traefik, edge, lifecycle, triggers
+  core/          platform machinery: modules/ (auth, database, events,
+                 lifecycle, …), authz, middlewares, observability, orpc,
+                 readiness, admin-bootstrap, utils
   config/        env schema, drizzle config + migrations, schema codecs
   server/        the shared Nest+oRPC host: bootstrap, ORPC config, health
+  e2e-harness/   the shared end-to-end harness
   auth.ts        the Better Auth factory
 ```
+
+`shared/src/core/<scope>/` is the one home for a concept two tiers need; a per-tier
+copy is a defect.
 
 Ownership rule: the BFF and every service import `shared`. `shared` imports
 **nothing** from an app. It is a leaf.
 
-> **Import specifier rule.** Shared code is reached with the app's `@/` alias
-> (`@/core/...`, `@/config/...`, `@/auth`), which each app maps into
-> `shared/src`. It is NEVER reached through the `@deployer/shared` package name
-> from inside `shared` itself — doing so loads a module twice (two class
-> objects), which Nest reports as an unresolvable provider.
+> **Import specifier rule.** Shared code is reached through the
+> `@deployer/shared/*` subpath exports (`core/*`, `config/*`, `server`, `auth`,
+> `e2e-harness/*`), or in tier apps through the `@/core/...`, `@/config/...`,
+> `@/auth` tsconfig aliases into `shared/src`. It is NEVER reached through the
+> `@deployer/shared` package name from inside `shared` itself — doing so loads a
+> module twice (two class objects), which Nest reports as an unresolvable
+> provider.
 
 ## Transport between apps
 
@@ -161,13 +174,13 @@ and it is the transport:
 - A service exposes its contract; it does not know who calls it.
 - The BFF holds the session; it forwards an explicit **actor** claim. Services
   read the actor, never the browser cookie.
-- **Internal addressing is by service name** (`http://svc-fleet:3009`), resolved
+- **Internal addressing is by service name** (`http://svc-fleet:3104`), resolved
   by the cluster's service-name DNS. Never a loopback hostname
   (`docs/architecture/06-networking-and-dns.md`).
 
 ## The contract IS the service boundary
 
-`packages/contracts/api/modules/<domain>/` already isolates one contract per
+`packages/contracts/<service>/modules/<domain>/` already isolates one contract per
 domain. The rule:
 
 - the contract package name and the service name are the same word;
@@ -193,8 +206,9 @@ schemas.
 ## Non-negotiables (restated here because they bite)
 
 - **Type-check must pass** in every app. No `as any`, no `@ts-ignore`.
-- **Bundling breaks Nest DI.** Each app transpiles `src/**` 1:1 (`scripts/build.ts`)
-  so `design:paramtypes` is emitted. Never `bun build` an app.
+- **Bundling breaks Nest DI.** Each app runs `src/**` 1:1 through Bun (`build` is
+  `bun --bun run type-check`; there is no bundling or transpile step), which emits
+  `design:paramtypes` at load. Never `bun build` an app.
 - **No compatibility layers.** When code moves, the old location is deleted in
   the same change set.
 - **No cross-domain imports** inside a service: `runtime/` may not import

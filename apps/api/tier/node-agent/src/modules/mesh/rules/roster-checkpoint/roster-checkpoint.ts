@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, verify } from 'node:crypto'
+import { createPublicKey, verify } from 'node:crypto'
 
 import {
     rosterCheckpointSchema,
@@ -6,8 +6,11 @@ import {
     type RosterCheckpoint,
     type RosterCheckpointBody,
 } from '@deployer/node-agent-contracts'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import { compareStamps, stampOf } from '../roster-clock/roster-clock'
+
+export { sha256Hex }
 
 /**
  * Signed roster checkpoints (NET-076).
@@ -23,10 +26,6 @@ import { compareStamps, stampOf } from '../roster-clock/roster-clock'
  *
  * The value itself is never in a checkpoint (only its SHA-256), so a checkpoint is safe to gossip to every member.
  */
-
-export function sha256Hex(value: string): string {
-    return createHash('sha256').update(value, 'utf8').digest('hex')
-}
 
 /**
  * JSON with object keys sorted, so the same body always hashes to the same root on every node.

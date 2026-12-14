@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { storageContract } from '@deployer/bff-contracts/modules/storage'
 
-import { StorageBucketClientsPort } from '../storage-buckets.ports'
+import { StorageBucketClientsPort } from '../storage-buckets.clients.port'
 
 import type { ContractRouterClient } from '@orpc/contract'
 

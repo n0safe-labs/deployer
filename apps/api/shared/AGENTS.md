@@ -9,6 +9,22 @@ was retired; paths and compose files are the tier's.
 enforces it). Apps reach it as `@deployer/shared/...`; the BFF also maps `@/core/*`, `@/config/*`
 and `@/auth` to it in its tsconfig and vitest config.
 
+## Structure
+
+```
+src/
+  auth.ts        pinned entry — `@deployer/shared/auth`
+  config/        pinned entry — `@deployer/shared/config/*`
+  core/<scope>/  one folder per shared concern: `authz/`, `modules/`, `observability/`, `orpc/`
+  server/        shared server wiring — bootstrap, oRPC host, health — `@deployer/shared/server`
+  e2e-harness/   `@deployer/shared/e2e-harness/*`
+```
+
+- No flat files at `src/` root beyond the pinned entries above: a new module goes in the `core/<scope>/` that owns it, not next to `auth.ts`.
+- **Shared-once:** a concept already here must not be copied into a tier. The same concept in two tiers is a defect — lift it into `core/<scope>/` and import it.
+- A test spec stays beside its subject; split into a pair folder (`<name>/<name>.ts` + `<name>.spec.ts`) once a dir passes ~4 unrelated pairs.
+- Placement rules: [`docs/architecture/19-file-structure.md`](../../../docs/architecture/19-file-structure.md).
+
 ## Supervised / compose-managed platform services
 
 Platform services (global Postgres, Redis, local SQLite, Traefik, the public edge connector, the
@@ -118,9 +134,9 @@ orchestrator for the supervisor state and converge action through
   which is what makes sharing the SQLite volume safe with no lock.
 - Compose-managed declarations and the `MANAGED_*_ENABLED` wiring live in the compose files per
   profile: `infra/docker/compose/docker-compose.services.dev.yml` (compose-managed)
-  and `docker-compose.prod.yml` (platform-owned).
+  and `infra/docker/compose/docker-compose.prod.yml` (platform-owned).
   Shared networks and volumes are centralised there.
-- Full model: `apps/doc/content/docs/deployment/api-centric-deployment-architecture.mdx`
+- Full model: `apps/doc/content-archive/docs-v1/deployment/api-centric-deployment-architecture.mdx`
   ("Compose-managed platform services", "WireGuard: private mesh overlay", "Database service
   primitive").
 
@@ -146,13 +162,13 @@ The public lane is served by ONE edge provider, chosen by the operator. Provider
 `EdgeProviderRegistry` from their constructor. Core code (the Traefik supervisor,
 the edge-connector supervisor, the DNS plane, the domain gate) only ever talks to the registry or
 `PublicEdgeService`: never name a provider in core. Built in: `direct` (`core/modules/edge/providers`)
-and `cloudflare-tunnel` (`services/fleet/src/modules/providers/edge/cloudflare-tunnel`).
+and `cloudflare-tunnel` (`apps/api/tier/fleet/src/modules/providers/edge/cloudflare-tunnel`).
 Cluster-wide state goes through `ClusterSettings` (replicated by the mesh), never a
 node-local store.
 
 ## Operator notification relay
 
-`OperatorWebhookNotifier` (`core/modules/notifications/operator-webhook.notifier.ts`) is the
+`OperatorWebhookNotifier` (`core/modules/notifications/operator-webhook/operator-webhook.notifier.ts`) is the
 platform's own env-configured chat relay, separate from the project channel store: one
 `DEPLOYER_NOTIFY_WEBHOOK_URL` (absent = disabled) and an optional
 `DEPLOYER_NOTIFY_WEBHOOK_SECRET` that signs `<timestamp>.<json>` with HMAC-SHA256. Delivery is

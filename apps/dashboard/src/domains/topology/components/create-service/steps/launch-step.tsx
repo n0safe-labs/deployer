@@ -63,7 +63,11 @@ import {
     type ComponentDraft,
     type LinkDraft,
 } from '../../../create/create-draft'
-import { profileFor, STACKS, type PortDraftSeed } from '../../../core/primitive-profile'
+import {
+    profileFor,
+    STACKS,
+    type PortDraftSeed,
+} from '../../../core/primitive-profile'
 import {
     PRIMITIVE_GROUP_LABEL,
     PRIMITIVES,

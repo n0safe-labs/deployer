@@ -32,7 +32,10 @@ import {
     useFleetContainerLogs,
     useFleetContainers,
 } from '@/domains/fleet/hooks'
-import { CONTAINER_ACTION_COPY, containerMark } from '@/domains/fleet/models/labels'
+import {
+    CONTAINER_ACTION_COPY,
+    containerMark,
+} from '@/domains/fleet/models/labels'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'

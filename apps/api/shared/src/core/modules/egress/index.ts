@@ -1,5 +1,5 @@
-export * from './egress-policy'
+export * from './egress-policy/egress-policy'
 export * from './egress.module'
 export * from './egress.service'
-export * from './workload-egress'
+export * from './workload-egress/workload-egress'
 export * from './workload-egress-enforcement.repository'

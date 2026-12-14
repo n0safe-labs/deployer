@@ -4,8 +4,8 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     promotionPolicyAuditFacts,
@@ -15,12 +15,12 @@ import {
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
-import { ServiceCatalogService } from './services/service-catalog.service'
-import { ServiceComposeReviewService } from './services/service-compose-review.service'
-import { ServiceHistoryService } from './services/service-history.service'
-import { ServiceImportService } from './services/service-import.service'
-import { ServiceListService } from './services/service-list.service'
-import { ServicePortsService } from './services/service-ports.service'
+import { ServiceCatalogService } from './service-catalog.service'
+import { ServiceComposeReviewService } from './service-compose-review.service'
+import { ServiceHistoryService } from './service-history.service'
+import { ServiceImportService } from './service-import.service'
+import { ServiceListService } from './service-list.service'
+import { ServicePortsService } from './service-ports.service'
 
 const DELEGATED =
     'the project service decides what this caller may see or change; the BFF forwards the credentials'

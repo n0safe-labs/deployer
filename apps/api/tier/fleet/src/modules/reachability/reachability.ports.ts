@@ -1,7 +1,7 @@
 import { Context } from 'effect'
 
 import type { NodeDoorClient } from '@deployer/mesh-client'
-import type { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
+import type { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 
 /**
  * The two collaborators of the reachability use cases that are **not** Effect tags.

@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { DatabasePort } from '@project/core/database/database.port'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     GroupDependenciesRepository,

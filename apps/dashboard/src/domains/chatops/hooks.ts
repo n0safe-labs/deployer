@@ -7,8 +7,8 @@ import type {
     ChatopsConnectionPatchInput,
 } from '@deployer/bff-contracts/modules/chatops'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { chatopsEndpoints } from './endpoints'
@@ -72,9 +72,9 @@ export function useUpdateChatopsConnection(id: string) {
                 params: { id },
                 body: input,
             }),
-        onSuccess: enhanced.connectionUpdate.withInvalidationOnSuccess(
-            () => {}
-        ),
+        onSuccess: enhanced.connectionUpdate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -91,8 +91,8 @@ export function useDisableChatopsConnection() {
             `Connection “${connection.name}” disabled`,
         mutationFn: (id: string) =>
             chatopsEndpoints.connectionDisable.call({ params: { id } }),
-        onSuccess: enhanced.connectionDisable.withInvalidationOnSuccess(
-            () => {}
-        ),
+        onSuccess: enhanced.connectionDisable.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }

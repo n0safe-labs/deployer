@@ -20,7 +20,7 @@ import {
 import {
     requireAuth,
     requireSystemActor,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Approval } from '../access/approval.resource'
 import { ApprovalService } from '../approval.service'

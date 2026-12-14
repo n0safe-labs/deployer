@@ -1,5 +1,7 @@
 import z from 'zod/v4'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import {
     appTemplateConfigSchema,
     databaseTemplateConfigSchema,
@@ -221,10 +223,6 @@ export function compareTemplateVersions(left: string, right: string): number {
         if (difference !== 0) return difference
     }
     return 0
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function stringOrNull(value: unknown): string | null {

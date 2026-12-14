@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/git/github/repositories/github-deployment-rules.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectForbidden,

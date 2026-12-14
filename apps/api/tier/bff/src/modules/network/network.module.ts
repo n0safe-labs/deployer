@@ -8,7 +8,7 @@ import { PlatformAuditRepository } from '../platform-audit/repositories/platform
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 
 import { NetworkController } from './controllers/network.controller'
-import { NetworkClientsPort } from './network.ports'
+import { NetworkClientsPort } from './network.clients.port'
 import { NetworkReadService } from './services/network-read.service'
 import { NetworkWriteService } from './services/network-write.service'
 

@@ -49,6 +49,7 @@
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
         "@orpc/shared": "catalog:orpc",
+        "@deployer/shared-utils": "*",
         "@deployer/auth": "*",
         "@deployer/contracts-common": "*",
         "@deployer/contracts-entities": "*",

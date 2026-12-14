@@ -4,7 +4,7 @@ import { normalizeReleasePolicy } from '@deployer/project-contracts'
 import { services } from '@deployer/schema/global/project/deployment'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 
 import {
     ProjectConflict,

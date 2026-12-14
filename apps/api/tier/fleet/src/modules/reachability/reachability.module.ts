@@ -29,7 +29,7 @@ import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/re
 import type { ProjectDomainRepositoryShape } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
-import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
+import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 

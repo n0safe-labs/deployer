@@ -6,7 +6,7 @@ import type { StatusPageView } from '@deployer/bff-contracts'
 import type { RouterContractClient } from '@orpc/contract'
 
 import { getBaseApiUrl } from '@/lib/api/api-url'
-import { isNotFound } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { appContract, type AppContract } from '@/lib/orpc/app-contract'
 
 /**

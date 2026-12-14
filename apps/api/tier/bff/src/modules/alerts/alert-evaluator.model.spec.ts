@@ -6,7 +6,7 @@ import {
     metricConditionProblems,
     type MetricCondition,
     type MetricConditionReading,
-} from '@deployer/shared/core/modules/notifications/alert-rules'
+} from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 
 const AT = new Date('2026-01-01T00:10:00.000Z')
 

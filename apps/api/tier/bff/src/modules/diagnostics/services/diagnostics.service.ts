@@ -23,15 +23,15 @@ import { PROTOCOL_VERSION } from '@deployer/configurator-protocol'
 import { clusterContract } from '@deployer/fleet-contracts'
 import { logsContract } from '@deployer/runtime-contracts/modules/logs'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 
 import { PlatformHealthServiceImpl } from '../../health/services/platform-health.service'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import { DiagnosticsClientsPort } from '../diagnostics.ports'
 import {
     DiagnosticBundleRepository,

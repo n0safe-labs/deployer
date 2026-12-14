@@ -1,4 +1,9 @@
-import { detectPorts, guessProtocol, knownImage, portName } from '../detect-match/detect'
+import {
+    detectPorts,
+    guessProtocol,
+    knownImage,
+    portName,
+} from '../detect-match/detect'
 import { parseYaml, type YamlValue } from '../detect-match/miniyaml'
 
 import type { Exposure, Primitive, PortProtocol } from '../core/types'

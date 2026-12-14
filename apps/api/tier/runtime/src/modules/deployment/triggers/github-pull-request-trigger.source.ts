@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     resolveTriggeredEnvironment,
     type TriggerSelector,

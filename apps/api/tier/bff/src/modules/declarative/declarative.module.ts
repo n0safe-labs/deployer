@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { DeclarativeController } from './controllers/declarative.controller'
-import { DeclarativeClientsPort } from './declarative.ports'
+import { DeclarativeClientsPort } from './declarative.clients.port'
 import { DeclarativeService } from './services/declarative.service'
 
 /**

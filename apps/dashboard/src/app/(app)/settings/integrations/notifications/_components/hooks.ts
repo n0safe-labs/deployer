@@ -10,8 +10,8 @@ import { notify } from '@deployer/ui/dashboard'
 
 import { notificationsEndpoints } from '@/domains/notifications/endpoints'
 import { notificationsInvalidations } from '@/domains/notifications/invalidations'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { notificationOrpc } from './client'

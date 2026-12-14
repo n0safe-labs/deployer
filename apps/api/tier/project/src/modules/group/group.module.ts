@@ -1,7 +1,7 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { GroupController } from './controllers/group.controller'
 import { GroupAccessRepository } from './repositories/group-access.repository'

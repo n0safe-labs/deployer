@@ -15,8 +15,8 @@ import type {
 } from '@deployer/project-contracts'
 import type { GroupGrantRow } from '@deployer/schema/global/project/group'
 
-import type { DatabasePort } from '@project/core/database/database.port'
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ProjectForbidden,

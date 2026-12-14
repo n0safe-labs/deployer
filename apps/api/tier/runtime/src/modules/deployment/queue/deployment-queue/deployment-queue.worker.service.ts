@@ -40,7 +40,7 @@ import type {
 import { serviceComposeReviews } from '@deployer/schema/global/project/service-compose-review'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
-import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
+import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 
 import {
     RuntimeDatabasePort,

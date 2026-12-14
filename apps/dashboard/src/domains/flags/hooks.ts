@@ -13,8 +13,8 @@ import type {
     FeatureFlagUpdate,
 } from '@deployer/bff-contracts/modules/flags'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { flagsEndpoints } from './endpoints'
@@ -66,10 +66,10 @@ export function useSaveFeatureFlag(
             })
         },
         onSuccess: editing
-            ? enhanced.update.withInvalidationOnSuccess?.(() => {
+            ? enhanced.update.withInvalidationOnSuccess(() => {
                   onSaved?.()
               })
-            : enhanced.create.withInvalidationOnSuccess?.(() => {
+            : enhanced.create.withInvalidationOnSuccess(() => {
                   onSaved?.()
               }),
     })
@@ -94,7 +94,7 @@ export function useDeleteFeatureFlag(onDeleted?: (flag: FeatureFlag) => void) {
                 params: { id: input.flag.id },
                 query: { rowVersion: input.flag.rowVersion },
             }),
-        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(
             (_result, variables) => {
                 onDeleted?.((variables as { readonly flag: FeatureFlag }).flag)
             }
@@ -126,7 +126,9 @@ export function useToggleFeatureFlag() {
                     rowVersion: input.flag.rowVersion,
                 },
             }),
-        onSuccess: enhanced.update.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

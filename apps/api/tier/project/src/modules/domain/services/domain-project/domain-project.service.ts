@@ -12,13 +12,13 @@ import {
 } from '@deployer/shared/core/modules/domain/errors/index'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
-import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification/domain-verification.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     isReservedHost,
     normalizeHost,
     reservedHosts,
-} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
+} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { ProjectConflict } from '@/modules/project/domain/project/project.errors'

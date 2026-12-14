@@ -9,7 +9,7 @@ import { PushController } from './controllers/push.controller'
 import {
     IntegrationsClientsPort,
     IntegrationsEnvPort,
-} from './integrations.ports'
+} from './integrations.clients.port'
 import { GitProvidersService } from './services/git-providers.service'
 import { NotificationsService } from './services/notifications.service'
 import { WebhooksService } from './services/webhooks.service'

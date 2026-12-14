@@ -21,7 +21,7 @@ import { requireProjectReads } from '@project/core/access/require-reads'
 import {
     actorFromContext,
     isPlatformAdmin,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
 import { EnvImportService } from '../services/env-import/env-import.service'

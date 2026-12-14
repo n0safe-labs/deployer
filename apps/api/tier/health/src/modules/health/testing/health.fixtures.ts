@@ -5,7 +5,7 @@ import type {
     healthDetailedOutput,
 } from '@deployer/health-contracts'
 import type { HealthSnapshot } from '@deployer/shared/server'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
 import type { HealthRegistryShape } from '../services/health.service'
 import type { z } from 'zod'

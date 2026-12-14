@@ -8,9 +8,9 @@ import type {
     ContainerTerminalSession,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query/tanstack'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { containersEndpoints } from './endpoints'
@@ -177,7 +177,9 @@ export function useContainerFileWrite(containerId: string) {
         success: 'File written',
         mutationFn: (input) =>
             containersEndpoints.fileWrite.call({ containerId, ...input }),
-        onSuccess: enhanced.fileWrite.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.fileWrite.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -193,7 +195,9 @@ export function useDeleteContainerEntry(containerId: string) {
         success: 'Deleted from the container',
         mutationFn: (path) =>
             containersEndpoints.fileDelete.call({ containerId, path }),
-        onSuccess: enhanced.fileDelete.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.fileDelete.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -212,8 +216,10 @@ export function useCreateContainerFolder(containerId: string) {
                 containerId,
                 path,
             }),
-        onSuccess: enhanced.fileCreateDirectory.withInvalidationOnSuccess?.(
-            () => {}
+        onSuccess: enhanced.fileCreateDirectory.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
         ),
     })
 }
@@ -272,7 +278,9 @@ export function useUploadContainerFiles(containerId: string) {
         },
         // Composite upload: every file lands through `fileWrite`, so its
         // invalidation entry covers the whole batch on success.
-        onSuccess: enhanced.fileWrite.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.fileWrite.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

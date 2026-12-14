@@ -13,7 +13,7 @@ import {
 
 import { SearchService } from './search.service'
 
-import type { IncidentRowView } from '../../inbox/incident-read-model'
+import type { IncidentRowView } from '@/modules/inbox/incident-read-model/incident-read-model'
 
 /**
  * Two-persona permission isolation over an in-memory repository.

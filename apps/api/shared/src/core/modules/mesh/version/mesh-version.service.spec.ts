@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DEPLOYER_VERSION } from '../../../utils/deployer-version'
+import { DEPLOYER_VERSION } from '../../../utils/deployer-version/deployer-version'
 import { MeshPeerUnreachable } from '../mesh.errors'
 
 import { makeMeshVersionService } from './mesh-version.service'

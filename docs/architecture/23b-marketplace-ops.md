@@ -22,7 +22,7 @@ not yet state, and one additive read-model field:
 | **Uninstall drains in-flight claims** (§2.5) | 23 §3.3 deletes per-node artifacts after disable; a job holding a claim on deleted code is the failure 23 §4.3 exists to prevent. |
 | **Escalation approval is one record, one approver** (§5.1) | H10 says a different actor; the screen and the CLI must both read the same approval, or the CLI becomes the bypass. |
 | **`extensionId` on attention rows and a deployments filter** (§4.4, §4.5) | "Which extension caused this release to fail" must be a query, not a UI-side join over a log window. |
-| `attentionItemSchema.extensionId: string \| null` | additive to `packages/contracts/bff/modules/attention.ts`; every `kind:'extension'` row sets it. |
+| `attentionItemSchema.extensionId: string \| null` | additive to `packages/contracts/bff/modules/attention/attention.ts`; every `kind:'extension'` row sets it. |
 
 ---
 
@@ -32,7 +32,7 @@ Everything below reads these and writes nothing else. Column names are exact.
 
 | Fact | Table / contract | Path |
 |---|---|---|
-| Catalog + versions | `extensions`, `extension_versions`, `extension_publishers` | `packages/nest/schema/src/global/fleet/extensions.ts` |
+| Catalog + versions | `extensions`, `extension_versions`, `extension_publishers` | `packages/schema/src/global/fleet/` (planned tables; nearest current: `registries.ts`) |
 | Install + config | `extension_installs` (`state`, `version`, `config`, `configVersion`, `grantedPermissions`, `grantedEgress`), `extension_config_secrets` | same |
 | Per-node truth | `extension_node_state` (`node_id`, `extension_id`, `version`, `state`, `health`, `last_error`, `reported_at`) | same |
 | Lifecycle/health/dispatch log | `extension_events` (`kind`, `severity`, `message`, `metadata`) | same |
@@ -48,12 +48,12 @@ Everything below reads these and writes nothing else. Column names are exact.
 | State word + shape | `StatusMark` / `StatusBadge` (`packages/ui/src/dashboard/data/status-mark.tsx`) | — |
 | Message belonging to content | `InlineAlert` (`packages/ui/src/dashboard/feedback/inline-alert.tsx`) | — |
 | Empty / filtered / not-checked | `EmptyState`, `NotChecked` (`packages/ui/src/dashboard/feedback/{empty-state,not-checked}.tsx`) | — |
-| List URL state | `useUrlState` + `param` (`apps/dashboard/src/lib/url-state.ts`, `use-url-state.ts`); target grammar `lib/query/**` (17 §1) | — |
+| List URL state | `useUrlState` + `param` (`apps/dashboard/src/lib/url-state/use-search-param.ts`, `.../search-params/search-params.ts`); target grammar `lib/query/**` (17 §1) | — |
 | Config renderer | `ValueControl` (`apps/dashboard/src/domains/tree/components/settings/value-control.tsx`), driven by `useSettingsSchema` (`.../tree/schema/use-settings-schema.ts`) | — |
-| Secret input | `PasswordInput` (`apps/dashboard/src/components/password-input.tsx`) | — |
-| Delivery attempts | `notification_deliveries`; `testChannel` | `packages/nest/schema/src/global/platform/notifications.ts`, `apps/api/shared/src/core/modules/notifications/dispatcher.ts` |
-| Inbox rows | `attentionKindSchema`, `deriveAttentionItems` | `packages/contracts/bff/modules/attention.ts`, `apps/api/tier/bff/src/modules/attention/derive-attention-items.ts` |
-| Nav | `ADMIN`, `DEEP_LINKS` | `apps/dashboard/src/lib/nav.ts` |
+| Secret input | `PasswordInput` (`apps/dashboard/src/components/forms/password-input.tsx`) | — |
+| Delivery attempts | `notification_deliveries`; `testChannel` | `packages/schema/src/global/platform/notifications.ts`, `apps/api/shared/src/core/modules/notifications/dispatcher/dispatcher.ts` |
+| Inbox rows | `attentionKindSchema`, `deriveAttentionItems` | `packages/contracts/bff/modules/attention/attention.ts`, `apps/api/tier/bff/src/modules/attention/derive-attention-items/derive-attention-items.ts` |
+| Nav | `ADMIN`, `DEEP_LINKS` | `apps/dashboard/src/lib/nav/nav.ts` |
 | CLI | commander program + plain HTTP client | `apps/cli/src/{main,commands,api}.ts` |
 
 Routes are 23 §8.1's three; the only nav addition is one Settings deep link
@@ -530,7 +530,7 @@ Two sources, two tabs, one page:
    `metadata` as a definition list with `extensionId`, `version`, `nodeId`, `action` promoted;
    the rest behind “Details”.
 2. **Affected deployments** — `releases.list` gains an `extensionId` filter (BFF + input schema
-   in `packages/contracts/bff/modules/releases.ts`, server-side `metadata->>'extensionId' = $1`
+   in `packages/contracts/bff/modules/releases/releases.ts`, server-side `metadata->>'extensionId' = $1`
    over `deployment_logs`/the deployment read).
    Needs a partial expression index on `(metadata->>'extensionId')` where the key exists; without
    it the tab is a full scan and must not ship.

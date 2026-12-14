@@ -20,6 +20,7 @@ import {
 } from '@deployer/nest-effect'
 import {
     runtimeDiscoveryContract,
+    runtimeLogsContract,
     runtimeMetaContract,
 } from '@deployer/runtime-app-contracts'
 
@@ -47,6 +48,7 @@ import type { AnyRouter } from '@orpc/server'
 export const runtimeAppContract = oc.router({
     meta: runtimeMetaContract,
     discovery: runtimeDiscoveryContract,
+    logs: runtimeLogsContract,
 })
 
 /** The implemented router token: the controller procedures, assembled below. */
@@ -66,7 +68,7 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
  * factory below swaps in `DisabledRuntimeTransport` otherwise, whose
  * lifecycle is a no-op, so this module is imported unconditionally — there
  * is no conditional-import precedent in `app.module.ts`, and the switch
- * lives where the socket path and token registry are already resolved.
+ * lives where the socket path is already resolved.
  *
  * WHY plain `@Module` + `declareModule`, static (not a `forRoot` dynamic
  * module): the root imports this module bare and configuration comes from
@@ -85,15 +87,13 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
         effectHostProvider(),
         {
             // `WorkloadTokenVerifier` stays shape-compatible without claiming
-            // `UnixAuthProviderShape`: its `verify` requires `NodeIdentity`
-            // (`R`), a gap closed at runtime — `host.run` executes the auth
-            // bridge in the app-wide context, where the global
-            // `AgentLocalModule` exports `NodeIdentity`. Nest's `useClass`
-            // wiring is token-based, so no factory adapts it. Its constructor
-            // defaults the tokens file from `NODE_AGENT_RUNTIME_TOKENS_FILE`
-            // in `process.env` at instantiation; the transport factory's
-            // explicit boot gate below overlaps that default on purpose (see
-            // there).
+            // `UnixAuthProviderShape`: its `verify` requires `NodeState`,
+            // `AgentStore` and `NodeIdentity` (`R`), a gap closed at runtime —
+            // `host.run` executes the auth bridge in the app-wide context,
+            // where the global `AgentLocalModule` exports all three. Nest's
+            // `useClass` wiring is token-based, so no factory adapts it, and
+            // the verifier needs no boot-time configuration: it reads the node
+            // platform secret from `NodeState` per request.
             provide: UnixAuthProvider,
             useClass: WorkloadTokenVerifier,
         },
@@ -125,6 +125,9 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
                         resolve: controller.resolve(),
                         list: controller.list(),
                     },
+                    logs: {
+                        query: controller.logs(),
+                    },
                 }
                 return router
             },
@@ -147,13 +150,6 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
             // (`runtimeAppContract`), not the implemented router, so the
             // document describes the contract surface this socket serves.
             // A disabled door skips generation entirely.
-            //
-            // The tokens-file check overlaps `WorkloadTokenVerifier`'s
-            // constructor default (which reads `process.env` at Nest
-            // instantiation) deliberately: this is the explicit boot gate,
-            // failing at factory instantiation with the deployment's knob
-            // named, rather than leaving the verifier to 500 at request time
-            // with the registry unconfigured.
             useFactory: async (
                 host: EffectHost['Service'],
                 auth: UnixAuthProvider['Service'],
@@ -179,16 +175,6 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
                     })
                 ) {
                     return new DisabledRuntimeTransport(socketPath)
-                }
-
-                const tokensFile = config.get(
-                    'NODE_AGENT_RUNTIME_TOKENS_FILE',
-                    { infer: true }
-                )
-                if (!tokensFile) {
-                    throw new Error(
-                        'NODE_AGENT_RUNTIME_ENABLED=true requires NODE_AGENT_RUNTIME_TOKENS_FILE to be set (workload token registry).'
-                    )
                 }
 
                 const spec: unknown = await new OpenAPIGenerator({

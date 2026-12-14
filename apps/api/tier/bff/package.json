@@ -40,6 +40,7 @@
         "@deployer/runtime-contracts": "*",
         "@deployer/service-client": "*",
         "@deployer/shared": "*",
+        "@deployer/shared-utils": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "@n0safe-labs/logger": "^1.0.0",
         "@nestjs/common": "catalog:api:nest",

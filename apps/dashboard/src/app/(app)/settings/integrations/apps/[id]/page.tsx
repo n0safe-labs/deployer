@@ -20,7 +20,7 @@ import {
 import { useGitProvider } from '@/domains/integrations/hooks'
 import { isAccessDenied } from '@/domains/integrations/model'
 import { AppLink } from '@/lib/nav/app-link'
-import { isNotFound } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { SettingsIntegrations } from '@/routes'
 
 const SOURCE_LABEL = {

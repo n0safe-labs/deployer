@@ -16,7 +16,7 @@ import {
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { CDN_PLATFORM_ROLES } from '../cdn.rules'
 import { CdnService } from '../services/cdn.service'

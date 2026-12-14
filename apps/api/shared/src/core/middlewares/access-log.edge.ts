@@ -2,7 +2,7 @@ import { hostname } from 'node:os'
 
 import { logger } from '@n0safe-labs/logger'
 
-import { edgeUse, type HttpEdgeEntry } from '../../server/http-edge'
+import { edgeUse, type HttpEdgeEntry } from '../../server/http-edge/http-edge'
 
 import type { RequestHandler } from 'express'
 

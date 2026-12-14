@@ -270,6 +270,38 @@ export type OrchestratorLifecycleResult = z.output<
     typeof orchestratorLifecycleResultSchema
 >
 
+export const orchestratorUpgradeImageSchema = z.object({
+    key: z.string(),
+    ref: z.string(),
+    /** Manifest version for this image, when the CLI resolved one. */
+    version: z.string().optional(),
+})
+export type OrchestratorUpgradeImage = z.output<
+    typeof orchestratorUpgradeImageSchema
+>
+
+/** One service an upgrade plan targets, with the migration its version needs. */
+export const orchestratorUpgradeServiceSchema = z.object({
+    name: z.string(),
+    currentVersion: z.string().nullable(),
+    targetVersion: z.string(),
+    image: z.string(),
+    migration: z.string().nullable(),
+})
+export type OrchestratorUpgradeService = z.output<
+    typeof orchestratorUpgradeServiceSchema
+>
+
+/** One service of a deployed release. */
+export const orchestratorDeployedServiceSchema = z.object({
+    name: z.string(),
+    version: z.string(),
+    image: z.string(),
+})
+export type OrchestratorDeployedService = z.output<
+    typeof orchestratorDeployedServiceSchema
+>
+
 export const orchestratorUpgradeStatusSchema = z.object({
     status: z.enum([
         'idle',
@@ -286,6 +318,10 @@ export const orchestratorUpgradeStatusSchema = z.object({
     targetVersion: z.string().nullable(),
     operationId: z.string().nullable(),
     detail: z.string().nullable().optional(),
+    /** Release recorded in `deployed_release`; null before the first upgrade. */
+    deployedReleaseVersion: z.string().nullable().optional(),
+    /** Services of that release, as `deployed_release.services_json` holds them. */
+    deployedServices: z.array(orchestratorDeployedServiceSchema).optional(),
 })
 
 const lifecycleResultOps = standard.zod(
@@ -323,7 +359,8 @@ export const orchestratorUpgradePlanContract = z.object({
     currentVersion: z.string().nullable(),
     targetVersion: z.string(),
     imageSource: z.enum(['registry', 'local-build']),
-    images: z.array(z.object({ key: z.string(), ref: z.string() })),
+    images: z.array(orchestratorUpgradeImageSchema),
+    services: z.array(orchestratorUpgradeServiceSchema),
 })
 const upgradePlanOps = standard.zod(
     orchestratorUpgradePlanContract,
@@ -337,9 +374,7 @@ export const orchestratorUpgradePlanProcedure = upgradePlanOps
             targetVersion: z.string().optional(),
             imageSource: z.enum(['registry', 'local-build']).optional(),
             /** The resolved image map, supplied by the CLI that verified the manifest. */
-            images: z
-                .array(z.object({ key: z.string(), ref: z.string() }))
-                .optional(),
+            images: z.array(orchestratorUpgradeImageSchema).optional(),
             /** The version the orchestrator is actually running. */
             currentVersion: z.string().nullable().optional(),
         })

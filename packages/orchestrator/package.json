@@ -31,7 +31,8 @@
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
     },
     "dependencies": {
-        "@deployer/env": "*"
+        "@deployer/env": "*",
+        "@deployer/orpc-utils": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

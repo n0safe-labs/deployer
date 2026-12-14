@@ -17,14 +17,14 @@ import { deploymentContract } from '@deployer/runtime-contracts'
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { ProjectsWriteService } from '../../projects/services/projects-write.service'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import {
     toServiceBuildRun,
     toServiceBuildService,
     toServiceBuildSettings,
     toServiceBuildTrigger,
 } from '../service-build.mappers'
-import { ServiceBuildClientsPort } from '../service-build.ports'
+import { ServiceBuildClientsPort } from '../service-build.clients.port'
 
 /** The owner's `pathConditions` object, built only when the input names one of its members. */
 function rulePathConditions(input: ServiceBuildTriggerWriteInput): {

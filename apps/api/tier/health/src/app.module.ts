@@ -15,11 +15,13 @@ import {
     DEPENDENCIES,
     HealthModule,
     PreflightModule,
+    ServiceClientModule,
     ServiceHealthModule,
     createOrpcModule,
 } from '@deployer/shared/server'
 
 import { HealthDomainModule } from './modules/health/health.module'
+import { ServiceHealthProbeModule } from './modules/service-health-probe/service-health-probe.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -73,8 +75,15 @@ export class HealthServiceModule extends createModuleContext({
         // binding the same plugin everywhere buys. This is the identical wiring the
         // BFF uses, deliberately: the two sides must agree on what a session is.
         AuthModule,
+        // The transport to a peer. Health calls none today; it is here so `ROLE_CATALOGUE_SOURCE=identity` (a service with its own
+        // database asking identity for the role catalogue) can reach identity.
+        ServiceClientModule.forRoot(),
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.platform }),
         ServiceHealthModule,
+        // The shared `ServiceHealthModule` above is liveness/readiness (`/health`, `/health/ready`);
+        // this one is the probe RUNNER: it writes health checks, keeps the sweep ledger and
+        // publishes transition alerts. Both are imported because they answer different questions.
+        ServiceHealthProbeModule,
         // The real probes: Terminus indicators with a streaming registry. Declared
         // `database`, matching the dependencies this process actually gates on
         // (`DEPENDENCIES.database`). A `redis` probe here would report this service down

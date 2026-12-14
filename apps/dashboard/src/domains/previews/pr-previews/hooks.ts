@@ -7,8 +7,8 @@ import type {
     PullRequestPreviewStatus,
 } from '@deployer/bff-contracts/modules/previews'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { previewsEndpoints } from '../endpoints'

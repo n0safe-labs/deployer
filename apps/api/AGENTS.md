@@ -96,23 +96,27 @@ See `packages/contracts/AGENTS.md` for the full contract rules.
 
 ```
 <app>/
-  package.json   tsconfig.json   nest-cli.json   eslint.config.ts   vitest.config.mts
+  package.json   tsconfig.json   eslint.config.ts   vitest.config.mts
   src/
-    main.ts          composition root: build app, listen, shutdown hooks
-    app.config.ts    the ONE place NestFactory options are decided
-    app.module.ts    the root module — imports only
-    <domain>/        one folder per domain
+    main.ts          composition root: calls bootstrapApiServer, listen, shutdown hooks
+    app.module.ts    the root module — imports only (bff.module.ts in the BFF)
+    modules/         one folder per domain
 ```
 
-Per-domain structure, feature-first (never layer-first):
+NestFactory options are not per-app: `main.ts` calls `bootstrapApiServer` from
+`@deployer/shared/server`, which owns `apiAppOptions()`.
+
+Per-module structure, feature-first (never layer-first):
 
 ```
-src/<domain>/
-  <domain>.module.ts
+src/modules/<module>/
+  <module>.module.ts
+  <module>.ports.ts                     Context.Service tags (where needed)
+  <module>.failures.ts / .errors.ts     domain failures/errors (extend AppError)
   controllers/<entity>.controller.ts    thin: binds a contract, delegates
   services/<entity>.service.ts          business rules, orchestration
   repositories/<entity>.repository.ts   Drizzle only — no business rules
-  <entity>.errors.ts                    domain errors (extend AppError)
+  ports/  rules/  domain/               where used, same roles
 ```
 
 Layering is one-directional: `controller → service → repository`. A repository
@@ -120,6 +124,17 @@ never calls a service; a service never touches Drizzle; a controller never
 contains a rule.
 
 **One class per file.** No multiple exported classes in one file.
+
+### The module dir is the scope
+
+`tier/<svc>/src/modules/<module>/` is the whole scope: `<module>.module.ts` stays at its root with the entry wiring, and everything else lives in a role folder — `controllers/`, `services/`, `repositories/` (Drizzle only), `ports/` (`Pick<…>` + `Context.Service` tag), `rules/`.
+
+- **Never `module/module/`.** A folder repeating the module name is a defect, not a sub-scope: its files belong one level up, in the module dir.
+- **A shared concept lives once**, in `shared/src/core/<scope>/` (`authz`, `modules`, `observability`, `orpc`). A per-tier copy is a defect — import it from `@deployer/shared/core/<scope>` instead of forking it.
+- **Pair folder only when a dir holds ≥3 unrelated pairs.** Until then the files sit in the module dir beside their subject; a `services/` folder with one file is noise.
+- **`main.ts` and the root module (`app.module.ts`, `bff.module.ts` in the BFF) are pinned composition roots.** They are wired by `package.json` (`main`, `start`) and the specs; never rename or move them.
+
+Full placement rules: [`docs/architecture/19-file-structure.md`](../../docs/architecture/19-file-structure.md).
 
 ## Effect services are provided as tags
 
@@ -202,7 +217,7 @@ check() {
   return type. When a method calls a private helper, write the body `Effect.gen({ self: this }, function* () { … })`
   — a bare `function*` has no `this`. Ports stay as **tags** where a Nest-owned class is behind them; the tags are
   yielded per operation, never assembled into a record.
-  `apps/api/tier/fleet/src/modules/reachability/services/ingress-edge.service.ts` (`IngressEdgeService`) and
+  `apps/api/tier/fleet/src/modules/reachability/services/ingress-edge/ingress-edge.service.ts` (`IngressEdgeService`) and
   `apps/api/tier/health` are the references. Check a file with:
   `grep -rnE "^type Ports = \{|satisfies Ports|function implOver|const portsOf" <file>`.
 - **A `forRoot` that declares its module must declare its services — twice.** `declareModule(metadata, claims)` carries
@@ -247,11 +262,10 @@ bun --bun x vitest run <pattern>  # one spec
 The suites share one local SQLite file. **Run them sequentially** — in parallel
 they fail with `database is locked`, which looks like a real failure.
 
-The BFF also has generators; run them from the repo root:
+The BFF also has a parity check; run it from the repo root:
 
 ```bash
 bun --bun scripts/check-service-surface-parity.ts   # fails if the two copies diverge
-python3 scripts/gen-bff-delegation.py               # regenerates src/modules/delegation/generated
 ```
 
 ## Boundaries

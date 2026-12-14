@@ -1,4 +1,4 @@
-import type { MaintenanceDeploymentDecision } from './maintenance-rules'
+import type { MaintenanceDeploymentDecision } from './maintenance-rules/maintenance-rules'
 
 /**
  * The release guard's combined answer.

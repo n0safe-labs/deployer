@@ -1,3 +1,5 @@
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { planConfig, planEntryFor } from './plan'
 
 import type {
@@ -200,10 +202,6 @@ async function call<T>(
             error
         )
     }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function projectPath(index: number): string {

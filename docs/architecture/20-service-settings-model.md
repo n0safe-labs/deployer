@@ -35,7 +35,7 @@ Five declarations of "what a service can be configured with", in four vocabulari
 | Provider config | `packages/contracts/entities/src/entities/service/provider-config.schema.ts` | `sourceUrl`, `branch`, `rootPath`, `dockerfilePath`, `image`, `watchPaths`, … per provider | no defaults, no visibility, no inheritance, no environment scope |
 | Runner config | `packages/contracts/entities/src/entities/service/runner-config.schema.ts` | one shape per runner id (`manual`, `compose`, `orchestrator`, …) | per-runner fields are `optional()` so old rows parse; completeness lives in the wizard |
 | Runner field catalogue | `packages/contracts/entities/src/entities/service/runner-config-fields.ts` | labels, kinds, `defaultValue`, `fixedValue` for a form | no predicates, no cross-field rules, no environment dimension |
-| Group settings schema | `packages/contracts/project/modules/group/settings-schema.ts` (wire) + `apps/api/tier/project/src/modules/group/settings-schema.data.ts` (data) | controls, option sources, `requires`, `hideWhen`, modes, `appliesTo` | service-only fields; storage for a service node (see below) |
+| Group settings schema | `packages/contracts/project/modules/group/settings-schema.ts` (wire) + `apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.ts` (data) | controls, option sources, `requires`, `hideWhen`, modes, `appliesTo` | service-only fields; storage for a service node (see below) |
 | Dashboard config model | `apps/dashboard/src/domains/service-config/model.ts` | a **different** builder vocabulary (`dockerfile \| nixpacks \| railpack \| buildpacks \| compose \| static`), validators, build plan, YAML | it is not the server's model; `normalizeBuilder()` guesses a builder from a runner id by substring |
 
 Four defects follow, and each is the reason for a section below.
@@ -49,22 +49,22 @@ Four defects follow, and each is the reason for a section below.
    validate it.
 2. **Forms are hand-written per tab and mostly do not persist.**
    `apps/dashboard/src/domains/service-config/hooks.ts` overlays a few stored keys on a
-   browser seed (`readConfig()` in `.../mock.ts`) and saves only
+   browser seed (the retired `readConfig()`) and saves only
    `rootPath`, `dockerfilePath`, `watchPaths`, `autoSyncEnabled` and `buildArgs` through
    `services.update`. Autoscaling, update strategy, placement constraints, volumes,
    build commands, timeouts and build resources exist only in the browser.
 3. **Inheritance is implemented four times.**
-   Dashboard group resolution (`apps/dashboard/src/domains/tree/settings.ts`,
-   `.../schema/availability.ts`), server-side enforcement
+   Dashboard group resolution (`apps/dashboard/src/domains/tree/settings-previews/settings.ts`,
+   `apps/dashboard/src/domains/tree/schema/availability.ts`), server-side enforcement
    (`apps/api/tier/project/src/modules/group/repositories/group.repository.ts`,
    `setSetting` / `apply`), sub-service folding
-   (`apps/api/tier/project/src/modules/service/services/service-effective-config.ts`,
+   (`apps/api/tier/project/src/modules/service/services/service-effective-config/service-effective-config.ts`,
    with a "value equal to the creation default means not set" heuristic), and
-   per-environment overrides (`packages/nest/schema/src/global/project/environment.ts`,
+   per-environment overrides (`packages/schema/src/global/project/environment.ts`,
    `service_environments.overrides` — an untyped `jsonb`).
 4. **A service-level setting cannot be stored at all.**
    `group_settings.group_id` references `groups.id`
-   (`packages/nest/schema/src/global/project/group.ts`), yet the settings screen resolves
+   (`packages/schema/src/global/project/group.ts`), yet the settings screen resolves
    and writes entries whose `nodeId` is a service id
    (`apps/dashboard/src/domains/tree/components/settings/use-setting-editor.tsx` →
    `setSetting(state, nodeId, …)` → `toApply()` → `groupRepository.apply()`). The wire
@@ -73,7 +73,7 @@ Four defects follow, and each is the reason for a section below.
    (`.catch()` → invalidate). The "Settings" tab of a service therefore edits values that
    disappear.
 
-The parity table (`apps/api/tier/runtime/src/modules/deployment/services/service-config-parity.ts`)
+The parity table (`apps/api/tier/runtime/src/modules/deployment/services/service-config-parity/service-config-parity.ts`)
 is the one good idea in the current design worth keeping: every stored key must declare
 whether the plan reads it. It is maintained by hand and has 30+ `pending` and `refused`
 entries. §20.7 makes it generated.
@@ -97,7 +97,7 @@ READ MODEL                         services.settings (procedure)   (BFF, one cal
    ▼                               read model + registry
 DASHBOARD                          generic form, existing kit, bespoke editors by exception
    ▼
-COMPILE                            apps/api/tier/runtime/.../compile-service-settings.ts
+COMPILE                            runtime settings compiler
    │  typed accessors, required-key failures, declared bindings
    ▼
 PLAN                               source · builder · runner · runtimeRunnerOptions · lifecycleCommands
@@ -182,9 +182,9 @@ type SettingSpec = {
 The DSL is a closed, JSON-serialisable union. It is **the same evaluator on both
 sides**: the server imports `evaluate()` from entities, and the dashboard imports the
 same module, so a rule cannot mean two things. This replaces the split between
-`apps/dashboard/src/domains/tree/settings.ts` (resolve) +
-`.../schema/availability.ts` (visibility, browser) and the ad-hoc checks in
-`apps/api/tier/project/src/modules/service/services/service-config-validation.ts`
+`apps/dashboard/src/domains/tree/settings-previews/settings.ts` (resolve) +
+`apps/dashboard/src/domains/tree/schema/availability.ts` (visibility, browser) and the ad-hoc checks in
+`apps/api/tier/project/src/modules/service/services/service-config-validation/service-config-validation.ts`
 (server).
 
 | Op | Meaning |
@@ -200,7 +200,7 @@ same module, so a rule cannot mean two things. This replaces the split between
 | `{ op: 'same', keys: [a, b] }` | cross-field equality without repeating a literal |
 | `{ op: 'requires-key', key, when: Condition }` | "key must be set when `when` holds" — validation only |
 | `{ op: 'env-kind', values }`, `{ op: 'runner', values }`, `{ op: 'builder', values }`, `{ op: 'stack', values }`, `{ op: 'primitive', values }`, `{ op: 'provider', values }` | profile tests; the profile comes from the resolved service, never from the form |
-| `{ op: 'has-provider', provider }`, `{ op: 'is-group', value }`, `{ op: 'is-service', value }` | context tests already used by `apps/api/tier/project/src/modules/group/settings-schema.data.ts` (`domainSet`, `isBoundary`, `optionRules`) |
+| `{ op: 'has-provider', provider }`, `{ op: 'is-group', value }`, `{ op: 'is-service', value }` | context tests already used by `apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.ts` (`domainSet`, `isBoundary`, `optionRules`) |
 
 `scope` on a condition stays as it is today (`self` \| `ancestors` \| `descendants`) so
 the group screens keep working; service specs use `self` and `ancestors`.
@@ -284,13 +284,13 @@ Concrete rules from the product, each of which today lives in a different place:
 
 | Rule | Today |
 |---|---|
-| health timeout < interval | `runnerProblems()` in `apps/dashboard/src/domains/source/runner.ts` (browser only) |
+| health timeout < interval | `runnerProblems()` in `apps/dashboard/src/domains/source/models/runner.ts` (browser only) |
 | memory limit ≥ memory reservation, cpu likewise | `validateLimits()` in `apps/dashboard/src/domains/service-config/model.ts` (browser only) |
 | rolling update: `maxSurge + maxUnavailable ≥ 1` | `validateRuntime()` in the same file (browser only) |
 | build argument names unique and `/^[A-Za-z_][A-Za-z0-9_]*$/` | `validateBuild()` in the same file; server accepts any `z.record` key |
 | release command: no control characters, ≤ 4096 | `releaseCommandSchema` in `runner-config.schema.ts` (server only) |
 | path traversal refused in `rootPath` / `dockerfilePath` / `outputDirectory` | `badPath()` in the browser model; server accepts `../` |
-| a DB primitive is never scaled to zero | `PRIMITIVES[].defaultReplicas` in `apps/dashboard/src/domains/topology/types.ts` |
+| a DB primitive is never scaled to zero | `PRIMITIVES[].defaultReplicas` in `apps/dashboard/src/domains/topology/core/types.ts` |
 
 Each becomes one `Check` on the owning spec, so the same message reaches the browser
 instantly and the API on save.
@@ -343,7 +343,7 @@ Section membership follows the meaning, not the old column: `builderConfig` spli
 The canonical model is **typed**, not the legacy strings: CPU in cores, memory in MiB,
 durations in seconds, quantities as numbers. `migrate.ts` converts the legacy
 `"512m"` / `"0.5"` strings (`parseMemoryBytes`, `parseCpuCount` in
-`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution.ts`)
+`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution/deployment-request-resolution.ts`)
 once, at the boundary; the compiler emits `RuntimeRunnerOptions` numbers directly and
 those two parsers are deleted in P3.
 
@@ -362,7 +362,7 @@ change must stay sparse and attributable. Storage is therefore:
 | Level | Storage | Written by |
 |---|---|---|
 | platform defaults | `registry.ts` (`default`, `defaultFrom`) | nobody |
-| project | the root group's rows (a project is one top-level group — `packages/nest/schema/src/global/project/group.ts`) | `groups.setSetting` |
+| project | the root group's rows (a project is one top-level group — `packages/schema/src/global/project/group.ts`) | `groups.setSetting` |
 | group | `group_settings` + `group_setting_allows` (unchanged) | `groups.setSetting` |
 | service | **new** `service_settings` (`scope`, `owner_id`, `key`, `env_kind`, `value`, `version`) | `services.patchSettings` |
 | environment | `service_environments.overrides.settings` (an **additive** sub-key; the existing fields stay — D5) | `services.patchEnvironmentSettings` |
@@ -371,8 +371,8 @@ The unique index is `(scope, owner_id, key, coalesce(env_kind, '*'))`; `scope` i
 `service` today and leaves room for a future owner kind without a second table. A sparse
 read is one indexed query, and provenance compares the four layers.
 
-Migration in `packages/nest/schema/migrations/global/` (generated with
-`bun --cwd packages/nest/schema run db:global:generate`): create `service_settings`, add
+Migration in `packages/schema/migrations/global/` (generated with
+`bun --cwd packages/schema run db:global:generate`): create `service_settings`, add
 `settings` to `service_environments.overrides` without removing any existing key, and keep
 every legacy column until phase 4. `overrides` is **not** retyped: the exposed
 `serviceEnvironmentLinkInputSchema` is a public contract (D5).
@@ -446,7 +446,7 @@ replicas, resources, health, release commands, volumes sizes, autoscaling.
 The group tables already carry `enforced` and `env_kind`
 (`group_settings`, `group_setting_allows`). Their semantics do not change. What changes
 is **who decides**: today the browser resolver computes `locked`/`enforcedBy`
-(`apps/dashboard/src/domains/tree/settings.ts`, `Resolved`) and the repository
+(`apps/dashboard/src/domains/tree/settings-previews/settings.ts`, `Resolved`) and the repository
 re-checks a subset on write (`setSetting`, `apply`). After this design both call the same
 `resolveSetting()` from entities; the server's answer is authoritative and the browser's
 copy is a preview cache. A write whose result would loosen an enforced value fails with
@@ -492,8 +492,8 @@ New domain `apps/dashboard/src/domains/service-settings/`:
 
 It reuses the controls that already exist:
 `apps/dashboard/src/domains/tree/components/settings/value-control.tsx` (toggle, select,
-multiselect, number, duration, text, map), `.../value-editor.tsx` (popover vs sheet),
-`apps/dashboard/src/domains/service-config/fields.tsx` (`NumberField`, `QuantityField`,
+multiselect, number, duration, text, map), `apps/dashboard/src/domains/tree/components/settings/value-editor.tsx` (popover vs sheet),
+`apps/dashboard/src/domains/service-config/components/fields.tsx` (`NumberField`, `QuantityField`,
 `useDraft`, `UnsavedBar`), and the kit's `Field`, `FormSheet`, `FormSaveBar`,
 `DecisionDialog` from `@deployer/ui/dashboard` per
 [17](./17-console-contracts.md) §4. Nothing new is invented visually; the new part is
@@ -509,11 +509,11 @@ value struck through beside the environment value.
 
 | Screen | File | Why not a registry field |
 |---|---|---|
-| Variables and secrets | `apps/api/tier/project/src/modules/service/services/env-secrets.ts`, `.../(app)/services/[serviceId]/variables/variables-view.tsx` | A map whose values are write-only and replaced per key, with `build\|runtime\|both` scope and an audit trail. The form is a table with its own save contract; the registry links to it (`variables.vars` kind `map`, `valueKind: 'secret-ref'`) rather than re-implementing it |
-| Domains | `packages/contracts/project/modules/domain/**`, `attachDomain`/`detachDomain` in `packages/contracts/bff/modules/services.ts` | A state machine (DNS record, verification token, primary, base path) over `service_domain_mappings`, not a value |
-| Ports, bindings, exposure | `packages/nest/schema/src/global/project/group.ts` (`servicePorts`, `serviceBindings`), `apps/dashboard/src/domains/tree/exposure.ts` | Relational: a port's reach is a distance up the tree; a binding names another service's port |
+| Variables and secrets | `apps/api/tier/project/src/modules/service/services/env-secrets/env-secrets.ts`, `apps/dashboard/src/app/(app)/services/[serviceId]/_components/variables-view.tsx` | A map whose values are write-only and replaced per key, with `build\|runtime\|both` scope and an audit trail. The form is a table with its own save contract; the registry links to it (`variables.vars` kind `map`, `valueKind: 'secret-ref'`) rather than re-implementing it |
+| Domains | `packages/contracts/project/modules/domain/**`, `attachDomain`/`detachDomain` in `packages/contracts/bff/modules/services/services.ts` | A state machine (DNS record, verification token, primary, base path) over `service_domain_mappings`, not a value |
+| Ports, bindings, exposure | `packages/schema/src/global/project/group.ts` (`servicePorts`, `serviceBindings`), `apps/dashboard/src/domains/tree/network/exposure.ts` | Relational: a port's reach is a distance up the tree; a binding names another service's port |
 | Compose / orchestrator sub-services | `.../services/[serviceId]/components/page.tsx`, `builderConfig.subServices` | The children are real service rows; the list is a read model, not an editable array |
-| Config-as-code / manifest / revisions | `.../history/_components/manifest-tab.tsx`, `packages/contracts/project/modules/manifest/**`, `apps/api/tier/project/src/modules/config-history/**` | A document editor and its diff; when it writes, it writes through the same settings PATCH |
+| Config-as-code / manifest / revisions | `apps/dashboard/src/app/(app)/services/[serviceId]/history/_components/manifest/manifest-tab.tsx`, `packages/contracts/project/modules/manifest/**`, `apps/api/tier/project/src/modules/config-history/**` | A document editor and its diff; when it writes, it writes through the same settings PATCH |
 | Storage volumes backend choice | `apps/api/tier/runtime/src/modules/deployment/storage/**` | Provider-selected behaviour, not a scalar |
 | Provider / registry / DNS pickers | `apps/dashboard/src/domains/tree/schema/use-schema-context.ts` | Choices come from connected providers at read time; the registry names the source, the read model carries the resolved options |
 
@@ -527,7 +527,7 @@ aggregate.** Those aggregates keep their routes (`/services/:id/variables`,
 
 ### 20.7.1 One compiler
 
-`apps/api/tier/runtime/src/modules/deployment/services/compile-service-settings.ts`:
+The runtime's settings compiler:
 
 ```ts
 export type CompiledServicePlan = {
@@ -549,7 +549,7 @@ export function compileServiceSettings(input: {
 ```
 
 It becomes the body of `resolveDeploymentRequest` in
-`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution.ts`,
+`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution/deployment-request-resolution.ts`,
 replacing `resolveBuilderAndRunner`, `resolveSource` and `resolveRuntimeRunnerOptions`.
 The exported entry point keeps its contract — the saved service is the only input; the
 client may name a dynamic ref (branch, commit, PR, upload) and nothing structural
@@ -559,7 +559,7 @@ instead of `providerConfig` + `builderConfig` + the loose columns.
 ### 20.7.2 Typed accessors
 
 ```ts
-// apps/api/tier/runtime/src/modules/deployment/services/settings-access.ts
+// the runtime's typed settings accessors
 export function setting<K extends ServiceSettingKey>(s: ServiceSettingsV1, key: K): SettingValue<K>
 export function requireSetting<K extends ServiceSettingKey>(s: ServiceSettingsV1, key: K): NonNullable<SettingValue<K>>
 ```
@@ -601,12 +601,12 @@ recomputing a plan from the browser seed.
 
 ## 20.8 API surface
 
-All public procedures are BFF procedures in `packages/contracts/bff/modules/services.ts`
+All public procedures are BFF procedures in `packages/contracts/bff/modules/services/services.ts`
 (router `servicesContract`), implemented in
 `apps/api/tier/bff/src/modules/services/services.controller.ts`; the owner is
 `svc-project`, contract `packages/contracts/project/modules/service/settings.ts`
 (mounted as `service.settings` in `packages/contracts/project/modules/service/index.ts`),
-service `apps/api/tier/project/src/modules/service/services/service-settings.service.ts`.
+service `apps/api/tier/project/src/modules/service/services/service-settings/service-settings.service.ts`.
 
 | Procedure | HTTP | Returns | Notes |
 |---|---|---|---|
@@ -692,7 +692,7 @@ proven equivalent **before** anything reads it.
 | **P1 — dual-read** | backfill `service_settings` lazily on read from legacy columns; reads prefer `settings`, fall back to the legacy projection; writes dual-write (settings + the legacy projection through the *same* function); the dashboard's service Settings tab switches to `services.settings` (fixes the FK defect) | backfill report: every legacy key is either mapped or listed in `extra` with a warning, none dropped; `legacyProjection(settings)` parses with the old schemas for every fixture |
 | **P2 — switch writers** | `services.patchSettings` / `patchEnvironmentSettings` become the only writers; `services.update` translates; `groups.apply` stops carrying service-node settings (contract: `groupSettingSchema.groupId` must be a group id); enforcement is enforced server-side on write | `service-settings-write.spec.ts` and `settings-enforcement.spec.ts` green; no stored key has `consumer: 'none'` |
 | **P3 — switch runtime** | `resolveDeploymentRequest` reads `settings` only, with `compileServiceSettings` as its body; bindings replace `SERVICE_CONFIG_PARITY`; `services.compiledPlan` replaces the dashboard `buildPlan()` | `deployment-contract-parity.spec.ts` unchanged; `compile-service-settings.spec.ts` covers every `consumer: 'plan'` binding; `service-config-parity.spec.ts` is generated |
-| **P4 — delete** | drop legacy columns; delete `runner-config-fields.ts`, `settings-schema.data.ts`, `domains/tree/schema/default-schema.ts` + `catalog.ts` KEYS, the validators in `domains/service-config/model.ts` (keep display helpers: `formatMiB`, `lineDiff`, `toYaml`, `simulateScaling` if still used) | repo-wide grep for the deleted symbols is empty; `bun check` green |
+| **P4 — delete** | drop legacy columns; delete `runner-config-fields.ts`, `settings-schema.data.ts`, `domains/tree/schema/default-schema.ts` + `domains/tree/core/catalog.ts` KEYS, the validators in `domains/service-config/model.ts` (keep display helpers: `formatMiB`, `lineDiff`, `toYaml`, `simulateScaling` if still used) | repo-wide grep for the deleted symbols is empty; `bun check` green |
 
 Backwards compatibility:
 
@@ -714,20 +714,20 @@ Unit (Vitest, colocated as the repo does today):
 
 | File | Asserts |
 |---|---|
-| `packages/contracts/entities/src/entities/settings/registry.spec.ts` | every spec has a section/label/control/binding; no duplicate key; every condition references a declared key; no `defaultFrom` cycle (`order`); every declared runner is executable per `SERVICE_RUNNER_EXECUTIONS` (`executor-registry.ts`), so a spec cannot target a runner PROJ-041 refuses; every `fn` default id is registered |
+| `packages/contracts/entities/src/entities/settings/settings-registry.spec.ts` | every spec has a section/label/control/binding; no duplicate key; every condition references a declared key; no `defaultFrom` cycle (`order`); every declared runner is executable per `SERVICE_RUNNER_EXECUTIONS` (`executor-registry.ts`), so a spec cannot target a runner PROJ-041 refuses; every `fn` default id is registered |
 | `.../evaluate.spec.ts` | truth table for every op; `same`/`count`/`matches`; `availabilityOf` returns hidden vs disabled with the right `because` and reason; the same fixture evaluated by the dashboard's selection code yields identical hidden/disabled sets (imports the one evaluator) |
 | `.../legacy-equivalence.spec.ts` | the derived schema accepts every fixture the hand-written schemas accept and rejects the same inputs |
-| `.../migrate.spec.ts` | every legacy fixture (including `apps/dashboard/src/domains/service-config/mock.ts` seeds and `service-config-defaults.ts` outputs) migrates to V1; `legacy-keys.spec.ts` finds every key of `serviceObjectShape` + provider/runner schemas |
-| `apps/api/tier/project/src/modules/service/services/service-settings-write.spec.ts` | patch set/unset semantics; unknown key → `unknown_key`; `scope: 'service'` refused on the env route; enforced value → `enforced` with `enforcedBy`; stale etag → conflict; `dryRun` writes nothing; row uniqueness attaches to the second row |
+| `.../migrate.spec.ts` | every legacy fixture (including `service-config-defaults.ts` outputs) migrates to V1; `legacy-keys.spec.ts` finds every key of `serviceObjectShape` + provider/runner schemas |
+| `apps/api/tier/project/src/modules/service/services/service-settings-write.spec.ts` (planned) | patch set/unset semantics; unknown key → `unknown_key`; `scope: 'service'` refused on the env route; enforced value → `enforced` with `enforcedBy`; stale etag → conflict; `dryRun` writes nothing; row uniqueness attaches to the second row |
 | `.../service-settings.resolve.spec.ts` | layer order project → group → service → env; `merge` unions arrays and maps; computed default reads only resolved siblings; `scope: 'service'` ignores the overlay; provenance lists every layer and `locked` |
 | `.../settings-enforcement.spec.ts` | a group lock survives a service write and a tree apply; a `default` mode does not create a service value |
-| `apps/api/tier/runtime/src/modules/deployment/services/compile-service-settings.spec.ts` | every `consumer: 'plan'` binding reaches its declared target; a missing required key fails with the key name; a wrong-typed value fails instead of vanishing (the case `stringField` swallows today); `extra` never reaches the plan |
-| `apps/dashboard/src/domains/service-settings/form.spec.ts` | a registry fixture with a cross-field rule: the dependent field hides, the error lands on the right row with the reason, and the emitted patch contains only edited paths |
-| `apps/dashboard/src/domains/service-settings/patch.spec.ts` | draft diff → `{ set, unset }`; `null` is never sent; an unchanged field is not sent |
+| `apps/api/tier/runtime/src/modules/deployment/services/compile-service-settings.spec.ts` (planned) | every `consumer: 'plan'` binding reaches its declared target; a missing required key fails with the key name; a wrong-typed value fails instead of vanishing (the case `stringField` swallows today); `extra` never reaches the plan |
+| `apps/dashboard/src/domains/service-settings/form.spec.ts` (planned) | a registry fixture with a cross-field rule: the dependent field hides, the error lands on the right row with the reason, and the emitted patch contains only edited paths |
+| `apps/dashboard/src/domains/service-settings/patch.spec.ts` (planned) | draft diff → `{ set, unset }`; `null` is never sent; an unchanged field is not sent |
 
 Browser (the repo's Playwright harness, `qa/run.mjs`, case format in `qa/cases.mjs`):
 
-`qa/cases/settings.mjs`, registered in `qa/cases.mjs`:
+`qa/cases/settings.mjs` (planned), registered in `qa/cases.mjs`:
 
 1. `goto /services/{{serviceId}}/settings`; choose the `compose` runner in
    `runtime.runner`; assert the compose-only rows appear and `build.dockerfilePath`
@@ -771,9 +771,9 @@ Browser (the repo's Playwright harness, `qa/run.mjs`, case format in `qa/cases.m
 | Dual-write drift during P1/P2 | the legacy projection is generated from settings by one function; a spec parses it with the old schemas; no route accepts divergent legacy input |
 | Enforcement moves from browser to server and rejects saved trees | P1 only reports mismatches (`settings-enforcement-report`), P2 enforces; a fixture of the current trees must pass the report |
 | Payload size of one read model (~200 specs + values) | specs are a separate cacheable read (`staleTime: Infinity`); values are sparse; provenance only for visible keys |
-| A secret leaks through a validation message or a diff | `secret: true` returns `{ set, masked }`; every error path for a secret reports presence only; the config-history snapshot redacts (`config_revisions.snapshot`, `packages/nest/schema/src/global/project/config-revision.ts`) |
+| A secret leaks through a validation message or a diff | `secret: true` returns `{ set, masked }`; every error path for a secret reports presence only; the config-history snapshot redacts (`config_revisions.snapshot`, `packages/schema/src/global/project/config-revision.ts`) |
 | Dashboard older than the server loses fields | unknown keys are preserved in `extra` and rendered as read-only with reason `unknown`; an unknown control type degrades to a read-only row, not to deletion |
-| The service settings page and the build/runtime tabs disagree during P2 | one read model, one patch path; the tabs consume `services.settings` instead of overlaying `readConfig()` from `.../mock.ts` |
+| The service settings page and the build/runtime tabs disagree during P2 | one read model, one patch path; the tabs consume `services.settings` instead of the retired browser overlay |
 
 ## 20.13 Follow-on work this document does not schedule
 
@@ -782,9 +782,9 @@ Browser (the repo's Playwright harness, `qa/run.mjs`, case format in `qa/cases.m
 - the same registry applied to node/cluster settings (the DSL is general; the specs are
   not);
 - promoting the compiled plan into the sealed manifest as its canonical config block
-  (`apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts`,
+  (`apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.ts`,
   `compilePlan`/`createCompiledPlanSnapshot`);
-- deleting `apps/dashboard/src/domains/tree/catalog.ts` `KEYS` once every consumer reads
+- deleting `apps/dashboard/src/domains/tree/core/catalog.ts` `KEYS` once every consumer reads
   `SETTING_SPECS` (P4), keeping only the section labels.
 
 ## See also

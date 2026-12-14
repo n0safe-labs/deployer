@@ -8,7 +8,7 @@ export {
     type AccessMode,
     type AccessModeResolution,
     type ForbiddenLogBody,
-} from './access-mode'
+} from './access-mode/access-mode'
 export {
     DEFAULT_DECISION_LOG_CAPACITY,
     accessDecisionLog,
@@ -26,7 +26,7 @@ export {
     type AccessDecisionDraft,
     type AccessDecisionEntry,
     type DecisionSink,
-} from './decision-log'
+} from './decision-log/decision-log'
 export {
     ACCESS_CALLS,
     blankNonCode,
@@ -41,7 +41,7 @@ export {
     scopeCapabilityStore,
     type ScopeCapabilityQuery,
     type ScopeCapabilitySource,
-} from './scope-capability-source'
+} from './scope-capability-source/scope-capability-source'
 export { AccessPolicy } from './policy'
 export { DecisionLedger, trackDecisions } from './ledger'
 export {

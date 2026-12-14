@@ -37,11 +37,11 @@ vi.mock('next-themes', () => ({
 }))
 
 // The shell has the tree loaded; this spec is about the palette, not the tree.
-vi.mock('@/domains/tree/components/use-tree-search', () => ({
+vi.mock('@/domains/tree/components/search/use-tree-search', () => ({
     useTreeSearch: () => [],
 }))
 
-vi.mock('@/lib/navigation-progress', () => ({
+vi.mock('@/lib/nav/navigation-progress', () => ({
     startNavigation: mocks.startNavigation,
 }))
 

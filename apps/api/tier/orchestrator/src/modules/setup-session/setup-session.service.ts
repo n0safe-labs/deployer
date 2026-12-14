@@ -3,11 +3,11 @@ import { Context, Effect } from 'effect'
 
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import type { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator.service'
-import type { IngressHandoverService } from '../setup-handover/services/ingress-handover.service'
-import type { SetupPhase } from '../setup-health/setup-phase.service'
+import type { HandoverOrchestratorService } from '../setup-handover/services/handover-orchestrator/handover-orchestrator.service'
+import type { IngressHandoverService } from '../setup-handover/services/ingress-handover/ingress-handover.service'
+import type { SetupPhase } from '../setup-health/setup-phase/setup-phase.service'
 import type { BootstrapIngressService } from '../setup-ingress/services/bootstrap-ingress.service'
-import type { SetupGateService } from '../setup-wizard/setup-gate.service'
+import type { SetupGateService } from '../setup-wizard/setup-gate/setup-gate.service'
 
 /**
  * The explicit entry point for every setup side effect.

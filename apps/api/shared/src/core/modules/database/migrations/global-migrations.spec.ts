@@ -5,7 +5,7 @@ import {
     MigrationFailedError,
 } from './global-migrations'
 
-import type { GlobalDatabase } from '../global/global-database.service'
+import type { GlobalDatabase } from '../global/global-database/global-database.service'
 
 const db = {} as GlobalDatabase
 const migrationsFolder = '/tmp/migrations'
@@ -43,6 +43,42 @@ describe('applyGlobalMigrations', () => {
         const migrate = vi.fn(() =>
             Promise.reject(
                 driverError('42P01', 'relation "missing_table" does not exist')
+            )
+        )
+
+        const failure = await applyGlobalMigrations(db, {
+            migrationsFolder,
+            migrate,
+        }).catch((error: unknown) => error)
+
+        expect(failure).toBeInstanceOf(MigrationFailedError)
+        expect((failure as MigrationFailedError).sqlState).toBe('42P01')
+    })
+
+    it('walks a wrapped cause to find the duplicate SQLSTATE', async () => {
+        const migrate = vi.fn(() =>
+            Promise.reject(
+                Object.assign(
+                    new Error('wrapped', {
+                        cause: driverError('42P07', 'relation already exists'),
+                    })
+                )
+            )
+        )
+
+        await expect(
+            applyGlobalMigrations(db, { migrationsFolder, migrate })
+        ).resolves.toBe('already-applied')
+    })
+
+    it('walks a wrapped cause and reports a non-duplicate SQLSTATE as a failure', async () => {
+        const migrate = vi.fn(() =>
+            Promise.reject(
+                Object.assign(
+                    new Error('wrapped', {
+                        cause: driverError('42P01', 'relation does not exist'),
+                    })
+                )
             )
         )
 

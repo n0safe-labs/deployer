@@ -4,8 +4,8 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { NetworkSwarmData } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { swarmEndpoints } from './endpoints'
@@ -35,9 +35,9 @@ export function useCreateSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataCreate.mutationOptions(),
-        onSuccess: enhanced.swarmDataCreate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.swarmDataCreate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         label: 'Create swarm data',
         success: (row: NetworkSwarmData) => `Created ${row.kind} ${row.name}`,
     })
@@ -52,9 +52,9 @@ export function useRotateSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataRotate.mutationOptions(),
-        onSuccess: enhanced.swarmDataRotate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.swarmDataRotate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         label: 'Rotate swarm data',
         success: (result) =>
             result.updatedServices.length === 0
@@ -72,9 +72,9 @@ export function useRemoveSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataRemove.mutationOptions(),
-        onSuccess: enhanced.swarmDataRemove.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.swarmDataRemove.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         label: 'Remove swarm data',
         success: 'Removed',
     })
@@ -89,9 +89,9 @@ export function useMountSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataMount.mutationOptions(),
-        onSuccess: enhanced.swarmDataMount.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.swarmDataMount.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         label: 'Mount swarm data',
         success: (result) => `Mounted on ${result.serviceName}`,
     })
@@ -106,9 +106,9 @@ export function useUnmountSwarmData() {
     )
     return useMutationToast({
         ...swarmEndpoints.swarmDataUnmount.mutationOptions(),
-        onSuccess: enhanced.swarmDataUnmount.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.swarmDataUnmount.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
         label: 'Unmount swarm data',
         success: (result) => `Unmounted from ${result.serviceName}`,
     })

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Actor, Correlation, CurrentActor } from '@n0safe-labs/effect-core'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PushInvalid, PushSubscriptionNotFound } from '../domain/push.errors'
 import {

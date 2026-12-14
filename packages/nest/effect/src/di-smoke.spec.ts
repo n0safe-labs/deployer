@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing'
 import { Context } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { createModuleContext } from './create-module-context'
+import { createModuleContext } from './create-module-context/create-module-context'
 import { EffectRuntimeModule } from './effect-runtime.module'
 import { assertEveryProviderResolves } from './testing'
 

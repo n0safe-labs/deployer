@@ -6,7 +6,7 @@
  * public functions and the two result types, not internals.
  */
 
-export { injectJobTraceContext, withJobTraceContext } from './job-context'
+export { injectJobTraceContext, withJobTraceContext } from './job-context/job-context'
 
 export {
     activeTraceparent,
@@ -15,14 +15,14 @@ export {
     runInSpan,
     runWithExtractedTrace,
     startLinkedSpan,
-} from './propagation'
+} from './propagation/propagation'
 
 export {
     DEFAULT_SAMPLING_RATIO,
     DEFAULT_SAMPLING_STRATEGY,
     resolveSampling,
-} from './sampling'
-export type { SamplingResolution, SamplingStrategy } from './sampling'
+} from './sampling/sampling'
+export type { SamplingResolution, SamplingStrategy } from './sampling/sampling'
 
 export { shutdownTracing, startTracing } from './tracing'
 export type { TracingStartReason, TracingStartResult } from './tracing'

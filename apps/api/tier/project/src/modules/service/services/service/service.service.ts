@@ -60,10 +60,10 @@ import {
 import { configurationRule } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
-import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
+import { type Actor, isPlatformAdmin } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ServiceStore,

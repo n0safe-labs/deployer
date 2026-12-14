@@ -11,7 +11,7 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
-import type { ProjectReadsPort } from '@/clients/service-clients.ports'
+import type { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     GuidedDependencyError,
@@ -43,7 +43,7 @@ import {
 
 import type { ProjectsWriteService } from '../../projects/services/projects-write.service'
 import type { TemplateService } from '../../template/services/template.service'
-import type { TemplateClientsPort } from '../../template/template.ports'
+import type { TemplateClientsPort } from '@/modules/template/template.clients.port'
 
 export type OnboardingServiceOptions = {
     /** Injected so a spec is independent of the wall clock. */

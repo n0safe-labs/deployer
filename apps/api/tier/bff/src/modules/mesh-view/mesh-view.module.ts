@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { MeshViewController } from './controllers/mesh-view.controller'
-import { MeshViewClientsPort } from './mesh-view.ports'
+import { MeshViewClientsPort } from './mesh-view.clients.port'
 import { MeshViewService } from './services/mesh-view.service'
 
 /**

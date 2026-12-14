@@ -22,19 +22,19 @@ import {
 import {
     ClusterSettings,
     type ClusterSettingsShape,
-} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
-import { EnvHostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
+} from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
+import { EnvHostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import type { NodeNetworkConfigRepositoryShape } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
 import { PublicEdgeService } from '@deployer/shared/core/modules/reachability/services/public-edge.service'
 import {
     TraefikConfigRefresher,
     type TraefikConfigRefresherShape,
-} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 import { DnsProviderRegistryService } from '@/shared/dns/dns-provider-registry.service'
 

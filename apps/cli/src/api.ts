@@ -1,4 +1,4 @@
-import { DEFAULT_API_URL } from './runtime/config'
+import { DEFAULT_API_URL } from './runtime/config/config'
 
 import type { Credentials } from './credentials'
 

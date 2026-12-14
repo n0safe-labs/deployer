@@ -35,15 +35,15 @@ import { CoreReachabilityModule } from '../reachability/core-reachability.module
 import { SupervisorsModule } from '../supervision/index'
 import { SwarmCoreModule } from '../swarm/swarm.module'
 
-import { InitializationService } from './services/initialization.service'
+import { InitializationService } from './services/initialization/initialization.service'
 import {
     LocalInitializationService,
     type LocalInitializationServiceShape,
-} from './services/local-initialization.service'
+} from './services/local-initialization/local-initialization.service'
 import {
     RemoteInitializationService,
     type RemoteInitializationServiceShape,
-} from './services/remote-initialization.service'
+} from './services/remote-initialization/remote-initialization.service'
 import { SetupEventService } from './services/setup-event.service'
 
 /**

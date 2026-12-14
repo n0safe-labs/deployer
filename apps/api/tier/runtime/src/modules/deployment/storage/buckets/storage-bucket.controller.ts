@@ -8,7 +8,7 @@ import {
     storageBucketContract,
     type StorageBucketView,
 } from '@deployer/runtime-contracts/modules/storage-buckets'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { RuntimeForbidden } from '../../../../core/runtime.errors'

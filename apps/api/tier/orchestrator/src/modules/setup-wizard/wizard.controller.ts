@@ -17,18 +17,18 @@ import {
 } from '@deployer/shared/core/modules/setup/setup-claim'
 
 import { SetupPreflightService } from '@/modules/setup-cluster/services/setup-preflight.service'
-import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import {
     isRunInFlight,
     SETUP_ALREADY_RUNNING,
-} from '@/modules/setup-health/setup-run'
+} from '@/modules/setup-health/setup-run/setup-run'
 import { installRunsInOrchestrator } from '@/modules/setup-install/install-job/install-job.config'
 import { localInstallPayloadOf } from '@/modules/setup-install/install-job/install-job.payload'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-import { MeshOnboardingService } from './mesh-onboarding.service'
-import { SetupGateService } from './setup-gate.service'
-import { WizardStateService } from './wizard-state.service'
+import { MeshOnboardingService } from './mesh-onboarding/mesh-onboarding.service'
+import { SetupGateService } from './setup-gate/setup-gate.service'
+import { WizardStateService } from './wizard-state/wizard-state.service'
 import { WizardStreamService } from './wizard-stream.service'
 import { WizardUpstreamService } from './wizard-upstream.service'
 

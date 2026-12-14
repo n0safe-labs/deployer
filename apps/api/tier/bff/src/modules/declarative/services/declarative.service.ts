@@ -19,8 +19,8 @@ import { deploymentContract } from '@deployer/runtime-contracts'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { DeclarativeClientsPort } from '../declarative.ports'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { DeclarativeClientsPort } from '../declarative.clients.port'
 
 /** The page size the project list is walked with: its contract maximum. */
 const PROJECT_PAGE_SIZE = 100

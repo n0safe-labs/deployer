@@ -11,8 +11,8 @@
  *       custom/      services/custom-source-provider.service.ts
  *       upload/      services/upload-source-provider.service.ts + upload-bundle-registry.service.ts
  *     dns/           DNS providers (cloudflare, route53, ...)
- *       shared/      dns-provider.interface.ts + registry + controllers/dns-providers.controller.ts (generic CRUD)
  *       cloudflare/  controllers/cloudflare.controller.ts + services/*
+ *   shared/dns/      dns-provider.interface.ts + registry + controllers/dns-providers.controller.ts (generic CRUD, at src/shared/dns/)
  *     edge/          EDGE providers that need an account (the public lane's plugins)
  *       cloudflare-tunnel/  registers itself into the core EdgeProviderRegistry
  *                           (the account-free `direct` edge is built into core/modules/edge)
@@ -31,7 +31,7 @@ import { DeploymentCoreModule } from '@deployer/shared/core/modules/deployment/d
 import { PreviewCleanupPolicyService } from '@deployer/shared/core/modules/deployment/services/preview-cleanup-policy.service'
 import { PreviewNamingService } from '@deployer/shared/core/modules/deployment/services/preview-naming.service'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
     EdgeProviderRegistry,
     type EdgeProviderRegistryShape,
@@ -47,13 +47,13 @@ import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/g
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
-import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { PublicAccessPointService } from '@deployer/shared/core/modules/reachability/services/public-access-point.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { DatabasePort } from '@/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { DomainRouting } from '@/core/ports/domain-routing.port'
 import { EdgeProviders } from '@/core/ports/edge-providers.port'

@@ -1,0 +1,6 @@
+{
+    "moves": {},
+    "retarget": {
+        "lib/style/utils.ts": { "specifier": "@deployer/ui/dashboard" }
+    }
+}

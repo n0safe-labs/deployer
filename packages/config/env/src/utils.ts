@@ -1,10 +1,14 @@
 import zod from 'zod/v4'
 
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
+
 /**
- * Helper to trim trailing slash from URLs
+ * Helper to trim trailing slashes from URLs. The implementation lives in
+ * `@deployer/shared-utils/strings` (it strips ALL trailing slashes, where
+ * this copy used to strip at most one) and is re-exported here so this
+ * module's path and API are unchanged.
  */
-export const trimTrailingSlash = (url: string) =>
-    url.endsWith('/') ? url.slice(0, -1) : url
+export { trimTrailingSlash }
 
 /**
  * Helper to create URL validators with production guards.

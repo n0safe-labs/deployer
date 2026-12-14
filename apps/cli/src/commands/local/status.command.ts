@@ -5,17 +5,17 @@ import z from 'zod/v4'
 import type { DockerEngine } from '@deployer/docker'
 import type { NodeConfigRepository } from '@deployer/node-state'
 
-import { Command, Option } from '../../runtime/effect-command'
-import { CommandUsageError } from '../../runtime/errors'
+import { Command, Option } from '../../runtime/command/effect-command'
+import { CommandUsageError } from '../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
 import { StatusCommandService } from './status.service'
 
 import type { StatusReport } from './status.service'
-import type { OrchestratorClient } from '../../local/orchestrator-client'
-import type { CommandResult } from '../../runtime/cli-output'
-import type { DeploymentMode } from '../../runtime/deployment-mode'
-import type { CommandError } from '../../runtime/effect-command'
+import type { OrchestratorClient } from '../../local/clients/orchestrator-client'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { DeploymentMode } from '../../runtime/config/deployment-mode'
+import type { CommandError } from '../../runtime/command/effect-command'
 
 type StatusRequirements =
     | StatusCommandService

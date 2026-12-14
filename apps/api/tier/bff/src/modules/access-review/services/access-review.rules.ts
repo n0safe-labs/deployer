@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import type {
     AccessReviewCampaign,
@@ -173,9 +173,7 @@ export function prettyCanonicalJson(value: unknown): string {
     return JSON.stringify(canonicalValue(value), null, 2)
 }
 
-export function sha256Hex(value: string): string {
-    return createHash('sha256').update(value, 'utf8').digest('hex')
-}
+export { sha256Hex }
 
 /** The evidence body the hash covers. `generatedAt` and the derived `overdue` badge stay outside it. */
 export interface ReviewExportCampaign {

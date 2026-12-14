@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { RequestsQuery } from '@deployer/bff-contracts/modules/requests'
 import type { RequestsReadOutput } from '@deployer/runtime-contracts/modules/requests'
 
-import { RequestsClientsPort } from '../requests.ports'
+import { RequestsClientsPort } from '../requests.clients.port'
 
 import { RequestsService } from './requests.service'
 

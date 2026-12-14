@@ -1,9 +1,9 @@
 import { Context, Effect } from 'effect'
 
 import type { Permission } from '@deployer/auth/authz'
-import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability.source'
+import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.source'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /**
  * The project facts identity may READ but never own (`FEAT-112`).

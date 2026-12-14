@@ -1,0 +1,15 @@
+{
+    "moves": {
+        "domains/registries/browse-model.ts": "domains/registries/models/browse-model.ts",
+        "domains/registries/browse-model.spec.ts": "domains/registries/models/browse-model.spec.ts",
+        "domains/registries/embedded-model.ts": "domains/registries/models/embedded-model.ts",
+        "domains/registries/embedded-model.spec.ts": "domains/registries/models/embedded-model.spec.ts",
+        "lib/query/invalidation.ts": "lib/query/invalidation/invalidation.ts",
+        "lib/query/invalidation.spec.ts": "lib/query/invalidation/invalidation.spec.ts",
+        "lib/query/query-client.ts": "lib/query/query-client/query-client.ts",
+        "lib/query/query-client.spec.ts": "lib/query/query-client/query-client.spec.ts",
+        "lib/query/stream-feed.ts": "lib/query/stream-feed/stream-feed.ts",
+        "lib/query/stream-feed.spec.ts": "lib/query/stream-feed/stream-feed.spec.ts"
+    },
+    "retarget": {}
+}

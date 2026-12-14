@@ -12,8 +12,8 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { usePeople } from '@/domains/access/hooks'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { accessExtrasEndpoints } from './endpoints'
@@ -160,7 +160,7 @@ export function useCreateAccessReview(
         label: 'Create access review',
         success: 'Access review created',
         onSuccess: enhanced.createReview.withInvalidationOnSuccess((detail) => {
-            onCreated?.((detail as AccessReviewDetail).campaign)
+            onCreated?.(detail.campaign)
         }),
     })
 }
@@ -179,7 +179,7 @@ export function useStartAccessReview(
         label: 'Start access review',
         success: 'Access review started',
         onSuccess: enhanced.startReview.withInvalidationOnSuccess((detail) =>
-            onStarted?.(detail as AccessReviewDetail)
+            onStarted?.(detail)
         ),
     })
 }

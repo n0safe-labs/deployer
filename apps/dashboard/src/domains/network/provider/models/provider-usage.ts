@@ -5,8 +5,15 @@ import type {
 
 import { GroupsPath } from '@/routes'
 
-import { pathOfGroup, pathOfService, serviceById } from '../../../tree/core/path'
-import { hasValue, resolveSetting } from '../../../tree/settings-previews/settings'
+import {
+    pathOfGroup,
+    pathOfService,
+    serviceById,
+} from '../../../tree/core/path'
+import {
+    hasValue,
+    resolveSetting,
+} from '../../../tree/settings-previews/settings'
 
 import type { TreeState } from '../../../tree/core/types'
 

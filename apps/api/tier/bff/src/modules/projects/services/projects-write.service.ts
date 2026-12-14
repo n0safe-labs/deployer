@@ -22,9 +22,9 @@ import { runtimeImpactContract } from '@deployer/runtime-contracts'
 
 import type { ProjectClient } from '@/clients/project/project.client'
 import { ServiceClients } from '@/clients/service-clients'
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import {
     ProjectServiceNotFoundError,
     ProjectServiceSourceError,

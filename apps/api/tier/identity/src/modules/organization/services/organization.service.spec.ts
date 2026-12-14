@@ -13,7 +13,7 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 
 import type { OrganizationRole } from '@deployer/identity-contracts'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 

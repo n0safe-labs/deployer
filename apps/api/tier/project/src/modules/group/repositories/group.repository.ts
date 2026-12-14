@@ -45,7 +45,7 @@ import type {
 } from '@deployer/schema/global/project/group'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectInvalid as GroupInvalid,

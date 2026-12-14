@@ -35,7 +35,6 @@ import {
     STORAGE_STATUS_FILTERS,
     bucketStatus,
     storageBucketListQuery,
-    type StorageStatusFilter,
 } from '@/domains/storage/model'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
@@ -93,7 +92,7 @@ export default function StoragePage() {
             () =>
                 storageBucketListQuery({
                     q: state.q,
-                    status: state.status as StorageStatusFilter,
+                    status: state.status,
                     projectId: state.project,
                     offset: state.offset,
                     limit: state.limit,

@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { workloadIdentityContract } from '@deployer/bff-contracts/modules/workload-identity'
 import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess, requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { WorkloadIdentityService } from '../services/workload-identity.service'
 

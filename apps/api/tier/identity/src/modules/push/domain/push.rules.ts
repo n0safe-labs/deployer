@@ -2,7 +2,7 @@ import { isIP } from 'node:net'
 
 import { ValidationError } from '@n0safe-labs/errors'
 
-import { blockedAddress } from '@deployer/shared/core/modules/notifications/ssrf'
+import { blockedAddress } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 /**
  * A push endpoint must be an HTTPS URL that is not an obvious internal address.

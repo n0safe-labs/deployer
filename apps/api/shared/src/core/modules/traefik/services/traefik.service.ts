@@ -6,9 +6,9 @@ import { TraefikRepository } from '../repositories/traefik.repository'
 import {
     verifySwarmRouteAgainstTraefik,
     type SwarmRouteVerifyOptions,
-} from './swarm-route-verifier'
-import { TraefikFileSystemService } from './traefik-file-system.service'
-import { TraefikSyncService } from './traefik-sync.service'
+} from './swarm-route-verifier/swarm-route-verifier'
+import { TraefikFileSystemService } from './traefik-file-system/traefik-file-system.service'
+import { TraefikSyncService } from './traefik-sync/traefik-sync.service'
 
 import type {
     CreateServiceConfigInput,

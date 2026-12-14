@@ -10,7 +10,7 @@ import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/se
 import {
     GitService,
     type GitServiceShape,
-} from '@deployer/shared/core/modules/git/git/services/git.service'
+} from '@deployer/shared/core/modules/git/services/git.service'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
 import {

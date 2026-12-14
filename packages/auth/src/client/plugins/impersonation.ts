@@ -1,4 +1,4 @@
-import type { impersonationPlugin } from '../../server/plugins/impersonation'
+import type { impersonationPlugin } from '../../server/plugins/impersonation/impersonation'
 
 /**
  * Links the client to `impersonationPlugin`.

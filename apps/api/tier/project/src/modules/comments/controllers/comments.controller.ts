@@ -5,7 +5,7 @@ import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { commentsContract } from '@deployer/project-contracts/modules/comments/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { CommentsService } from '../services/comments.service'
 

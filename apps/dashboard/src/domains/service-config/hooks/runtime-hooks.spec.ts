@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 // this a Node test of the draft model (the config has no DOM).
 vi.mock('@/lib/orpc', () => ({ orpc: {}, orpcClient: {} }))
 vi.mock('@/lib/query/use-mutation-toast', () => ({ useMutationToast: vi.fn() }))
-vi.mock('@/lib/query/invalidation', () => ({
+vi.mock('@/lib/query/invalidation/invalidation', () => ({
     defineInvalidations: vi.fn(),
     wrapWithInvalidations: vi.fn(),
 }))

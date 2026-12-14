@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { DomainRoutingServiceShape } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import type { DomainRoutingServiceShape } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 
 /** Effect view of domain routing: what the preview lifecycle reads and writes. */
 export type DomainRoutingShape = Pick<

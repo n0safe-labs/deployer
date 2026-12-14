@@ -62,7 +62,7 @@ export {
     type EffectivePermissions,
     type RoleScope,
     type ScopedRoleGrant,
-} from './custom-role-scope'
+} from './custom-role-scope/custom-role-scope'
 export {
     GROUP_ROLE_ORDER,
     GROUP_ROLE_RANK,
@@ -76,7 +76,7 @@ export {
     type GroupGrantEntry,
     type GroupGrantRecord,
     type GroupRole,
-} from './group-access'
+} from './group-access/group-access'
 export {
     generateAuthzSeed,
     renderSeedReport,
@@ -93,7 +93,7 @@ export {
     type RoleDefinition,
     type RoleRow,
     type RoleTable,
-} from './roles'
+} from './roles/roles'
 export {
     PLATFORM_ROLE_ORDER,
     isPlatformAdministrator,
@@ -102,8 +102,8 @@ export {
     refuseRoleGrant,
     type HierarchyRefusal,
     type PlatformRoleName,
-} from './hierarchy'
-export { cappedApiKeyRole } from './api-key-ceiling'
+} from './hierarchy/hierarchy'
+export { cappedApiKeyRole } from './api-key-ceiling/api-key-ceiling'
 export {
     apiKeyCredential,
     credentialAllows,
@@ -111,7 +111,7 @@ export {
     credentialRoleOfMetadata,
     credentialScopeOfMetadata,
     permissionsOfStatement,
-} from './api-key-ceiling'
+} from './api-key-ceiling/api-key-ceiling'
 export {
     AuthzDenied,
     PLATFORM_SCOPE,
@@ -158,9 +158,9 @@ export {
     type MfaPolicy,
     type MfaPolicyFactor,
     type PrincipalKind,
-} from './actor'
+} from './actor/actor'
 export {
     IMPERSONATION_TTL_SECONDS,
     canImpersonate,
     type ImpersonationRefusal,
-} from './impersonation'
+} from './impersonation/impersonation'

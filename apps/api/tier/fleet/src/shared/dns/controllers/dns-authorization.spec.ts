@@ -15,11 +15,11 @@ import { DnsProvidersController } from './dns-providers.controller'
 
 // The session is already resolved at the BFF boundary; only the role gate is under test.
 vi.mock(
-    '@deployer/shared/core/modules/auth/orpc/middlewares',
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
     async (importOriginal) => {
         const actual =
             await importOriginal<
-                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares')
+                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares')
             >()
         const { os } = await import('@orpc/server')
         return {

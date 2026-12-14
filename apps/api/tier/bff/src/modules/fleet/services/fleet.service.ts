@@ -47,7 +47,7 @@ import { assertNodeScope } from '../../../core/node-scope'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     buildFleetNodes,
     buildFleetSwarmServices,
@@ -66,7 +66,7 @@ import {
     toFleetNetwork,
     type SwarmTaskSource,
 } from '../fleet.mappers'
-import { FleetClientsPort, ScanClientsPort } from '../fleet.ports'
+import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 
 type Clients = Pick<ServiceClientRegistry, 'effectFor'>
 

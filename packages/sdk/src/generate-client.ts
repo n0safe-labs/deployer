@@ -746,11 +746,12 @@ function banner(
 
 function generatedRuntime(typeNames: readonly string[]): string {
     return [
-        "import { httpErrorFromResponse, normalizeError, parseErrorBody } from '../errors'",
-        "import { appendQuery, authHeaders, combineSignals, joinUrl, normalizeBaseUrl } from '../http'",
-        "import { openSse, streamErrorFromFrame } from '../sse'",
+        "import { combineSignals } from '@deployer/orpc-utils/client/fetch-with-timeout'",
+        "import { httpErrorFromResponse, normalizeError, parseErrorBody } from '../transport/errors'",
+        "import { appendQuery, authHeaders, joinUrl, normalizeBaseUrl } from '../transport/http'",
+        "import { openSse, streamErrorFromFrame } from '../transport/sse'",
         '',
-        "import type { FetchLike, QueryValue } from '../http'",
+        "import type { FetchLike, QueryValue } from '../transport/http'",
         ...(typeNames.length > 0
             ? [`import type { ${typeNames.join(', ')} } from './types'`, '']
             : []),
@@ -881,7 +882,7 @@ function generatedRuntimeTail(): string {
         '                deadline.abort()',
         '            }, timeoutMs)',
         '        }',
-        '        const signal = combineSignals(callOptions?.signal, timer === undefined ? undefined : deadline.signal)',
+        '        const { signal, cleanup } = combineSignals(callOptions?.signal, timer === undefined ? undefined : deadline.signal)',
         '        try {',
         '            const response = await this.runtime.fetch(this.buildUrl(spec, input), {',
         '                method: spec.method,',
@@ -911,6 +912,7 @@ function generatedRuntimeTail(): string {
         '                procedure,',
         '            })',
         '        } finally {',
+        '            cleanup()',
         '            if (timer !== undefined) clearTimeout(timer)',
         '        }',
         '    }',

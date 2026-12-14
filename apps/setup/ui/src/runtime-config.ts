@@ -14,6 +14,8 @@
  * silent fall back from hosted to local. The bundled `public/setup-runtime.json`
  * carries the local defaults, so a local static host works out of the box.
  */
+import { isRecord, nonEmptyString } from '@n0safe-labs/type-guards'
+
 export type SetupTransportConfig =
     | { readonly kind: 'orpc-http'; readonly baseUrl: string }
     | { readonly kind: 'orpc-ws'; readonly url: string }
@@ -44,16 +46,6 @@ export class SetupRuntimeConfigError extends Error {
 }
 
 export const RUNTIME_CONFIG_PATH = 'setup-runtime.json'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function nonEmptyString(value: unknown): string | null {
-    return typeof value === 'string' && value.trim().length > 0
-        ? value.trim()
-        : null
-}
 
 function parseTransport(value: unknown): SetupTransportConfig | null {
     if (!isRecord(value)) return null

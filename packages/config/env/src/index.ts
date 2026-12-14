@@ -194,6 +194,29 @@ export const apiEnvSchema = zod.object({
     // Read by the app and passed to `LocalDatabaseModule.forRoot` — the
     // shared package no longer reads an env var or guesses a default path.
     NODE_LOCAL_DB_PATH: zod.string().default('/app/data/local.db'),
+    // Role catalogue source. `auto` (default) derives it: `database` for identity and for
+    // any process on `SERVICE_DB_MODE=shared`; `identity` for a non-identity service in
+    // `split` mode, whose own database has no `roles` tables. `database` stays selectable,
+    // but a split non-identity service that sets it must fail at boot (enforced by the authz
+    // source resolver, not this schema). `identity` asks identity's catalogue endpoint.
+    ROLE_CATALOGUE_SOURCE: zod
+        .enum(['auto', 'database', 'identity'])
+        .default('auto'),
+    // Database-per-service. `shared` (default) keeps every process on the one global database; `split` gives THIS process
+    // its own (`<service>_db`, role `<service>`), derived from `DB_SERVICE` and the credentials below. A container holds
+    // only its OWN credentials, never another service's. The names match `DB_SERVICES` in `service-database.ts`.
+    SERVICE_DB_MODE: zod.enum(['shared', 'split']).default('shared'),
+    DB_SERVICE: zod
+        .enum(['identity', 'project', 'runtime', 'fleet', 'health'])
+        .optional(),
+    // Generic per-process credentials; per-service keys (`SERVICE_DB_<SVC>_URL`/`_PASSWORD`/`_REPLICA_URLS`)
+    // are read dynamically by `service-database.ts`, so they are not listed in this schema.
+    SERVICE_DB_URL: zod.string().min(1).optional(),
+    SERVICE_DB_PASSWORD: zod.string().min(1).optional(),
+    // The orchestrator is the single migrator in compose/swarm: a split service only VERIFIES
+    // its schema at boot and fails closed when stale. `true` is the standalone/dev fallback that
+    // APPLIES `migrations/services/<DB_SERVICE>` during the service's own boot.
+    SERVICE_DB_MIGRATE_ON_BOOT: booleanEnv().default(false),
 
     // ─── Config repository (FEAT-160) ──────────────────────────────────
     // A local git repository on a volume. `apply` reads it; nothing writes
@@ -1149,6 +1172,7 @@ export * from '@deployer/env/services'
 export * from '@deployer/env/validate'
 export * from './node-id'
 export * from './pinned-image'
+export * from './service-database'
 
 /**
  * Resolve the Redis URL from the service topology.

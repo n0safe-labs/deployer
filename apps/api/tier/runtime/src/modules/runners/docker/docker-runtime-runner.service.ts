@@ -19,6 +19,7 @@ import {
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
+import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
     canaryControlAction,
@@ -965,6 +966,16 @@ export class DockerRuntimeRunner extends Context.Service<
                     try: () => materializeStorageBinding(storageBinding),
                     catch: (cause) => cause,
                 })
+                // Layer-2 guard: a user mount naming a host/engine path is
+                // rejected before HostConfig.Mounts is built or the engine sees
+                // it. Platform mounts (storage + the runtime volume) are built
+                // by this runner, not declared by the user, so they bypass it.
+                const mountViolation = mountSourceViolation(
+                    deployment.mounts ?? []
+                )
+                if (mountViolation !== null) {
+                    return yield* Effect.fail(mountViolation)
+                }
                 const hostConfig = {
                     NetworkMode: workloadNetworkMode,
                     // DEPLOY-061: a container that crashes was previously left dead — the

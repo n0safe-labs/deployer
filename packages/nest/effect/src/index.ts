@@ -1,12 +1,12 @@
 export { collectEffectLayer } from './collect-effect-layer'
-export { effectMiddleware } from './effect-middleware'
-export { EffectRuntime } from './effect-runtime'
+export { effectMiddleware } from './effect-middleware/effect-middleware'
+export { EffectRuntime } from './effect-runtime/effect-runtime'
 export { EffectHostModule } from './effect-host.module'
 export {
     EffectHost,
     effectHostProvider,
     type EffectHostShape,
-} from './effect-host'
+} from './effect-host/effect-host'
 export { EffectRuntimeModule } from './effect-runtime.module'
 export {
     effectLayerProviders,
@@ -31,7 +31,7 @@ export {
     type RequirementModule,
     type RequirementsOf,
     type VisibleServices,
-} from './create-module-context'
+} from './create-module-context/create-module-context'
 export {
     assertRequirementsMet,
     GlobalServicesOf,
@@ -56,8 +56,8 @@ export {
     ServiceLifecycleRunner,
     serviceLifecycle,
     type ServiceLifecycleShape,
-} from './effect-lifecycle'
+} from './effect-lifecycle/effect-lifecycle'
 
-export { configureBoundary, inBoundary, type BoundaryOptions } from './boundary'
+export { configureBoundary, inBoundary, type BoundaryOptions } from './boundary/boundary'
 
 export * from './access'

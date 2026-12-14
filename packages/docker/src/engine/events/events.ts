@@ -2,7 +2,7 @@ import { Effect, Stream } from 'effect'
 
 import { DockerUnavailable, type DockerError } from '../../errors/errors'
 import { engineCall } from '../call'
-import { isReadableStream } from '../containers/streams'
+import { isReadableStream } from '../containers/streams/streams'
 
 import type Docker from 'dockerode'
 

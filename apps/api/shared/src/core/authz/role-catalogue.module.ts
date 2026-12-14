@@ -11,11 +11,19 @@ import {
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
 
+import { EnvModule } from '../../config/env/env.module'
+import { EnvService } from '../../config/env/env.service'
+import { ServiceClient } from '../../server/service-client/service-client'
+import { PlatformSecret } from '../modules/auth/orpc/secrets'
 import { BackgroundDatabasePort } from '../modules/database/storage'
 
-import { installAuthzSettings, installMfaPolicy } from './access-policy'
+import { installAuthzSettings, installMfaPolicy } from './access-policy/access-policy'
+import { selectPermissionStore } from './permission-store-source'
 import { PermissionStoreService } from './permission-store.service'
-import { installRoleSnapshot } from './role-catalog'
+import { installRoleSnapshot } from './role-catalog/role-catalog'
+
+import type { ServiceClientShape } from '../../server/service-client/service-client'
+import type { PlatformSecretShape } from '../modules/auth/orpc/secrets'
 
 /** How stale a permission snapshot may be before it is reloaded (`SEC-055`, ≤30 s). */
 const REFRESH_INTERVAL_MS = 30_000
@@ -128,14 +136,36 @@ export class RoleCatalogueRefresher extends Context.Service<
  * one only adds the provider.
  */
 export class RoleCatalogueModule extends createModuleContext({
+    imports: [EnvModule],
     providers: [
         effectHostProvider(),
         {
+            // The source is `ROLE_CATALOGUE_SOURCE`: `auto` (the default) derives it from `SERVICE_DB_MODE` — identity and
+            // shared processes read the tables, a split non-identity service asks identity's endpoint because its own
+            // database has no `roles` tables. `database`/`identity` pin it; a pin that contradicts the rollout fails at
+            // boot. The client and the secret are OPTIONAL injections: identity and the BFF never import the service client,
+            // and `database` mode does not need either.
             provide: PermissionStoreService,
             useFactory: (
-                database: Context.Service.Shape<typeof BackgroundDatabasePort>
-            ) => new PermissionStoreService.live(database),
-            inject: [BackgroundDatabasePort],
+                database: Context.Service.Shape<typeof BackgroundDatabasePort>,
+                env: EnvService,
+                clients: ServiceClientShape | undefined,
+                secrets: PlatformSecretShape | undefined
+            ) =>
+                selectPermissionStore({
+                    source: env.get('ROLE_CATALOGUE_SOURCE'),
+                    mode: env.get('SERVICE_DB_MODE'),
+                    service: env.get('DB_SERVICE'),
+                    database,
+                    clients,
+                    secrets,
+                }),
+            inject: [
+                BackgroundDatabasePort,
+                EnvService,
+                { token: ServiceClient, optional: true },
+                { token: PlatformSecret, optional: true },
+            ],
         },
         {
             provide: RoleCatalogueRefresher,

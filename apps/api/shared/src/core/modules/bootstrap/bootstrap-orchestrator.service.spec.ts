@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ManagedServices } from '../managed-services'
-import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../supervisors/platform/swarm-app-wiring.supervisor'
+import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../supervisors/platform/swarm-app-wiring/swarm-app-wiring.supervisor'
 
 import { BootstrapOrchestratorService } from './bootstrap-orchestrator.service'
 

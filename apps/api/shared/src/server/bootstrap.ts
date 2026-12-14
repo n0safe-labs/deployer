@@ -11,18 +11,18 @@ import {
     buildAllowedOrigins,
     resolveCorsDecision,
     CORS_ALLOWED_HEADERS,
-} from '../core/utils/cors.utils'
+} from '../core/utils/cors/cors.utils'
 
 import {
     enforceAccessAudit,
     modulesOf,
     type AccessAuditMode,
-} from './access-audit'
+} from './access-audit/access-audit'
 import {
     containerHttpEdge,
     mountHttpEdge,
     type HttpEdgeEntry,
-} from './http-edge'
+} from './http-edge/http-edge'
 import {
     PreflightService,
     type PreflightServiceShape,

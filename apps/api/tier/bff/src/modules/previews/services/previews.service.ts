@@ -8,7 +8,7 @@ import type {
 } from '@deployer/bff-contracts/modules/previews'
 import { gitProvidersContract } from '@deployer/fleet-contracts/modules/git-providers/index'
 
-import { PreviewsClientsPort } from '../previews.ports'
+import { PreviewsClientsPort } from '../previews.clients.port'
 
 /**
  * Pull-request previews for `/previews` and `/previews/:id`.

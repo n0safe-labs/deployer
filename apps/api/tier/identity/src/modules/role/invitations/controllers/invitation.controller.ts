@@ -12,7 +12,7 @@ import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
 import {
     publicAccess,
     requireAuth,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { User } from '@identity/modules/user/access/user.resource'
 

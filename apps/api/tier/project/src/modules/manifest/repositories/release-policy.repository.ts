@@ -12,7 +12,7 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { releasePolicyMirror } from '../domain/release-policy-mirror'
 

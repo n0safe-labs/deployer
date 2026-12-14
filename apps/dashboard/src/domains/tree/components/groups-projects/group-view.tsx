@@ -43,7 +43,10 @@ import { InternalGroupView } from '@/domains/tree/components/internal/internal-g
 import { AppLink } from '@/lib/nav/app-link'
 import { Groups, GroupsPath } from '@/routes'
 
-import { instancesOf, visibleEnvironments } from '../../environments/environments'
+import {
+    instancesOf,
+    visibleEnvironments,
+} from '../../environments/environments'
 import { boundaryOf } from '../../network/exposure'
 import {
     childGroups,

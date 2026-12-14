@@ -8,9 +8,9 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     ProjectReadsPort,
     RuntimeReadsPort,
-} from '@/clients/service-clients.ports'
+} from '@/clients/service-clients.clients.port'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import { DiagnosticsClientsPort } from '../diagnostics.ports'
 import {
     DiagnosticBundleRepository,

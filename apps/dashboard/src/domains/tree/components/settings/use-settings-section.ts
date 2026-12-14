@@ -4,7 +4,7 @@ import type { Route } from 'next'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useCallback } from 'react'
 
-import { OVERVIEW_PAGE } from './pages'
+import { OVERVIEW_PAGE } from './pages/pages'
 
 type UrlKey = 'section' | 'env' | 'view'
 

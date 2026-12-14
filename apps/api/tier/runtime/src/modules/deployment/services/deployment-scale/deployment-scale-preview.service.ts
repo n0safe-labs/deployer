@@ -22,7 +22,7 @@ import { Context, Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
-import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 import {

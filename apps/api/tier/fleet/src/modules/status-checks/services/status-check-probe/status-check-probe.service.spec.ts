@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf'
+import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import {
     StatusCheckProbe,

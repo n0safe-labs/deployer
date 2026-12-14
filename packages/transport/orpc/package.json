@@ -10,6 +10,11 @@
             "import": "./dist/esm/index.mjs",
             "require": "./dist/cjs/index.js"
         },
+        "./client": {
+            "types": "./dist/types/client/index.d.ts",
+            "import": "./dist/esm/client/index.mjs",
+            "require": "./dist/cjs/client/index.js"
+        },
         "./*": {
             "types": "./dist/types/*.d.ts",
             "import": "./dist/esm/*.mjs",

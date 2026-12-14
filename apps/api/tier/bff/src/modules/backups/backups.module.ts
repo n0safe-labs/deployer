@@ -3,13 +3,13 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { BackupsClientsPort } from './backups.ports'
+import { BackupsClientsPort } from './backups.clients.port'
 import { BackupsController } from './controllers/backups.controller'
 import { BackupRunRepository } from './repositories/backup-run.repository'
 import { BackupScheduleRepository } from './repositories/backup-schedule.repository'
-import { BackupScheduleService } from './services/backup-schedule.service'
-import { BackupsService } from './services/backups.service'
-import { PlatformBackupScheduler } from './services/platform-backup-scheduler.service'
+import { BackupScheduleService } from './services/backup-schedule/backup-schedule.service'
+import { BackupsService } from './services/backups/backups.service'
+import { PlatformBackupScheduler } from './services/platform-backup-scheduler/platform-backup-scheduler.service'
 
 /**
  * Platform database backups — `/backups`.

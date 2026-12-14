@@ -1,6 +1,6 @@
 'use client'
 
-import { useT } from '@/i18n/provider'
+import { useT } from '@/i18n/core/provider'
 
 import { FocusTrap } from './focus-trap'
 import { Rail } from './rail'

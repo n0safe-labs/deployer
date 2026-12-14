@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { environmentsDiffContract } from '@deployer/bff-contracts/modules/environments-diff'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { EnvironmentDiffService } from '../services/environment-diff.service'
 

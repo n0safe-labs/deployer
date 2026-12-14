@@ -9,8 +9,8 @@ import type {
     LogDrainUpdateBody,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { logDrainsEndpoints } from './endpoints'
@@ -145,7 +145,9 @@ export function useToggleLogDrain() {
                 params: { id: input.id },
                 body: { enabled: input.enabled },
             }),
-        onSuccess: enhanced.update.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

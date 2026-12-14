@@ -6,7 +6,7 @@ import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Project } from '@project/core/access/project.resources'
-import { actorFromContext } from '@project/core/utils/actor.utils'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { EnvironmentPauseService } from '../services/environment-pause/environment-pause.service'
 

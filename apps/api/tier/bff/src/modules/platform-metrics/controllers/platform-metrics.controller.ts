@@ -9,9 +9,9 @@ import { Effect } from 'effect'
 
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
-import { authorizePlatformMetrics } from '../platform-metrics.access-check'
-import { renderPlatformPrometheus } from '../platform-metrics.model'
-import { PlatformMetricsService } from '../services/platform-metrics.service'
+import { authorizePlatformMetrics } from '../domain/platform-metrics.access-check'
+import { renderPlatformPrometheus } from '../domain/platform-metrics.model'
+import { PlatformMetricsService } from '../services/platform-metrics/platform-metrics.service'
 
 import type { Response } from 'express'
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ServiceClients } from '@/clients/service-clients'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { BffActivityService } from './activity.service'
 

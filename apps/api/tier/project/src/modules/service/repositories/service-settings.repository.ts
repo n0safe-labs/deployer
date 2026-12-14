@@ -16,7 +16,7 @@ import { serviceSettings } from '@deployer/schema/global/project/service-setting
 
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /** One stored service value, as the resolver needs it. */
 export type ServiceSettingValueRow = {

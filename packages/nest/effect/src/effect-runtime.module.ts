@@ -1,7 +1,7 @@
 import { Global, Module, type DynamicModule } from '@nestjs/common'
 import { DiscoveryModule } from '@nestjs/core'
 
-import { EffectRuntime } from './effect-runtime'
+import { EffectRuntime } from './effect-runtime/effect-runtime'
 
 /**
  * Zero-configuration Effect runtime for NestJS.

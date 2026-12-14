@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { BriefController } from './controllers/brief.controller'
 import { BriefRepository } from './repositories/brief.repository'

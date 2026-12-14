@@ -21,7 +21,7 @@ vi.mock('@deployer/nest-effect', () => {
         DecisionLedger: {},
     }
 })
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', () => ({
+vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
     requireAuth: () => ({}),
 }))
 // The sibling services were moved by a parallel refactor and the controller's

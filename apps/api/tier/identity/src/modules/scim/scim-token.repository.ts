@@ -10,7 +10,7 @@ import {
     type ScimTokenRow,
 } from '@deployer/schema/global/identity/scim'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ScimRepositoryFailure } from './scim.errors'
 

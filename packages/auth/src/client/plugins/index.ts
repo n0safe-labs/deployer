@@ -5,7 +5,7 @@
  * Use the `use*Client` functions for plugins that require access control configuration.
  */
 
-import type { invitePlugin } from '../../server/plugins/invite'
+import type { invitePlugin } from '../../server/plugins/invite/invite'
 import type { BetterAuthClientPlugin } from 'better-auth/client'
 
 // ============================================================================

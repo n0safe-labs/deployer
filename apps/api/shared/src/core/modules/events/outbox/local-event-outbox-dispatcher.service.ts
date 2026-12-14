@@ -9,11 +9,11 @@ import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { injectJobTraceContext } from '../../../observability/job-context'
+import { injectJobTraceContext } from '../../../observability/job-context/job-context'
 import {
     extractTraceContext,
     startLinkedSpan,
-} from '../../../observability/propagation'
+} from '../../../observability/propagation/propagation'
 import { StorageFailure } from '../../database/storage'
 
 import type {

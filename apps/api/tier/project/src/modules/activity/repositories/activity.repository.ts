@@ -25,7 +25,7 @@ import { projects, services } from '@deployer/schema/global/project/deployment'
 import { watchSubscriptions } from '@deployer/schema/global/project/watch-subscription'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { attempt } from '@/modules/project/project-effects'

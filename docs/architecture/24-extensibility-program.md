@@ -138,8 +138,8 @@ later slices untestable or silently wrong.
 
 | # | Defect | Evidence | Fix |
 |---|---|---|---|
-| 0.1 | Service-level settings cannot be stored: `group_settings.group_id` references `groups` only, but the Settings tab writes service rows | `packages/nest/schema/src/global/project/group.ts`; `20` §20.1.2 | separate `service_settings` table (or a `scope` column with a discriminated owner) before P1; the write must fail loudly today |
-| 0.2 | Build/Runtime tabs show values that are not persisted; `mock.ts` overlays them | `apps/dashboard/src/domains/service-config/mock.ts`; `20` §20.1.3 | read from the API only; delete the overlay in S6 |
+| 0.1 | Service-level settings cannot be stored: `group_settings.group_id` references `groups` only, but the Settings tab writes service rows | `packages/schema/src/global/project/group.ts`; `20` §20.1.2 | separate `service_settings` table (or a `scope` column with a discriminated owner) before P1; the write must fail loudly today |
+| 0.2 | Build/Runtime tabs show values that are not persisted; the retired browser overlay filled them | `20` §20.1.3 | read from the API only; delete the overlay in S6 |
 | 0.3 | `ipWhiteList` is declared but Traefik v3 does not enforce it | `traefik/interfaces/middleware.interfaces.ts`; `22` §3.1 | exclude the kind, or render `ipAllowList`; never publish a dead switch |
 | 0.4 | Two sources disagree on what produces routes (`customDomains` vs platform routes) | `service-network.service.ts`; `PlatformRoutesSource`; `21` §7 | domain mappings are authoritative; correct the comment and add a test that a mapping change reaches the published document |
 | 0.5 | `SERVICE_CONFIG_PARITY` carries ~30 `pending`/`refused` fields by hand | `20` §20.5 | replaced by registry `binding`; until then, a test asserts the table matches the schemas |
@@ -244,7 +244,7 @@ Exit: a drifted deploy is visible as a badge, not a log line.
 
 ### S12 — delete
 
-Legacy columns, `mock.ts`, hand-written schemas, the parity table, the fixed middleware
+Legacy columns, the retired browser seed, hand-written schemas, the parity table, the fixed middleware
 builder. Repo-wide grep is the check, plus `bun check` per tier.
 
 ---
@@ -318,7 +318,7 @@ dashboard/state today move into it, and their old homes re-export.
 
 | Type | Final shape | Notes |
 |---|---|---|
-| `Primitive`, `Stack`, `EnvironmentKind` | string unions | moved out of `apps/dashboard/src/domains/topology/types.ts`; it re-exports |
+| `Primitive`, `Stack`, `EnvironmentKind` | string unions | moved out of `apps/dashboard/src/domains/topology/core/types.ts`; it re-exports |
 | `SettingSpec` | `{ key, section, label, control, default \| defaultFrom, scope, mode, secret, supports, checks, binding }` | `supports` is a selector over `CapabilityFacts`, never an import of a runner package |
 | `CapabilityFacts` | `{ runner, builder, stack, primitive, environmentKind, swarm, tls, traefikVersion, nodeCount }` | no optional field: a missing fact is a bug, not a default |
 | `ChangeSeverity` | `'noop' \| 'scale' \| 'rollout' \| 'recreate' \| 'route' \| 'release' \| 'approval' \| 'destructive'` | **`blocked` is not a severity**; it is its own list |
@@ -447,7 +447,7 @@ operator experience, an algorithm where one is needed, and grounded test vectors
 1. **S1.1** create `packages/capabilities` with the §24.7.1 types and the DSL evaluator
    (moved from the dashboard where it exists); dependency test asserts no workspace imports.
 2. **S1.2** move `Primitive`/`Stack`/`EnvironmentKind` there; re-export from
-   `apps/dashboard/src/domains/topology/types.ts`; type-check both workspaces.
+   `apps/dashboard/src/domains/topology/core/types.ts`; type-check both workspaces.
 3. **S0.8** add `service.ingress` actions and `settings:manage` to
    `packages/auth/src/authz/definition.ts`, with the permissions test proving each role's bundle.
 4. **S0.7** make service-level settings writes fail with a typed 4xx instead of a silent revert
@@ -492,7 +492,7 @@ package consumed at build time).
 | S4.3 stored settings reach deploys | done | `getRuntimeConfigurationSeed` now loads `service_settings` (service scope); the deployment resolver, the redeploy-status hash and the impact preview all apply them through `applySettingsToSavedService`, so a saved setting changes the workload and previews start from the real current values |
 | S2.6 availability fix | done | the read model evaluates `appliesWhen` against the RESOLVED values, not an empty map; cross-key visibility (restart delay, probe fields) now works |
 | S7.1 ingress schema | done | migration `0066` creates `middleware_definitions`, `middleware_values`, `middleware_chains`, `middleware_chain_entries`, `ingress_routes`, `ingress_config_snapshots` with scope XOR checks, partial uniques, RESTRICT on used definitions and one active snapshot per environment; applied to the dev DB; drizzle tables + ownership registered (also claimed the previously unowned group/service-settings tables) |
-| S7.0 middleware kind registry | done | `packages/capabilities/src/middleware.ts`: 13 kinds (`digestAuth`, `cors`, `grpcWeb` added with their rules — CORS renders under `headers`, wildcard+credentials refused), each with its own zod config, cross-field rules and exact Traefik render (headers, rateLimit, inFlightReq, retry, stripPrefix, redirectScheme, compress, ipAllowList, basicAuth, forwardAuth); header-spoofing, http downgrade, CIDR and forwardAuth SSRF refusals; 8 specs |
+| S7.0 middleware kind registry | done | `packages/capabilities/src/middleware/middleware.ts`: 13 kinds (`digestAuth`, `cors`, `grpcWeb` added with their rules — CORS renders under `headers`, wildcard+credentials refused), each with its own zod config, cross-field rules and exact Traefik render (headers, rateLimit, inFlightReq, retry, stripPrefix, redirectScheme, compress, ipAllowList, basicAuth, forwardAuth); header-spoofing, http downgrade, CIDR and forwardAuth SSRF refusals; 8 specs |
 | S5.1 merged impact report | done | BFF `settingsImpact` now composes: project tier for blocked/validation/etag/hash, runtime `settingsImpact` (bound through `runtimeImpactContract`) for the workload items; a runtime refusal falls back to the project items plus a notice. BFF check 0 |
 | S4.2 runtime planner + procedure | done | `planSettingsImpact` resolves the saved service before/after through the real `resolveDeploymentRequest`, maps the resolved settings to `WorkloadArtifacts` (env masked, ports, health, resources) and diffs them; `DeploymentSettingsImpact` (procedure `POST /settings-impact`, read-access asserted) serves it; 6 specs; runtime check 0 |
 | S4.1 settings → saved service | done | runtime `applySettingsToSavedService` maps the registry keys the resolver reads (replicas, CPU/memory, start command, Dockerfile path, restart policy, grace, health) onto `SavedServiceConfig`, pure and non-mutating; 7 specs |

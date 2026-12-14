@@ -15,7 +15,10 @@ import {
 import type { VisibleEnvironment } from '@/domains/tree/environments/environments'
 import { slugOf } from '@/domains/tree/core/path'
 
-import { type ComponentDraft, type LinkDraft } from '../../../create/create-draft'
+import {
+    type ComponentDraft,
+    type LinkDraft,
+} from '../../../create/create-draft'
 import { TIERS, type Tier } from '../../../create/manifest'
 
 import type { ReachChoice } from '../ports-editor'

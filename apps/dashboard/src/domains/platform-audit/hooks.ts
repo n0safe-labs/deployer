@@ -12,8 +12,8 @@ import type {
     PlatformAuditVerifyQuery,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useInfiniteQuery, useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { platformAuditEndpoints } from './endpoints'
@@ -146,7 +146,9 @@ export function useUpdateRetentionPolicy() {
                 typeof platformAuditEndpoints.retentionUpdate.call
             >[0]
         ) => platformAuditEndpoints.retentionUpdate.call(input),
-        onSuccess: enhanced.retentionUpdate.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.retentionUpdate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -161,9 +163,9 @@ export function useEnforceRetention() {
         label: 'Run retention enforcement',
         success: 'Retention enforcement finished',
         mutationFn: () => platformAuditEndpoints.retentionEnforce.call({}),
-        onSuccess: enhanced.retentionEnforce.withInvalidationOnSuccess(
-            () => {}
-        ),
+        onSuccess: enhanced.retentionEnforce.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -191,7 +193,9 @@ export function useCreateLegalHold() {
         mutationFn: (
             input: Parameters<typeof platformAuditEndpoints.holdCreate.call>[0]
         ) => platformAuditEndpoints.holdCreate.call(input),
-        onSuccess: enhanced.holdCreate.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.holdCreate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -210,7 +214,9 @@ export function useReleaseLegalHold() {
                 params: { id: input.id },
                 body: { reason: input.reason },
             }),
-        onSuccess: enhanced.holdRelease.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.holdRelease.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -247,9 +253,9 @@ export function useGenerateEvidence() {
                 typeof platformAuditEndpoints.evidenceGenerate.call
             >[0]
         ) => platformAuditEndpoints.evidenceGenerate.call(input),
-        onSuccess: enhanced.evidenceGenerate.withInvalidationOnSuccess(
-            () => {}
-        ),
+        onSuccess: enhanced.evidenceGenerate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -304,7 +310,9 @@ export function useDsarExport() {
         mutationFn: (
             input: Parameters<typeof platformAuditEndpoints.dsarExport.call>[0]
         ) => platformAuditEndpoints.dsarExport.call(input),
-        onSuccess: enhanced.dsarExport.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.dsarExport.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -321,7 +329,9 @@ export function useDsarErasure() {
         mutationFn: (
             input: Parameters<typeof platformAuditEndpoints.dsarErasure.call>[0]
         ) => platformAuditEndpoints.dsarErasure.call(input),
-        onSuccess: enhanced.dsarErasure.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.dsarErasure.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

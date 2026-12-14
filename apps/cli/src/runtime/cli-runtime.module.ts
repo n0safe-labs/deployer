@@ -1,8 +1,8 @@
 import { createGlobalModule } from '@deployer/nest-effect'
 
-import { DeploymentMode } from './deployment-mode'
+import { DeploymentMode } from './config/deployment-mode'
 
-import type { DeployerConfig } from './config'
+import type { DeployerConfig } from './config/config'
 
 /**
  * The process-scoped delivery mode.

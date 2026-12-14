@@ -4,7 +4,7 @@ import type { NetworkDnsRecord } from '@deployer/bff-contracts'
 import { errorMessage } from '@deployer/ui/dashboard'
 
 import { useTree } from '@/domains/tree/core/store'
-import { useQuery } from '@/lib/query/tanstack'
+import { useQuery } from '@/lib/query'
 
 import { networkEndpoints } from '../../endpoints'
 

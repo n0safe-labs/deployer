@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { PreviewsClientsPort } from '../previews.ports'
+import { PreviewsClientsPort } from '../previews.clients.port'
 
 import { GitConnectionsService } from './git-connections.service'
 

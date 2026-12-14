@@ -17,7 +17,7 @@ import { refuse } from '@/modules/project/project-effects'
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,

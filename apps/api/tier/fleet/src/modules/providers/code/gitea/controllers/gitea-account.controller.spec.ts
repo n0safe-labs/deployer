@@ -6,6 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 
 import { AccessPolicy } from '@deployer/nest-effect'
+import {
+    SessionResolver,
+    type SessionResolverShape,
+} from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
@@ -28,7 +32,7 @@ import { GiteaAppsController } from './gitea-account.controller'
 
 // Authentication and role checks are the shared middlewares' concern; here they let the call
 // through so the rest of the chain (Effect context, the `.effect()` boundary, failure handling) runs for real.
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', async () => {
+vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', async () => {
     const { os } = await import('@orpc/server')
     const passThrough = () => os.$context().middleware(({ next }) => next())
     return { requireAuth: passThrough, requirePlatformRole: passThrough }
@@ -123,7 +127,13 @@ describe('GiteaAppsController', () => {
                     },
                     mode: 'off' as const,
                 }),
-                Context.add(CurrentActor, Actor.user('u1', 'admin'))
+                Context.add(CurrentActor, Actor.user('u1', 'admin')),
+                // The auth middleware resolves the caller through this port; the
+                // spec's mocked middleware lets the call through, so the port only
+                // has to exist for any direct yield to resolve.
+                Context.add(SessionResolver, {
+                    resolve: () => Effect.succeed(null),
+                } as unknown as SessionResolverShape)
             )
         ),
         auth: { user: { id: 'u1', role: 'admin' } },

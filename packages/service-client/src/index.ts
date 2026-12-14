@@ -20,13 +20,13 @@
  * supplied by the app through `ServiceClientOptions`; a Nest app mounts the registry with
  * `ServiceClientModule` from `@deployer/nest-effect/service-client`.
  */
-export { BaseClient } from './client/base-client'
+export { BaseClient } from './client/base-client/base-client'
 export {
     collectContractLeaves,
     isProcedure,
     resolveAtPath,
     type ContractLeaf,
-} from './client/contract-leaves'
+} from './client/contract-leaves/contract-leaves'
 export type {
     FlatLeaves,
     ServiceClient,

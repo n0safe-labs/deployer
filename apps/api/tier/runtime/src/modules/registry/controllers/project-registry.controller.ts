@@ -11,7 +11,7 @@ import {
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {

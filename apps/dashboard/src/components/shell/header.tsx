@@ -6,7 +6,7 @@ import { Button, IconButton, Logo, Shortcut } from '@deployer/ui/dashboard'
 
 import { useBell } from '@/domains/inbox/hooks'
 import { LocaleSwitcher } from '@/i18n/components/locale-switcher'
-import { useT } from '@/i18n/provider'
+import { useT } from '@/i18n/core/provider'
 import { AppLink } from '@/lib/nav/app-link'
 import { useSession } from '@/lib/auth'
 import { INBOX } from '@/lib/nav/nav'

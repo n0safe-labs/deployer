@@ -21,7 +21,7 @@ import {
     type DatabaseBackupExecutionDetail,
     type DatabaseListInput,
 } from '@deployer/runtime-contracts'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'

@@ -7,7 +7,7 @@ import { parse, stringify } from 'yaml'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import { attempt } from '../../../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { builderUnavailable } from '../../builder-unavailable.error'
 

@@ -6,7 +6,7 @@ import { deploymentContract } from '@deployer/runtime-contracts'
 import {
     ReleasesClientsPort,
     runtimeScalePreviewRouter,
-} from '../releases.ports'
+} from '../releases.clients.port'
 
 import { ReleasesService } from './releases.service'
 

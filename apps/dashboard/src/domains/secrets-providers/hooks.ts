@@ -12,8 +12,8 @@ import type {
     SecretsProviderView,
 } from '@deployer/bff-contracts/modules/secrets-providers'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { secretsProvidersEndpoints } from './endpoints'

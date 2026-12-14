@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { parseDeployerConfig } from '../parse'
 
-import { planImportApply } from './apply-plan'
+import { planImportApply } from './apply-plan/apply-plan'
 
 import {
     IMPORT_VALUE_PLACEHOLDER,

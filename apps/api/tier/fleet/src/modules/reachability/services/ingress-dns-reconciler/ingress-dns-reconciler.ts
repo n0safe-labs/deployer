@@ -3,7 +3,7 @@ import { Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { describeFailure, recover } from '../../../../core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
 import {
     DNS_RECONCILE_INTERVAL_MS,

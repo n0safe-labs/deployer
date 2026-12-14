@@ -15,7 +15,7 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@project/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { attempt } from '@/modules/project/project-effects'

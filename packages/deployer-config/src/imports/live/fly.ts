@@ -4,7 +4,7 @@ import { isRecord } from '../util'
 import { liveResult, requestContext, requestJson } from './http'
 import { LiveImportError } from './types'
 
-import type { TomlTable } from '../toml'
+import type { TomlTable } from '../toml/toml'
 import type { LiveImportOptions, LiveImportResult } from './types'
 
 const PROVIDER = 'fly'

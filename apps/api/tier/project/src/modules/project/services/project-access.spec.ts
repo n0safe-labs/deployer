@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { buildFilterCondition } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import { buildFilterCondition } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     InvitationConflict,

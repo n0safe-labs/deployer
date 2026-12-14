@@ -20,7 +20,7 @@ import {
 
 import { BuildCapabilitiesService } from './build-capabilities/build-capabilities.service'
 import { BuildsController } from './controllers/builds.controller'
-import { BuildsService } from './builds/builds.service'
+import { BuildsService } from './builds.service'
 
 /**
  * C05 — the build ledger's read surface and its capability probe.

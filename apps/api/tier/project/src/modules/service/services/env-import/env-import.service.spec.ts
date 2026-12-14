@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectInvalid } from '@/modules/project/domain/project/project.errors'
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { EnvImportRepository } from '../../repositories/env-import.repository'

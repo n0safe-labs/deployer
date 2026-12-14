@@ -6,7 +6,7 @@ import { secretRotationContract } from '@deployer/runtime-contracts/modules/secr
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { SecretRotationService } from '../services/secret-rotation.service'
 

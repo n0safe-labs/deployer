@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createObservableQueryUtils } from '@deployer/orpc-utils/observable/tanstack-query'
 
-import { mergeStreamItems } from './stream-feed'
+import { mergeStreamItems } from './stream-feed/stream-feed'
 
 interface Row {
     id: string

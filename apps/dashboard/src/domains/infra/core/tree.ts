@@ -1,5 +1,8 @@
 import type { ProjectTopologyState } from '@/domains/topology/core/seed'
-import { primitiveInfo, type ServiceTopology } from '@/domains/topology/core/types'
+import {
+    primitiveInfo,
+    type ServiceTopology,
+} from '@/domains/topology/core/types'
 import { instancesOf } from '@/domains/tree/environments/environments'
 import { boundaryOf } from '@/domains/tree/network/exposure'
 import { pathOfGroup, pathOfNode, serviceById } from '@/domains/tree/core/path'

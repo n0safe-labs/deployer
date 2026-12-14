@@ -1,4 +1,4 @@
-import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf'
+import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import { buildWebhookBody } from './webhooks.payload'
 import { redactWebhookError } from './webhooks.redaction'

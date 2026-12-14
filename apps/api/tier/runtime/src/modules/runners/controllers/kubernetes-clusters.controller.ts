@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { accessRequired, procedure } from '@deployer/nest-effect'
 import { kubernetesClusterContract } from '@deployer/runtime-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { KubernetesClusterRegistry } from '../kubernetes/registry/kubernetes-cluster-registry.service'
 

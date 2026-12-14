@@ -17,7 +17,7 @@ import {
 } from '@deployer/runtime-contracts/modules/requests'
 
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { RequestsClientsPort } from '../requests.ports'
+import { RequestsClientsPort } from '../requests.clients.port'
 
 type RequestsSourceName = 'runtime'
 

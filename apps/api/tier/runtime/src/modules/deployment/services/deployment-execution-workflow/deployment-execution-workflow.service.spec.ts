@@ -1034,7 +1034,7 @@ describe('DeploymentExecutionWorkflow', () => {
             deployment: 'deployment-1',
             project: 'project-1',
             environment: 'production',
-            scopes: ['identity', 'discovery'],
+            scopes: ['identity', 'discovery', 'logs.read'],
         })
 
         // The lifecycle (migration) container receives the shared user env

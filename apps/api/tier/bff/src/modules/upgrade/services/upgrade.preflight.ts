@@ -8,13 +8,13 @@ import type {
     UpgradePreflight,
     UpgradePreflightCheck,
 } from '@deployer/bff-contracts'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     compareUpgradeVersions,
     type UpgradeTargetRelease,
-} from '../upgrade.updates'
+} from '../domain/upgrade.updates'
 
 /**
  * The upgrade preflight.

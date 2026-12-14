@@ -1,7 +1,12 @@
 import { groupById, pathOfNode, serviceById } from '../core/path'
 import { baseOptionsOf } from '../schema/availability'
 import { BUNDLED_SCHEMA, specOf } from '../schema/default-schema'
-import { entriesAt, hasValue, levelsOf, mergeValues } from '../settings-previews/settings'
+import {
+    entriesAt,
+    hasValue,
+    levelsOf,
+    mergeValues,
+} from '../settings-previews/settings'
 
 import type { SchemaContext, SettingSpec } from '../schema/types'
 import type { Allow, EnvKind, SettingValue, TreeState } from '../core/types'

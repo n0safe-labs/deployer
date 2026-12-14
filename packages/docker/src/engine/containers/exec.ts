@@ -10,7 +10,7 @@ import {
     extractInlineOutput,
     isReadableStream,
     isWritableStream,
-} from './streams'
+} from './streams/streams'
 
 import type Docker from 'dockerode'
 

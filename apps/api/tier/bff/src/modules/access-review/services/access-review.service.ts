@@ -23,7 +23,7 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'

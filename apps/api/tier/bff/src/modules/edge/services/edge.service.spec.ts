@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { EdgeClientsPort } from '../edge.ports'
+import { EdgeClientsPort } from '../edge.clients.port'
 
 import { EdgeService } from './edge.service'
 

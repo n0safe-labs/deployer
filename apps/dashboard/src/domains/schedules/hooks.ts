@@ -12,8 +12,8 @@ import type {
     ServiceScheduleValidateInput,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { schedulesEndpoints } from './endpoints'
@@ -158,7 +158,7 @@ export function usePauseServiceSchedule(
                         : { reason: input.reason }),
                 },
             }),
-        onSuccess: enhanced.pause.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.pause.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })
@@ -181,7 +181,7 @@ export function useResumeServiceSchedule(
             schedulesEndpoints.resume.call({
                 params: { serviceId, scheduleId },
             }),
-        onSuccess: enhanced.resume.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.resume.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })
@@ -205,7 +205,7 @@ export function useCreateServiceSchedule(
                 params: { serviceId },
                 body,
             }),
-        onSuccess: enhanced.create.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.create.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })
@@ -232,7 +232,7 @@ export function useUpdateServiceSchedule(
                 params: { serviceId, scheduleId: input.scheduleId },
                 body: input.body,
             }),
-        onSuccess: enhanced.update.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })
@@ -255,7 +255,7 @@ export function useDeleteServiceSchedule(
             schedulesEndpoints.remove.call({
                 params: { serviceId, scheduleId },
             }),
-        onSuccess: enhanced.remove.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.remove.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })
@@ -280,7 +280,7 @@ export function useRunServiceScheduleNow(
             schedulesEndpoints.runNow.call({
                 params: { serviceId, scheduleId },
             }),
-        onSuccess: enhanced.runNow.withInvalidationOnSuccess?.(() =>
+        onSuccess: enhanced.runNow.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })

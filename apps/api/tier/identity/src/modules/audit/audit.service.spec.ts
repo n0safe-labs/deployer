@@ -9,7 +9,7 @@ import {
 } from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     AuditRepository,

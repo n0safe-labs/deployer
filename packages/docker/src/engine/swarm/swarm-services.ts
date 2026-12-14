@@ -11,7 +11,7 @@ import type { SwarmServiceSpecInput } from '@deployer/contracts-entities'
 
 import { engineCall } from '../call'
 
-import { toDockerServiceSpec } from './swarm-spec.mapper'
+import { toDockerServiceSpec } from './swarm-spec.mapper/swarm-spec.mapper'
 
 import type { DockerError } from '../../errors/errors'
 import type Docker from 'dockerode'

@@ -12,7 +12,7 @@ import {
 import { openEnvelope } from './envelope-codec'
 import { TunnelSessionState, buildTunnelRouter } from './tunnel-router'
 
-import type { SetupSessionClientShape } from '../local/setup-session-client'
+import type { SetupSessionClientShape } from '../local/clients/setup-session-client'
 
 const SESSION_ID = 'session-1'
 const CLAIM = 'claim-token'

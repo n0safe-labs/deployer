@@ -14,7 +14,7 @@ import {
 } from '@deployer/project-contracts'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
-import { normalizeHost } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
+import { normalizeHost } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts'
 
 import {
     checkProvisionedRecord,

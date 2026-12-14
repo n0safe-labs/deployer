@@ -1,8 +1,14 @@
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { TierProvisioningFailed } from './provisioning.errors'
 
-import type { ApiServiceProvisioner } from './api-service-provisioner.service'
+import type { ApiServiceProvisioner } from './api-service-provisioner/api-service-provisioner.service'
+import type {
+    TierImageOverrides,
+    TierVersionOverrides,
+} from './services-tier-provisioner/services-tier-provisioner.service'
 
 /** What a successful provision reports to setup. */
 export interface Provisioned {
@@ -12,7 +18,11 @@ export interface Provisioned {
 
 export type ProvisioningShape = {
     readonly provision: (
-        managedWeb: boolean | null
+        managedWeb: boolean | null,
+        // Absent means "schedule the tags this process's environment names"; a
+        // single-service upgrade supplies one app's image and version, nothing else.
+        imageOverrides?: TierImageOverrides,
+        versionOverrides?: TierVersionOverrides
     ) => Effect.Effect<Provisioned, TierProvisioningFailed>
 }
 
@@ -32,23 +42,29 @@ class ProvisioningServiceImpl {
     constructor(private readonly api: ApiServiceProvisioner['Service']) {}
 
     provision(
-        managedWeb: boolean | null
+        managedWeb: boolean | null,
+        imageOverrides: TierImageOverrides = {},
+        versionOverrides: TierVersionOverrides = {}
     ): Effect.Effect<Provisioned, TierProvisioningFailed> {
-        return Effect.tryPromise({
-            try: () => this.once(managedWeb),
-            catch: (error) =>
+        return fromAbortable(
+            () => this.once(managedWeb, imageOverrides, versionOverrides),
+            (error) =>
                 new TierProvisioningFailed({
                     reason:
                         error instanceof Error ? error.message : String(error),
-                }),
-        })
+                })
+        )
     }
 
-    private once(managedWeb: boolean | null): Promise<Provisioned> {
+    private once(
+        managedWeb: boolean | null,
+        imageOverrides: TierImageOverrides,
+        versionOverrides: TierVersionOverrides
+    ): Promise<Provisioned> {
         if (this.inFlight !== null) return this.inFlight
 
         this.inFlight = this.api
-            .ensureTier(managedWeb)
+            .ensureTier(managedWeb, imageOverrides, versionOverrides)
             .then((tier) => ({
                 apiUrl: tier.url,
                 services: [...tier.services],

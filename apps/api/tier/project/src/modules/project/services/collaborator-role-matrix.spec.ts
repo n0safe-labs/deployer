@@ -18,7 +18,7 @@ vi.mock('@/modules/activity/services/activity-recorder.service', async () => {
 
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'

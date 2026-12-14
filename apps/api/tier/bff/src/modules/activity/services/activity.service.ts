@@ -11,7 +11,7 @@ import type {
 
 import { ServiceClients } from '@/clients/service-clients'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 /** User pages read for actor names: the identity service caps a page at 100. */
 const USER_WINDOW = 100

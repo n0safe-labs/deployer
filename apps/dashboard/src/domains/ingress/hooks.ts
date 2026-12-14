@@ -19,9 +19,10 @@ import type {
     IngressUpsertValue,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { isNotFound, orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { ingressEndpoints } from './endpoints'
@@ -386,7 +387,7 @@ export function usePublishIngress(
         mutationFn: (input: { envKind: string; reason: string }) =>
             ingressEndpoints.publish.call(input),
         onSuccess: enhanced.publish.withInvalidationOnSuccess((result) =>
-            options.onDone?.(result as IngressPublishResult)
+            options.onDone?.(result)
         ),
     })
 }

@@ -2,7 +2,7 @@
 
 import type { QueryKey } from '@tanstack/react-query'
 
-import { defineInvalidations } from '@/lib/query/invalidation'
+import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
 
 import { buildsEndpoints, type BuildsEndpoints } from './endpoints'
 

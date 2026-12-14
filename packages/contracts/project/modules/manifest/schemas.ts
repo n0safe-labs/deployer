@@ -8,7 +8,7 @@ import {
 } from '@deployer/contracts-common'
 import { previewSourceTemplateSchema } from '@deployer/contracts-entities'
 
-import { manifestReleasePolicySchema } from './release-policy'
+import { manifestReleasePolicySchema } from './release-policy/release-policy'
 
 /**
  * `deployer.yaml` — the declarative description of a project.
@@ -233,9 +233,74 @@ export const manifestEnvEntrySchema = z.union([
 ])
 export type ManifestEnvEntry = z.infer<typeof manifestEnvEntrySchema>
 
+/**
+ * P0-4 layer 1 — a manifest volume source is either a named volume or an
+ * absolute host path under an explicit allowlist.
+ *
+ * Inventory of generated manifests (`manifest-diff.ts` `mountToVolume`, from
+ * legacy `volumeMounts`) shows named volumes `data`, `cache`, `uploads`,
+ * `deployer_<id8>_<slug>`, `shop-data` and binds under `/srv`, `/data`,
+ * `/cache`. Nothing outside that set is evidence, so `/home`, `/var`, `/app`,
+ * `/etc`, `/root`, `/opt` and `/mnt` are refused by the allowlist.
+ *
+ * The deny rules run FIRST and independently of the allowlist: widening the
+ * allowlist later must not re-admit the Docker socket, the agent runtime
+ * directories or the kernel pseudo filesystems. This is layer 1 (schema); the
+ * runner-side guard is layer 2, owned by svc-runtime.
+ */
+const manifestVolumeNamePattern = /^[a-z0-9][a-z0-9_-]*$/
+const manifestVolumeHostPathAllowlist = ['/srv', '/data', '/cache'] as const
+
+const isManifestVolumePathWithin = (value: string, root: string): boolean =>
+    value === root || value.startsWith(`${root}/`)
+
+function manifestVolumeSourceViolation(value: string): string | null {
+    if (value.includes('\0')) {
+        return 'volume source must not contain a NUL byte.'
+    }
+    if (value.split('/').includes('..')) {
+        return 'volume source must not contain ".." traversal.'
+    }
+    if (value === '/var/run/docker.sock') {
+        return 'volume source must not be the Docker socket (/var/run/docker.sock).'
+    }
+    if (
+        isManifestVolumePathWithin(value, '/run/deployer-node') ||
+        isManifestVolumePathWithin(value, '/run/deployer-runtime')
+    ) {
+        return 'volume source must not be the node agent/runtime directory (/run/deployer-node, /run/deployer-runtime).'
+    }
+    if (
+        isManifestVolumePathWithin(value, '/proc') ||
+        isManifestVolumePathWithin(value, '/sys') ||
+        isManifestVolumePathWithin(value, '/dev')
+    ) {
+        return 'volume source must not be the kernel/pseudo filesystem (/proc, /sys, /dev).'
+    }
+    if (value.startsWith('/')) {
+        return manifestVolumeHostPathAllowlist.some((root) =>
+            isManifestVolumePathWithin(value, root)
+        )
+            ? null
+            : 'absolute volume sources must be under the host path allowlist /srv, /data or /cache.'
+    }
+    if (manifestVolumeNamePattern.test(value)) {
+        return null
+    }
+    return 'volume source must be a named volume or an absolute allowlisted host path.'
+}
+
 export const manifestVolumeSchema = z
     .object({
-        source: z.string().min(1),
+        source: z
+            .string()
+            .min(1)
+            .superRefine((value, ctx) => {
+                const issue = manifestVolumeSourceViolation(value)
+                if (issue !== null) {
+                    ctx.addIssue({ code: 'custom', message: issue })
+                }
+            }),
         target: z.string().min(1),
         readOnly: z.boolean().optional(),
     })

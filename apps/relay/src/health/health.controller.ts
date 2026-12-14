@@ -1,7 +1,7 @@
 import { Controller, Get, Res } from '@nestjs/common'
 
 import { RELAY_VERSION } from '../config/relay-config'
-import { TunnelGateway } from '../tunnel/tunnel.gateway'
+import { TunnelGateway } from '../tunnel/gateway/tunnel.gateway'
 
 import type { Response } from 'express'
 

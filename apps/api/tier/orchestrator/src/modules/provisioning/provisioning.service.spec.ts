@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { TierProvisioningFailed } from './provisioning.errors'
 import { ProvisioningService } from './provisioning.service'
 
-import type { ApiServiceProvisioner } from './api-service-provisioner.service'
+import type { ApiServiceProvisioner } from './api-service-provisioner/api-service-provisioner.service'
 
 const provisioned = {
     url: 'http://svc-bff:3005',
@@ -28,6 +28,41 @@ describe('ProvisioningService', () => {
             apiUrl: 'http://svc-bff:3005',
             services: ['svc-orchestrator', 'svc-health', 'svc-bff'],
         })
+    })
+
+    it('forwards a single-service image override to the tier', async () => {
+        const ensureTier = vi.fn().mockResolvedValue(provisioned)
+        const service = make(ensureTier)
+
+        await run(service.provision(null, { runtime: 'svc-runtime:next' }))
+
+        expect(ensureTier).toHaveBeenCalledWith(
+            null,
+            { runtime: 'svc-runtime:next' },
+            {}
+        )
+    })
+
+    it('forwards a single-service version override to the tier', async () => {
+        const ensureTier = vi.fn().mockResolvedValue(provisioned)
+        const service = make(ensureTier)
+
+        await run(service.provision(null, {}, { runtime: 'runtime@3.0.0' }))
+
+        expect(ensureTier).toHaveBeenCalledWith(
+            null,
+            {},
+            { runtime: 'runtime@3.0.0' }
+        )
+    })
+
+    it('passes empty override maps when the caller names none', async () => {
+        const ensureTier = vi.fn().mockResolvedValue(provisioned)
+        const service = make(ensureTier)
+
+        await run(service.provision(null))
+
+        expect(ensureTier).toHaveBeenCalledWith(null, {}, {})
     })
 
     it('joins an in-flight provision instead of scheduling the tier twice', async () => {

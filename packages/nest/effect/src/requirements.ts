@@ -10,7 +10,7 @@ import {
 
 import { trackDecisions } from './access/ledger'
 import { authzConfigured, authzGate } from './authz'
-import { inBoundary } from './boundary'
+import { inBoundary } from './boundary/boundary'
 
 import type { InferSchemaInput, InferSchemaOutput } from '@orpc/contract'
 import type {

@@ -62,12 +62,12 @@
             "line": 160
         },
         {
-            "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
+            "file": "apps/api/shared/src/core/modules/git/services/git.service.ts",
             "hash": "0c026f2a96ed5893333435bbc89d58d624c50433e7994a5f047211eda873623c",
             "line": 169
         },
         {
-            "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
+            "file": "apps/api/shared/src/core/modules/git/services/git.service.ts",
             "hash": "8d3c63561cdef36d88a131d3b01ad8469683396ed4976e96ef39cdffa6e5dd2a",
             "line": 437
         },
@@ -82,12 +82,12 @@
             "line": 479
         },
         {
-            "file": "apps/api/shared/src/core/modules/mesh-node/agent-rollout.service.ts",
+            "file": "apps/api/shared/src/core/modules/mesh-node/agent-rollout/agent-rollout.service.ts",
             "hash": "93586179801ee8e4dcf75379abb8dd7dd8d248d1206a9997eaacb019a71a977b",
             "line": 180
         },
         {
-            "file": "apps/api/shared/src/core/modules/mesh-node/cluster-settings.ts",
+            "file": "apps/api/shared/src/core/modules/mesh-node/cluster-settings/cluster-settings.ts",
             "hash": "0d63600acb0f122bb957130bf720885bbeb167fe2595f2cb7a599746ddefe9ed",
             "line": 121
         },
@@ -122,44 +122,49 @@
             "line": 471
         },
         {
-            "file": "apps/api/shared/src/core/modules/setup/services/local-initialization.service.ts",
+            "file": "apps/api/shared/src/core/modules/setup/services/local-initialization/local-initialization.service.ts",
             "hash": "bba392f87293047621d8db0ad206ba0f9c5fe40035d0f2277d0428c9fd01d640",
             "line": 826
         },
         {
-            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization/remote-initialization.service.ts",
             "hash": "d94c39e9e0cf218fa730bb7a6d365de6abb796b1519817b4223c584b6a37741f",
             "line": 131
         },
         {
-            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization/remote-initialization.service.ts",
             "hash": "380aa89e4551f32522241505ca41bbe3ca2474edb923e3486d0541c6b3c6bc43",
             "line": 155
         },
         {
-            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization/remote-initialization.service.ts",
             "hash": "83ac2c0980ce74547e234b478f972122eb91fe1117f80cea3f8221975801b4c9",
             "line": 213
         },
         {
-            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts",
+            "file": "apps/api/shared/src/core/modules/setup/services/remote-initialization/remote-initialization.service.ts",
             "hash": "f53f2c0a0af11ee5bdc5a36b7a7b42a681bf2dc6d8a0298527630ffe78dd2539",
             "line": 253
         },
         {
-            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config.service.ts",
+            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-ingress-config/traefik-ingress-config.service.ts",
             "hash": "dcbbf13a3eb2f8a2faf8872e018f494fdda27d642845135cce48e3a033f5390d",
             "line": 218
         },
         {
-            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.ts",
+            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-sync/traefik-sync.service.ts",
             "hash": "df1840ce3b9eaa9f0a5797986a5ced1d72fba8149361340d17bd36639650b99a",
             "line": 195
         },
         {
-            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-sync.service.ts",
+            "file": "apps/api/shared/src/core/modules/traefik/services/traefik-sync/traefik-sync.service.ts",
             "hash": "1f9583536c96bf253094c7e5eada51ad2fb32883c4bf9779bfd31c8b5cc0849b",
             "line": 211
+        },
+        {
+            "file": "apps/api/shared/src/core/utils/effects.ts",
+            "hash": "6baf4661ad7027e1d8b8ea477b38512de6521d7c5c541135189948a05f8a053c",
+            "line": 11
         },
         {
             "file": "apps/api/shared/src/server/health/indicators/database.indicator.ts",
@@ -185,11 +190,6 @@
             "file": "apps/api/tier/bff/src/modules/uploads/services/archive-store.service.ts",
             "hash": "1ba3d2fc5556f2ec653749c11cf7f1a356dafe98b8b7fc52b9dca107a3018bcc",
             "line": 179
-        },
-        {
-            "file": "apps/api/tier/fleet/src/core/effects.ts",
-            "hash": "6baf4661ad7027e1d8b8ea477b38512de6521d7c5c541135189948a05f8a053c",
-            "line": 12
         },
         {
             "file": "apps/api/tier/fleet/src/modules/mesh-view/mesh-view.service.ts",
@@ -392,11 +392,6 @@
             "line": 359
         },
         {
-            "file": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning.service.ts",
-            "hash": "46ec96c69475ec1e49f26ce9d0d265277b3d71fca6ba0541a6c46f388ad83403",
-            "line": 37
-        },
-        {
             "file": "apps/api/tier/orchestrator/src/modules/setup-engine/services/setup-run.service.ts",
             "hash": "9845da609c192dd05b0c0be12906f04b4afc8723c6b65ca1612c7d380e2cc1c3",
             "line": 593
@@ -480,11 +475,6 @@
             "file": "apps/api/tier/runtime/src/core/backup/backup-destination/backup-destination.service.ts",
             "hash": "d606f74a3396e9f3814754f85ee4bc9ba7b0e29a6ca9af303b10808594426282",
             "line": 261
-        },
-        {
-            "file": "apps/api/tier/runtime/src/core/effects.ts",
-            "hash": "6baf4661ad7027e1d8b8ea477b38512de6521d7c5c541135189948a05f8a053c",
-            "line": 11
         },
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/database-backup.service.ts",
@@ -687,37 +677,37 @@
             "line": 484
         },
         {
-            "file": "apps/cli/src/commands/client/config.service.ts",
+            "file": "apps/cli/src/commands/client/config/config.service.ts",
             "hash": "4d434c416bbcdb03c2b47a3544f2e12afb549f4102575acd813af8c9308f5ddd",
             "line": 152
         },
         {
-            "file": "apps/cli/src/commands/client/deploy-config.service.ts",
+            "file": "apps/cli/src/commands/client/deploy-config/deploy-config.service.ts",
             "hash": "3217a33fdb4e0839e4e1b4d5e2d96d987b66181355af3b81f62d7dcd98c3a5fa",
-            "line": 77
+            "line": 79
         },
         {
-            "file": "apps/cli/src/commands/client/deploy-config.service.ts",
+            "file": "apps/cli/src/commands/client/deploy-config/deploy-config.service.ts",
             "hash": "3ad2e0a3c3afc07086ee4a8cdc14ec0e2a9c3d25bd57983682a805d2ccf53183",
-            "line": 728
+            "line": 726
         },
         {
-            "file": "apps/cli/src/commands/client/login.service.ts",
+            "file": "apps/cli/src/commands/client/login/login.service.ts",
             "hash": "f0d90c08c33d17fd33826a1f21fef0e0e24106a5db2ebc4ede28576c5ecfe2ed",
             "line": 36
         },
         {
-            "file": "apps/cli/src/commands/client/logout.service.ts",
+            "file": "apps/cli/src/commands/client/logout/logout.service.ts",
             "hash": "438e7a4f994e46ad4826d4d3bef6172a5641347bf6a90bdafb703fbf15e017b4",
             "line": 61
         },
         {
-            "file": "apps/cli/src/commands/client/mesh.service.ts",
+            "file": "apps/cli/src/commands/client/mesh/mesh.service.ts",
             "hash": "df8895f344adeba65cdd108578682527856a33aaac6f5fbac36782d24931abaf",
             "line": 287
         },
         {
-            "file": "apps/cli/src/commands/client/whoami.service.ts",
+            "file": "apps/cli/src/commands/client/whoami/whoami.service.ts",
             "hash": "e1f5454703ae8ea51bf0165fbd54d96ee86ff7f91ef1c1cadc21ba87d7c903a4",
             "line": 57
         },
@@ -727,22 +717,22 @@
             "line": 157
         },
         {
-            "file": "apps/cli/src/local/backup-gate.ts",
+            "file": "apps/cli/src/local/lifecycle/backup-gate.ts",
             "hash": "1cfc25b2386beca158908db760a63ca8dc9e52a7927ec656d5b27cbd313e586f",
             "line": 141
         },
         {
-            "file": "apps/cli/src/local/compose-stack.ts",
+            "file": "apps/cli/src/local/lifecycle/compose-stack.ts",
             "hash": "f088da9ff4d9a1f92adbe803da7cca6bb54a8ee91883a42a67ca3649cad63b29",
             "line": 354
         },
         {
-            "file": "apps/cli/src/local/compose-stack.ts",
+            "file": "apps/cli/src/local/lifecycle/compose-stack.ts",
             "hash": "de821326a94851057b5fd38b5be9ddbe05a9c5b66dd11b6be8cad93e0f23e0a2",
             "line": 393
         },
         {
-            "file": "apps/cli/src/local/compose-stack.ts",
+            "file": "apps/cli/src/local/lifecycle/compose-stack.ts",
             "hash": "710a696ce5e8f7cf88be6d14c160df262935975a6ef9c9b51a29e9248d33e6b4",
             "line": 467
         },
@@ -767,64 +757,64 @@
             "line": 119
         },
         {
-            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "file": "apps/relay/src/session/control/session.service.ts",
+            "hash": "74f11a865e16b7dfbc98fb10d10d7d93059e5aa430d3f051e6fbc126e4806387",
+            "line": 711
+        },
+        {
+            "file": "apps/relay/src/session/fanout/redis-session-fanout.ts",
             "hash": "301712d092e661735dc51e20d6a83f93c2caa21d198f4b13afba6a5499b4436c",
             "line": 72
         },
         {
-            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "file": "apps/relay/src/session/fanout/redis-session-fanout.ts",
             "hash": "a3ce70966f2f1f4d79c4861e9833f3240e5d867c22314372d0f0ba97d4425c09",
             "line": 160
         },
         {
-            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "file": "apps/relay/src/session/fanout/redis-session-fanout.ts",
             "hash": "2893094e0f45c6c552c661cd4a3ae6689e2804dabae74b530264805fa372b67e",
             "line": 165
         },
         {
-            "file": "apps/relay/src/session/redis-session-fanout.ts",
+            "file": "apps/relay/src/session/fanout/redis-session-fanout.ts",
             "hash": "307a8d7c785deb8c020cd2fdf9874de5bf26344c7675ed319a78fcecb352c4a6",
             "line": 200
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "4e592dfa84d739b8463bafb17fe2abe3f285c79ce69be7489074bb776d691937",
             "line": 27
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "c114cf032752ae08c097c36458d20fa7102d9e3bf4504b5c3e18efbd32415525",
             "line": 46
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "a2e5d6b9903e9e67dd72ae605a1429e3ef1e60986492fea27e67a4d91ec550ec",
             "line": 68
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "7a7cf4a812d21b41b8a09f5cc72e7ea298e8773d5bd24d2c9826e91ba633afff",
             "line": 89
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "22b541a60d0d3bafb1c23192c91950eaedd61d76ce1e0df56a8d8affa8858d78",
             "line": 118
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "f8f153bbde82ff5f0d3816c2627fc991730c5d340f5b54f868734327bdd1d7e5",
             "line": 133
         },
         {
-            "file": "apps/relay/src/session/redis-session-store.ts",
+            "file": "apps/relay/src/session/store/redis-session-store.ts",
             "hash": "fd550eb8d27a1faa05527db3f2edcae7b90ec4bbb842086e9763b08fa424005f",
             "line": 167
-        },
-        {
-            "file": "apps/relay/src/session/session.service.ts",
-            "hash": "74f11a865e16b7dfbc98fb10d10d7d93059e5aa430d3f051e6fbc126e4806387",
-            "line": 711
         },
         {
             "file": "packages/database/src/database-handle.ts",
@@ -882,7 +872,7 @@
             "line": 124
         },
         {
-            "file": "packages/mesh/client/src/replica-heartbeat.ts",
+            "file": "packages/mesh/client/src/replica-heartbeat/replica-heartbeat.ts",
             "hash": "be0d0fa00aa829be4ef0a530ff3f846327bad92d98dd521ca06487e359469ddd",
             "line": 37
         },
@@ -892,7 +882,7 @@
             "line": 249
         },
         {
-            "file": "packages/release/src/resolver.ts",
+            "file": "packages/release/src/resolver/resolver.ts",
             "hash": "9e5c86c3346f55e40485a463f3f95feaf6c0e4bac4b5ccaee4aee63094a1e2fc",
             "line": 748
         },

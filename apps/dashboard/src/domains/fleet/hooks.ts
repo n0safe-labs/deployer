@@ -16,7 +16,7 @@ import type {
 
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { requireConsoleNodeId } from '@/domains/console-node/model'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { liveOrpc } from '@/lib/query/live-orpc'
 import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'

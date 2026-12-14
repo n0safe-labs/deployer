@@ -19,8 +19,8 @@ import { cloudContract } from '@deployer/fleet-contracts'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { ProvisioningClientsPort } from '../provisioning.ports'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { ProvisioningClientsPort } from '../provisioning.clients.port'
 
 function now(): string {
     return new Date().toISOString()

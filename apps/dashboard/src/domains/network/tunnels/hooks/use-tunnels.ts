@@ -11,7 +11,10 @@ import type {
 
 import { rootGroup } from '@/domains/tree/core/path'
 import { useTree } from '@/domains/tree/core/store'
-import { generatedRoutes, type GeneratedRoute } from '@/domains/tree/routing-policy/traefik'
+import {
+    generatedRoutes,
+    type GeneratedRoute,
+} from '@/domains/tree/routing-policy/traefik'
 
 import { useNetworkOverview, useNetworkTunnels } from '../../hooks'
 

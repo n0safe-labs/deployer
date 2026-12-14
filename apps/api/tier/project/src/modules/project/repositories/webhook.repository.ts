@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect'
 
 import { webhooks } from '@deployer/schema/global/project/deployment'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectConflict } from '../domain/project/project.errors'
 import { attempt } from '../project-effects'

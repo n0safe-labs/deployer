@@ -7,7 +7,11 @@ import {
     pathOfService,
     serviceById,
 } from '../../tree/core/path'
-import { hasValue, resolveSetting, validateWrite } from '../../tree/settings-previews/settings'
+import {
+    hasValue,
+    resolveSetting,
+    validateWrite,
+} from '../../tree/settings-previews/settings'
 import {
     groupDomainsHref,
     isWithinZone,

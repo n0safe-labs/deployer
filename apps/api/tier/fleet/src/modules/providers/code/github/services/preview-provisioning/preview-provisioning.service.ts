@@ -28,7 +28,7 @@ import { Context, Effect, Schedule, Semaphore } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { describeFailure, recover } from '../../../../../../core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 import {
     DomainRouting,
     type DomainRoutingShape,

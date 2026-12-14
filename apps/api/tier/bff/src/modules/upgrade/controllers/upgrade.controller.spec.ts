@@ -12,8 +12,8 @@ import type {
 import {
     AuthUtilsEmpty,
     type UserSession,
-} from '@/core/modules/auth/orpc/auth-utils'
-import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver'
+} from '@deployer/shared/core/modules/auth/utils/auth-utils'
+import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { UpgradeService } from '../services/upgrade.service'
 
@@ -31,6 +31,8 @@ const STATUS: UpgradeStatus = {
     status: 'planned',
     currentVersion: '1.0.0',
     targetVersion: '2.0.0',
+    deployedReleaseVersion: null,
+    deployedServices: [],
     operationId: 'upgrade-op-1',
     detail: null,
     steps: [
@@ -54,6 +56,7 @@ const PLAN: UpgradePlan = {
     targetVersion: '2.0.0',
     imageSource: 'registry',
     images: [],
+    services: [],
     steps: [],
     preflight: PREFLIGHT,
     warnings: [],

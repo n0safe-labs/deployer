@@ -4,9 +4,9 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import { TemplateService } from '../template/services/template.service'
-import { TemplateClientsPort } from '../template/template.ports'
+import { TemplateClientsPort } from '@/modules/template/template.clients.port'
 
 import { OnboardingController } from './controllers/onboarding.controller'
 import {

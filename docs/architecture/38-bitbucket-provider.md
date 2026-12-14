@@ -202,14 +202,14 @@ canonical `https://bitbucket.org/<workspace>/<repo>.git` clone URL, and
 
 ## Persistence
 
-`packages/nest/schema/src/global/fleet/bitbucket-provider.ts` defines:
+`packages/schema/src/global/fleet/bitbucket-provider.ts` defines:
 
 - `bitbucket_apps` — workspace accounts (encrypted token/secret);
 - `bitbucket_webhook_events` — the durable delivery ledger with a unique
   `delivery_id`, keyed to the account.
 
 The SQL migration is
-`packages/nest/schema/migrations/global/20261205160000_0078_bitbucket_provider/`.
+`packages/schema/migrations/global/20261205160000_0078_bitbucket_provider/`.
 It is intentionally separate from the GitHub/GitLab ledgers: idempotency
 namespaces must not be mixed across providers.
 

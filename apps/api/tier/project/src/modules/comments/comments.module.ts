@@ -4,7 +4,7 @@ import { DatabaseModule } from '@deployer/shared/core/modules/database/database.
 import { ActivityDomainModule } from '@/modules/activity/activity.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { CommentsController } from './controllers/comments.controller'
 import { CommentStore } from './repositories/comments.repository'

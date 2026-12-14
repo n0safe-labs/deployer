@@ -7,7 +7,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { KubernetesService } from '../services/kubernetes.service'
 

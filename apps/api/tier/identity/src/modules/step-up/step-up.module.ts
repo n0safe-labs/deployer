@@ -1,6 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { StepUpController } from './controllers/step-up.controller'
 import { StepUpRepository } from './step-up.repository'

@@ -1,7 +1,7 @@
 import { Context, Effect, Option, Stream } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
 /**
  * Regression guard for the analytics stream boundary.

@@ -4,9 +4,9 @@ import { Context, Effect } from 'effect'
 import type { AuthAuditAction } from '@deployer/auth/audit'
 import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import type { PlatformAuditAction } from './platform-audit-events'
+import type { PlatformAuditAction } from './platform-audit-events/platform-audit-events'
 
 /** The closed vocabulary a row's action comes from: the auth catalog, plus the platform actions the consumer maps. */
 export type AuditAction = AuthAuditAction | PlatformAuditAction

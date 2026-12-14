@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { buildsContract } from '@deployer/runtime-contracts/modules/builds'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'
 
@@ -12,7 +12,7 @@ import {
     BUILDS_READ_SCOPE_REASON,
     BuildsService,
     type BuildsAccess,
-} from '../builds/builds.service'
+} from '../builds.service'
 
 /**
  * Capabilities carry no project scope (builder/SBOM/provenance/registry

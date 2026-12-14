@@ -1,6 +1,6 @@
 import { type Auth as BetterAuthInstance } from 'better-auth'
 
-import { betterAuthFactory } from './server/auth'
+import { betterAuthFactory } from './server/auth/auth'
 
 import type { createAuthClientFactory } from './client/auth-client'
 /**

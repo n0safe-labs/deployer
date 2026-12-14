@@ -4,7 +4,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { DiagnosticUploadDestination } from '@deployer/bff-contracts/modules/diagnostics'
 
-import { defineInvalidations, wrapWithInvalidations } from '@/lib/query/invalidation'
+import { defineInvalidations, wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 

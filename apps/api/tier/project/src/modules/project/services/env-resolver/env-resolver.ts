@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto'
-
 import type { EnvVariableScope } from '@deployer/contracts-entities'
 import type { ManifestEnvEntry } from '@deployer/project-contracts/modules/manifest/schemas'
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 /**
  * PURE environment resolver (PROJ-024 / EFF-258 / PROJ-164).
@@ -166,9 +165,7 @@ export type EnvResolution =
       }
     | { ok: false; failure: EnvResolveFailure }
 
-export function sha256(value: string): string {
-    return createHash('sha256').update(value).digest('hex')
-}
+export const sha256 = sha256Hex
 
 /**
  * A whole-value reference. Three forms are accepted:

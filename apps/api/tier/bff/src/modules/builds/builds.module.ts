@@ -2,9 +2,9 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
-import { BuildsClientsPort } from './builds.ports'
+import { BuildsClientsPort } from './builds.clients.port'
 import { BuildsController } from './controllers/builds.controller'
 import { BuildsService } from './services/builds.service'
 

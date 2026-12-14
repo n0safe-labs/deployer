@@ -5,7 +5,11 @@ import { ConfirmDialog } from '@deployer/ui/dashboard'
 
 import { useRemoveTunnel } from '../../hooks'
 
-import { recordTarget, removalImpact, tunnelLabel } from '../models/tunnel-model'
+import {
+    recordTarget,
+    removalImpact,
+    tunnelLabel,
+} from '../models/tunnel-model'
 
 import type { EdgeContext } from './tunnel-card'
 

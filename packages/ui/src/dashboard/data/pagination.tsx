@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../input/button'
 import { Select } from '../input/select'
 
-import { pageRange, rangeLabel } from './pagination-model'
+import { pageRange, rangeLabel } from './pagination-model/pagination-model'
 
 /**
  * Offset/limit pagination: "21–40 of 133", Previous, Next, and an optional rows-per-page picker.

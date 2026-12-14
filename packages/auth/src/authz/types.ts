@@ -1,5 +1,5 @@
 import type { Permission, ScopeKind } from './definition'
-import type { CredentialConstraint, MfaMethods } from './actor'
+import type { CredentialConstraint, MfaMethods } from './actor/actor'
 
 /** A place a permission is checked in: the platform, or one project and everything under it. */
 export interface Scope {

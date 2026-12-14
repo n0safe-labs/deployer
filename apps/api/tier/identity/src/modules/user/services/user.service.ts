@@ -5,9 +5,9 @@ import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
 import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actionHash } from '@identity/core/utils/action-hash'
-import { actorFromCurrent } from '@identity/core/utils/actor.utils'
+import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 import type { ApiKeyRow } from '@identity/modules/api-key/api-key.repository'
 import { ApiKeyService } from '@identity/modules/api-key/api-key.service'
 import type { ApprovalRepository } from '@identity/modules/approval/approval.repository'

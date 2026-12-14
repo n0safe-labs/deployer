@@ -5,7 +5,10 @@ import { useState, type CSSProperties } from 'react'
 
 import { Badge, Button, cn, EmptyState, Panel } from '@deployer/ui/dashboard'
 
-import { instancesOf, visibleEnvironments } from '../../environments/environments'
+import {
+    instancesOf,
+    visibleEnvironments,
+} from '../../environments/environments'
 import { pathOfNode, servicesBelow } from '../../core/path'
 import { setServiceEnvironments } from '../../core/state'
 

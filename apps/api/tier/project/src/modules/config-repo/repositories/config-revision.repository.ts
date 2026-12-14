@@ -24,7 +24,7 @@ import {
 import { environments } from '@deployer/schema/global/project/environment'
 import { groups } from '@deployer/schema/global/project/group'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
@@ -44,7 +44,7 @@ import {
     defaultRunnerConfig,
 } from '@/modules/service/services/service-config-defaults'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 const defaultEnvironmentRules = environmentRulesSchema.parse({})

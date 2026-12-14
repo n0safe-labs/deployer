@@ -4,7 +4,7 @@ import {
     pinnedAddressLookup,
     resolveNotificationTarget,
     UnsafeNotificationTarget,
-} from '@deployer/shared/core/modules/notifications/ssrf'
+} from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import { SsoDiscoveryFailed } from './sso.errors'
 

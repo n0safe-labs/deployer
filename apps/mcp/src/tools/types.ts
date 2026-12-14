@@ -1,8 +1,8 @@
 import type { DeployerClient } from '@deployer/sdk'
 
-import type { BffClient } from '../bff-client'
-import type { McpConfig } from '../config'
-import type { PlanStore } from '../plans'
+import type { BffClient } from '../client/bff-client'
+import type { McpConfig } from '../config/config'
+import type { PlanStore } from '../lib/plans'
 
 export type JsonSchema = {
     readonly type?:

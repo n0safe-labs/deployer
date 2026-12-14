@@ -17,7 +17,7 @@ export {
     type NotificationChannelView,
     type CreateChannelInput,
     type UpdateChannelInput,
-} from './channels-service'
+} from './channels-service/channels-service'
 export {
     CHANNEL_SPECS,
     CHANNEL_SECRET_FIELDS,
@@ -44,7 +44,7 @@ export {
     NotificationDispatcher,
     DEFAULT_COOLDOWN_MS,
     NotificationDispatchFailed,
-} from './dispatcher'
+} from './dispatcher/dispatcher'
 export {
     CHANNEL_TEST_BUDGET_MS,
     CHANNEL_TEST_MAX_ATTEMPTS,
@@ -129,7 +129,7 @@ export {
     slackAdapter,
     webhookAdapter,
     signWebhookPayload,
-} from './channels/adapters'
+} from './channels/adapters/adapters'
 export {
     appriseAdapter,
     gotifyAdapter,
@@ -140,8 +140,8 @@ export {
     pushoverAdapter,
     resendAdapter,
     teamsAdapter,
-} from './channels/providers'
-export { createEmailChannelAdapter } from './channels/email-adapter'
+} from './channels/providers/providers'
+export { createEmailChannelAdapter } from './channels/email-adapter/email-adapter'
 export {
     buildMimeMessage,
     isValidEmailAddress,
@@ -156,7 +156,7 @@ export {
     type SmtpMailbox,
     type SmtpMessage,
     type SmtpSendResult,
-} from './channels/smtp'
+} from './channels/smtp/smtp'
 export {
     assertSafeNotificationUrl,
     blockedAddress,
@@ -167,13 +167,13 @@ export {
     type ResolvedNotificationTarget,
     type ResolvedTargetAddress,
     type TargetGuardOptions,
-} from './ssrf'
+} from './ssrf/ssrf'
 export {
     postForm,
     postJson,
     type PostResult,
     type RetryOptions,
-} from './channels/http'
+} from './channels/http/http'
 export {
     OperatorWebhookNotifier,
     OPERATOR_WEBHOOK_TIMEOUT_MS,
@@ -181,13 +181,13 @@ export {
     type OperatorWebhookNotifierDeps,
     type OperatorWebhookNotifierShape,
     type NotifierFetch,
-} from './operator-webhook.notifier'
-export { buildNotificationMessage } from './event-message'
+} from './operator-webhook/operator-webhook.notifier'
+export { buildNotificationMessage } from './event-message/event-message'
 export {
     normalizeNotificationEvent,
     enrichNotificationEvent,
     type EventContext,
-} from './event-normalization'
+} from './event-normalization/event-normalization'
 export {
     planAlertRuleChannels,
     parseEmailRecipients,
@@ -221,7 +221,7 @@ export {
     type ManagedChannel,
     type ProjectNotificationSettings,
     type ServiceHealthAlertConfig,
-} from './alert-rules'
+} from './alert-rules/alert-rules'
 export {
     AlertRuleRepository,
     alertRuleDefinitionOfRow,
@@ -252,7 +252,7 @@ export {
     type NotificationPreferenceSettings,
     type PreferenceDeliveryPlan,
     type PreferenceEvent,
-} from './preference-rules'
+} from './preference-rules/preference-rules'
 export {
     MAINTENANCE_DEPLOYMENT_ACTIONS,
     MAINTENANCE_SCOPES,
@@ -273,7 +273,7 @@ export {
     type MaintenanceScheduleKind,
     type MaintenanceScope,
     type MaintenanceWindowDefinition,
-} from './maintenance-rules'
+} from './maintenance-rules/maintenance-rules'
 export {
     NotificationControlRepository,
     maintenanceWindowDefinitionOf,
@@ -304,7 +304,7 @@ export {
     notificationDigestLifecycle,
     type NotificationDigestOptions,
     type NotificationDigestShape,
-} from './digest.service'
+} from './digest/digest.service'
 export {
     NOTIFIABLE_EVENT_TYPES,
     RECOVERY_EVENT_TYPES,

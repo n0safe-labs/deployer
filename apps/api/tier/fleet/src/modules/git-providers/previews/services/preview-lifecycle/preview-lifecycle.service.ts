@@ -29,7 +29,7 @@ import type {
     PullRequestPreviewStatus,
 } from '@deployer/schema/global/platform/preview-environment'
 
-import { describeFailure } from '../../../../../core/effects'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
 import { FleetInvalid, FleetUnauthorized } from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
 import {

@@ -33,7 +33,7 @@ import {
 
 import { useMetering, useUpdateMeteringQuota } from '@/domains/metering/hooks'
 import { AppLink } from '@/lib/nav/app-link'
-import { isNotFound } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { Settings, SettingsUsageBilling } from '@/routes'
 
 const RANGES: readonly { value: UsageRange; label: string }[] = [

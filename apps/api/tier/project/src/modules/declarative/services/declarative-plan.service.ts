@@ -38,9 +38,9 @@ import {
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     declarativePlanHash,

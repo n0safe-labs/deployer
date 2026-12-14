@@ -15,7 +15,7 @@ import { standardErrorActions } from '@deployer/orpc-utils'
 import type { AiSuggestionInputRef } from '@deployer/schema/global/platform/ai-suggestion'
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
-import { IncidentService } from '../../inbox/services/incident.service'
+import { IncidentService } from '../../inbox/services/incident/incident.service'
 import { ReleasesService } from '../../releases/services/releases.service'
 import {
     callableAiConfig,

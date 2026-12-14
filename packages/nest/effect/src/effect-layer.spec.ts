@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
-import { createModuleContext } from './create-module-context'
-import { EffectRuntime } from './effect-runtime'
+import { createModuleContext } from './create-module-context/create-module-context'
+import { EffectRuntime } from './effect-runtime/effect-runtime'
 import { EffectRuntimeModule } from './effect-runtime.module'
 
 import type { INestApplication } from '@nestjs/common'
@@ -179,7 +179,7 @@ describe('effectLayerProviders through createModuleContext', () => {
             { key: 'engine' } as never
         )
         // `createGlobalModule` is the supported form; spelled here to keep this spec local.
-        const { createGlobalModule } = await import('./create-module-context')
+        const { createGlobalModule } = await import('./create-module-context/create-module-context')
         const GlobalEngine = createGlobalModule({
             providers: [{ provide: Engine, useValue: { id: 9 } }],
             exports: [Engine],

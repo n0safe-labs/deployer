@@ -8,7 +8,7 @@ import {
     isReadableStream,
     logLines,
     readAll,
-} from './streams'
+} from './streams/streams'
 
 import type Docker from 'dockerode'
 

@@ -53,14 +53,14 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     enablePreviewEnvironments: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts#buildStateMachineScopeConfig',
+        readBy: 'apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.ts#buildStateMachineScopeConfig',
         visibleInUi: false,
     },
 
     // ── Environment variables ──────────────────────────────────────────────
     defaultEnvironmentVariables: {
         enforced: true,
-        readBy: 'apps/api/tier/project/src/modules/project/services/environment-variable.service.ts#resolveForService',
+        readBy: 'apps/api/tier/project/src/modules/project/services/environment-variable/environment-variable.service.ts#resolveForService',
         visibleInUi: false,
     },
     productionEnvironmentVariables: {
@@ -87,12 +87,12 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     maxPreviewEnvironments: {
         enforced: true,
-        readBy: 'apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning.service.ts#PreviewProvisioningService',
+        readBy: 'apps/api/tier/fleet/src/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service.ts#PreviewProvisioningService',
         visibleInUi: true,
     },
     deploymentStrategy: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts#buildStateMachineScopeConfig',
+        readBy: 'apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.ts#buildStateMachineScopeConfig',
         visibleInUi: true,
     },
     healthCheckTimeout: {
@@ -102,12 +102,12 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     deploymentTimeout: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy.ts#resolveDeployTimeoutMs',
+        readBy: 'apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-policy/deployment-queue-policy.ts#resolveDeployTimeoutMs',
         visibleInUi: true,
     },
     maxConcurrentDeployments: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency.ts#resolveProjectConcurrencyLimit',
+        readBy: 'apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-concurrency/deployment-queue-concurrency.ts#resolveProjectConcurrencyLimit',
         visibleInUi: true,
     },
     enableRollback: {
@@ -122,7 +122,7 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     allowForkPrPreviews: {
         enforced: true,
-        readBy: 'apps/api/tier/runtime/src/modules/deployment/services/preview-environment.policy.ts#resolvePreviewEnvironmentPolicy',
+        readBy: 'apps/api/tier/runtime/src/modules/deployment/services/preview-environment/preview-environment.policy.ts#resolvePreviewEnvironmentPolicy',
         visibleInUi: false,
     },
 
@@ -166,12 +166,12 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     // ── Resources ──────────────────────────────────────────────────────────
     defaultCpuLimit: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor.service.ts#toProjectRuntimeConfig',
+        readBy: 'apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service.ts#toProjectRuntimeConfig',
         visibleInUi: true,
     },
     defaultMemoryLimit: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor.service.ts#toProjectRuntimeConfig',
+        readBy: 'apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service.ts#toProjectRuntimeConfig',
         visibleInUi: true,
     },
     defaultStorageLimit: {
@@ -181,7 +181,7 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     maxServicesPerProject: {
         enforced: true,
-        readBy: 'apps/api/tier/project/src/modules/service/services/service.service.ts#ServiceServiceImpl',
+        readBy: 'apps/api/tier/project/src/modules/service/services/service/service.service.ts#ServiceServiceImpl',
         visibleInUi: true,
     },
 
@@ -193,12 +193,12 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     enableSlackNotifications: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules.ts#planAlertRuleChannels',
+        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.ts#planAlertRuleChannels',
         visibleInUi: true,
     },
     slackWebhookUrl: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules.ts#planAlertRuleChannels',
+        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.ts#planAlertRuleChannels',
         visibleInUi: false,
     },
     emailRecipients: {
@@ -208,17 +208,17 @@ export const PROJECT_SETTING_ENFORCEMENT = {
     },
     notifyOnDeploymentSuccess: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules.ts#planAlertRuleChannels',
+        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.ts#planAlertRuleChannels',
         visibleInUi: true,
     },
     notifyOnDeploymentFailure: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules.ts#planAlertRuleChannels',
+        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.ts#planAlertRuleChannels',
         visibleInUi: true,
     },
     notifyOnServiceDown: {
         enforced: true,
-        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules.ts#planAlertRuleChannels',
+        readBy: 'apps/api/shared/src/core/modules/notifications/alert-rules/alert-rules.ts#planAlertRuleChannels',
         visibleInUi: false,
     },
 

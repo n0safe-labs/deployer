@@ -9,7 +9,7 @@ import {
 } from '@deployer/setup-contracts'
 
 import { forEachStream } from '../client/streams'
-import { CliError } from '../runtime/errors'
+import { CliError } from '../runtime/output-errors/errors'
 
 import {
     claimProofInput,
@@ -23,7 +23,7 @@ import {
 } from './envelope-codec'
 import { TunnelEventQueue } from './tunnel-event-queue'
 
-import type { SetupSessionClientShape } from '../local/setup-session-client'
+import type { SetupSessionClientShape } from '../local/clients/setup-session-client'
 
 /** The relay invokes calls on this router, but it is not a domain collaborator. */
 export type TunnelSession = TunnelSessionState

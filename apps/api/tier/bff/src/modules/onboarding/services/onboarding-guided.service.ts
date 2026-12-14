@@ -1,6 +1,6 @@
 import { Cause, Effect } from 'effect'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { ProjectsWriteService } from '../../projects/services/projects-write.service'
 import { TemplateService } from '../../template/services/template.service'

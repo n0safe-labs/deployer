@@ -7,7 +7,7 @@ import { platformDbBackupContract } from '@deployer/runtime-contracts'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     PLATFORM_DB_BACKUP_ROLES,

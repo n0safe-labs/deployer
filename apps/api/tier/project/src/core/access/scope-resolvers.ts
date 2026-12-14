@@ -10,7 +10,7 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@project/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 import { ServiceStore } from '@project/modules/service/repositories/service.repository'
 

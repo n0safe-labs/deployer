@@ -10,7 +10,7 @@ import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
 import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
+import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification/domain-verification.service'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import {
     DEPENDENCIES,
@@ -21,7 +21,6 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
-import { DatabasePortModule } from '@project/core/database/database.module'
 
 import { ActivityDomainModule } from './modules/activity/activity.module'
 import { CommentsDomainModule } from './modules/comments/comments.module'
@@ -115,7 +114,6 @@ export class ProjectServiceModule extends createModuleContext({
         DomainModule,
         ManifestDomainModule,
         DeclarativeDomainModule,
-        DatabasePortModule,
     ],
     providers: [
         // ── THE DNS SWEEP RUNS HERE, AND ONLY HERE ──────────────────────────

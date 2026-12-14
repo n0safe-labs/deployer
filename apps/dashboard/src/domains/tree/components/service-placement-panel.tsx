@@ -13,7 +13,12 @@ import {
     showsEnvironmentUi,
     visibleEnvironments,
 } from '../environments/environments'
-import { internalName, pathOfGroup, pathOfNode, serviceById } from '../core/path'
+import {
+    internalName,
+    pathOfGroup,
+    pathOfNode,
+    serviceById,
+} from '../core/path'
 import {
     previewInstanceId,
     resolveBaseline,

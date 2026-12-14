@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { SupervisedRoute } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source.service'
+import type { SupervisedRoute } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 
 import {
     buildProbeTarget,

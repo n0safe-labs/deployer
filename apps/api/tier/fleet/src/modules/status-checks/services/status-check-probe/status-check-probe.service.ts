@@ -11,7 +11,7 @@ import {
     UnsafeNotificationTarget,
     type ResolvedTargetAddress,
     type TargetGuardOptions,
-} from '@deployer/shared/core/modules/notifications/ssrf'
+} from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import {
     isProbeableHost,

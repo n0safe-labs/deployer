@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { decideClaim, SETUP_CLAIM_HEADER } from '@/lib/server/claim'
-import { getClaimRuntime } from '@/lib/server/claim-runtime'
-import { absoluteOnOrigin } from '@/lib/server/origin'
+import { decideClaim, SETUP_CLAIM_HEADER } from '@/lib/server/claim/claim'
+import { getClaimRuntime } from '@/lib/server/claim/claim-runtime'
+import { absoluteOnOrigin } from '@/lib/server/origin/origin'
 
 /**
  * The one-time operator claim, at the edge of the app (SETUP-003). The decisions are pure and
- * live in `lib/server/claim.ts`; this file only maps them onto Next's request and response.
+ * live in `lib/server/claim/claim.ts`; this file only maps them onto Next's request and response.
  *
  *   `/?claim=<token>`   exchanged ONCE for the HttpOnly cookie `deployer_setup_claim`, then a 302
  *                       to the same URL without the token (absolute, on the browser's own origin)

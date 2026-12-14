@@ -12,7 +12,7 @@ import { Context, Effect, Schedule } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import { attempt } from '../../../../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     FleetInvalid,
     FleetNotFound,

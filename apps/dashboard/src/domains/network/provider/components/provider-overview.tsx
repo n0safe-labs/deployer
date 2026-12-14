@@ -30,7 +30,12 @@ import {
     useUpdateDnsProvider,
     useVerifyDnsProvider,
 } from '../../hooks'
-import { capabilitiesOf, kindOf, providerHref, usable } from '../models/provider-model'
+import {
+    capabilitiesOf,
+    kindOf,
+    providerHref,
+    usable,
+} from '../models/provider-model'
 import { edgeMark, laneMark, tunnelMark } from '../../core/words'
 
 import { TokenLine } from './provider-card'

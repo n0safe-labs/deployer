@@ -11,8 +11,8 @@ import {
     type LogsExplorerPage,
 } from '@deployer/runtime-contracts/modules/logs'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { LogsClientsPort } from '../logs.ports'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { LogsClientsPort } from '../logs.clients.port'
 
 const SERVICE_PAGE = 200
 const DEPLOYMENT_PAGE = 100

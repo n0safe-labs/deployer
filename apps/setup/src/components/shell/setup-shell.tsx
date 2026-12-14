@@ -2,7 +2,7 @@
 
 import { cn, Logo } from '@deployer/ui/dashboard'
 
-import { STEP_LABEL } from '@/lib/setup/machine'
+import { STEP_LABEL } from '@/lib/setup/machine/machine'
 
 import { RouteProvider, useRoute } from './route-context'
 import { ThemeToggle } from './theme-toggle'

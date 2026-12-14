@@ -9,9 +9,11 @@ import type { PersistedSetupState, RuntimeMode } from '@deployer/orchestrator'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import { ApiServiceProvisioner } from '../provisioning/api-service-provisioner.service'
+import { ApiServiceProvisioner } from '../provisioning/api-service-provisioner/api-service-provisioner.service'
 import { ProvisioningService } from '../provisioning/provisioning.service'
-import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner.service'
+import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner/services-tier-provisioner.service'
+import { ServiceDatabaseProvisioner } from '../service-release/service-database'
+import { ServiceDatabaseBootstrap } from '../service-release/service-database-bootstrap'
 import { UpgradeCoordinator } from '../upgrade/upgrade-coordinator.service'
 import { UpgradeController } from '../upgrade/upgrade.controller'
 import { UpgradeRepository } from '../upgrade/upgrade.repository'
@@ -71,6 +73,35 @@ export class OrchestratorDomainModule extends createModuleContext(
                 inject: [LocalDatabase],
             },
             {
+                provide: ServiceDatabaseProvisioner,
+                useFactory: (
+                    ...deps: ConstructorParameters<
+                        typeof ServiceDatabaseProvisioner.live
+                    >
+                ) => new ServiceDatabaseProvisioner.live(...deps),
+                inject: [EnvService, LocalNodeConfig],
+            },
+            {
+                // Runs from `onApplicationBootstrap`, before `listen()` and
+                // therefore before the gate can open.
+                provide: ServiceDatabaseBootstrap,
+                useFactory: (
+                    provisioner: ServiceDatabaseProvisioner['Service'],
+                    nodeConfig: LocalNodeConfig['Service'],
+                    repository: UpgradeRepository['Service']
+                ) =>
+                    new ServiceDatabaseBootstrap(
+                        provisioner,
+                        nodeConfig,
+                        repository
+                    ),
+                inject: [
+                    ServiceDatabaseProvisioner,
+                    LocalNodeConfig,
+                    UpgradeRepository,
+                ],
+            },
+            {
                 provide: UpgradeCoordinator,
                 useFactory: (
                     ...deps: ConstructorParameters<
@@ -85,6 +116,7 @@ export class OrchestratorDomainModule extends createModuleContext(
                     OrchestratorService,
                     ProvisioningService,
                     PlatformServicesService,
+                    ServiceDatabaseProvisioner,
                 ],
             },
             {
@@ -120,9 +152,21 @@ export class OrchestratorDomainModule extends createModuleContext(
             },
             {
                 provide: SetupCompletionService,
-                useFactory: (nodeConfig: LocalNodeConfig['Service']) =>
-                    new SetupCompletionService.live(nodeConfig),
-                inject: [LocalNodeConfig],
+                useFactory: (
+                    nodeConfig: LocalNodeConfig['Service'],
+                    repository: UpgradeRepository['Service'],
+                    provisioner: ServiceDatabaseProvisioner['Service']
+                ) =>
+                    new SetupCompletionService.live(
+                        nodeConfig,
+                        repository,
+                        provisioner
+                    ),
+                inject: [
+                    LocalNodeConfig,
+                    UpgradeRepository,
+                    ServiceDatabaseProvisioner,
+                ],
             },
             {
                 provide: PlatformServicesService,

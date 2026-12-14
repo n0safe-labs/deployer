@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { platformStatusContract } from '@deployer/bff-contracts/modules/health'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     PlatformHealthService,

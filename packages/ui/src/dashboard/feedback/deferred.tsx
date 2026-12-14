@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 
-import { Time } from '../data/time'
+import { Time } from '../data/time/time'
 import { Button } from '../input/button'
 import { cn } from '../lib/cn'
 
@@ -11,7 +11,7 @@ import {
     shouldPaintDeferred,
     staleSinceLabel,
     type StaleMoment,
-} from './deferred-model'
+} from './deferred-model/deferred-model'
 import { Skeleton, SkeletonCard, SkeletonRows } from './skeleton'
 
 export type DeferredShape = 'table' | 'cards' | 'detail' | 'form'

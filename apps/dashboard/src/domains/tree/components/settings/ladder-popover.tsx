@@ -14,7 +14,7 @@ import {
 import { buildLadder } from './ladder-model'
 import { summarise } from './value-editor'
 
-import type { DescribedState } from './describe-state'
+import type { DescribedState } from './describe-state/describe-state'
 import type { SchemaEditorContext } from './types'
 import type { SettingEditor } from './use-setting-editor'
 import type { SettingSpec } from '../../schema/types'

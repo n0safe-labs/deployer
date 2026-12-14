@@ -2,13 +2,13 @@ import { Context, Effect, Result } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     AUTH_AUDIT_PRUNE_ROW_CAP,
     resolveAuthAuditRetention,
-} from './audit-retention'
-import { AuditRetentionRepository } from './audit-retention.repository'
+} from './audit-retention/audit-retention'
+import { AuditRetentionRepository } from './audit-retention/audit-retention.repository'
 
 export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_ENV =
     'AUTH_AUDIT_ENFORCEMENT_INTERVAL_MS'

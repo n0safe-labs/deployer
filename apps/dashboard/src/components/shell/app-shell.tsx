@@ -6,7 +6,7 @@ import { SkeletonCard, useCommandShortcut } from '@deployer/ui/dashboard'
 
 import { ShortcutsDialog } from '@/domains/preferences/shortcuts-dialog'
 import { useTreeUndoShortcut } from '@/domains/tree/core/store'
-import { useT } from '@/i18n/provider'
+import { useT } from '@/i18n/core/provider'
 
 import { CommandMenu } from './command-menu'
 import { ShellHeader } from './header'

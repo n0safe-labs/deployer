@@ -29,4 +29,4 @@ export type SubscribeResult = z.output<typeof subscribeOutputSchema>
 /** What a delivery attempt achieved. */
 export type DeliveryReport = z.output<typeof sendTestNotificationOutputSchema>
 
-export type { Actor } from '@identity/core/utils/actor.utils'
+export type { Actor } from '@deployer/shared/core/utils/actor.utils'

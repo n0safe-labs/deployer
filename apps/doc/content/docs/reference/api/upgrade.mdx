@@ -38,7 +38,7 @@ Create a new upgradeApply in the system
 
 ### Response
 
-Success fields: `status`, `currentVersion`, `targetVersion`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, `generatedAt`.
+Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVersion`, `deployedServices`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, … (+1 more).
 
 ### curl
 
@@ -72,7 +72,7 @@ Create a new upgradeBegin in the system
 
 ### Response
 
-Success fields: `status`, `currentVersion`, `targetVersion`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, `generatedAt`.
+Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVersion`, `deployedServices`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, … (+1 more).
 
 ### curl
 
@@ -106,7 +106,7 @@ Create a new upgradePlan in the system
 
 ### Response
 
-Success fields: `planId`, `currentVersion`, `targetVersion`, `imageSource`, `images`, `steps`, `preflight`, `warnings`, `generatedAt`.
+Success fields: `planId`, `currentVersion`, `targetVersion`, `imageSource`, `images`, `services`, `steps`, `preflight`, `warnings`, `generatedAt`.
 
 ### curl
 
@@ -174,7 +174,7 @@ Create a new upgradeRollback in the system
 
 ### Response
 
-Success fields: `status`, `currentVersion`, `targetVersion`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, `generatedAt`.
+Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVersion`, `deployedServices`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, … (+1 more).
 
 ### curl
 
@@ -236,7 +236,7 @@ No input fields beyond the path; the procedure takes no required arguments.
 
 ### Response
 
-Success fields: `status`, `currentVersion`, `targetVersion`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, `generatedAt`.
+Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVersion`, `deployedServices`, `operationId`, `detail`, `steps`, `preflight`, `backupId`, `backupVerifiedAt`, `warnings`, … (+1 more).
 
 ### curl
 

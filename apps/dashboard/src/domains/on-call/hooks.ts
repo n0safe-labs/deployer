@@ -15,8 +15,8 @@ import type {
     OnCallScheduleUpdate,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 
 import { onCallEndpoints } from './endpoints'
 import { onCallInvalidations } from './invalidations'

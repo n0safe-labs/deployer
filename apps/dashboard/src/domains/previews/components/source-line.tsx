@@ -3,7 +3,11 @@
 import { Button, StatusMark } from '@deployer/ui/dashboard'
 
 import { nameOfNode } from '../../tree/routing-policy/policy'
-import { hasValue, resolveSetting, type Resolved } from '../../tree/settings-previews/settings'
+import {
+    hasValue,
+    resolveSetting,
+    type Resolved,
+} from '../../tree/settings-previews/settings'
 
 import type { TreeState } from '../../tree/core/types'
 import type { PreviewWriter } from '../hooks/use-preview-writer'

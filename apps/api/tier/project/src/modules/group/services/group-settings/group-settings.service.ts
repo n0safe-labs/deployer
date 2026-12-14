@@ -6,7 +6,7 @@ import type {
     GroupTreeView,
 } from '@deployer/project-contracts'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectInvalid as GroupInvalid } from '../../../project/domain/project/project.errors'
 import {

@@ -5,21 +5,21 @@ import { OrchestratorDomainModule } from '@/modules/orchestrator/orchestrator.mo
 import { OrchestratorService } from '@/modules/orchestrator/orchestrator.service'
 import { SetupCompletionService } from '@/modules/orchestrator/setup-completion.service'
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
-import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
 import { SetupIngressModule } from '@/modules/setup-ingress/setup-ingress.module'
 import { InstallJobService } from '@/modules/setup-install/install-job/install-job.service'
 import { SetupInstallModule } from '@/modules/setup-install/setup-install.module'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
-import { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
+import { SetupGateService } from '@/modules/setup-wizard/setup-gate/setup-gate.service'
 import { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
 import { WizardUpstreamService } from '@/modules/setup-wizard/wizard-upstream.service'
 import { WizardModule } from '@/modules/setup-wizard/wizard.module'
 
-import { ApiReadinessWatcherService } from './services/api-readiness-watcher.service'
-import { HandoverOrchestratorService } from './services/handover-orchestrator.service'
-import { IngressHandoverService } from './services/ingress-handover.service'
+import { ApiReadinessWatcherService } from './services/api-readiness-watcher/api-readiness-watcher.service'
+import { HandoverOrchestratorService } from './services/handover-orchestrator/handover-orchestrator.service'
+import { IngressHandoverService } from './services/ingress-handover/ingress-handover.service'
 
 /**
  * The handover half of setup: hand the entry port to the full API, then exit.

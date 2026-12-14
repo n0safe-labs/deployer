@@ -5,10 +5,8 @@ import { useState } from 'react'
 
 import type {
     UpgradeChannel,
-    UpgradePlan,
     UpgradePreflight,
     UpgradeRunRecord,
-    UpgradeStatus,
     UpgradeStep,
 } from '@deployer/bff-contracts'
 import {
@@ -48,10 +46,12 @@ import {
     preflightChecksView,
     preflightReadyCopy,
     preflightSummary,
+    releaseStanding,
     runAttemptsLabel,
     runBackupLabel,
     runChannelLabel,
     runOriginLabel,
+    serviceUpgradeRows,
     statusVersionLabel,
     stepProgress,
     updateSourceLabel,
@@ -59,7 +59,10 @@ import {
     upgradeChannelDescription,
     upgradeStepMark,
     upgradeStatusMark,
+    upgradeStatusRead,
     type UpgradeIntent,
+    type UpgradePlanRead,
+    type UpgradeStatusRead,
 } from '@/domains/upgrade/model'
 import { useSession } from '@/lib/auth'
 
@@ -88,10 +91,10 @@ export default function UpgradePage() {
     const statusQuery = useUpgradeStatus(canRead)
     const updatesQuery = useUpgradeUpdates(canRead)
     const runsQuery = useUpgradeRuns(10, canRead)
-    const status = statusQuery.data ?? null
+    const status = upgradeStatusRead(statusQuery.data)
     const updates = updatesQuery.data ?? null
     const runs = runsQuery.data?.runs ?? []
-    const [plan, setPlan] = useState<UpgradePlan | null>(null)
+    const [plan, setPlan] = useState<UpgradePlanRead | null>(null)
     const [plannedChannel, setPlannedChannel] =
         useState<UpgradeChannel>('stable')
     const [pending, setPending] = useState<UpgradeIntent | null>(null)
@@ -119,6 +122,10 @@ export default function UpgradePage() {
     const confirmation = pending === null ? null : confirmationFor(pending)
     const progress = status === null ? null : stepProgress(status.steps)
     const mark = status === null ? null : upgradeStatusMark(status.status)
+    const standing = releaseStanding(status)
+    const rows = serviceUpgradeRows(status, plan)
+    const showStandingDetail =
+        standing.kind === 'mixed' || standing.kind === 'partial'
     const planAction = actions.find((action) => action.kind === 'plan')
     const preflight =
         preflightMutation.data ?? plan?.preflight ?? status?.preflight ?? null
@@ -281,6 +288,21 @@ export default function UpgradePage() {
                                         'No target recorded',
                                 },
                                 {
+                                    label: 'Deployed release',
+                                    value: (
+                                        <span className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono break-all">
+                                                {status.deployedReleaseVersion ??
+                                                    'No deployed release recorded'}
+                                            </span>
+                                            <StatusMark
+                                                tone={standing.tone}
+                                                word={standing.word}
+                                            />
+                                        </span>
+                                    ),
+                                },
+                                {
                                     label: 'Operation',
                                     value: status.operationId,
                                     mono: true,
@@ -288,9 +310,8 @@ export default function UpgradePage() {
                                 {
                                     label: 'Backup',
                                     value:
-                                        status.backupId === null
-                                            ? 'No verified backup recorded'
-                                            : status.backupId,
+                                        status.backupId ??
+                                        'No verified backup recorded',
                                     mono: status.backupId !== null,
                                 },
                                 ...(status.backupVerifiedAt === null
@@ -347,6 +368,84 @@ export default function UpgradePage() {
                                 },
                             ]}
                         />
+
+                        {rows.length > 0 ? (
+                            <div className="mt-4 space-y-2">
+                                <h3 className="font-medium">Services</h3>
+                                <ul className="divide-border divide-y rounded-lg border">
+                                    {rows.map((row) => (
+                                        <li
+                                            key={row.name}
+                                            className="space-y-1 px-3 py-2"
+                                        >
+                                            <p className="font-medium">
+                                                {row.name}
+                                            </p>
+                                            <p className="text-sm">
+                                                <span className="text-muted-foreground">
+                                                    Deployed:{' '}
+                                                </span>
+                                                {row.deployedVersion ??
+                                                    'Not reported'}
+                                            </p>
+                                            {row.deployedImage ? (
+                                                <p className="font-mono text-xs break-all">
+                                                    {row.deployedImage}
+                                                </p>
+                                            ) : null}
+                                            <p className="text-sm">
+                                                <span className="text-muted-foreground">
+                                                    Target:{' '}
+                                                </span>
+                                                {row.targetVersion ??
+                                                    'Not in this plan'}
+                                            </p>
+                                            {row.targetImage ? (
+                                                <p className="font-mono text-xs break-all">
+                                                    {row.targetImage}
+                                                </p>
+                                            ) : null}
+                                            {row.migration ? (
+                                                <p className="text-sm">
+                                                    <span className="text-muted-foreground">
+                                                        Migration:{' '}
+                                                    </span>
+                                                    {row.migration}
+                                                </p>
+                                            ) : null}
+                                        </li>
+                                    ))}
+                                </ul>
+                                {showStandingDetail ? (
+                                    <p className="text-muted-foreground text-sm">
+                                        {standing.detail}
+                                    </p>
+                                ) : null}
+                            </div>
+                        ) : null}
+
+                        {rows.length === 0 && showStandingDetail ? (
+                            <p className="text-muted-foreground mt-4 text-sm">
+                                {standing.detail}
+                            </p>
+                        ) : null}
+
+                        {(status.deployedReleaseVersion ?? null) !== null &&
+                        (status.deployedServices ?? []).length === 0 ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="Release recorded without service details"
+                                className="mt-4"
+                            >
+                                The orchestrator records{' '}
+                                <span className="font-mono break-all">
+                                    {status.deployedReleaseVersion}
+                                </span>{' '}
+                                as the deployed release but reports no
+                                per-service versions. The console does not
+                                invent them.
+                            </InlineAlert>
+                        ) : null}
 
                         {progress === null ? null : (
                             <div className="mt-4 space-y-1.5">
@@ -714,7 +813,7 @@ export default function UpgradePage() {
                         The run history is part of the platform-operations
                         surface. The BFF refuses it for any other role.
                     </p>
-                ) : canRead && runsQuery.isError ? (
+                ) : runsQuery.isError ? (
                     <ReadError
                         what="the recorded upgrade runs"
                         onRetry={() => {
@@ -1006,8 +1105,8 @@ export default function UpgradePage() {
 }
 
 function findCurrentRun(
-    status: UpgradeStatus | null,
-    plan: UpgradePlan | null,
+    status: UpgradeStatusRead | null,
+    plan: UpgradePlanRead | null,
     runs: readonly UpgradeRunRecord[]
 ): UpgradeRunRecord | null {
     if (status === null || status.status === 'idle') return null

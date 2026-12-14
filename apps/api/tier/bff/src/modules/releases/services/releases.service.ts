@@ -55,14 +55,14 @@ import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import { commitInfoOf } from '../commit-info'
 import {
     buildReleaseActions,
     type ReleaseActionFacts,
 } from '../release-action-centre'
-import { compareReleases } from '../release-comparison'
-import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis'
+import { compareReleases } from '../release-comparison/release-comparison'
+import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis/release-diagnosis'
 import {
     buildPhases,
     failedSources,
@@ -77,7 +77,7 @@ import {
     toQueueProjects,
     toReleaseRow,
     type ReleaseNames,
-} from '../release-mappers'
+} from '../release-mappers/release-mappers'
 import { resolveEach } from '../release-names'
 import {
     ReleaseNotFoundError,
@@ -86,7 +86,7 @@ import {
 import {
     ReleasesClientsPort,
     runtimeScalePreviewRouter,
-} from '../releases.ports'
+} from '../releases.clients.port'
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
 
@@ -1199,7 +1199,7 @@ class ReleasesServiceImpl {
      *
      * Forwarded to the runtime's scale preview, bound through its own
      * one-procedure router until the aggregate deployment contract carries
-     * it (`releases.ports.ts`). The BFF computes no guardrail itself: the
+     * it (`releases.clients.port.ts`). The BFF computes no guardrail itself: the
      * runtime gathers the facts and judges them with the same evaluator the
      * apply path uses, proves read access, and writes nothing.
      */

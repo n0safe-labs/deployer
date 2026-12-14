@@ -11,7 +11,7 @@ vi.mock('@/modules/config-history/record', async () => {
 import type { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import type { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
-import type { DatabasePort } from '@project/core/database/database.port'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { ProjectDb } from '@project/core/database/project-db'
 
 import type { EnvironmentVariableRecord } from '../../repositories/environment-variable.repository'

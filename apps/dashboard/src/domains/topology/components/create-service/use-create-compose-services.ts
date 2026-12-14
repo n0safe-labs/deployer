@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { topologyEndpoints } from '../../endpoints'
@@ -49,9 +49,9 @@ export function useCreateComposeServices(
                 )
             return created
         },
-        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess?.(
+        onSuccess: enhanced.servicesCreate.withInvalidationOnSuccess(
             (created) => {
-                options.onSuccess?.(created as { id: string; name: string }[])
+                options.onSuccess?.(created)
             }
         ),
     })

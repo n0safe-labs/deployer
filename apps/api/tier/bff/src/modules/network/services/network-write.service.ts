@@ -31,7 +31,7 @@ import { dockerContract } from '@deployer/runtime-contracts'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     isStackTunnel,
     notCheckedLane,
@@ -52,7 +52,7 @@ import {
     NetworkTunnelInUseError,
     NetworkTunnelUnverifiedError,
 } from '../network.errors'
-import { NetworkClientsPort } from '../network.ports'
+import { NetworkClientsPort } from '../network.clients.port'
 import { toNetworkSwarmData } from '../swarm'
 
 import { NetworkReadService } from './network-read.service'

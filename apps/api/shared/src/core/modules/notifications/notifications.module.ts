@@ -13,16 +13,16 @@ import {
     AlertRuleRepository,
     type AlertRuleRepositoryShape,
 } from './alert-control.repository'
-import { builtInChannelAdapters } from './channels/adapters'
-import { createEmailChannelAdapter } from './channels/email-adapter'
+import { builtInChannelAdapters } from './channels/adapters/adapters'
+import { createEmailChannelAdapter } from './channels/email-adapter/email-adapter'
 import { ChannelAdapterRegistry } from './channels/registry'
-import { NotificationChannelsService } from './channels-service'
+import { NotificationChannelsService } from './channels-service/channels-service'
 import { NotificationControlRepository } from './control.repository'
 import {
     NotificationDigest,
     notificationDigestLifecycle,
-} from './digest.service'
-import { NotificationDispatcher } from './dispatcher'
+} from './digest/digest.service'
+import { NotificationDispatcher } from './dispatcher/dispatcher'
 import {
     NotificationEscalation,
     notificationEscalationLifecycle,

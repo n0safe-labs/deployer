@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { isStaticOrApiPath, type Matcher } from '../utils/matcher'
+import { isStaticOrApiPath, type Matcher } from '../utils/matcher/matcher'
 import type {
     MiddlewareFactory,
     MiddlewareModule,
     NextHandler,
-} from '../utils/stackMiddlewares'
+} from '../utils/stackMiddlewares/stackMiddlewares'
 
 /**
  * Innermost gate: stamps the downstream request with `x-pathname` /

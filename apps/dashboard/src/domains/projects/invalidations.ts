@@ -1,6 +1,6 @@
 'use client'
 
-import { defineInvalidations } from '@/lib/query/invalidation'
+import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 
 import { projectsEndpoints } from './endpoints'

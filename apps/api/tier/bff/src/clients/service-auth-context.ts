@@ -5,7 +5,7 @@ import {
     ACTIVE_ORGANIZATION_HEADER,
     currentOrganizationId,
 } from '@deployer/shared/core/modules/tenant/tenant-context'
-import { outboundTraceHeaders } from '@deployer/shared/core/observability/propagation'
+import { outboundTraceHeaders } from '@deployer/shared/core/observability/propagation/propagation'
 
 /**
  * The CALLER's identity, carried to the service clients the BFF fans out with.

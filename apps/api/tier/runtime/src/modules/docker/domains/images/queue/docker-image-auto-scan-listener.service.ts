@@ -4,7 +4,7 @@ import { AppLogger } from '@n0safe-labs/logger'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
-import { heavyWorkSnapshot } from '@deployer/shared/core/utils/heavy-work.registry'
+import { heavyWorkSnapshot } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 
 import {
     planScanConcurrency,

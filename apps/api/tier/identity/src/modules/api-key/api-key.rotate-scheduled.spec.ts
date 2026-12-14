@@ -11,7 +11,7 @@ import {
 
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AuditService } from '@identity/modules/audit/audit.service'
 
 import { ApiKeyForbidden, ApiKeyInvalid } from './api-key.errors'

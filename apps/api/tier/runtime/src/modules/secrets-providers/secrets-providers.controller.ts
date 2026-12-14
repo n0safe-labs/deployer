@@ -6,7 +6,7 @@ import { secretsProviderContract } from '@deployer/runtime-contracts/modules/sec
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { SecretsProviders } from './secrets-provider.service'
 

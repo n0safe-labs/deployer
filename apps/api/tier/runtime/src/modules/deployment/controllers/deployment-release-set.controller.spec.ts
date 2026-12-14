@@ -62,7 +62,7 @@ vi.mock('@orpc/server', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@orpc/server')>()),
     implement: vi.fn(() => createImplementMock()),
 }))
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', () => ({
+vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
     requireAuth: vi.fn(() => ({})),
 }))
 

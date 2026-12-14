@@ -9,7 +9,7 @@ import { ProjectDb } from '@/core/database/project-db'
 import { ProjectInvalid } from '@/modules/project/domain/project/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
 import { ServiceStore } from '../../repositories/service.repository'

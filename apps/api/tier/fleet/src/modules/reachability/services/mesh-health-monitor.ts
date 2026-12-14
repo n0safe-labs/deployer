@@ -6,7 +6,7 @@ import { Effect, Schedule } from 'effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
 
-import { describeFailure, recover } from '../../../core/effects'
+import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
 import { IngressEdgeService } from './ingress-edge/ingress-edge.service'
 import {

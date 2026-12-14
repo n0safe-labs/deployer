@@ -39,7 +39,7 @@ import { groupGrants, groups } from '@deployer/schema/global/project/group'
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@identity/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import { conditionSummary, type GroupGrantRecord } from './effective-access'
 

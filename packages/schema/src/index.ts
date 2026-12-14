@@ -24,7 +24,10 @@ export * from './codecs/reseal'
 export {
     GLOBAL_MIGRATIONS_DIR,
     LOCAL_MIGRATIONS_DIR,
+    hasServiceMigrations,
     listGlobalMigrations,
+    listServiceMigrations,
+    serviceMigrationsDir,
     type GlobalMigration,
 } from './migrations'
 

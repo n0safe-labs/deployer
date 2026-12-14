@@ -8,8 +8,14 @@ import {
     RuntimeTimeoutError,
     isRuntimeError,
 } from '../errors'
+import {
+    combineSignals,
+    timeoutSignal,
+} from '@deployer/orpc-utils/client/fetch-with-timeout'
+import { isTimeoutError } from '@deployer/orpc-utils/client/normalize-error'
+import { redactSecret } from '@deployer/orpc-utils/client/redact'
+
 import { DEFAULT_TIMEOUT_MS, RUNTIME_PROTOCOL_VERSION } from '../options'
-import { redactSecret } from '../redaction'
 
 import type { RuntimeError } from '../errors'
 import type { FetchLike } from '../fetch'
@@ -52,11 +58,6 @@ type AbortPlan = {
     readonly signal: AbortSignal | undefined
     readonly timedOut: () => boolean
     readonly cleanup: () => void
-}
-
-type AbortSignalStatics = {
-    readonly timeout?: (milliseconds: number) => AbortSignal
-    readonly any?: (signals: AbortSignal[]) => AbortSignal
 }
 
 type ErrorContext = {
@@ -324,43 +325,29 @@ function createAbortPlan(
     let timeout: AbortSignal | undefined
 
     if (timeoutMs > 0) {
-        const statics = AbortSignal as unknown as AbortSignalStatics
-        const timeoutFactory = statics.timeout
-        if (typeof timeoutFactory === 'function') {
-            timeout = timeoutFactory(timeoutMs)
-            if (timeout.aborted) {
-                if (isTimeoutReason(timeout.reason)) timedOut = true
-            } else {
-                const markTimedOut = (): void => {
-                    timedOut = true
-                }
-                timeout.addEventListener('abort', markTimedOut, { once: true })
-                const signal = timeout
-                cleanups.push(() => {
-                    signal.removeEventListener('abort', markTimedOut)
-                })
-            }
+        // `timeoutSignal` is `AbortSignal.timeout` where the runtime has it
+        // and a guarded controller fallback (with a `TimeoutError` reason)
+        // elsewhere; either way the listener below marks the timeout.
+        timeout = timeoutSignal(timeoutMs)
+        if (timeout.aborted) {
+            if (isTimeoutError(timeout.reason)) timedOut = true
         } else {
-            // Older runtimes without `AbortSignal.timeout`: a controller and a
-            // timer give the same observable behavior.
-            const controller = new AbortController()
-            const timer = setTimeout(() => {
+            const markTimedOut = (): void => {
                 timedOut = true
-                controller.abort(
-                    new DOMException(
-                        `The runtime API did not answer within ${String(timeoutMs)}ms.`,
-                        'TimeoutError'
-                    )
-                )
-            }, timeoutMs)
+            }
+            timeout.addEventListener('abort', markTimedOut, { once: true })
+            const signal = timeout
             cleanups.push(() => {
-                clearTimeout(timer)
+                signal.removeEventListener('abort', markTimedOut)
             })
-            timeout = controller.signal
         }
     }
 
-    const signal = combineSignals(timeout, caller, cleanups)
+    // The shared combinator forwards either source's abort reason (caller's
+    // first, as before) and hands back the cleanup for its fallback listeners.
+    const combined = combineSignals(caller, timeout)
+    cleanups.push(combined.cleanup)
+    const signal = combined.signal
     let cleaned = false
     return {
         signal,
@@ -371,46 +358,6 @@ function createAbortPlan(
             for (const cleanup of cleanups) cleanup()
         },
     }
-}
-
-/**
- * `AbortSignal.any` is the required combination when the runtime has it. The
- * fallback forwards either abort reason to one controller and registers its
- * listeners for removal when the response closes.
- */
-function combineSignals(
-    timeout: AbortSignal | undefined,
-    caller: AbortSignal | undefined,
-    cleanups: (() => void)[]
-): AbortSignal | undefined {
-    if (timeout === undefined) return caller
-    if (caller === undefined) return timeout
-
-    const any = (AbortSignal as unknown as AbortSignalStatics).any
-    if (typeof any === 'function') return any([caller, timeout])
-
-    const controller = new AbortController()
-    const forwardCaller = (): void => {
-        controller.abort(caller.reason)
-    }
-    const forwardTimeout = (): void => {
-        controller.abort(timeout.reason)
-    }
-    if (caller.aborted) {
-        forwardCaller()
-        return controller.signal
-    }
-    if (timeout.aborted) {
-        forwardTimeout()
-        return controller.signal
-    }
-    caller.addEventListener('abort', forwardCaller, { once: true })
-    timeout.addEventListener('abort', forwardTimeout, { once: true })
-    cleanups.push(() => {
-        caller.removeEventListener('abort', forwardCaller)
-        timeout.removeEventListener('abort', forwardTimeout)
-    })
-    return controller.signal
 }
 
 function receiveResponse(
@@ -501,7 +448,7 @@ function transportClosedError(): RuntimeAbortError {
 function mapRequestError(error: unknown, context: ErrorContext): RuntimeError {
     if (isRuntimeError(error)) return error
     if (context.closed) return transportClosedError()
-    if (context.timedOut || isTimeoutReason(error)) {
+    if (context.timedOut || isTimeoutError(error)) {
         return new RuntimeTimeoutError(
             redactSecret(
                 `The runtime API did not answer within ${String(context.timeoutMs)}ms over the Unix socket at "${context.socketPath}".`,
@@ -564,14 +511,6 @@ function isAbortLike(error: unknown): boolean {
     if (typeof error !== 'object' || error === null) return false
     const value = error as { readonly code?: unknown; readonly name?: unknown }
     return value.code === 'ABORT_ERR' || value.name === 'AbortError'
-}
-
-function isTimeoutReason(reason: unknown): boolean {
-    return (
-        typeof reason === 'object' &&
-        reason !== null &&
-        (reason as { readonly name?: unknown }).name === 'TimeoutError'
-    )
 }
 
 function errorCode(error: unknown): string | undefined {

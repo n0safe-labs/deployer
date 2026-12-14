@@ -19,9 +19,9 @@ import { Context, Effect } from 'effect'
 import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
 import { requestedEnvironmentSchema } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
-import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
-import { attempt } from '../../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     DeploymentRefused,
     RuntimeConflict,

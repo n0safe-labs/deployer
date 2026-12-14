@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { LOCALE_COOKIE, isLocale } from '@/i18n/locales'
-import { safeReturnTo } from '@/i18n/return-to'
+import { LOCALE_COOKIE, isLocale } from '@/i18n/core/locales'
+import { safeReturnTo } from '@/i18n/core/return-to'
 
 /**
  * Persist the caller's locale, then send them back to the page they were on.

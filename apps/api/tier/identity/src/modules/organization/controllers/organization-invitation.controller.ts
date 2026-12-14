@@ -13,7 +13,7 @@ import { accessDeferred, accessPublic, procedure } from '@deployer/nest-effect'
 import {
     publicAccess,
     requireAuth,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { OrganizationInvitationService } from '../services/organization-invitation.service'
 

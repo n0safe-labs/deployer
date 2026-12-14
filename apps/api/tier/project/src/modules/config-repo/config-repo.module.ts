@@ -6,7 +6,7 @@ import { ActivityDomainModule } from '@/modules/activity/activity.module'
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ConfigRepoController } from './controllers/config-repo.controller'
 import { ConfigRepoStore } from './repositories/config-revision.repository'

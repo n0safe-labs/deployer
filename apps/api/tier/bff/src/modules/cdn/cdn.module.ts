@@ -2,7 +2,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { CdnClientsPort } from './cdn.ports'
+import { CdnClientsPort } from './cdn.clients.port'
 import { CdnController } from './controllers/cdn.controller'
 import { CdnService } from './services/cdn.service'
 

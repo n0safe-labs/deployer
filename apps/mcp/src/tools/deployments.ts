@@ -1,4 +1,4 @@
-import { redactSecrets } from '../redact'
+import { redactSecrets } from '../lib/redact'
 
 import {
     encodeSegment,
@@ -15,7 +15,7 @@ import {
 } from './shapes'
 import { ToolInputError, type ToolDefinition } from './types'
 
-import type { QueryValue } from '../bff-client'
+import type { QueryValue } from '../client/bff-client'
 
 /** The runtime's deployment states as the BFF exposes them (it calls them releases). */
 const RELEASE_STATUSES = [

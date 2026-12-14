@@ -5,8 +5,8 @@ import type {
     AuthSessionCredential,
 } from '@deployer/bff-contracts'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
-import type { UserSession } from '@/core/modules/auth/orpc/auth-utils'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
+import type { UserSession } from '@deployer/shared/core/modules/auth/utils/auth-utils'
 
 import { viewerOf } from '../../access/access.mapper'
 

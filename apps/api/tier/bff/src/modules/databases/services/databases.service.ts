@@ -6,7 +6,7 @@ import { databaseContract } from '@deployer/runtime-contracts'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 
 import { DatabaseRevealStepUpRequired } from '../databases.errors'
-import { DatabasesClientsPort } from '../databases.ports'
+import { DatabasesClientsPort } from '../databases.clients.port'
 
 import type { ContractRouterClient } from '@orpc/contract'
 

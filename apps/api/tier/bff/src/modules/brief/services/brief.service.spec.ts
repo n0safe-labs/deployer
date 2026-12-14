@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import type {
     ActivityDeltaRecord,
     AttentionDeltaRecord,

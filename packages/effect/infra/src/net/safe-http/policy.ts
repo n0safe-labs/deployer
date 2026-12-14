@@ -1,6 +1,6 @@
 import { Duration } from 'effect'
 
-import type { AddressClass } from '../ip-policy'
+import type { AddressClass } from '../ip-policy/ip-policy'
 
 export type EgressPolicy = {
     readonly schemes: readonly ('http' | 'https')[]

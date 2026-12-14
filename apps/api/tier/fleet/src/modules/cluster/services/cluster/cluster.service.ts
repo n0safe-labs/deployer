@@ -43,14 +43,14 @@ import {
     withPlatformRole,
 } from '@deployer/node-state'
 import type { ClusterNodesRow } from '@deployer/schema/local'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     checkNodeOperationQuorum,
     SwarmInvalid,
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
-import { attempt, attemptSync, describeFailure } from '../../../../core/effects'
+import { attempt, attemptSync, describeFailure } from '@deployer/shared/core/utils/effects'
 import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     IngressDnsPort,

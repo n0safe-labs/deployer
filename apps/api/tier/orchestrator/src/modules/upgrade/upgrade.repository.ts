@@ -3,13 +3,22 @@ import { Context, Effect } from 'effect'
 
 import type { LocalDatabaseShape } from '@deployer/node-state'
 import {
+    DEPLOYED_RELEASE_KEY,
+    deployedRelease,
     upgradeRun,
+    type DeployedReleaseRow,
+    type DeployedServiceRecord,
     type UpgradeRunRow,
     type UpgradeRunStatus,
 } from '@deployer/schema/local'
 
 export type NewUpgradeRun = typeof upgradeRun.$inferInsert
 export type UpgradeRunPatch = Partial<Omit<NewUpgradeRun, 'planId'>>
+
+export type SaveDeployedReleaseInput = {
+    readonly releaseVersion: string
+    readonly services: readonly DeployedServiceRecord[]
+}
 
 export type UpgradeRepositoryShape = {
     readonly latest: () => Effect.Effect<UpgradeRunRow | null>
@@ -22,6 +31,12 @@ export type UpgradeRepositoryShape = {
         planId: string,
         patch: UpgradeRunPatch
     ) => Effect.Effect<UpgradeRunRow | null>
+    /** The one `deployed_release` row; a read failure is "nothing recorded". */
+    readonly deployedRelease: () => Effect.Effect<DeployedReleaseRow | null>
+    /** Upsert the one `deployed_release` row; a write failure is `null`, never a throw. */
+    readonly saveDeployedRelease: (
+        input: SaveDeployedReleaseInput
+    ) => Effect.Effect<DeployedReleaseRow | null>
 }
 
 const now = (): string => new Date().toISOString()
@@ -109,11 +124,64 @@ class UpgradeRepositoryImpl implements UpgradeRepositoryShape {
                     targetVersion: row.targetVersion,
                     imageSource: row.imageSource,
                     imagesJson: row.imagesJson,
+                    servicesJson: row.servicesJson ?? null,
+                    previousServicesJson: row.previousServicesJson ?? null,
                     detail: row.detail ?? null,
                     createdAt: row.createdAt,
                     updatedAt: timestamp,
                 }
             )
+        })
+    }
+
+    deployedRelease(): ReturnType<UpgradeRepositoryShape['deployedRelease']> {
+        return this.database
+            .use('read deployed_release', (db) => {
+                return (
+                    db
+                        .select()
+                        .from(deployedRelease)
+                        .where(eq(deployedRelease.key, DEPLOYED_RELEASE_KEY))
+                        .limit(1)
+                        .all()[0] ?? null
+                )
+            })
+            .pipe(Effect.catch(() => Effect.succeed(null)))
+    }
+
+    saveDeployedRelease(
+        input: SaveDeployedReleaseInput
+    ): ReturnType<UpgradeRepositoryShape['saveDeployedRelease']> {
+        return Effect.gen({ self: this }, function* () {
+            const written = yield* this.database
+                .use('save deployed_release', (db) => {
+                    const timestamp = now()
+                    const servicesJson = [...input.services]
+                    db.insert(deployedRelease)
+                        .values({
+                            key: DEPLOYED_RELEASE_KEY,
+                            releaseVersion: input.releaseVersion,
+                            servicesJson,
+                            updatedAt: timestamp,
+                        })
+                        .onConflictDoUpdate({
+                            target: deployedRelease.key,
+                            set: {
+                                releaseVersion: input.releaseVersion,
+                                servicesJson,
+                                updatedAt: timestamp,
+                            },
+                        })
+                        .run()
+                })
+                .pipe(
+                    Effect.match({
+                        onFailure: () => false,
+                        onSuccess: () => true,
+                    })
+                )
+            // A failed write must not report the stale row as the saved release.
+            return written ? yield* this.deployedRelease() : null
         })
     }
 

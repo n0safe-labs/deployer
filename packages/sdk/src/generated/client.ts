@@ -2,27 +2,27 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45bb45259cbef8b6).
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:652c35a1d462c2e0).
  * Operations generated: 894.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
 
+import { combineSignals } from '@deployer/orpc-utils/client/fetch-with-timeout'
 import {
     httpErrorFromResponse,
     normalizeError,
     parseErrorBody,
-} from '../errors'
+} from '../transport/errors'
 import {
     appendQuery,
     authHeaders,
-    combineSignals,
     joinUrl,
     normalizeBaseUrl,
-} from '../http'
-import { openSse, streamErrorFromFrame } from '../sse'
+} from '../transport/http'
+import { openSse, streamErrorFromFrame } from '../transport/sse'
 
-import type { FetchLike, QueryValue } from '../http'
+import type { FetchLike, QueryValue } from '../transport/http'
 import type {
     AccessAuditExportRequest,
     AccessAuditExportResponse,
@@ -14446,7 +14446,7 @@ export class GeneratedDeployerClient {
                 deadline.abort()
             }, timeoutMs)
         }
-        const signal = combineSignals(
+        const { signal, cleanup } = combineSignals(
             callOptions?.signal,
             timer === undefined ? undefined : deadline.signal
         )
@@ -14495,6 +14495,7 @@ export class GeneratedDeployerClient {
                 procedure,
             })
         } finally {
+            cleanup()
             if (timer !== undefined) clearTimeout(timer)
         }
     }

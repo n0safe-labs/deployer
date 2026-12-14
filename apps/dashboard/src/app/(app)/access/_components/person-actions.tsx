@@ -32,7 +32,11 @@ import {
     mayImpersonatePerson,
 } from '@/domains/access/models/person-model'
 import { authClient } from '@/lib/auth'
-import { generatePassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password'
+import {
+    generatePassword,
+    PASSWORD_MAX,
+    PASSWORD_MIN,
+} from '@/lib/auth/password'
 
 import { StepUpNotice, useStepUpBlocked } from './step-up'
 

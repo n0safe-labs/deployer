@@ -21,7 +21,7 @@ import {
     planAlertRuleChannels,
     type ProjectNotificationSettings,
     type ServiceHealthAlertConfig,
-} from './alert-rules'
+} from './alert-rules/alert-rules'
 import {
     channelAcceptsEvent,
     isUserManagedChannelName,
@@ -30,7 +30,7 @@ import {
     type ChannelSecrets,
 } from './channel-config'
 
-import type { EventContext } from './event-normalization'
+import type { EventContext } from './event-normalization/event-normalization'
 import type { ChannelKind } from './types'
 
 type DatabaseShape = Context.Service.Shape<typeof DatabasePort>

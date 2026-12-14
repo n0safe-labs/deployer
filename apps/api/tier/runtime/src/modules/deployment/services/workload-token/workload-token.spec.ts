@@ -40,10 +40,17 @@ describe('mintWorkloadToken', () => {
             deployment: 'deployment-1',
             project: 'project-1',
             environment: 'production',
-            scopes: ['identity', 'discovery'],
+            scopes: ['identity', 'discovery', 'logs.read'],
             iat: NOW,
             exp: NOW + 604800,
         })
+    })
+
+    it('carries identity, discovery and logs.read scopes in order', () => {
+        const token = mintWorkloadToken(SECRET, claims, NOW)
+        const payload = decodePart(token.split('.')[1] as string)
+
+        expect(payload.scopes).toEqual(['identity', 'discovery', 'logs.read'])
     })
 
     it('signs header.payload with HMAC-SHA256 over the raw secret bytes', () => {

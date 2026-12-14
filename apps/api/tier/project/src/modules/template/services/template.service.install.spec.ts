@@ -17,7 +17,7 @@ import { ProjectService } from '@/modules/project/services/project/project.servi
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'

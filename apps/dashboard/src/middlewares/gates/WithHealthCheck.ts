@@ -2,13 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { getBaseApiUrl } from '@/lib/api/api-url'
 
-import { isPublicPath } from '../utils/matcher'
-import { redirectSameOrigin } from '../utils/redirects'
+import { isPublicPath } from '../utils/matcher/matcher'
+import { redirectSameOrigin } from '../utils/redirects/redirects'
 import type {
     MiddlewareFactory,
     MiddlewareModule,
     NextHandler,
-} from '../utils/stackMiddlewares'
+} from '../utils/stackMiddlewares/stackMiddlewares'
 
 /**
  * Health gate — and its cost, stated plainly: every PROTECTED page request

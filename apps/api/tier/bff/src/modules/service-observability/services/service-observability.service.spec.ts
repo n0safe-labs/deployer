@@ -11,12 +11,12 @@ import type {
     DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { ServiceObservabilityClientsPort } from '../service-observability.ports'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { ServiceObservabilityClientsPort } from '../service-observability.clients.port'
 
 import { ServiceObservabilityService } from './service-observability.service'
 
-import type { ScreenReadServiceShape } from '../../shared/services/screen-read.service'
+import type { ScreenReadServiceShape } from '../../../shared/screen-read/services/screen-read.service'
 
 /**
  * Deployment scope for the log and metric tabs.

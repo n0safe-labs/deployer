@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { MeteringController } from './controllers/metering.controller'
-import { MeteringClientsPort } from './metering.ports'
+import { MeteringClientsPort } from './metering.clients.port'
 import { MeteringService } from './services/metering.service'
 
 /**

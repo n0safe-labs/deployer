@@ -4,9 +4,9 @@ import { Implement } from '@orpc/nest'
 import { metricsContract } from '@deployer/bff-contracts/modules/platform-metrics'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { PlatformAnalytics } from '../platform-metrics.access'
+import { PlatformAnalytics } from '../domain/platform-metrics.access'
 import { MetricDashboardService } from '../services/metric-dashboard.service'
 
 /**

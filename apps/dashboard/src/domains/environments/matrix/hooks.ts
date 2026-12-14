@@ -9,7 +9,7 @@ import type {
     EnvironmentMatrixView,
 } from '@deployer/bff-contracts/modules/environments-matrix'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 

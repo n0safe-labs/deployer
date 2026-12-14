@@ -24,7 +24,7 @@ import {
     readTokenFile,
     resolveRuntimeOptions,
 } from './options'
-import { redactSecret, redactValue } from './redaction'
+import { redactSecret, redactValue } from '@deployer/orpc-utils/client/redact'
 
 const TOKEN = 'tok_live_secret_123'
 

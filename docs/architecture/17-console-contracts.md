@@ -1,37 +1,42 @@
 # 17 — Console contracts
 
-> **Status:** implemented in `ui-wave-2`; the reference for every route built after it.
+> **Status:** the operating reference for every dashboard route; archived sections say so.
 > **Answers:** which primitive owns a list's URL, a table's scroll and selection, a
 > page's frame, a dialog's tier, a control's capability, a node's history, and the
 > second surface beside a page.
 
 The design decisions are in `docs/audit-2026-10-25/wave-3/REWORK.md` (language,
 page map, one owner per fact) and the element contracts in
-`wave-4/AUDIT.md` §4. This file is the operating summary: the export to import,
+`docs/audit-2026-10-25/wave-4/AUDIT.md` §4. This file is the operating summary: the export to import,
 the invariant it enforces, and the failure it prevents. When code and this page
 disagree, the code wins and this page is the bug.
 
-## 1. One URL contract (`lib/query/**`)
+## 1. One URL contract (`lib/url-state/**`)
 
-The URL is the only store for list state. No `useState` filter, no localStorage
-filters, no second reader for the same keys above the hook (a tab is a separate
-push-only schema, §1 below).
+Paths here are under `apps/dashboard/src` unless they start with `apps/`, `packages/` or `docs/`.
+
+The URL is the only store for list state. No `useState` filter, no
+localStorage-backed active filter, no second reader for the same keys above the
+hook (a tab is a navigation, not a filter, §1 below). Saved views are the one
+exception: named presets, not active state.
 
 | Export | File | Contract |
 |---|---|---|
-| `listQuerySchema` | `lib/query/grammar.ts` | `q` (only free text), `status`, `env`, `project`, `service`, `node`, `group`, `from`, `to`, `view`, `sort`, `page`, `sel`. Empty = unfiltered. `page` is 1-based. |
-| `LIST_FILTER_KEYS` | same | The keys that narrow rows. `sort` and `sel` are deliberately absent. |
+| `listQuerySchema` | `lib/url-state/search-params/list-query.ts` | `q` (only free text), `status`, `env`, `project`, `service`, `node`, `group`, `from`, `to`, `view`, `sort`, `page`, `sel`. Empty = unfiltered. `page` is 1-based. |
+| `LIST_FILTER_KEYS` | same | The keys that narrow rows. `sort`, `view`, `page` and `sel` are deliberately absent. |
 | `parseSort` / `formatSort` | same | `sort` is `<key>` or `<key>.desc`. One key, one direction. |
 | `serializeListQuery` / `parseListQuery` | same | URL form: defaults are absent; `sel` is comma-joined. |
-| `LIST_MODES` | same | `ledger` → `page` is sent to the API and `total` is `meta.total`; `inventory` → the snapshot is authoritative and `page` is meaningless. |
-| `useListQuery(schema, { mode })` | `lib/query/use-list-query.ts` | The one owner. Returns `{ params, set, reset, clearFilters, activeFilters, mode }`. |
-| `defineViews` / `resolveView` / `relativeInstant` | `lib/query/view-registry.ts` | A saved view is a named param map, not a page. At most 5 pinned. `-7d` means the window, not the instant it was authored. |
-| `usePaneQuery` | `lib/query/panes.ts` | `?pane=<kind>:<id>` and `?compare=<id>`; not re-exported from `lib/query/index.ts`, import the module. |
+| `LIST_MODES` | gone | No `ledger`/`inventory` mode constants: the module says no consumer needs them, so `page` has no mode switch. |
+| `useListQuery()` | `lib/url-state/use-search-param.ts` | The shared grammar hook. Returns `{ state, values, set, reset, clearFilters, activeFilters }`. The old `(schema, { mode })` signature and its `mode` return are gone. |
+| `useUrlState(schema, { history, resetKeys })` | same | The generic hook the list screens actually use. Declare a `param.*` schema at module level; `history` defaults to `replace`, `scroll: false`. |
+| `SavedView` / `parseSavedViews` / `upsertView` | `domains/services-index/model.ts` + `app/(app)/services/_components/saved-views.tsx` | `defineViews` / `resolveView` / `relativeInstant` are gone. A saved view is a named filter map in localStorage; browser-local, no pinned cap, no relative-time window. |
+| panes | gone | `usePaneQuery` and `lib/query/panes.ts` do not exist; no `?pane=` / `?compare=` reader remains (§7). |
 
 Rules the hook enforces:
 
-- **Filters replace history; navigation pushes it.** `page` and a *selected*
-  `view` push. Clearing a view (`view: ''`) is a filter write, not a navigation.
+- **Filters replace history; navigation pushes.** `page` and any `view` write
+  push in `nextListQueryState`; clearing a view (`view: ''`) pushes too — the
+  old "clearing is a filter write" distinction is not implemented.
 - **A filter change on page > 1 returns to page 1 in the same write.** `sel` is
   the exception: selecting a row on page 3 must not throw the reader back.
 - **A partial write only touches named keys.** `schema.partial()` still fills
@@ -41,13 +46,14 @@ Rules the hook enforces:
   reorder the table.
 - **A list extends the grammar, never forks it**:
   `listQuerySchema.extend({ presence: …, plane: … })`.
-- **A tab is a separate, push-only schema**, written by its own
-  `useSafeQueryParamStatesFromZod` call (`nodes-view.tsx`). A tab is a
-  navigation; mixing it into the list schema makes every tab click a filter
-  write.
+- **A tab is a navigation, not a filter.** The old `nodes-view.tsx` tab schema
+  is gone; section tabs are route links (`SectionTabs` over `@/routes`).
+  Route-bound search is declared in the route's `route.info.ts` and read through
+  `useSearchParamState` (`routes/hooks.ts`); never fold a tab into the list
+  grammar.
 
 `useSafeQueryParamStatesFromZod` is nuqs-backed. The app mounts one custom
-adapter (`utils/providers/NuqsProvider.tsx`) that does **not** read
+adapter (`lib/url-state/NuqsProvider.tsx`) that does **not** read
 `usePathname`, so no page pays a URL read on every route; that is what keeps the
 prerendered shell intact (see §3).
 
@@ -56,144 +62,133 @@ that no reader consumes is a defect: delete it or read it.
 
 ### 1.1 The loader and a filtered URL
 
-`page({ loader })` cannot know the operator's filters, so a list prefetches the
-**default** input and lets the client fetch the scoped URL with the same builder
-the view uses (`_utils/ledger.ts`). One input builder, one query key — never two
-derivations of the same read.
+There is no `page({ loader })` and no `_utils/ledger.ts` in this app. List routes
+are client screens (`app/(app)/services/page.tsx`) that read `useUrlState` /
+`useListQuery` and fetch the scoped URL through their domain hooks. One input
+builder, one query key — never two derivations of the same read.
 
-## 2. `DataTableShell` (`components/data-table/**`)
+## 2. `DataTable` (`packages/ui/src/dashboard/data/data-table.tsx`)
 
-One table implementation for every list. The shell owns the chrome; the caller
-owns values and URL state (it never reads the router).
+One table implementation for every list. The table owns the chrome; the caller
+owns values and URL state (it never reads the router). Sort and selection helpers
+are pure in `packages/ui/src/dashboard/data/data-table-model/data-table-model.ts`.
 
 | Capability | Contract |
 |---|---|
-| Columns | Stable `id`, `priority` 1–7. Priority 6–7 appear only from `lg`; `maxColumns` clamps to 7 and drops the lowest priority. |
-| Sort | `sortKey` on the column makes the header a button; `aria-sort` is derived. State lives in the URL and comes back as `sort`/`onSortChange`. |
-| Caption / region | `label` names the focusable scroll region and is the caption (or `caption`/`captionHidden`). |
-| Density | `default` 40 px, `compact` 32 px. |
-| Pager | `pager.total` is `meta.total`, never `rows.length`. The shell never slices `rows`. |
-| Selection | `selection` renders a checkbox column and marks the row `data-state="selected"`; the checkbox carries the state (`aria-selected` is deliberately not used on a `row` inside a plain `table`). `isSelectable` disables a row the actor may not act on. |
-| Empty vs filtered | `empty` is "nothing exists"; `filtered.active` swaps it for `FilteredEmptyState` with the clear action. |
-| Error | A failed refetch keeps stale rows and shows `StaleMarker`; an empty failed read shows `PageError`. Never "error only when empty". |
-| Window | Above `TABLE_WINDOW_ABOVE` (120) rows only the scrollport's rows mount, with spacer rows keeping the scrollbar. On by default; `virtualize={false}` for print or a test harness. |
-| Cursor | The region is one tab stop; `j`/`k`, `↵`, `x`, `a`, `/` come from `useListCursor` and register in the page keymap, so `?` lists them without a second table. |
-| Mobile | `mobileFamily` `A`/`B`/`C`/`E` is declared at the call site, never inferred from column count. |
+| Columns | Stable `id`. Exactly one `primary` column (bold, sticky; the keyboard route). `hideBelow` hides a column below `sm`/`md`/`lg`; `width` fixes a CSS width. The old `priority` 1–7 / `maxColumns` contract is gone. |
+| Sort | `sortable` on the column makes the header a button; `aria-sort` is derived by `ariaSort`. State is controlled as `sort`/`onSortChange` and the API sorts. There is no `sortKey`. |
+| Caption / region | `caption` is required: it is the table `<caption>` and the name of the focusable scroll region. No `label`/`captionHidden` props. |
+| Density | No density prop; rows are `h-11`. The old 40/32 px contract is gone. |
+| Pager | `footer` slot; pass `Pagination`, whose `total` is the server count (fallback `count` for the current page). The table never slices `rows`. |
+| Selection | `selection` renders a checkbox column and sets `aria-selected` on the `<tr>`; `isSelectable` disables a row the actor may not act on. `selected`/`onSelectedChange` are caller state. |
+| Empty vs filtered | `empty` is the only empty slot; pass `EmptyState`. No `filtered.active`/`FilteredEmptyState`. |
+| Error | `error` wins over every state; pass `ReadError`. `pending` keeps stale rows and dims to 0.6; `StaleMarker` names the last good read. Never "error only when empty". |
+| Window | No virtualization and no `TABLE_WINDOW_ABOVE`: every row mounts. `maxHeight` (default `70dvh`) makes the region scroll. |
+| Cursor | No `useListCursor` and no page keymap; the primary column's link is the keyboard route, `onRowClick` is pointer-only. |
+| Mobile | `hideBelow` + `minWidth` + `maxHeight`; no `mobileFamily` `A`/`B`/`C`/`E`. |
 
-`useTableSelection` (`?sel=` is the store):
+`selection` is a controlled prop, not a hook:
 
-- **Cap 50 ids.** A bulk act over more rows needs a predicate mutation, not a
-  longer id list.
-- **Pruned against the read.** An id the current read no longer contains leaves
-  the URL, so a departed row cannot be acted on after reload.
-- `selectAllMatching` is the "select all N matching" affordance: caller's
-  matching ids ∩ actor-actionable, capped.
+- **No 50-id cap in the table.** A bulk act over more rows needs a predicate
+  mutation, not a longer id list.
+- **No automatic pruning.** The caller must drop ids the current read no longer
+  contains, so a departed row cannot be acted on after reload.
+- **No `selectAllMatching`.** `toggleAll` selects the current page's selectable
+  ids; "select all N matching" is the caller's predicate, capped by it.
 
-## 3. `PageFrame`, `fallback`, PPR holes
+## 3. `PageFrame` and loading states
 
-A page declares its job; the job picks the measure.
+A page declares its job; the shell picks the measure.
 
-| Template | Width | Job |
-|---|---|---|
-| `overview` | 1200 (`standard`) | is it okay / what needs me |
-| `list` | 1536 (`wide`) | find, filter, compare, act on many |
-| `detail` | 1200 (`standard`) | understand and operate one entity |
-| `form` | 880 (`form`) | change one record safely |
+| Width | Job |
+|---|---|
+| `default` | every list/detail page; the shell sets the measure |
+| `narrow` (`max-w-3xl`) | forms and settings: a readable line length |
 
-`PageFrame` renders the real `PageHeader` (one `h1`, eyebrow + ≤2 chips + one
-action cluster) and `PageBody` (the only owner of measure and vertical rhythm).
-A view never sets a root `max-w-*` or `space-y-*`.
+`PageFrame` owns vertical rhythm (`gap-6`) and the optional narrow width; the
+app shell owns page width, centring and gutters. `PageHeader` renders the one
+`h1` (title, description, breadcrumbs, meta, one action cluster). A view never
+sets a root `max-w-*` or `space-y-*`.
 
-The same `PageFrame` paints the **fallback** and the view, from the same props:
+`page({ fallback, loader })`, `PageBody`, `contentShape` and the fallback
+skeleton contract are gone from this app: `src/routes` has no `page()` wrapper
+and list routes carry no loader. A route declares its first-load state with
+`loading.tsx`; `app/(app)/loading.tsx` paints `RouteLoading` (there is no root
+`app/loading.tsx`).
 
-```tsx
-page({ fallback: <DeploymentsSkeleton />, loader })
-```
-
-- `page()` wraps the page in the Suspense boundary that `cacheComponents`
-  requires around `connection()`/`cookies()`: the boundary is load-bearing, the
-  spinner is not (`app/loading.tsx` returns `null`).
-- With no `children`, `PageFrame` reserves the body at `contentShape`'s height
-  (`table`/`cards`/`detail`/`form`/`lines`) so the first block's top edge is the
-  same before and after data lands. Pass the page's real `rows` when the
-  fallback knows them.
-- It is **not** a live region. `role="status"` on the frame was the double
-  announcement the audit counted; the app has one `PageAnnouncer`.
-- A fallback that draws header **bones** under a real header shows two headers.
-  A fallback with no block leaves the page empty until data lands.
-- `fallback` is still optional in `PageOptions`; a route that omits it gets an
-  empty hole (the audit's S-02). Every new route passes a `PageFrame`-shaped
-  skeleton.
-
-A **PPR hole** is exactly this boundary: the static shell paints, the dynamic
-read streams into it. Nothing above `children` may read request data — no
-session, no `usePathname`, no URL read in a client wrapper — or the hole swallows
-the shell. See [16 — Web data](./16-web-data.md) §16.2.4.
+A **PPR hole** is not configured here: `cacheComponents` is off. The rule still
+holds for any boundary added later: nothing above `children` may read request
+data — no session, no `usePathname`, no URL read in a client wrapper — or the
+hole swallows the shell. See [16 — Web data](./16-web-data.md) §16.2.4.
 
 Loading timing, one contract:
 
 | State | Owner | Rule |
 |---|---|---|
-| First load | `DeferredLoading` | Paints after 180 ms (`DEFERRED_BUSY_MS`); a faster read swaps in with no skeleton flash. |
+| First load | `DeferredLoading` | Paints after 180 ms (`DEFERRED_BUSY_MS`); shapes `table`/`cards`/`detail`/`form` (no `lines`). A faster read swaps in with no skeleton flash. |
 | Refetch / filter / scope change | `PendingRegion` | Keeps the rows it replaces, sets `data-pending`, dims to 0.6. No skeleton, no scroll reset. |
-| Failed page read | `PageError` | The frame and header survive; one `role="alert"` at register `page`; retry refetches in place so filters survive. A region inside a working page uses `blocked` and does not own the alert. |
-| Empty | `EmptyState` / `FilteredEmptyState` | One sentence + one scope clause + one action that can change the outcome, or none plus a docs link. Variants: `zero`, `filtered`, `first-run`, `denied`. |
+| Failed page read | `ReadError` | Says what could not be read and retry refetches in place so filters survive. It is `role="status"`; the old `PageError` and page-level `role="alert"` contract are gone. |
+| Empty | `EmptyState` | One sentence + optional hint + one action that can change the outcome. No `FilteredEmptyState` and no `zero`/`filtered`/`first-run`/`denied` variants. |
 
-## 4. Dialog tiers (`components/forms/**`)
+## 4. Dialog tiers (`packages/ui/src/dashboard/overlay/**`)
 
 Modals are for decisions. Forms go in a `FormSheet`; an object gets a route.
 
-`DecisionDialog` takes `level: 'none' | 'consequence' | 'typed'`:
+`ConfirmDialog` (the old `DecisionDialog`; `ConfirmDestructive` is gone) takes
+`consequence`, `confirmLabel`, `confirmPhrase?`, `pending` and `destructive`.
+There is no `level` prop: the tier is the props.
 
-| Level | Requires | Use |
+| Tier | Requires | Use |
 |---|---|---|
-| `none` | nothing | reversible act |
-| `consequence` | `consequence` sentence naming the object | irreversible but recoverable act |
-| `typed` | `typedValue` matching the exact name (never a prefix) | data-destroying act |
+| no dialog | nothing | reversible act |
+| `confirm` | `consequence` sentence naming the object | irreversible but recoverable act |
+| `typed` | `confirmPhrase` matching the exact name (never a prefix) | data-destroying act |
 
 Invariants, in every tier:
 
 - Cancel is first in the DOM and takes initial focus.
-- Esc, overlay and X cancel; they never confirm.
-- `pending` (prop or returned promise) blocks **every** close path.
-- A rejected `onConfirm` keeps the dialog open with the failure as `role="alert"`.
-- `blockedReason` disables confirm and is the reason: a click that cannot succeed
-  never happens.
+- Esc and Cancel close; they never confirm. Clicking outside does not close an
+  `alertdialog`, and there is no X.
+- `pending` (prop or returned promise) disables Cancel and the confirm button
+  while the request runs.
+- A rejected `onConfirm` keeps the dialog open; the caller reports the failure.
+- `submitDisabled` (on `FormSheet`) disables submit; the reason belongs in the
+  copy. A click that cannot succeed never happens.
 - The confirm label names the object ("Delete Editor"), never "OK".
-- `objectName` appears in the consequence sentence.
+- The consequence names the object; there is no separate `objectName` prop.
 
-`ConfirmDestructive` is the same component under its older name; the tiers live
-in `DecisionDialog`. `FormSheet` is the form owner: desktop right sheet, phone
-bottom sheet, `useDirtyGuard` (Esc/overlay/X while dirty call `onDiscard`), and
-`pending` blocks the close paths. `FormField` owns label/`htmlFor`, hint,
+`FormSheet` (`packages/ui/src/dashboard/overlay/sheet.tsx`) is the form owner:
+right sheet (full width on phone), `pending` blocks closing mid-request.
+`useFormState` tracks `dirty`, but there is no `useDirtyGuard`: Cancel discards.
+`Field` (`packages/ui/src/dashboard/input/field.tsx`) owns label/`htmlFor`, hint,
 required-in-text, `aria-invalid` + `aria-describedby`, and inline error;
-`FormSaveBar` owns the one save contract per section.
+`FormActions` (`packages/ui/src/dashboard/input/form.tsx`) owns the save row —
+the old `FormSaveBar` is gone.
 
-## 5. Capability gates (`lib/access/**`)
+## 5. Capability gates (`domains/access/**`)
 
 A control asks for the capability it needs; it never reads a role name.
 
 ```ts
 const canDeploy = useCan('service:deploy')
-requireCapability(granted, 'service:deploy') // event handler / mutation guard
 ```
 
 - The permission catalogue (`PERMISSIONS`, `SYSTEM_ROLES`, `can`) is
   `@deployer/auth/authz`: the same catalogue the API enforces. The web must not
   restate a permission.
-- `resolveCapabilities` (`lib/access/capabilities.ts`) resolves in order: the
-  session's own grants if the server sent them; else the `GET /roles` row the
-  session role names (so a custom role resolves, no new endpoint); else the
-  built-in declaration for the first paint. Never the role name alone — a name
-  is not a grant, and that was `P1-21`.
-- `usePlatformRoleValue` returns the role **name** for a label only.
-  `useIsPlatformAdmin` is a deprecated alias for `useCan('settings:manage')`;
-  `useCanManageNetwork` and `usePlatformRole` are deleted.
-- `requireCapability` throws `CapabilityDenied` where a boolean cannot branch —
-  a silent `return` in an event handler is the fake control the audit counts.
+- `useCan` (`domains/access/hooks/use-can.ts`) reads `useAccessCapabilities`
+  (`domains/access/hooks.ts`), i.e. the access overview's `viewer.capabilities`.
+  The BFF resolves them server-side; the old `resolveCapabilities`
+  (`lib/access/capabilities.ts`) is gone. While the overview has not answered,
+  `can` says true and the server, the authority, refuses. Never the role name
+  alone — a name is not a grant, and that was `P1-21`.
+- The old role hooks are deleted: `usePlatformRoleValue`, `useIsPlatformAdmin`,
+  `useCanManageNetwork`, `usePlatformRole`. `useCan` is the only gate.
+- `requireCapability` and `CapabilityDenied` are gone. A mutation that must fail
+  loudly relies on the API refusal; a silent `return` in an event handler is the
+  fake control the audit counts.
 - This is **not** the boundary. Hiding a control is UX; the API refuses on its
-  own (`accessRequired`, `requirePlatformRole`). A hidden button is not a
-  security control.
+  own (`accessRequired`). A hidden button is not a security control.
 
 ## 6. Node metric history
 
@@ -201,48 +196,46 @@ One writer, one read, no synthesis.
 
 | Piece | Contract |
 |---|---|
-| Table | `cluster_node_metrics` (`packages/nest/schema/src/global/fleet/cluster.ts`). Version-1 rows were mesh link metrics; every reader filters `metric_version = 2` (`CLUSTER_NODE_RESOURCE_METRIC_VERSION`). |
-| Writer | `NodeInventoryService.sampleOnce` — the only writer, on the inventory sweep every 30 s. `docker info` supplies the denominators, each running container's stats the numerator. No totals → no row (never an invented 0 %). |
+| Table | `cluster_node_metrics` (`packages/schema/src/global/fleet/cluster.ts`). Version-1 rows were mesh link metrics; every reader filters `metric_version = 2` (`CLUSTER_NODE_RESOURCE_METRIC_VERSION`). |
+| Writer | `NodeInventoryService.sampleOnce` (`apps/api/shared/src/core/modules/swarm/services/node-inventory.service.ts`) — the only writer, on the inventory sweep every 30 s. `docker info` supplies the denominators, each running container's stats the numerator. No totals → no row (never an invented 0 %). |
 | Retention | 24 h (`NODE_METRIC_RETENTION_MS`); the writer prunes its own node's older rows. |
 | Read | `nodes.metricsHistory({ serverNodeId, windowMinutes })` — `windowMinutes` 5…1440, default 60; gated on `Node.can('read')`. `bucketNodeSamples` averages into ≤60 buckets, oldest first; a bucket with no sample is `null`, not zero. |
-| UI | `NodeUsageHistory`: CPU solid, memory dashed, a `null` bucket breaks the line (no straight segment through an outage), an em dash in the data table, the latest sample named with its timestamp. A silent node is "no sample", never 0 %. |
+| UI | `Sparkline` in `app/(app)/fleet/nodes/[nodeId]/page.tsx`: CPU and memory area series from `metrics.points`. The old `NodeUsageHistory` gap-through-outage contract is not implemented — null points are filtered out before drawing. A silent node is "No sample", never 0 %. |
 
 The fleet row's `metrics` is the newest sample (`reportedAt` included); the
 history is the only source for a trend.
 
 ## 7. Focus mode and panes
 
-**Focus mode** (`components/dashboard/focus-mode.tsx`) — `⌘.` toggles it.
+Both old modules are gone: `components/dashboard/focus-mode.tsx` and
+`components/dashboard/panes.tsx` do not exist, and no `FocusModeHide`, `⌘.`
+toggle, `data-focus` or `usePaneQuery` remains.
 
-- The rail and the shell header leave the layout via `FocusModeHide`; the page
-  keeps one breadcrumb pill and one 44 px "Exit focus · Esc".
-- Session-only: nothing is written to the URL or storage.
-- Esc restores the element that had focus, falling back to `main h1` when it
-  left the DOM.
-- `data-focus="on|off"` is the state contract, so no stylesheet parses the
-  rail's DOM.
+**Focus mode** — archived contract, not current code: the rail and shell header
+leave the layout; the page keeps one breadcrumb pill and one 44 px "Exit focus ·
+Esc"; session-only; Esc restores the element that had focus; `data-focus="on|off"`
+is the state contract. Do not cite it as implemented.
 
-**Panes** (`components/dashboard/panes.tsx` + `lib/query/panes.ts`) — one
-secondary object, named in the URL.
+**Panes** — archived contract, not current code: `?pane=<kind>:<id>`
+(`deployment` | `container` | `environment`) and `?compare=<id>` written through
+nuqs so reload, Back and a pasted link keep the pair; `?env=` + `?vs=` for the
+environment comparison, with no `/environments/compare` route. Nothing reads
+those params today.
 
-- `?pane=<kind>:<id>` (`deployment` | `container` | `environment`) and
-  `?compare=<id>`. Both are written through nuqs, so reload, Back and a pasted
-  link keep the pair. Today: `?pane=` on the run and engine-log views,
-  `?compare=` for the second run on `/deployments/[deploymentId]`.
-- `PaneGrid` is side by side at ≥1280 px and stacked below; the secondary always
-  carries a named frame and one close control.
-- Closing a pane is a navigation (clearing the param), not local state.
-- The **environment** comparison has its own route grammar, `?env=` + `?vs=`
-  (two ids, no secondary pane). There is no `/environments/compare` route.
+The surviving secondary-surface primitive is `SplitPane`
+(`packages/ui/src/dashboard/layout/split-pane.tsx`): list + detail from `lg`,
+the detail replaces the list below it, `detailOpen`/`onBack` are the caller's
+(usually URL) state.
 
 ## 8. What a page must not do
 
-The short denial list, from `REWORK.md` §5 and `AUDIT.md` §4:
+The short denial list, from `REWORK.md` §5 and `AUDIT.md` §4 under
+`docs/audit-2026-10-25/`:
 
 - Two derivations of one fact on one screen.
 - A count from a 100-row window presented as a fleet fact.
 - A success toast without a mutation; an unverified URL labelled verified.
-- A page-sized `Alert` explaining the page that failed to load.
+- A page-sized `Banner` explaining the page that failed to load.
 - A modal containing a form that creates or edits an object.
 - A KPI strip at the top of a list page.
 - A second scope statement for the same scope.
@@ -278,5 +271,6 @@ a host or a variable, and it excludes reserved subtrees such as `_internal`.
 
 - [16 — Web data](./16-web-data.md): loader, hydration, PPR holes.
 - [Access requirements](./access-requirements.md): the catalogue and the API gate.
-- `wave-3/REWORK.md`, `wave-4/AUDIT.md` §4: the decisions and element contracts.
+- `docs/audit-2026-10-25/wave-3/REWORK.md`,
+  `docs/audit-2026-10-25/wave-4/AUDIT.md` §4: the decisions and element contracts.
 - `apps/dashboard/DESIGN.md`: the review bar in one page.

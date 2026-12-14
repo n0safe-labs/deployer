@@ -31,7 +31,7 @@ import {
 import {
     InitializationService,
     type InitializationServiceShape,
-} from '../initialization.service'
+} from '../initialization/initialization.service'
 
 // ─── Mock implementations ─────────────────────────────────────────────────────
 

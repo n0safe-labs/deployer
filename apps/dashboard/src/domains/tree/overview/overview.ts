@@ -2,7 +2,12 @@ import { GroupsPath, ServicesServiceId } from '@/routes'
 
 import { instancesOf, visibleEnvironments } from '../environments/environments'
 import { boundaryOf } from '../network/exposure'
-import { ancestorChain, depthOf, pathOfGroup, pathOfService } from '../core/path'
+import {
+    ancestorChain,
+    depthOf,
+    pathOfGroup,
+    pathOfService,
+} from '../core/path'
 import {
     ANY_SERVICE,
     ATTENTION_ADVICE,

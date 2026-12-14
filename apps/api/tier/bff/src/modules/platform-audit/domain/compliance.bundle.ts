@@ -1,4 +1,6 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import {
     CONTROL_MAP_VERSION,
@@ -174,10 +176,7 @@ function isoOf(value: Date | string, field: string): string {
     return date.toISOString()
 }
 
-/** Lowercase hex SHA-256 of a UTF-8 string. */
-export function sha256Hex(text: string): string {
-    return createHash('sha256').update(text, 'utf8').digest('hex')
-}
+export { sha256Hex }
 
 function encodeCanonical(
     value: unknown,

@@ -1,4 +1,4 @@
-import { isIpLiteral } from './ip-policy'
+import { isIpLiteral } from './ip-policy/ip-policy'
 
 /**
  * Address handling — `URL` and `net` do the parsing; this file only covers the two

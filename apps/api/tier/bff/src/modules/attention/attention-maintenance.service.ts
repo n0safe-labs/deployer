@@ -19,7 +19,7 @@ import {
     maintenanceWindowOverlapProblems,
     maintenanceWindowProblems,
     nextMaintenanceWindowEnd,
-} from '@deployer/shared/core/modules/notifications/maintenance-rules'
+} from '@deployer/shared/core/modules/notifications/maintenance-rules/maintenance-rules'
 import {
     maintenanceWindowDefinitionOf,
     type MaintenanceWindowRow,

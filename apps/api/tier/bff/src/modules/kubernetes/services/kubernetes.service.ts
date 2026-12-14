@@ -6,7 +6,7 @@ import type {
     KubernetesClusterUpdateInput,
 } from '@deployer/runtime-contracts'
 
-import { KubernetesClientsPort } from '../kubernetes.ports'
+import { KubernetesClientsPort } from '../kubernetes.clients.port'
 
 function runtime() {
     return Effect.gen(function* () {

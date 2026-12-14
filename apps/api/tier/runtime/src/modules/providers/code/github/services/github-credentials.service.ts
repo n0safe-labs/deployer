@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import { githubApps } from '@deployer/schema/global/fleet/github-provider'
 import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type { GitCredential } from '@deployer/shared/core/modules/git/git/services/git-credential'
+import type { GitCredential } from '@deployer/shared/core/modules/git/services/git-credential/git-credential'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
 import {

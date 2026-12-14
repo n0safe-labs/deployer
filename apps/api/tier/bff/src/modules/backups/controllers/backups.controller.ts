@@ -7,10 +7,10 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { BackupScheduleService } from '../services/backup-schedule.service'
-import { BackupsService } from '../services/backups.service'
+import { BackupScheduleService } from '../services/backup-schedule/backup-schedule.service'
+import { BackupsService } from '../services/backups/backups.service'
 
 /** The existing platform-administration gate; `audit:read` alone is not enough. */
 const PLATFORM_BACKUP_ROLES = ['superAdmin', 'admin', 'operator'] as const

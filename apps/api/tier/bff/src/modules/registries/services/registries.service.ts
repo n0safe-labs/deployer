@@ -12,10 +12,10 @@ import { providersContract } from '@deployer/fleet-contracts'
 import { standardErrorActions } from '@deployer/orpc-utils'
 import { runtimeContract } from '@deployer/runtime-contracts'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { kindOfHost, toRegistryRow } from '../mappers'
-import { RegistriesClientsPort } from '../registries.ports'
+import { RegistriesClientsPort } from '../registries.clients.port'
 
 /** How many service rows one dependant page may read (the project list's max). */
 const DEPENDANT_SCAN_LIMIT = 100

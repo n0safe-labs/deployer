@@ -12,7 +12,7 @@ import type {
 } from '@deployer/bff-contracts/modules/cdn'
 import { cdnContract as cdnRuntimeContract } from '@deployer/runtime-contracts/modules/cdn'
 
-import { CdnClientsPort } from '../cdn.ports'
+import { CdnClientsPort } from '../cdn.clients.port'
 
 /**
  * `/edge` CDN section: cache policy and the purge ledger.

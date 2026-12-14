@@ -1,8 +1,8 @@
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
-import type { SessionResolverShape } from '@deployer/shared/core/modules/auth/orpc/session-resolver'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { SessionResolverShape } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {

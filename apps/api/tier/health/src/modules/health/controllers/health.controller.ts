@@ -20,7 +20,7 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
 import { HealthService } from '../services/health.service'
 

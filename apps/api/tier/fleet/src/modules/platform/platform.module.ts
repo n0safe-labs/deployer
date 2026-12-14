@@ -8,9 +8,9 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
-import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname.service'
+import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 

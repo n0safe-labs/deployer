@@ -21,15 +21,15 @@ import type { ProjectListInput } from '@deployer/project-contracts/modules/proje
 import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
-import { maskTarget } from '@deployer/shared/core/modules/notifications/channels-service'
+import { maskTarget } from '@deployer/shared/core/modules/notifications/channels-service/channels-service'
 
 import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { recordConfigRevision } from '@/modules/config-history/record'
 
-import type { DatabasePort } from '@project/core/database/database.port'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
-import { type Actor, isPlatformAdmin } from '@project/core/utils/actor.utils'
+import { type Actor, isPlatformAdmin } from '@deployer/shared/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import { readManifestLockFromMetadata } from '../../domain/managed'

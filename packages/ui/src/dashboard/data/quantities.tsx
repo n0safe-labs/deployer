@@ -1,4 +1,4 @@
-import { formatBytes, formatDuration, formatNumber } from '../lib/format'
+import { formatBytes, formatDuration, formatNumber } from '../lib/format/format'
 
 /** `<Bytes value={1536} />` -> "1.5 KiB", with the exact byte count in the tooltip. */
 export function Bytes({

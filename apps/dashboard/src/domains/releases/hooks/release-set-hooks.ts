@@ -8,8 +8,8 @@ import type {
     ReleaseSetRollbackResult,
 } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { releasesEndpoints } from '../endpoints'
@@ -96,7 +96,7 @@ export function useRollbackReleaseSet(
                     input.reason === undefined ? {} : { reason: input.reason },
             }),
         onSuccess: enhanced.rollbackSet.withInvalidationOnSuccess((result) =>
-            options.onRolledBack?.(result as ReleaseSetRollbackResult)
+            options.onRolledBack?.(result)
         ),
     })
 }

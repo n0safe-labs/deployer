@@ -1,15 +1,27 @@
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import {
     runtimeProtocolVersion,
+    type RuntimeLogsPage,
     type runtimeInfoSchema,
     type runtimeServiceSchema,
     type runtimeWhoamiSchema,
 } from '@deployer/runtime-app-contracts'
 
+import {
+    DockerEngine,
+    DockerEngineError,
+    type ContainerLogSummary,
+    type DockerEngineShape,
+} from '../../../network/doors/docker-engine/docker-engine'
 import { MeshDirectory } from '../../mesh/services/directory/directory.service'
 
+import { parseRuntimeLogFrames } from './runtime-logs.parse'
+
+import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 import type { MeshNoReplica } from '../../mesh/mesh.errors'
 import type { MeshDirectoryRepository } from '../../mesh/repositories/directory.repository'
 import type { MeshClock } from '../../mesh/services/mesh-clock.service'
@@ -32,9 +44,69 @@ export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>
 /** The `meta.whoami` answer, exactly as the contract declares it. */
 export type RuntimeWhoami = z.infer<typeof runtimeWhoamiSchema>
 
+/** What a logs read asks for: a bounded tail, optionally from a point in time. */
+export type RuntimeLogsInput = {
+    readonly since?: Date
+    readonly limit: number
+}
+
+/** The deployment label the runner writes on every managed replica. */
+const DEPLOYMENT_LABEL = 'deployer.deployment_id'
+
+/** A container's engine frames, drained so they can be parsed after every read settles. */
+const drainFrames = async (
+    frames: AsyncIterable<LogFrame>
+): Promise<LogFrame[]> => {
+    const collected: LogFrame[] = []
+    for await (const frame of frames) collected.push(frame)
+    return collected
+}
+
 /**
- * The node agent's runtime surface: protocol handshake, caller identity and
- * service discovery over the mesh directory.
+ * Read one container's tail and parse it into contract lines.
+ *
+ * A stream that fails mid-read becomes a `DockerEngineError` with status 0:
+ * transport failures carry no HTTP status, and the contract's error set is
+ * what the controller maps, not the engine's own vocabulary.
+ */
+const readContainerLogs = (
+    engine: DockerEngineShape,
+    container: ContainerLogSummary,
+    input: RuntimeLogsInput,
+    readAt: Date
+): Effect.Effect<RuntimeLogsPage['lines'], DockerEngineError> =>
+    Effect.gen(function* () {
+        const frames = yield* engine.containerLogs(container.id, {
+            tail: input.limit,
+            timestamps: true,
+            ...(input.since === undefined
+                ? {}
+                : {
+                      since: String(Math.floor(input.since.getTime() / 1000)),
+                  }),
+        })
+        const collected = yield* fromAbortable(
+            () => drainFrames(frames),
+            (error) =>
+                new DockerEngineError({
+                    status: 0,
+                    message:
+                        error instanceof Error ? error.message : String(error),
+                })
+        )
+        return parseRuntimeLogFrames({
+            container: {
+                id: container.id,
+                name: container.names[0] ?? container.id,
+            },
+            frames: collected,
+            readAt,
+        })
+    })
+
+/**
+ * The node agent's runtime surface: protocol handshake, caller identity,
+ * service discovery over the mesh directory and container log reads.
  *
  * `info` and `whoami` need no collaborator. `resolve` and `list` delegate to
  * `MeshDirectory`, so their requirement channels carry both the directory tag
@@ -59,6 +131,15 @@ export type RuntimeServiceShape = {
         never,
         MeshDirectory | MeshDirectoryRepository | MeshClock
     >
+    /**
+     * The tail of one deployment's containers on THIS node. An empty answer is
+     * a valid window — "the deployment is not on this node" is not an error —
+     * and the deployment id is always the authenticated principal's.
+     */
+    readonly logs: (
+        deploymentId: string,
+        input: RuntimeLogsInput
+    ) => Effect.Effect<RuntimeLogsPage, DockerEngineError, DockerEngine>
 }
 
 /**
@@ -79,7 +160,7 @@ export class RuntimeService extends Context.Service<
                 protocolVersion: runtimeProtocolVersion,
                 minProtocolVersion: 1,
                 maxProtocolVersion: 1,
-                features: ['identity', 'discovery'],
+                features: ['identity', 'discovery', 'logs'],
             })
         }
 
@@ -159,6 +240,49 @@ export class RuntimeService extends Context.Service<
                         }
                     })
                 return { services }
+            })
+        }
+
+        logs(
+            deploymentId: string,
+            input: RuntimeLogsInput
+        ): ReturnType<RuntimeServiceShape['logs']> {
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                const containers = yield* engine.listContainers()
+                const selected = containers.filter(
+                    (container) =>
+                        container.labels[DEPLOYMENT_LABEL] === deploymentId
+                )
+                // No container on this node is a valid empty window, not a
+                // failure: the deployment lives on another node, or nowhere.
+                if (selected.length === 0) {
+                    return { lines: [], truncated: false }
+                }
+
+                // One read time for the whole page: every line the engine did
+                // not stamp is stamped with when this read happened.
+                const readAt = new Date()
+                const pages = yield* Effect.forEach(
+                    selected,
+                    (container) =>
+                        readContainerLogs(engine, container, input, readAt),
+                    { concurrency: 'unbounded' }
+                )
+
+                // Effect.forEach preserves input order, so the merge is
+                // deterministic before the contract's ascending sort.
+                const merged = pages.flat()
+                merged.sort(
+                    (a, b) =>
+                        Date.parse(a.at) - Date.parse(b.at) ||
+                        a.containerId.localeCompare(b.containerId) ||
+                        a.id.localeCompare(b.id)
+                )
+                return {
+                    lines: merged.slice(-input.limit),
+                    truncated: merged.length > input.limit,
+                }
             })
         }
     }

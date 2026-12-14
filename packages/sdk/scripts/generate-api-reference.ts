@@ -8,7 +8,7 @@ import {
     collectOperations,
     renderApiManifest,
     renderApiReference,
-} from '../src/api-reference'
+} from '../src/api-reference/api-reference'
 
 /**
  * Regenerate the docs site's API reference from the BFF contract.

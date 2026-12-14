@@ -2,7 +2,7 @@ import { Linter } from 'eslint'
 import tseslint from 'typescript-eslint'
 import { describe, expect, it } from 'vitest'
 
-import { createNoInjectableServiceRule } from '../rules/no-injectable-service'
+import { createNoInjectableServiceRule } from '../rules/nest/no-injectable-service'
 
 const lint = (code: string, options: unknown[] = []) =>
     new Linter().verify(

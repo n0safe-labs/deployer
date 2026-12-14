@@ -25,7 +25,7 @@ import {
     toggleAll,
     toggleId,
     type SortState,
-} from './data-table-model'
+} from './data-table-model/data-table-model'
 
 import type { LinkComponent } from '../lib/types'
 

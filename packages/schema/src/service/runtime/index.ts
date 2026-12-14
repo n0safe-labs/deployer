@@ -1,0 +1,137 @@
+/**
+ * The runtime service's own Postgres schema.
+ *
+ * This barrel names, by table, exactly what runtime owns: the tables whose
+ * `TABLE_OWNERSHIP` entry is `runtime`, plus the ones it WRITES in `SHARED_TABLES`
+ * (a writer is an owner; readers get no table here). The tables are re-exported from
+ * wherever they are declared under `global/`, because the schema package is still one
+ * package.
+ *
+ * It exists so a future per-service `drizzle-kit generate` can take ONE folder as input
+ * and emit the baseline for that service's database — one folder per database. Nothing
+ * consumes it yet: runtime has no baseline, and no service is split. The exports are
+ * read-only: named table symbols only, so no types or schemas leak in.
+ *
+ * Infrastructure tables (`INFRASTRUCTURE_TABLES`) are excluded: any service may write
+ * them in its own transaction, so they carry no domain ownership and would make this
+ * database's boundary a lie. `local_event_outbox` is the one registry entry affected.
+ */
+export {
+    storageBucketUsageSamples,
+    storageBuckets,
+} from '../../global/platform/storage-bucket'
+export {
+    bucketCredentials,
+    bucketPolicies,
+} from '../../global/runtime/bucket-policy'
+export { buildArtifacts } from '../../global/runtime/build-artifact'
+export { buildAttempts } from '../../global/runtime/build-attempt'
+export { buildLogChunks } from '../../global/runtime/build-log-chunk'
+export { cdnConfigurations, cdnPurges } from '../../global/runtime/cdn'
+export { databaseBranches } from '../../global/runtime/database-branch'
+export { databaseOperations } from '../../global/runtime/database-operation'
+export { deploymentJobs } from '../../global/runtime/deployment-job'
+export { deploymentManifests } from '../../global/runtime/deployment-manifest'
+export {
+    deploymentDeadLetterJobs,
+    deploymentQueueJobs,
+} from '../../global/runtime/deployment-queue'
+export {
+    deploymentRunResources,
+    deploymentRuns,
+} from '../../global/runtime/deployment-run'
+export {
+    deploymentScheduleStates,
+} from '../../global/runtime/deployment-schedule-state'
+export {
+    deploymentTriggerEvents,
+} from '../../global/runtime/deployment-trigger-event'
+export {
+    deploymentApprovalVotes,
+    deploymentApprovals,
+    deploymentLogs,
+    deploymentRollbacks,
+    deploymentRules,
+    deploymentStreams,
+    deployments,
+    environmentPromotions,
+} from '../../global/runtime/deployment'
+export {
+    dockerRuntimeActivities,
+} from '../../global/runtime/docker-runtime-activity'
+export {
+    dockerImageSboms,
+    dockerImageSecurityLifecycle,
+    dockerImageSecurityScanHistory,
+    dockerImageSecurityScans,
+} from '../../global/runtime/docker-security-scan'
+export {
+    edgeFunctionDeployments,
+    edgeFunctionVersions,
+    edgeFunctions,
+} from '../../global/runtime/edge-function'
+export {
+    workloadEgressEnforcements,
+} from '../../global/runtime/egress-enforcement'
+export { deploymentCache } from '../../global/runtime/github-provider'
+export {
+    imageProjectMembership,
+} from '../../global/runtime/image-project-membership'
+export { kubernetesClusters } from '../../global/runtime/kubernetes-cluster'
+export { logDrainDeliveries, logDrains } from '../../global/runtime/log-drain'
+export { requestCaptures, runtimeLogs } from '../../global/runtime/logs'
+export {
+    databaseBackupExecutions,
+    databaseBackupSchedules,
+    databaseBaseBackups,
+    databasePitrConfig,
+    databaseReplicaMembers,
+    databaseReplicaSetEvents,
+    databaseReplicaSets,
+    databaseRestorePoints,
+    databaseWalSegments,
+    managedDatabases,
+} from '../../global/runtime/managed-database'
+export { meteringRollups, meteringSamples } from '../../global/runtime/metering'
+export {
+    projectRegistryCredentials,
+} from '../../global/runtime/project-registry-credential'
+export { requestEvents } from '../../global/runtime/request-events'
+export {
+    runbookActionRuns,
+    runbookActions,
+    runbookApprovals,
+    runbookEvents,
+    runbookRuns,
+    runbooks,
+} from '../../global/runtime/runbook'
+export {
+    localBuildCache,
+    localQueueJobs,
+    localRuntimeProcesses,
+} from '../../global/runtime/runtime'
+export {
+    scheduleRunAttempts,
+    scheduleRunLogs,
+} from '../../global/runtime/schedule-run'
+export {
+    serviceScheduleRuns,
+    serviceSchedules,
+} from '../../global/runtime/schedule'
+export {
+    secretLeases,
+    secretRotationPolicies,
+    secretRotationRuns,
+    secretRotationState,
+} from '../../global/runtime/secret-rotation'
+export {
+    webhookDeliveries,
+    webhookDeliveryAttempts,
+    webhookSubscriptions,
+} from '../../global/runtime/webhook'
+
+export {
+    devSessionEvents,
+    devSessions,
+    serviceEnvironmentCapabilities,
+} from '../../global/runtime/dev-session'

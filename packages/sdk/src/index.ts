@@ -22,7 +22,7 @@ export {
     createDeployerClient,
     DEFAULT_TIMEOUT_MS,
     type DeployerClientOptions,
-} from './client'
+} from './client/client'
 export {
     DeployerAbortError,
     DeployerError,
@@ -34,8 +34,8 @@ export {
     isDeployerError,
     type DeployerErrorBody,
     type DeployerErrorKind,
-} from './errors'
-export { API_KEY_PREFIX, normalizeBaseUrl, type FetchLike } from './http'
+} from './transport/errors'
+export { API_KEY_PREFIX, normalizeBaseUrl, type FetchLike } from './transport/http'
 export {
     paginateCursor,
     paginateOffset,
@@ -47,7 +47,7 @@ export {
     type OffsetPaginationOptions,
     type PageLike,
     type PaginationHelpers,
-} from './pagination'
+} from './pagination/pagination'
 export {
     DEFAULT_SETTLED_RELEASE_STATUSES,
     releaseIdOf,
@@ -56,7 +56,7 @@ export {
     type ReadRelease,
     type WaitForOptions,
     type WaitForReleaseOptions,
-} from './wait'
+} from './transport/wait'
 export {
     createDeployerStreams,
     type DeployerStreams,
@@ -66,7 +66,7 @@ export {
     type StreamCommonOptions,
     type StreamEvent,
 } from './streams'
-export { parseSse, type SseEvent } from './sse'
+export { parseSse, type SseEvent } from './transport/sse'
 export type {
     DeployerApi,
     Procedure,
@@ -79,4 +79,4 @@ export type {
     ReleaseTriggerResult,
     ServiceLogLine,
     ServiceMetricSample,
-} from './types'
+} from './types/types'

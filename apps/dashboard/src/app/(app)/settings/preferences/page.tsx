@@ -10,7 +10,7 @@ import {
 
 import { shortcutGroups } from '@/domains/preferences/shortcuts'
 import { LocaleSwitcher } from '@/i18n/components/locale-switcher'
-import { useT } from '@/i18n/provider'
+import { useT } from '@/i18n/core/provider'
 
 /**
  * Preferences: the honest version.

@@ -9,7 +9,7 @@ import {
     meshSignatureVerifier,
     Unauthenticated,
     type MeshRosterMember,
-} from './credentials'
+} from './credentials/credentials'
 
 /**
  * `AUTH-058`: a node proves itself with an Ed25519 signature from its ACTIVE roster entry.

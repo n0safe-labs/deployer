@@ -6,7 +6,7 @@ import type { NotificationChannel } from '@deployer/identity-contracts'
 import {
     IntegrationsClientsPort,
     IntegrationsEnvPort,
-} from '../integrations.ports'
+} from '../integrations.clients.port'
 
 import { NotificationsService } from './notifications.service'
 

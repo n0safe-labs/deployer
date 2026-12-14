@@ -17,7 +17,7 @@ import { Context, Effect } from 'effect'
 import {
     DEPLOYER_VERSION,
     semverCompare,
-} from '../../../utils/deployer-version'
+} from '../../../utils/deployer-version/deployer-version'
 
 import type { MeshInitializationServiceShape } from '../initialization/services/mesh-initialization.service'
 

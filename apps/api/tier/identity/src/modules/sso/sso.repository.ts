@@ -8,7 +8,7 @@ import {
     type SsoProviderRow,
 } from '@deployer/schema/global/identity/sso'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { SsoRepositoryFailure } from './sso.errors'
 

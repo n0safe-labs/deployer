@@ -9,7 +9,7 @@ import {
     validateFields,
     type FormErrors,
     type Rules,
-} from '../lib/form-model'
+} from '../lib/form-model/form-model'
 import {
     isRequired,
     isVisible,
@@ -17,7 +17,7 @@ import {
     payloadOf,
     validateSpec,
     type FormSpec,
-} from '../lib/form-spec'
+} from '../lib/form-spec/form-spec'
 
 type StringKeys<T> = {
     [K in keyof T]: T[K] extends string ? K : never

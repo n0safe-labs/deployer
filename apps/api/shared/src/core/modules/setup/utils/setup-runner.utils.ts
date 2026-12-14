@@ -5,7 +5,7 @@ import { Cause, Effect } from 'effect'
 
 import type { SetupStepId } from '@deployer/contracts-entities'
 
-import { SetupStepTracker } from '../services/setup-step-tracker'
+import { SetupStepTracker } from '../services/setup-step-tracker/setup-step-tracker'
 
 /**
  * Re-export of the step tracker so callers can import the full

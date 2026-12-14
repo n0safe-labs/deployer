@@ -13,8 +13,8 @@ import type {
 
 import { useTree } from '@/domains/tree/core/store'
 import type { TreeState } from '@/domains/tree/core/types'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { statusPageEndpoints } from './endpoints'
@@ -119,7 +119,9 @@ export function useRefreshStatusChecks() {
             statusPageEndpoints.refreshChecks.call(
                 serviceIds.length === 0 ? {} : { serviceIds: [...serviceIds] }
             ),
-        onSuccess: enhanced.refreshChecks.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.refreshChecks.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -141,7 +143,9 @@ export function useSetStatusCheck() {
                 params: { serviceId: input.serviceId },
                 body: { enabled: input.enabled },
             }),
-        onSuccess: enhanced.setCheck.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.setCheck.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -261,9 +265,9 @@ export function useCreateStatusIncident() {
             severity: 'blocking' | 'action'
             status: StatusPageIncidentStatus
         }) => statusPageEndpoints.incidentCreate.call(input),
-        onSuccess: enhanced.incidentCreate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.incidentCreate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -289,8 +293,10 @@ export function useAddStatusIncidentUpdate() {
                 kind: input.kind,
                 body: input.body,
             }),
-        onSuccess: enhanced.incidentUpdateCreate.withInvalidationOnSuccess?.(
-            () => {}
+        onSuccess: enhanced.incidentUpdateCreate.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
         ),
     })
 }

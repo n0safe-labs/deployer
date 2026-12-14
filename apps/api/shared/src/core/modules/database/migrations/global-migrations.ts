@@ -3,7 +3,7 @@ import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator'
 import { AppError } from '@n0safe-labs/errors'
 import { isRecord } from '@n0safe-labs/type-guards'
 
-import type { GlobalDatabase } from '../global/global-database.service'
+import type { GlobalDatabase } from '../global/global-database/global-database.service'
 
 /**
  * What a migration run did.
@@ -45,11 +45,13 @@ const ALREADY_APPLIED_SQLSTATES: ReadonlySet<string> = new Set([
 export class MigrationFailedError extends AppError {
     constructor(
         readonly sqlState: string | null,
-        cause: unknown
+        cause: unknown,
+        /** What was being migrated, for the message: `Global` (the default) or `Service (<name>)`. */
+        label = 'Global'
     ) {
         const message = cause instanceof Error ? cause.message : String(cause)
         super(
-            `Global migrations failed${sqlState === null ? '' : ` (SQLSTATE ${sqlState})`}: ${message}`,
+            `${label} migrations failed${sqlState === null ? '' : ` (SQLSTATE ${sqlState})`}: ${message}`,
             'INTERNAL_ERROR',
             { sqlState, cause: message }
         )
@@ -57,10 +59,26 @@ export class MigrationFailedError extends AppError {
     }
 }
 
-/** The SQLSTATE of a driver error, when the object carries one. */
+/**
+ * How far down a wrapped error's `cause` chain to look for the SQLSTATE.
+ *
+ * drizzle-orm 1.0 wraps a pg driver error in `DrizzleQueryError`, which exposes
+ * no `code` of its own: the SQLSTATE lives on `error.cause.code`. A bounded walk
+ * keeps a hostile/cyclic `cause` graph from looping forever.
+ */
+const MAX_CAUSE_HOPS = 5
+
+/** The SQLSTATE of a driver error, walking wrapped causes. Direct `code` wins. */
 function sqlStateOf(error: unknown): string | null {
-    if (!isRecord(error)) return null
-    return typeof error.code === 'string' ? error.code : null
+    const seen = new Set<object>()
+    let current: unknown = error
+    for (let hop = 0; hop <= MAX_CAUSE_HOPS && isRecord(current); hop++) {
+        if (typeof current.code === 'string') return current.code
+        if (seen.has(current)) return null
+        seen.add(current)
+        current = current.cause
+    }
+    return null
 }
 
 /**
@@ -72,7 +90,12 @@ function sqlStateOf(error: unknown): string | null {
  */
 export async function applyGlobalMigrations(
     db: GlobalDatabase,
-    options: { migrationsFolder: string; migrate?: typeof migratePg }
+    options: {
+        migrationsFolder: string
+        migrate?: typeof migratePg
+        /** Names what is being migrated in a failure message; `applyServiceMigrations` passes the service. */
+        label?: string
+    }
 ): Promise<GlobalMigrationOutcome> {
     const migrate = options.migrate ?? migratePg
 
@@ -84,6 +107,6 @@ export async function applyGlobalMigrations(
         if (sqlState !== null && ALREADY_APPLIED_SQLSTATES.has(sqlState)) {
             return 'already-applied'
         }
-        throw new MigrationFailedError(sqlState, error)
+        throw new MigrationFailedError(sqlState, error, options.label)
     }
 }

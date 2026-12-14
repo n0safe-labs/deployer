@@ -12,7 +12,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { INTERNAL_ROLE_LABEL } from '@/domains/topology/detect-match/internal'
-import type { InternalLink, InternalService } from '@/domains/topology/detect-match/internal'
+import type {
+    InternalLink,
+    InternalService,
+} from '@/domains/topology/detect-match/internal'
 
 import {
     connectionCount,

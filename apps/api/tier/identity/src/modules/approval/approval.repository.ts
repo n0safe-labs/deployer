@@ -10,7 +10,7 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@identity/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 /** A driver failure, kept separate from the domain's own refusals. */
 export class ApprovalRepositoryFailure extends Data.TaggedError(

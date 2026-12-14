@@ -10,12 +10,12 @@ import type {
 } from '@deployer/auth/authz'
 
 import { actorOf } from '../authz'
-import { effectMiddleware } from '../effect-middleware'
+import { effectMiddleware } from '../effect-middleware/effect-middleware'
 
-import { activeAccessMode } from './access-mode'
+import { activeAccessMode } from './access-mode/access-mode'
 import { type AccessArgs, type AuthenticatedContext } from './context'
 import { evaluate, type LineageOf } from './decision'
-import { recordAccessDecision } from './decision-log'
+import { recordAccessDecision } from './decision-log/decision-log'
 import { describe } from './descriptor'
 import { AccessDenied, Forbidden, Unauthenticated } from './errors'
 import { AccessPolicy } from './policy'

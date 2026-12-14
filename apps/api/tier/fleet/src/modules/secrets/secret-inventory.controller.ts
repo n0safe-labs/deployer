@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { secretContract } from '@deployer/fleet-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { PlatformSecretResource } from './access/secret.resource'
 import { SecretInventory } from './secret-inventory.service'

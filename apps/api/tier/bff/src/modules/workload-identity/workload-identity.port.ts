@@ -6,7 +6,7 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
-import type { IdentityReadsPort } from '@/clients/service-clients.ports'
+import type { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import type { Jwks } from './jwt'
 

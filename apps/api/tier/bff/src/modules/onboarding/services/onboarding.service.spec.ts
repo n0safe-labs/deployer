@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { ProjectsWriteService } from '../../projects/services/projects-write.service'
 import { TemplateService } from '../../template/services/template.service'
-import { TemplateClientsPort } from '../../template/template.ports'
+import { TemplateClientsPort } from '@/modules/template/template.clients.port'
 import { GuidedDependencyError } from '../onboarding.errors'
 import {
     OnboardingFactsPort,

@@ -7,9 +7,9 @@ import {
     type SmtpConfig,
     type SmtpConfigResult,
     type SmtpSendResult,
-} from '@deployer/shared/core/modules/notifications/channels/smtp'
+} from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     EmailOutboxRepository,

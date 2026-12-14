@@ -3,12 +3,12 @@ import { Implement } from '@orpc/nest'
 
 import { accessSelf, procedure } from '@deployer/nest-effect'
 import { groupAccessContract } from '@deployer/project-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     actorFromContext,
     type AuthenticatedContext,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 
 import { GroupAccessService } from '../services/group-access.service'
 

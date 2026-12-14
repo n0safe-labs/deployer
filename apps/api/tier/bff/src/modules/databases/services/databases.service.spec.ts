@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { DatabasesClientsPort } from '../databases.ports'
+import { DatabasesClientsPort } from '../databases.clients.port'
 
 import { DatabasesService } from './databases.service'
 

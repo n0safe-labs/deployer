@@ -4,7 +4,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 
-import { attempt } from '../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 
 import type {
     DeploymentLogsPort,

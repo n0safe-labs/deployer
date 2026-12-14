@@ -15,8 +15,8 @@ import { standardErrorActions } from '@deployer/orpc-utils'
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
-import { IntegrationsClientsPort } from '../integrations.ports'
+} from '../../../shared/screen-read/services/screen-read.service'
+import { IntegrationsClientsPort } from '../integrations.clients.port'
 import {
     deniedSources,
     failedSources,
@@ -24,7 +24,7 @@ import {
     toGiteaAccount,
     toGithubApp,
     toGitlabAccount,
-} from '../mappers'
+} from '../mappers/mappers'
 
 /** How many repositories the "check" answer lists; the count is always the whole number. */
 const REPO_SAMPLE = 10

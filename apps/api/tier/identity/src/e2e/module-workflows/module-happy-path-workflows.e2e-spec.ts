@@ -45,7 +45,7 @@ import type { UserFailure } from '@/modules/user/services/user.service'
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@identity/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'

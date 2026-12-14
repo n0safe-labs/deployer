@@ -42,13 +42,13 @@ import {
 } from '@deployer/schema/global/project/deployment'
 import { groupSettings, groups } from '@deployer/schema/global/project/group'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
 import {
     buildFilterCondition,
     listBuilder,
-} from '@deployer/shared/core/utils/drizzle-filter.utils'
+} from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import { ProjectConflict } from '@/modules/project/domain/project/project.errors'
 import {
@@ -56,7 +56,7 @@ import {
     translateUniqueViolation,
 } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import {
     maskEnvValues,

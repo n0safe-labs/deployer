@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
-import { AuthUtils, AuthUtilsEmpty } from '../orpc/auth-utils'
+import { AuthUtils, AuthUtilsEmpty } from '../orpc/auth-utils/auth-utils'
 import { type UserSession } from '../utils/auth-utils'
 
 import type { Auth } from '../../../../auth'

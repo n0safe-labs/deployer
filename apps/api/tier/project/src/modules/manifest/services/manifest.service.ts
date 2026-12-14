@@ -21,7 +21,7 @@ import {
 import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     diffManifest,

@@ -4,7 +4,7 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { GitConnectionsController } from './controllers/git-connections.controller'
 import { PreviewsController } from './controllers/previews.controller'
-import { PreviewsClientsPort } from './previews.ports'
+import { PreviewsClientsPort } from './previews.clients.port'
 import { GitConnectionsService } from './services/git-connections.service'
 import { PreviewsService } from './services/previews.service'
 

@@ -74,17 +74,20 @@ Left-aligned everywhere; numbers right-aligned in tables.
 └────────┴──────────────────────────────────────────────────────┘
 ```
 
-The sketch is schematic: the rail is not a fixed list. `src/lib/nav.ts` builds
+The sketch is schematic: the rail is not a fixed list. `src/lib/nav/nav.ts` builds
 `WORK`/`ADMIN`/`INBOX` from builders in `@/routes`, and that module is the
 source for what the rail and palette offer.
 
 ## Information architecture
 
-Navigation is builder-generated (`src/lib/nav.ts`: `WORK`, `ADMIN`, `INBOX`,
+Navigation is builder-generated (`src/lib/nav/nav.ts`: `WORK`, `ADMIN`, `INBOX`,
 `DEEP_LINKS`, every href a call to a builder from `@/routes`), not a fixed
 section list. A group or service tree lives at `/groups/[...path]`; a service's
 own screens live under `/services/[serviceId]/...`. No page is reachable only
 through a sidebar entry that duplicates another.
+
+This page is the review bar, not the tree. Where a file goes is answered by
+[`docs/architecture/19-file-structure.md`](../../docs/architecture/19-file-structure.md).
 
 ## Principles
 
@@ -100,7 +103,7 @@ through a sidebar entry that duplicates another.
    respected.
 5. **Keyboard first.** Visible focus everywhere, `⌘K` palette (`WORK`/`ADMIN`/
    `INBOX` plus `DEEP_LINKS` entries), and per-item `g <key>` go-to keys defined
-   on each nav item in `src/lib/nav.ts`.
+   on each nav item in `src/lib/nav/nav.ts`.
 
 ## Review against the brief (and what changed)
 

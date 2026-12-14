@@ -12,6 +12,26 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a screen.
 
+## File structure
+
+- **Routes.** `src/app/<route>/` keeps the Next reserved files flat (`page.tsx`,
+  `layout.tsx`, `error.tsx`, `loading.tsx`, `route.ts`, `route.info.ts`); route-only UI
+  lives in `_components/`, one scope per subfolder.
+- **Domains.** `src/domains/<domain>/` keeps the four root slots (`endpoints.ts`,
+  `hooks.ts`, `invalidations.ts`, `model.ts`); every other file belongs in a named scope
+  subfolder (`models/`, `network/`, `gates/`, `components/`, …).
+- **lib.** `src/lib/<scope>/` — no flat files at the `lib` root (only `README.md`); one
+  concern per folder.
+- **Gates and builders.** `src/middlewares/gates/` holds the gates; `src/routes/` is
+  generated builders (`index.ts`) plus hand-written helpers (`makeRoute.tsx`,
+  `hooks.ts`) — never hand-edit a generated builder.
+- **Pairs.** Once a folder holds ≥3 unrelated pairs, split into `<dir>/<name>/<name>.ts` +
+  `<name>.spec.ts`; a spec always travels with its subject.
+- Thresholds, barrels, pins and the move workflow:
+  [`docs/architecture/19-file-structure.md`](../../docs/architecture/19-file-structure.md).
+
+## Rules
+
 - **The API is ORPC.** Every read/write goes through `src/lib/orpc` and the
   `@deployer/*-contracts` packages. No `fetch`, `axios`, direct API URLs or
   hand-built query strings in a component. The one exception is the multipart
@@ -23,9 +43,10 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
   `@/routes/hooks` (`useSearchParams` — typed, coercing int/bool/array, throws
   on genuinely invalid values; `useSearchParamState`, `usePush`, `useParams`).
   Generic/component URL state uses the param DSL in
-  `@/lib/query/search-params` with `useUrlState`/`useListQuery` from
-  `@/lib/query/use-search-param`. Bare `@/lib/query` is the TanStack wrappers
-  in `src/lib/query.ts`, so URL-state imports use those deep folder paths. Do
+  `@/lib/url-state/search-params/search-params` with `useUrlState`/`useListQuery`
+  from `@/lib/url-state/use-search-param`. Bare `@/lib/query` is the TanStack
+  wrappers in `src/lib/query/tanstack.ts` (re-exported by
+  `src/lib/query/index.ts`), so URL-state imports use those deep folder paths. Do
   not import `useQueryState` directly in app code, and there is no `_models/`
   pattern. Do not add a second React store for the same state.
 - **Internal navigation is built, never typed.** Use the typed builders from
@@ -64,5 +85,5 @@ Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a scree
   shrink by moving a rule to the enforced list in `tooling/config-eslint-org/src/nextjs.ts`.
 - **No `process.env` in business code** except build-time `NODE_ENV`; read the
   app config module. No `console.*` anywhere in `src/` (error boundaries
-  included); use the logger facade in `src/lib/logger.ts`. Formatters live in
+  included); use the logger facade in `src/lib/system/logger.ts`. Formatters live in
   `src/lib/format/*`.

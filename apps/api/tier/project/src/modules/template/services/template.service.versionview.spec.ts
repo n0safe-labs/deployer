@@ -5,7 +5,7 @@ import type { DeploymentTemplate } from '@deployer/contracts-entities'
 
 import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { TemplateStore } from '../repositories/template.repository'
 

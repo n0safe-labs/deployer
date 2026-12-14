@@ -14,7 +14,7 @@ import {
     requireAuth,
     requirePlatformRole,
     requireSystemActor,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology/preview-topology.service'
 
@@ -28,7 +28,7 @@ import { requireProjectReads } from '@project/core/access/require-reads'
 import {
     actorFromContext,
     isPlatformAdmin,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
 import { DeploymentRuleService } from '../services/deployment-rule/deployment-rule.service'

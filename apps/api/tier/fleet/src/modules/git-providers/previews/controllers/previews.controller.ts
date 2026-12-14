@@ -14,7 +14,7 @@ import {
     gitProvidersContract,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { FleetNotFound } from '@/core/fleet.errors'
 

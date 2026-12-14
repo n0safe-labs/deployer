@@ -7,7 +7,7 @@ import { ProjectConflict } from '@/modules/project/domain/project/project.errors
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { EnvironmentPaused } from '../domain/declarative.errors'

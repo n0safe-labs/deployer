@@ -10,7 +10,10 @@ import {
     type SourceConnection,
     type SourceDecl,
 } from '../../source/model'
-import { releasePolicyOf, releasePolicyProblems } from '../../source/models/rules'
+import {
+    releasePolicyOf,
+    releasePolicyProblems,
+} from '../../source/models/rules'
 import {
     defaultRunner,
     runnerProblems,

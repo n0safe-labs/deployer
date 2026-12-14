@@ -1,4 +1,4 @@
-import { redactSecrets } from '../redact'
+import { redactSecrets } from '../lib/redact'
 
 import { optionalString } from './args'
 import { requireArray, requireRecord, stringOrNull } from './shapes'

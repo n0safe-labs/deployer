@@ -7,7 +7,7 @@ import {
     NEST_ROLE_RULE_NAMES,
     NEST_ROLE_SPECS,
     type NestRoleRuleName,
-} from '../rules/nest-roles'
+} from '../rules/nest/nest-roles'
 
 const rules = createNestRoleRules()
 

@@ -11,11 +11,11 @@ import {
     webhookEventTypeSchema,
     webhookRetryPolicySchema,
 } from '@deployer/runtime-contracts/modules/webhooks'
-import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf'
+import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 import {
     UnsafeNotificationTarget,
     assertSafeNotificationUrl,
-} from '@deployer/shared/core/modules/notifications/ssrf'
+} from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
 import { WebhookValidationError } from './webhooks.errors'
 

@@ -54,11 +54,11 @@ export {
     sbomDigest,
     supplyChainRefusal,
     syftArgs,
-} from './engine/images/supply-chain'
+} from './engine/images/supply-chain/supply-chain'
 export type {
     CosignOutput,
     SupplyChainRefusal,
-} from './engine/images/supply-chain'
+} from './engine/images/supply-chain/supply-chain'
 export {
     findRegistryCredential,
     imageRegistryHost,
@@ -67,8 +67,8 @@ export {
     sameRegistryHost,
     toRegistryAuthConfig,
     toRegistryConfig,
-} from './engine/images/registry-auth'
-export type { RegistryCredential } from './engine/images/registry-auth'
+} from './engine/images/registry-auth/registry-auth'
+export type { RegistryCredential } from './engine/images/registry-auth/registry-auth'
 export type {
     DockerEvent,
     EventsOptions,
@@ -88,7 +88,7 @@ export type {
     FirewallCommandRunner,
 } from './engine/networking/egress-firewall'
 export type { SwarmServicesShape } from './engine/swarm/swarm-services'
-export { toDockerServiceSpec } from './engine/swarm/swarm-spec.mapper'
+export { toDockerServiceSpec } from './engine/swarm/swarm-spec.mapper/swarm-spec.mapper'
 export { resolveDockerHostIp } from './client/host-address'
 export { CONTAINER_LINK_RESOLVER } from './links/container-link-resolver'
 export type {
@@ -127,14 +127,14 @@ export type { VolumesShape } from './engine/networking/volumes'
 export {
     buildSwarmNodeSpecPayload,
     resolveSwarmNodeRole,
-} from './engine/swarm/swarm-node'
+} from './engine/swarm/swarm-node/swarm-node'
 export type {
     SwarmNodeAvailability,
     SwarmNodeRole,
     SwarmNodeSpecChange,
     SwarmNodeSpecPayload,
     SwarmNodeSpecSource,
-} from './engine/swarm/swarm-node'
+} from './engine/swarm/swarm-node/swarm-node'
 export type {
     ExecResult,
     ExecShape,
@@ -145,7 +145,7 @@ export type {
     BuildComposeOptions,
     BuildImageOptions,
     BuildShape,
-} from './engine/images/build'
+} from './engine/images/build/build'
 export {
     attachPostgresOverlay,
     buildPostgresSpec,

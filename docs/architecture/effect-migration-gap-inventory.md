@@ -510,7 +510,7 @@ Legend: **EN** effect-native (tags + layers) · **EN⁻** Effect code, no tag ·
 | `packages/mesh/service` | `@deployer/mesh-service` | yes | no | **none** | **EN⁻** |
 | `packages/nest/effect` | `@deployer/nest-effect` | yes | **peer** | 2 | **NC** — the temporary bridge |
 | `packages/nest/mesh` | `@deployer/nest-mesh` | yes | **yes** | 1 | **NC** |
-| `packages/nest/schema` | `@deployer/nest-schema` | no | **yes** (one `Logger` import) | — | **NC** — rename only |
+| `packages/schema` | `@deployer/schema` | no | **yes** (one `Logger` import) | — | **NC** — rename only |
 | `packages/node/agent-container` | `@deployer/node-agent-container` | yes | no | none | **EN⁻** — explicit Promise face |
 | `packages/node-state` | `@deployer/node-state` | yes | no | 4 | EN |
 | `packages/platform-supervisors` | `@deployer/platform-supervisors` | yes | no | none (by design) | EN |
@@ -540,7 +540,7 @@ packages/nest/effect/src/effect-runtime.ts:7,8,14,15   Inject, Injectable, Optio
 packages/nest/effect/src/effect-runtime.spec.ts:1      @nestjs/testing
 packages/nest/mesh/src/mesh-router.resolver.ts:6,7     type Type, DiscoveryService
 packages/nest/mesh/src/mesh-transport.module.ts:1,2    Module, DiscoveryModule, DiscoveryService
-packages/nest/schema/src/codecs/codec-registry.ts:3    Logger   ← the only import; one-line fix
+packages/schema/src/codecs/codec-registry.ts:3    Logger   ← the only import; one-line fix
 ```
 
 `@Injectable()` in `packages/**` — one real decorator: `packages/nest/effect/src/effect-runtime.ts:26`.
@@ -569,13 +569,13 @@ Exported surface (`src/index.ts`): `collectEffectLayer`, `EffectRuntime`, `Effec
 - `Authz` is misplaced: it belongs in `@deployer/effect-authz`, not a Nest bridge. Consumer:
   `apps/api/shared/src/server/orpc-host.ts:16`.
 
-### 10.4 `packages/nest/mesh` and `packages/nest/schema`
+### 10.4 `packages/nest/mesh` and `packages/schema`
 
 - `@deployer/nest-mesh` — declarative mesh transport (`MeshController`, `declareProcedures`, `MeshRouterResolver`,
   `MeshTransportModule`). Framework-adjacent **by construction** (Nest `DiscoveryService` + `Type`). It also carries
   one Effect tag (`MeshRouterResolver extends Context.Service`, `mesh-router.resolver.ts:41`).
   Consumers: `apps/api/tier/node-agent` (10 files). No Effect replacement exists; not on the roadmap's delete list.
-- `@deployer/nest-schema` — 5.9k LOC of Drizzle tables, codecs, migrations, table ownership. Roadmap: *rename only*.
+- `@deployer/schema` — 5.9k LOC of Drizzle tables, codecs, migrations, table ownership. Roadmap: *rename only*.
   Consumers: 40+ files across `apps/api/**` plus `packages/node-state` (`local-database.ts:8`, `nodes/*.repository.ts:3-5`).
   Blocker: the single `@nestjs/common` `Logger` import at `codecs/codec-registry.ts:3`.
 
@@ -719,7 +719,7 @@ Ordered by leverage: unblocking first, then volume, then hygiene.
 | 7 | **Repo-wide `AbortSignal` / `acquireRelease`** | 75 bare `Effect.tryPromise`, 0 `fromAbortable` outside `packages/effect`, 0 scopes. The helper already exists and is unused. | L |
 | 8 | **`apps/setup`** — 13 domain services, 13 legacy handlers | Onboarding owner; the roadmap's order-2 item. | L |
 | 9 | **`apps/api/tier/fleet`** — wire `contextFor`, migrate `enrollment`/`mesh-view`/`platform` | Only service on the flat context; 12 legacy handlers; 7 dead services. | M |
-| 10 | **`packages/nest/schema`** — drop the one `@nestjs/common` import, rename to `@deployer/schema` | Unblocks the "no `nest-*` package" rule and the `node-state` dependency smell. 40+ mechanical edits. | M |
+| 10 | **`packages/schema`** — drop the one `@nestjs/common` import, rename to `@deployer/schema` | Unblocks the "no `nest-*` package" rule and the `node-state` dependency smell. 40+ mechanical edits. | M |
 | 11 | **Test layers for the 12 Effect packages that have none** | Only 5 of 17 ship a fake; three naming conventions. | L |
 | 12 | **`packages/events` + `packages/service-client`** — add tags, delete the class face | `makeEventJournal` and `ServiceClientRegistry` are untagged; `base-client.ts:14` still teaches `@Injectable()`. | M |
 | 13 | **Missing `.errors()`** — 35 procedures | Mechanical; `fleet/modules/mesh/index.ts` is 15 of them. | S |

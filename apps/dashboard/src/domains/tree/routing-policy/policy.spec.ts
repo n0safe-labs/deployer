@@ -21,7 +21,12 @@ import {
     setAllow,
     setSetting,
 } from '../core/state'
-import { ROOT_ID, type Allow, type SettingEntry, type TreeState } from '../core/types'
+import {
+    ROOT_ID,
+    type Allow,
+    type SettingEntry,
+    type TreeState,
+} from '../core/types'
 
 const g = (id: string, parentId: string | null, slug: string) => ({
     id,

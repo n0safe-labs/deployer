@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveSetupDatabaseUrl } from '../local-initialization.service'
+import { resolveSetupDatabaseUrl } from '../local-initialization/local-initialization.service'
 
 /**
  * The setup flow must seed the database the app pool READS. These cases lock the

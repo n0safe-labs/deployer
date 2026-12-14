@@ -25,7 +25,7 @@ import { EnvironmentVariableStore } from '@/modules/project/repositories/environ
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
 import { ProjectDb } from '@project/core/database/project-db'
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     buildMatrixView,

@@ -6,12 +6,12 @@ import type {
     AccessUsers,
 } from '@deployer/bff-contracts'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     optional,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     platformRoles,
     roleLabelOf,

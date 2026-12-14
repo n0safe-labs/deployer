@@ -2,7 +2,7 @@
   "version": "v1",
   "openapiVersion": "3.1.0",
   "generatorVersion": "@orpc/openapi@2.0.0-beta.46 (OpenAPIGenerator + ZodToJsonSchemaConverter)",
-  "contentHash": "sha256:a8caf4b135d3fe3daf2bf259cb8d4c78b592adbe31d5ca797d84384b685c848c",
+  "contentHash": "sha256:926711198d04482d1acab8c37e9402d07153c78f76bc3a229c81274b89f8cbea",
   "operationCount": 895,
   "excludedProcedures": [
     {
@@ -249965,6 +249965,35 @@
                           "null"
                         ]
                       },
+                      "deployedReleaseVersion": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "deployedServices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "image"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "operationId": {
                         "type": [
                           "string",
@@ -250138,6 +250167,8 @@
                       "status",
                       "currentVersion",
                       "targetVersion",
+                      "deployedReleaseVersion",
+                      "deployedServices",
                       "operationId",
                       "detail",
                       "steps",
@@ -251104,6 +251135,43 @@
                           "additionalProperties": false
                         }
                       },
+                      "services": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "currentVersion": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "targetVersion": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": "string"
+                            },
+                            "migration": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "currentVersion",
+                            "targetVersion",
+                            "image",
+                            "migration"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "steps": {
                         "type": "array",
                         "items": {
@@ -251249,6 +251317,7 @@
                       "targetVersion",
                       "imageSource",
                       "images",
+                      "services",
                       "steps",
                       "preflight",
                       "warnings",
@@ -251396,6 +251465,35 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "deployedReleaseVersion": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "deployedServices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "image"
+                          ],
+                          "additionalProperties": false
+                        }
                       },
                       "operationId": {
                         "type": [
@@ -251570,6 +251668,8 @@
                       "status",
                       "currentVersion",
                       "targetVersion",
+                      "deployedReleaseVersion",
+                      "deployedServices",
                       "operationId",
                       "detail",
                       "steps",
@@ -251722,6 +251822,35 @@
                           "null"
                         ]
                       },
+                      "deployedReleaseVersion": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "deployedServices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "image"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "operationId": {
                         "type": [
                           "string",
@@ -251895,6 +252024,8 @@
                       "status",
                       "currentVersion",
                       "targetVersion",
+                      "deployedReleaseVersion",
+                      "deployedServices",
                       "operationId",
                       "detail",
                       "steps",
@@ -252047,6 +252178,35 @@
                           "null"
                         ]
                       },
+                      "deployedReleaseVersion": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "deployedServices": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "version",
+                            "image"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "operationId": {
                         "type": [
                           "string",
@@ -252220,6 +252380,8 @@
                       "status",
                       "currentVersion",
                       "targetVersion",
+                      "deployedReleaseVersion",
+                      "deployedServices",
                       "operationId",
                       "detail",
                       "steps",

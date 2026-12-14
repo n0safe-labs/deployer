@@ -17,9 +17,9 @@ import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type {
     DomainRoutingService,
     RouteSyncResult,
-} from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+} from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
-import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 
 import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
@@ -35,7 +35,7 @@ import type {
     ServiceHealthCheckConfig,
 } from '@/modules/runners/runtime-runner.interface'
 
-import { attempt } from '../../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeInvalid,
     RuntimeNotFound,

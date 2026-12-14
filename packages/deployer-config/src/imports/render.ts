@@ -8,7 +8,7 @@ import {
     importPlanHash,
     planImportApply,
     renderImportApplyPlan,
-} from './apply-plan'
+} from './apply-plan/apply-plan'
 import { importComposeConfig } from './compose'
 import { importCoolifyConfig } from './coolify'
 import { importDokployConfig } from './dokploy'

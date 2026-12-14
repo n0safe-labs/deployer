@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import type { WorkloadKeyMinter } from '../workload-identity.port'
 

@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Layer } from 'effect'
 
 import { stripBrackets } from '../address'
-import { isIpLiteral } from '../ip-policy'
+import { isIpLiteral } from '../ip-policy/ip-policy'
 
 import { checkTarget, denyReason } from './egress-check'
 import { EgressDenied, HttpTimeout, SafeHttpError } from './errors'

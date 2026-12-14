@@ -21,7 +21,7 @@ import {
     resolveEgressPolicies,
     type EgressEnv,
     type EgressPolicies,
-} from './egress-policy'
+} from './egress-policy/egress-policy'
 
 /**
  * What an outbound request fails with. `reason` is a CATEGORY ("Target not allowed by the network policy", "Timed out",

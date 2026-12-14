@@ -6,7 +6,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 
 import { bitbucketCodeProviderContract } from '@deployer/fleet-contracts'
 
-import { BitbucketIntegrationsClientsPort } from '../bitbucket-integrations.ports'
+import { BitbucketIntegrationsClientsPort } from '../bitbucket-integrations.clients.port'
 
 import { BitbucketIntegrationsService } from './bitbucket-integrations.service'
 

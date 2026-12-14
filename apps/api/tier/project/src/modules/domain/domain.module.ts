@@ -5,7 +5,7 @@ import {
 } from '@deployer/nest-effect'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
@@ -20,7 +20,7 @@ import {
 import {
     DatabasePort,
     type DatabaseShape,
-} from '@project/core/database/database.port'
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectDomainController } from './controllers/project-domain.controller'
 import { ServiceDomainController } from './controllers/service-domain.controller'

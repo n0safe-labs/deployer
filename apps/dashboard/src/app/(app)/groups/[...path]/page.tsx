@@ -24,8 +24,15 @@ import {
     serviceHref,
 } from '@/domains/tree/components/path-crumbs'
 import { visibleEnvironments } from '@/domains/tree/environments/environments'
-import { internalName, nodeAtPath, pathOfService } from '@/domains/tree/core/path'
-import { clearGroupRename, isRenamingFrom } from '@/domains/tree/mutations/rename-intent'
+import {
+    internalName,
+    nodeAtPath,
+    pathOfService,
+} from '@/domains/tree/core/path'
+import {
+    clearGroupRename,
+    isRenamingFrom,
+} from '@/domains/tree/mutations/rename-intent'
 import { useTree } from '@/domains/tree/core/store'
 import { AppLink } from '@/lib/nav/app-link'
 import { Groups } from '@/routes'

@@ -15,7 +15,7 @@ import {
     type PlatformSecretShape,
 } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
-import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
@@ -29,7 +29,7 @@ import {
 } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import { CoreEgressModule } from '@deployer/shared/core/modules/egress/egress.module'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 import {
@@ -44,14 +44,14 @@ import {
     LocalEventOutboxRepository,
     type LocalEventOutboxRepositoryShape,
 } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
-import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
-import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
+import { GitModule } from '@deployer/shared/core/modules/git/git.module'
+import { GitService } from '@deployer/shared/core/modules/git/services/git.service'
 // The release guard reads the SAME maintenance rows the notifications module owns.
 // Importing the repository (not the notifications module) keeps the outbox consumer
 // and digest worker from being registered a second time in this process.
 import { NotificationControlRepository } from '@deployer/shared/core/modules/notifications/index'
-import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
-import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
@@ -59,7 +59,7 @@ import type { TraefikRepositoryShape } from '@deployer/shared/core/modules/traef
 import {
     TraefikConfigRefresher,
     type TraefikConfigRefresherShape,
-} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+} from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 import { SwarmCluster } from '@deployer/swarm'

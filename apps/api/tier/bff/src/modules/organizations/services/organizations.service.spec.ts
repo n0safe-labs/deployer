@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor, provideTo } from '@n0safe-labs/effect-core'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import { OrganizationsService } from './organizations.service'
 

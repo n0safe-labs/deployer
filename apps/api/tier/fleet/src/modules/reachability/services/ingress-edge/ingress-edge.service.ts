@@ -50,20 +50,20 @@ import type {
 } from '@deployer/fleet-contracts/modules/reachability/contracts'
 import type { NodeDoorStatus, NodeDoorView } from '@deployer/mesh-client'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
-import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
+} from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     PublicEdgeService,
     type PublicEdgeServiceShape,
 } from '@deployer/shared/core/modules/reachability/services/public-edge.service'
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 import type { DnsProviderRegistryServices } from '@/shared/dns/dns-provider-registry.service'
 
-import { attempt } from '../../../../core/effects'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     FleetInvalid,
     FleetUpstreamFailed,

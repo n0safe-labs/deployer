@@ -2,8 +2,8 @@ import { Context, Effect } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
-import { DatabasePort } from '@identity/core/database/database.port'
-import { actorFromCurrent } from '@identity/core/utils/actor.utils'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 
 import { userRules } from '../domain/user.rules'
 import { UserRepository } from '../repositories/user.repository'

@@ -1,7 +1,7 @@
 import { Context, type Effect } from 'effect'
 
 import type { DeploymentStateMachineShape } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
-import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
+import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
 
 /**
  * What the artifact builder depends on and has no Effect version of yet, as ports over Promise-based

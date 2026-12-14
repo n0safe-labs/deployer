@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 
 import { stripBrackets } from '../address'
-import { isIpLiteral } from '../ip-policy'
+import { isIpLiteral } from '../ip-policy/ip-policy'
 
 import { readCapped } from './body'
 import { checkTarget, defaultResolve, denyReason } from './egress-check'

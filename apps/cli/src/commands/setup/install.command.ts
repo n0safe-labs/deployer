@@ -2,15 +2,15 @@ import { Injectable } from '@nestjs/common'
 import { Effect } from 'effect'
 import z from 'zod/v4'
 
-import { InstallerService } from '../../local/installer.service'
-import { Command, Option } from '../../runtime/effect-command'
-import { CommandUsageError } from '../../runtime/errors'
+import { InstallerService } from '../../local/install/installer.service'
+import { Command, Option } from '../../runtime/command/effect-command'
+import { CommandUsageError } from '../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
-import type { InstallPreflight } from '../../local/install-preflight'
-import type { InstallReport } from '../../local/installer.service'
-import type { CommandResult } from '../../runtime/cli-output'
-import type { CommandError } from '../../runtime/effect-command'
+import type { InstallPreflight } from '../../local/install/install-preflight'
+import type { InstallReport } from '../../local/install/installer.service'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { CommandError } from '../../runtime/command/effect-command'
 
 const installInput = z.object({
     args: z.array(z.string()).max(0),

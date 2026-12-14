@@ -6,7 +6,7 @@ import {
     isPlatformAdministrator,
 } from '@deployer/auth/authz'
 import type { Permission } from '@deployer/auth/authz'
-import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog'
+import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
 import type { Actor, User, UserPatch } from './user.types'
 

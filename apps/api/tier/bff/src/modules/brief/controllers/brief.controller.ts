@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { briefContract } from '@deployer/bff-contracts/modules/brief'
 import { accessSelf, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { BriefService } from '../services/brief.service'
 

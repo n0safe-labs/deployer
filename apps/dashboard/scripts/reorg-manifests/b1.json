@@ -1,0 +1,40 @@
+{
+    "moves": {
+        "lib/api-outage.ts": "lib/api/api-outage.ts",
+        "lib/api-outage.spec.ts": "lib/api/api-outage.spec.ts",
+        "lib/api-proxy.ts": "lib/api/api-proxy.ts",
+        "lib/api-proxy.spec.ts": "lib/api/api-proxy.spec.ts",
+        "lib/api-url.ts": "lib/api/api-url.ts",
+        "lib/site-url.ts": "lib/api/site-url.ts",
+        "lib/password.ts": "lib/auth/password.ts",
+        "lib/password.spec.ts": "lib/auth/password.spec.ts",
+        "lib/store.ts": "lib/state/store.ts",
+        "lib/use-now.ts": "lib/state/use-now.ts",
+        "lib/use-now.spec.ts": "lib/state/use-now.spec.ts",
+        "lib/logger.ts": "lib/system/logger.ts",
+        "lib/logger.spec.ts": "lib/system/logger.spec.ts",
+        "lib/utils.ts": "lib/style/utils.ts",
+        "lib/service-labels.ts": "domains/services/format.ts",
+        "lib/orpc/organizations.ts": "domains/organizations/client.ts",
+        "lib/format/bytes.ts": "lib/format/bytes-number/bytes.ts",
+        "lib/format/bytes.spec.ts": "lib/format/bytes-number/bytes.spec.ts",
+        "lib/format/number.ts": "lib/format/bytes-number/number.ts",
+        "lib/format/number.spec.ts": "lib/format/bytes-number/number.spec.ts",
+        "lib/format/percent.ts": "lib/format/bytes-number/percent.ts",
+        "lib/format/percent.spec.ts": "lib/format/bytes-number/percent.spec.ts",
+        "lib/format/time.ts": "lib/format/time/time.ts",
+        "lib/format/time.spec.ts": "lib/format/time/time.spec.ts",
+        "lib/format/date.ts": "lib/format/time/date.ts",
+        "lib/format/date.spec.ts": "lib/format/time/date.spec.ts",
+        "lib/format/duration.ts": "lib/format/time/duration.ts",
+        "lib/format/duration.spec.ts": "lib/format/time/duration.spec.ts",
+        "lib/format/text.ts": "lib/format/text-humanize/text.ts",
+        "lib/format/text.spec.ts": "lib/format/text-humanize/text.spec.ts",
+        "lib/format/humanize.ts": "lib/format/text-humanize/humanize.ts",
+        "lib/format/humanize.spec.ts": "lib/format/text-humanize/humanize.spec.ts"
+    },
+    "retarget": {
+        "lib/humanize.ts": "lib/format/text-humanize/humanize.ts",
+        "lib/text.ts": "lib/format/text-humanize/text.ts"
+    }
+}

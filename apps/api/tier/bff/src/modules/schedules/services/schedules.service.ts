@@ -13,7 +13,7 @@ import type {
 } from '@deployer/bff-contracts'
 import { scheduleContract as runtimeScheduleContract } from '@deployer/runtime-contracts'
 
-import { SchedulesClientsPort } from '../schedules.ports'
+import { SchedulesClientsPort } from '../schedules.clients.port'
 
 /** The typed runtime client, resolved per call so a restarted client is picked up. */
 function runtimeSchedules() {

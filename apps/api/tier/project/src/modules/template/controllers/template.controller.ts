@@ -8,14 +8,14 @@ import {
     procedure,
 } from '@deployer/nest-effect'
 import { templateContract } from '@deployer/project-contracts/modules/template/index'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
 
 import {
     actorFromContext,
     isPlatformAdmin,
-} from '@project/core/utils/actor.utils'
+} from '@deployer/shared/core/utils/actor.utils'
 
 import { TemplateRegistryService } from '../services/template-registry/template-registry.service'
 import { TemplateService } from '../services/template/template.service'

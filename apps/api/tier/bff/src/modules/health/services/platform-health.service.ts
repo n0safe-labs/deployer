@@ -10,7 +10,7 @@ import {
     apiServiceUrl,
     type ApiServiceName,
 } from '@deployer/env'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
 /**
  * The build commit, when the build stamped one.

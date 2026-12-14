@@ -14,9 +14,9 @@ import type {
     StoragePolicyView,
 } from '@deployer/bff-contracts/modules/storage'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
-import { useQuery } from '@/lib/query/tanstack'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { storageEndpoints } from './endpoints'
@@ -111,9 +111,9 @@ export function useCreateStorageBucket(
         label: 'Create bucket',
         success: (bucket) => `${bucket.name} created`,
         mutationFn: (input) => storageEndpoints.bucketsCreate.call(input),
-        onSuccess: enhanced.bucketsCreate.withInvalidationOnSuccess?.(
+        onSuccess: enhanced.bucketsCreate.withInvalidationOnSuccess(
             (bucket) => {
-                onCreated?.(bucket as ServicesStorageBucketView)
+                onCreated?.(bucket)
             }
         ),
     })
@@ -138,7 +138,7 @@ export function useDeleteStorageBucket(onDeleted?: () => void) {
                 params: { bucketId },
                 body: { force },
             }),
-        onSuccess: enhanced.bucketsDelete.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.bucketsDelete.withInvalidationOnSuccess(() => {
             onDeleted?.()
         }),
     })
@@ -158,9 +158,9 @@ export function useMeasureStorageBucket() {
             storageEndpoints.bucketsMeasure.call({
                 params: { bucketId },
             }),
-        onSuccess: enhanced.bucketsMeasure.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.bucketsMeasure.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -187,9 +187,9 @@ export function usePutStorageBucketLifecycle(bucketId: string) {
                 params: { bucketId },
                 body: input,
             }),
-        onSuccess: enhanced.bucketLifecyclePut.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.bucketLifecyclePut.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -207,8 +207,10 @@ export function useDeleteStorageBucketLifecycle(bucketId: string) {
             storageEndpoints.bucketLifecycleDelete.call({
                 params: { bucketId },
             }),
-        onSuccess: enhanced.bucketLifecycleDelete.withInvalidationOnSuccess?.(
-            () => {}
+        onSuccess: enhanced.bucketLifecycleDelete.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
         ),
     })
 }
@@ -230,7 +232,9 @@ export function usePutBucketPolicy(bucketId: string) {
                 params: { bucketId },
                 body: input,
             }),
-        onSuccess: enhanced.policyPut.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.policyPut.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -248,7 +252,9 @@ export function useDeleteBucketPolicy(bucketId: string) {
             storageEndpoints.policyDelete.call({
                 params: { bucketId },
             }),
-        onSuccess: enhanced.policyDelete.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.policyDelete.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -274,9 +280,9 @@ export function useRotateBucketCredential(bucketId: string) {
                 params: { bucketId },
                 body: input,
             }),
-        onSuccess: enhanced.credentialsRotate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.credentialsRotate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -295,9 +301,9 @@ export function useRevokeBucketCredential(bucketId: string) {
                 params: { bucketId },
                 body: { accessKeyId },
             }),
-        onSuccess: enhanced.credentialsRevoke.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.credentialsRevoke.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

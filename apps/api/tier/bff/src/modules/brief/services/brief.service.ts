@@ -9,9 +9,9 @@ import type {
 } from '@deployer/bff-contracts/modules/brief'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import {
     BRIEF_ITEM_CAP,
     computeEmpty,

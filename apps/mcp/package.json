@@ -24,7 +24,10 @@
         "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external"
     },
     "dependencies": {
-        "@deployer/sdk": "*"
+        "@deployer/orpc-utils": "*",
+        "@deployer/sdk": "*",
+        "@deployer/shared-utils": "*",
+        "@n0safe-labs/type-guards": "^1.0.0"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

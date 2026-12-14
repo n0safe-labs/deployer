@@ -10,8 +10,8 @@ import type {
     CdnPurgeResult,
 } from '@deployer/bff-contracts/modules/cdn'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { cdnEndpoints } from './endpoints'
@@ -81,10 +81,10 @@ export function useSaveCdnConfiguration(
             })
         },
         onSuccess: editing
-            ? enhanced.update.withInvalidationOnSuccess?.(() => {
+            ? enhanced.update.withInvalidationOnSuccess(() => {
                   onSaved?.()
               })
-            : enhanced.create.withInvalidationOnSuccess?.(() => {
+            : enhanced.create.withInvalidationOnSuccess(() => {
                   onSaved?.()
               }),
     })
@@ -102,7 +102,7 @@ export function useDeleteCdnConfiguration(onDeleted?: () => void) {
         success: 'CDN configuration deleted',
         mutationFn: (id: string) =>
             cdnEndpoints.delete.call({ params: { id } }),
-        onSuccess: enhanced.delete.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => {
             onDeleted?.()
         }),
     })
@@ -133,7 +133,7 @@ export function usePurgeCdn(onSettled?: () => void) {
                 params: { id: input.id },
                 body: input.body,
             }),
-        onSuccess: enhanced.purge.withInvalidationOnSuccess?.(() => {
+        onSuccess: enhanced.purge.withInvalidationOnSuccess(() => {
             onSettled?.()
         }),
         onError: () => {

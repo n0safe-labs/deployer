@@ -6,7 +6,7 @@ import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { WebhookService } from '../webhooks.service'
 

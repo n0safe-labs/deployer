@@ -16,7 +16,7 @@ import {
 } from '@deployer/schema/global/runtime/cdn'
 import { ingressLanePublications } from '@deployer/schema/global/traefik/index'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type { PublishedLaneDocument } from '@deployer/shared/core/modules/traefik/services/published-ingress'
+import type { PublishedLaneDocument } from '@deployer/shared/core/modules/traefik/services/published-ingress/published-ingress'
 
 import {
     RuntimeDatabasePort,

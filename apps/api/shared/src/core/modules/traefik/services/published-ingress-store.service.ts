@@ -9,7 +9,7 @@ import {
     type StorageFailure,
 } from '../../database/storage'
 
-import type { PublishedLaneDocument } from './published-ingress'
+import type { PublishedLaneDocument } from './published-ingress/published-ingress'
 
 /**
  * Reads the active published lane documents across every environment.

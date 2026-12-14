@@ -1,5 +1,5 @@
-import { createHash } from 'crypto'
-
+import { canonicalJson as canonicalManifestJson } from '@deployer/shared-utils/canonical-json'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentStatus } from '@deployer/contracts-entities'
@@ -12,6 +12,8 @@ import type {
 } from '@deployer/runtime-contracts/modules/deployment/passport'
 
 import { hashDeployableConfig } from '../deployment-request-resolution/deployment-request-resolution'
+
+export { canonicalJson as canonicalManifestJson } from '@deployer/shared-utils/canonical-json'
 
 /**
  * C02 — the pure half of the sealed release manifest (DEPLOY-003/005/006).
@@ -49,10 +51,6 @@ function isManifestScanVerdict(
     )
 }
 
-function sha256(value: string): string {
-    return createHash('sha256').update(value).digest('hex')
-}
-
 function text(value: unknown): string | null {
     return typeof value === 'string' && value.trim() !== ''
         ? value.trim()
@@ -65,31 +63,9 @@ function numberText(value: unknown): string | null {
         : null
 }
 
-/**
- * Stable JSON: object keys sorted recursively, array order preserved. The SAME
- * canonicalisation the release manifest already uses (`deployment-request-resolution`),
- * so a hash computed here matches one computed over the body elsewhere.
- */
-export function canonicalManifestJson(value: unknown): string {
-    if (Array.isArray(value)) {
-        return `[${value.map((entry) => canonicalManifestJson(entry ?? null)).join(',')}]`
-    }
-    if (isRecord(value)) {
-        return `{${Object.keys(value)
-            .sort()
-            .filter((key) => value[key] !== undefined)
-            .map(
-                (key) =>
-                    `${JSON.stringify(key)}:${canonicalManifestJson(value[key])}`
-            )
-            .join(',')}}`
-    }
-    return JSON.stringify(value ?? null)
-}
-
 /** The integrity hash sealed on every manifest row. */
 export function hashSealedManifest(manifest: Record<string, unknown>): string {
-    return sha256(canonicalManifestJson(manifest))
+    return sha256Hex(canonicalManifestJson(manifest))
 }
 
 /** The deployment row fields the seal mirrors. Structural so the repository passes its own row. */

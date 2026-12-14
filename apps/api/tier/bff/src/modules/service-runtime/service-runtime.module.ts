@@ -5,10 +5,10 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 import { ProjectsModule } from '../projects/projects.module'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { ServiceRuntimeController } from './controllers/service-runtime.controller'
-import { ServiceRuntimeClientsPort } from './service-runtime.ports'
+import { ServiceRuntimeClientsPort } from './service-runtime.clients.port'
 import { ServiceRuntimeService } from './services/service-runtime.service'
 
 /**

@@ -1,6 +1,11 @@
 import type { SortState } from '@deployer/ui/dashboard'
 
-import { groupById, pathOfGroup, pathOfService, serviceById } from '../core/path'
+import {
+    groupById,
+    pathOfGroup,
+    pathOfService,
+    serviceById,
+} from '../core/path'
 
 import type { Exposure, ServicePort, TreeState } from '../core/types'
 

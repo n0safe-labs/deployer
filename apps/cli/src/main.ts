@@ -7,9 +7,9 @@ import { cliModule } from './cli.module'
 import {
     commanderErrorHandler,
     serviceErrorHandler,
-} from './runtime/commander-errors'
-import { initialDeployerConfig } from './runtime/config'
-import { CommandFactory } from './runtime/effect-command'
+} from './runtime/output-errors/commander-errors'
+import { initialDeployerConfig } from './runtime/config/config'
+import { CommandFactory } from './runtime/command/effect-command'
 import { CLI_VERSION } from './runtime/version'
 
 /**

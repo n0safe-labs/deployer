@@ -47,11 +47,8 @@ export const analyticsStreamRealTimeMetricsContract = analyticsRealtimeMetricsOp
     .build();
 ```
 
-Register it in the same router as the query, then regenerate the BFF delegation:
-
-```bash
-python3 scripts/gen-bff-delegation.py
-```
+Register it in the same router as the query; the BFF composes the contract directly
+(there is no delegation generator step).
 
 ## The client side
 

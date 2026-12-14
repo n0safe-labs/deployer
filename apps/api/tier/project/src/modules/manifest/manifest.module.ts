@@ -7,7 +7,7 @@ import { GroupStore } from '@/modules/group/repositories/group.repository'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ManifestController } from './controllers/manifest.controller'
 import { ReleasePolicyRepository } from './repositories/release-policy.repository'

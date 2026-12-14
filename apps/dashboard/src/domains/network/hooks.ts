@@ -12,8 +12,8 @@ import type {
 } from '@deployer/bff-contracts'
 import { errorMessage } from '@deployer/ui/dashboard'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { networkEndpoints } from './endpoints'
@@ -457,7 +457,9 @@ export function useBulkRemoveDnsRecords() {
             }
             return { ok, failed }
         },
-        onSuccess: enhanced.removeDnsRecord.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.removeDnsRecord.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -509,7 +511,9 @@ export function useAdoptLaneRecord() {
             }
             return { written: input.steps.length }
         },
-        onSuccess: enhanced.updateDnsRecord.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.updateDnsRecord.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

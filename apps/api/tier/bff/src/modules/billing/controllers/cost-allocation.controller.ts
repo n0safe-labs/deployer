@@ -7,9 +7,9 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { CostAllocationService } from '../services/cost-allocation.service'
+import { CostAllocationService } from '../services/cost-allocation/cost-allocation.service'
 
 const BILLING_ROLES = ['superAdmin', 'admin', 'operator'] as const
 

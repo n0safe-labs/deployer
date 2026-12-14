@@ -7,9 +7,9 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { IncidentService } from '../services/incident.service'
+import { IncidentService } from '../services/incident/incident.service'
 
 const INCIDENT_ROLES = ['superAdmin', 'admin', 'operator']
 

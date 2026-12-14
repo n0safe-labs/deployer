@@ -5,7 +5,7 @@ import {
     type BuildServerUpdate,
 } from '@deployer/runtime-contracts'
 
-import { BuildServersClientsPort } from '../build-servers.ports'
+import { BuildServersClientsPort } from '../build-servers.clients.port'
 
 function runtime() {
     return Effect.gen(function* () {

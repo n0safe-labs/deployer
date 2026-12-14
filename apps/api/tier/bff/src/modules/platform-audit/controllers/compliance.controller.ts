@@ -15,7 +15,7 @@ import { accessRequired, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ComplianceRecordNotFoundError } from '../compliance.record-not-found.error'
 import { PlatformAudit } from '../platform-audit.access'

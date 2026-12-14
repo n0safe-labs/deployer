@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { MeteringClientsPort } from '../metering.ports'
+import { MeteringClientsPort } from '../metering.clients.port'
 
 import { MeteringService } from './metering.service'
 

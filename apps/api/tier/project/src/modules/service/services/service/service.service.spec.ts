@@ -22,7 +22,7 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 
 import { ActivityRecorder } from '../../../activity/services/activity-recorder.service'
-import { DatabasePort } from '@project/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { ProjectDb } from '@project/core/database/project-db'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'

@@ -2,7 +2,7 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45bb45259cbef8b6).
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:652c35a1d462c2e0).
  * Operations generated: 894.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
@@ -33602,6 +33602,12 @@ export type UpgradeApplyResponse = {
     backupId: string | null
     backupVerifiedAt: string | null
     currentVersion: string | null
+    deployedReleaseVersion: string | null
+    deployedServices: {
+        image: string
+        name: string
+        version: string
+    }[]
     detail: string | null
     generatedAt: string
     operationId: string | null
@@ -33655,6 +33661,12 @@ export type UpgradeBeginResponse = {
     backupId: string | null
     backupVerifiedAt: string | null
     currentVersion: string | null
+    deployedReleaseVersion: string | null
+    deployedServices: {
+        image: string
+        name: string
+        version: string
+    }[]
     detail: string | null
     generatedAt: string
     operationId: string | null
@@ -33726,6 +33738,13 @@ export type UpgradePlanResponse = {
         ready: boolean
         targetVersion: string | null
     } | null
+    services: {
+        currentVersion: string | null
+        image: string
+        migration: string | null
+        name: string
+        targetVersion: string
+    }[]
     steps: {
         detail: string | null
         id:
@@ -33774,6 +33793,12 @@ export type UpgradeRollbackResponse = {
     backupId: string | null
     backupVerifiedAt: string | null
     currentVersion: string | null
+    deployedReleaseVersion: string | null
+    deployedServices: {
+        image: string
+        name: string
+        version: string
+    }[]
     detail: string | null
     generatedAt: string
     operationId: string | null
@@ -33881,6 +33906,12 @@ export type UpgradeStatusResponse = {
     backupId: string | null
     backupVerifiedAt: string | null
     currentVersion: string | null
+    deployedReleaseVersion: string | null
+    deployedServices: {
+        image: string
+        name: string
+        version: string
+    }[]
     detail: string | null
     generatedAt: string
     operationId: string | null

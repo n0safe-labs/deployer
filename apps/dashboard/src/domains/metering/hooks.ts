@@ -4,8 +4,8 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { UsageRange } from '@deployer/bff-contracts'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { meteringEndpoints } from './endpoints'
@@ -41,6 +41,8 @@ export function useUpdateMeteringQuota() {
             maxServicesPerProject?: number
             maxStorageBytes?: number | null
         }) => meteringEndpoints.quotaUpdate.call(input),
-        onSuccess: enhanced.quotaUpdate.withInvalidationOnSuccess(() => {}),
+        onSuccess: enhanced.quotaUpdate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }

@@ -82,13 +82,24 @@ This file defines how AI coding agents must operate in this repository. It exist
 - Subagents: one agent = one workspace. If your change spans packages, validate the owner workspace once and report the dependents you could not check.
 
 5) Documentation is mandatory
-- If you add new concepts, patterns, or workflows, update documentation in the same change: the nearest `AGENTS.md` and the page that answers the question (e.g. `docs/architecture/16-web-data.md` for loader/cache, `docs/architecture/17-console-contracts.md` for console primitives). A new concept without its doc is incomplete.
+- If you add new concepts, patterns, or workflows, update documentation in the same change: the nearest `AGENTS.md` and the page that answers the question (e.g. `docs/architecture/17-console-contracts.md` for console primitives, `docs/architecture/19-file-structure.md` for placement). A new concept without its doc is incomplete.
+- Placement questions ("where does this file go?") are answered by [`docs/architecture/19-file-structure.md`](docs/architecture/19-file-structure.md); do not invent a new folder to avoid deciding.
 - The console's operating contracts (URL grammar, page frame/fallback, dialog tiers, capability gates, node metric history, focus/panes) are in [`docs/architecture/17-console-contracts.md`](docs/architecture/17-console-contracts.md). Read it before building or changing a dashboard route; [`apps/dashboard/DESIGN.md`](apps/dashboard/DESIGN.md) is the review bar.
 
 6) Immediate error recovery for MCP actions
 - When using the MCP Repo Manager tools/resources and an error occurs, you must immediately attempt to fix it and retry.
 - Apply the smallest corrective action first (e.g., adjust parameters, create a missing script via `add-script`, add a missing dependency with `add-dependency`, run `docker-up` if a service is required) and retry up to 2 times.
 - Use `repo://changes` and `repo://diff-summary/{path}` to understand pending changes; use `repo://commit/plan` and the `commit-plan` prompt to validate before committing.
+
+### File structure
+
+Placement rules, with the per-tree exceptions, live in [`docs/architecture/19-file-structure.md`](docs/architecture/19-file-structure.md). Invariants:
+
+- **One folder = one scope.** A folder holds the files of a single concept, and a test spec stays beside its subject (the pair moves together). A second concept gets a sibling folder, not a loose file.
+- **Scope folder before new top-level dir.** A new concern belongs under the scope folder that already owns it; a new top-level folder needs a reason the existing scopes cannot carry.
+- **Never `a/a/`.** A folder repeating its parent's name has no scope of its own — the files belong one level up.
+- **Deep imports, barrels only where load-bearing.** Import the file that exports the symbol; keep an `index.ts` when something pins it (`package.json` `exports`, a public surface), never just to shorten a path.
+- **Pinned entries never move.** `src/index.ts`, `main.ts`, `app.module.ts` and every path named in an `exports` map are entry points: renaming them breaks consumers and CI.
 
 ## Development Workflows
 
@@ -159,7 +170,7 @@ Both run Bun's built-in tools; no workspace invokes the ESLint or Prettier CLI.
   `lint`, `lint:fix`, `lint:fix+`, `format:check`.
 - **Lint policy** lives in each workspace's `eslint.config.ts`; the shared rules
   are in `tooling/config-eslint` (`@deployer/config-eslint`, wrapping
-  `@n0safe-labs/config-eslint` from `vendor/tooling/config-eslint`). `bunfig.toml` holds only
+  `@n0safe-labs/config-eslint` from `vendor/tooling/eslint`). `bunfig.toml` holds only
   repo-wide lint defaults (`allowUnsupported`, ignore patterns) — never a rule
   that duplicates a config file.
 - **Format policy** lives in `@n0safe-labs/config-prettier`
@@ -180,10 +191,10 @@ Repo-wide (always):
 - Docker orchestration: `docker-up { mode: dev|prod, target: api|web|all }` (do not use `docker compose down`)
 - Utilities: `list-agents`, `list-internal-dependencies`, `run-script`, `add-script`, `add-dependency`, `remove-dependency`, `bump-version`
 
-Schema / database (packages/nest/schema):
-- `bun --cwd packages/nest/schema run db:global:generate` — generate a global migration into `migrations/global` (the runtime migrator reads that directory; there is no journal)
-- `bun --cwd packages/nest/schema run db:local:generate` — generate the local SQLite migration
-- `db:push` / `db:studio` exist there too. `auth:generate` is gone on purpose: the Better Auth tables are hand-maintained in `src/global/identity/auth.ts`.
+Schema / database (packages/schema):
+- `bun --cwd packages/schema run db:global:generate` — generate a global migration into `migrations/global` (the runtime migrator reads that directory; there is no journal)
+- `bun --cwd packages/schema run db:local:generate` — generate the local SQLite migration
+- `db:push` / `db:studio` exist there too. `auth:generate` is gone on purpose: the Better Auth tables are hand-maintained in `packages/schema/src/global/identity/auth.ts`.
 
 Web (apps/dashboard):
 - `bun --cwd apps/dashboard run dev` (or the `@deployer/dashboard` workspace script) for the console alone
@@ -223,14 +234,14 @@ General packages:
 - `repo://orpc/contracts/*`, `orpc-schema-get`
 - `web-tanstack-state`, `repo://web/routes`, `repo://web/tanstack/queries`
 
-Start dev stack with `docker-up { mode: 'dev' }` for runtime tools. See docs/MCP-ENHANCEMENTS-IDEA.md for details.
+Start dev stack with `docker-up { mode: 'dev' }` for runtime tools.
 
 ## Execution Context: Local vs Docker (Dev)
 
 Some tools/scripts are designed to run locally, while others must run inside the development containers.
 
 - Local (host machine):
-  - `bun --cwd packages/nest/schema run db:global:generate | db:local:generate` — the Drizzle toolchain moved into the schema package; there is no `apps/api` config
+  - `bun --cwd packages/schema run db:global:generate | db:local:generate` — the Drizzle toolchain moved into the schema package; there is no `apps/api` config
   - `ui-add` (packages/ui) — installs UI components and updates files
   - `run-script` for `type-check`, `lint`, and build commands that do not require running services
 

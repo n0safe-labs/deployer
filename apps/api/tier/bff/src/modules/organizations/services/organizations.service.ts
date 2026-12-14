@@ -11,7 +11,7 @@ import type {
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
-import { IdentityReadsPort } from '@/clients/service-clients.ports'
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     toInvitation,

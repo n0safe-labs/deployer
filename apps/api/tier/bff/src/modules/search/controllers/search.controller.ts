@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { searchContract } from '@deployer/bff-contracts/modules/search'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { SearchService } from '../services/search.service'
 

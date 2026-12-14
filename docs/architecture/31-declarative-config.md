@@ -249,7 +249,7 @@ packages/deployer-config/src/
   plan.ts        pure planConfig(desired, current) and field-level diffs
   apply.ts       ordered apply, fakeable backend, no delete method
   render.ts      human plan/apply output
-apps/cli/src/commands/client/
+apps/cli/src/commands/client/deploy-config/
   deploy-config.command.ts  plan/apply commands, confirmation
   deploy-config.service.ts  file read, BFF current-state adapter, backend adapter
 ```

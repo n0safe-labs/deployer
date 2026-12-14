@@ -4,17 +4,17 @@ import z from 'zod/v4'
 
 import type { DockerEngine } from '@deployer/docker'
 
-import { Command } from '../../runtime/effect-command'
-import { CommandUsageError } from '../../runtime/errors'
+import { Command } from '../../runtime/command/effect-command'
+import { CommandUsageError } from '../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
 import { DoctorCommandService } from './doctor.service'
 
 import type { DoctorReport } from './doctor.service'
 import type { CredentialStore } from '../../client/credential-store'
-import type { OrchestratorClient } from '../../local/orchestrator-client'
-import type { CommandResult } from '../../runtime/cli-output'
-import type { DeploymentMode } from '../../runtime/deployment-mode'
+import type { OrchestratorClient } from '../../local/clients/orchestrator-client'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { DeploymentMode } from '../../runtime/config/deployment-mode'
 
 type DoctorRequirements =
     | DoctorCommandService

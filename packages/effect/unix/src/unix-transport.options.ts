@@ -1,3 +1,5 @@
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
+
 import type { WorkloadPrincipal } from './auth/unix-auth.provider'
 import type { OpenAPIHandlerOptions } from '@orpc/openapi/node'
 import type { AnyRouter } from '@orpc/server'
@@ -243,6 +245,6 @@ function normalisePrefix(value: string): `/${string}` {
         )
     }
 
-    const rest = value.slice(1).replace(/\/+$/, '')
+    const rest = trimTrailingSlash(value.slice(1))
     return `/${rest}`
 }

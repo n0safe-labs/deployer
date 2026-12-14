@@ -4,31 +4,33 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
-import { EventConsumerRegistry } from '@/core/modules/events/consumers/event-consumer-registry'
-import type { EventConsumerRegistryShape } from '@/core/modules/events/consumers/event-consumer-registry'
+import {
+    EventConsumerRegistry,
+    type EventConsumerRegistryShape,
+} from '@/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@/core/modules/events/events.module'
 
-import { AttentionClientsPort } from '../attention/attention.ports'
+import { AttentionClientsPort } from '../attention/attention.clients.port'
 import { AttentionItemRepository } from '../attention/repositories/attention-item.repository'
 import {
     ATTENTION_CONSUMER_NAME,
     AttentionInboxConsumer,
-} from '../attention/services/attention-inbox.consumer'
-import { AttentionInboxService } from '../attention/services/attention-inbox.service'
-import { AttentionStateService } from '../attention/services/attention-state.service'
-import { AttentionService } from '../attention/services/attention.service'
+} from '../attention/services/attention-inbox/attention-inbox.consumer'
+import { AttentionInboxService } from '../attention/services/attention-inbox/attention-inbox.service'
+import { AttentionStateService } from '../attention/services/attention-state/attention-state.service'
+import { AttentionService } from '../attention/services/attention/attention.service'
 
 import { InboxController } from './controllers/inbox.controller'
 import { IncidentPostmortemController } from './controllers/incident-postmortem.controller'
 import { IncidentController } from './controllers/incident.controller'
 import { IncidentPostmortemRepository } from './repositories/incident-postmortem.repository'
 import { IncidentRepository } from './repositories/incident.repository'
-import { InboxService } from './services/inbox.service'
-import { IncidentPostmortemService } from './services/incident-postmortem.service'
-import { IncidentService } from './services/incident.service'
+import { InboxService } from './services/inbox/inbox.service'
+import { IncidentPostmortemService } from './services/incident-postmortem/incident-postmortem.service'
+import { IncidentService } from './services/incident/incident.service'
 
 import type { AttentionItemRepositoryShape } from '../attention/repositories/attention-item.repository'
-import type { AttentionInboxConsumerShape } from '../attention/services/attention-inbox.consumer'
+import type { AttentionInboxConsumerShape } from '../attention/services/attention-inbox/attention-inbox.consumer'
 import type { Context } from 'effect'
 
 /** The registration handle; the provider exists to run at boot, not to be injected. */

@@ -13,10 +13,10 @@ import type {
     MfaPolicyUpdate,
 } from '@deployer/identity-contracts'
 import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
-import { roleExists } from '@deployer/shared/core/authz/role-catalog'
+import { roleExists } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
-import { DatabasePort } from '@identity/core/database/database.port'
-import { actorFromCurrent } from '@identity/core/utils/actor.utils'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     SecurityPolicyForbidden,

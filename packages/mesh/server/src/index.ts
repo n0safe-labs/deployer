@@ -4,5 +4,5 @@ export {
     type MeshCall,
     type MeshWebSocket,
     type MeshWebSocketOptions,
-} from './mesh-websocket'
-export { credentialVerifier } from './credential'
+} from './mesh-websocket/mesh-websocket'
+export { credentialVerifier } from './credential/credential'

@@ -6,10 +6,12 @@ import { HttpRequest } from '@n0safe-labs/effect-core'
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 
-import type { DatabaseShape } from '@identity/core/database/database.port'
-import { DatabasePort } from '@identity/core/database/database.port'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { platformAuditEventFromDomainEvent } from './platform-audit-events'
+import { platformAuditEventFromDomainEvent } from './platform-audit-events/platform-audit-events'
 
 import type { AuditServiceShape } from './audit.service'
 

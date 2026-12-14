@@ -12,7 +12,7 @@ import {
     DOOR_HASH_LABEL,
     DOOR_LABEL,
     type NodeDoorsSetting,
-} from '../doors/doors.types'
+} from '../doors.types'
 
 const setting: NodeDoorsSetting = {
     image: 'nginx:alpine',

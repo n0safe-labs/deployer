@@ -4,9 +4,9 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { InboxService } from '../services/inbox.service'
+import { InboxService } from '../services/inbox/inbox.service'
 
 const SELF_REASON =
     "the inbox is per user: every read and write is keyed by the caller's own id, taken from the session and never from the request"

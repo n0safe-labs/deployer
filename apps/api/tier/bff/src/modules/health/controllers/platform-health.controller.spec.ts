@@ -3,13 +3,13 @@ import { Context, Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PlatformHealthView } from '@deployer/bff-contracts'
-import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
 import {
     AuthUtilsEmpty,
     type UserSession,
-} from '@/core/modules/auth/orpc/auth-utils'
-import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver'
+} from '@deployer/shared/core/modules/auth/utils/auth-utils'
+import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { PlatformHealthService } from '../services/platform-health.service'
 

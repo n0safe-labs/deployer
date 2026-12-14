@@ -4,7 +4,7 @@ import { cpus, freemem, loadavg, totalmem } from 'node:os'
 import {
     heavyWorkSnapshot,
     type HeavyWorkKind,
-} from '@deployer/shared/core/utils/heavy-work.registry'
+} from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 
 /**
  * How many scanners may run for ONE image, right now.

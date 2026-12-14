@@ -17,7 +17,7 @@ import type { BuilderMetadata } from '@deployer/provider-schema/domain/index'
  *
  * A catalog that disagrees with the registry is exactly how inert options accumulate. The
  * ids below are the members of `deploymentBuilderKindSchema`, and
- * `src/__tests__/catalog-integrity.spec.ts` asserts that so it cannot drift again.
+ * `src/catalog/catalog-integrity.spec.ts` asserts that so it cannot drift again.
  */
 export const buildersCatalog: BuilderMetadata[] = [
     {

@@ -37,9 +37,9 @@ import {
     buildFilterCondition,
     listBuilder,
     type FilterResolvers,
-} from '@deployer/shared/core/utils/drizzle-filter.utils'
+} from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'

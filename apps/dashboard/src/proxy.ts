@@ -3,7 +3,7 @@ import withEnvModule from './middlewares/gates/WithEnv'
 import withHeadersModule from './middlewares/gates/WithHeaders'
 import withHealthCheckModule from './middlewares/gates/WithHealthCheck'
 import withLegacyRedirectsModule from './middlewares/gates/WithLegacyRedirects'
-import { stackMiddlewares } from './middlewares/utils/stackMiddlewares'
+import { stackMiddlewares } from './middlewares/utils/stackMiddlewares/stackMiddlewares'
 
 /**
  * The dashboard proxy (Next 16 renamed the middleware file convention to

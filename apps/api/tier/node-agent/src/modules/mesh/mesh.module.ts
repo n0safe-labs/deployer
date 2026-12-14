@@ -30,7 +30,7 @@ import {
     DoorAddresses,
     DoorsTick,
 } from '../../network/doors/doors-tick/doors-tick.service'
-import { DoorImage } from '../../network/doors/doors/doors.setting'
+import { DoorImage } from '../../network/doors/doors.setting'
 import { EgressExecutor } from '../../network/egress/egress-executor.service'
 import { HostCommands } from '../../network/host-commands.port'
 import { RelayForwarder } from '../../network/relay-forwarder/relay-forwarder'

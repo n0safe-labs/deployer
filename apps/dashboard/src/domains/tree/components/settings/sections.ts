@@ -2,7 +2,12 @@ import { KEYS, SECTIONS } from '../../core/catalog'
 import { hasValue } from '../../settings-previews/settings'
 import { formatValue } from '../provenance-chip'
 
-import type { KeyDef, SectionId, SettingEntry, TreeState } from '../../core/types'
+import type {
+    KeyDef,
+    SectionId,
+    SettingEntry,
+    TreeState,
+} from '../../core/types'
 
 /** The overview ("Customised here") is not a catalog section; it is the default view. */
 export const OVERVIEW = 'overview'

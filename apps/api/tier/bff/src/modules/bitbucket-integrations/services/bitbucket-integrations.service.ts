@@ -6,7 +6,7 @@ import {
     type updateBitbucketAppInputSchema,
 } from '@deployer/fleet-contracts'
 
-import { BitbucketIntegrationsClientsPort } from '../bitbucket-integrations.ports'
+import { BitbucketIntegrationsClientsPort } from '../bitbucket-integrations.clients.port'
 
 import type z from 'zod/v4'
 

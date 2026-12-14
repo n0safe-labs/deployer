@@ -15,7 +15,7 @@ import {
     BillingPlanChangeRefusedError,
     BillingValidationError,
 } from '../billing.errors'
-import { BillingClientsPort } from '../billing.ports'
+import { BillingClientsPort } from '@/modules/billing/billing.clients.port'
 import { StripeProvider } from '../providers/stripe.provider'
 import { BillingAccountRepository } from '../repositories/billing-account.repository'
 import { CostAllocationRepository } from '../repositories/cost-allocation.repository'
@@ -46,7 +46,7 @@ import {
     subscriptionRow,
 } from '../testing/billing.fakes'
 
-import { BillingAccountService } from './billing-account.service'
+import { BillingAccountService } from '@/modules/billing/services/billing-account/billing-account.service'
 import { BillingSelfServeService } from './billing-self-serve.service'
 
 const ACTOR = { userId: 'user-1', label: 'Ada' }

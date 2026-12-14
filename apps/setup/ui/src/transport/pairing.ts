@@ -6,6 +6,8 @@
  * and strips it from the address bar so it cannot leak through screenshots,
  * bookmarks, `Referer` or history.
  */
+import { nonEmptyString } from '@n0safe-labs/type-guards'
+
 export interface SetupPairingFragment {
     readonly sessionId: string
     readonly claim: string | null
@@ -15,9 +17,8 @@ export interface SetupPairingFragment {
 let held: SetupPairingFragment | null = null
 let read = false
 
-function nonEmpty(value: string | null): string | null {
-    return value === null || value.trim().length === 0 ? null : value.trim()
-}
+const nonEmpty = (value: string | null): string | null =>
+    nonEmptyString(value)
 
 /** Read the fragment once. Subsequent calls return the in-memory identity. */
 export function readSetupPairingFragment(): SetupPairingFragment | null {

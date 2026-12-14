@@ -22,7 +22,11 @@ import {
     type SettingSpec,
     type SettingsSchema,
 } from '../../schema/types'
-import { resolveSetting, validateWrite, type Resolved } from '../../settings-previews/settings'
+import {
+    resolveSetting,
+    validateWrite,
+    type Resolved,
+} from '../../settings-previews/settings'
 
 import type { SettingEntry, SettingValue, TreeState } from '../../core/types'
 

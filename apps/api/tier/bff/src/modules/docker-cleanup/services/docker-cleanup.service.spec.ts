@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { DockerCleanupClientsPort } from '../docker-cleanup.ports'
+import { DockerCleanupClientsPort } from '../docker-cleanup.clients.port'
 
 import { DockerCleanupService } from './docker-cleanup.service'
 

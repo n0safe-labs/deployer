@@ -2,7 +2,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IncidentRepository } from '../inbox/repositories/incident.repository'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { BffCommentsController } from './controllers/comments.controller'
 import { BffCommentsService } from './services/comments.service'

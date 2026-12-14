@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { SchedulesController } from './controllers/schedules.controller'
-import { SchedulesClientsPort } from './schedules.ports'
+import { SchedulesClientsPort } from './schedules.clients.port'
 import { SchedulesService } from './services/schedules.service'
 
 /**

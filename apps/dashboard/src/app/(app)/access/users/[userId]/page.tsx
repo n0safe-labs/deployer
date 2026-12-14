@@ -24,7 +24,8 @@ import {
     Badge,
 } from '@deployer/ui/dashboard'
 
-import { describeDevice, isForbiddenError } from '@/domains/access/models/format'
+import { describeDevice } from '@/domains/access/models/format'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useAccessCapabilities,
     usePerson,

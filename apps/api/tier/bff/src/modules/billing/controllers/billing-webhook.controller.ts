@@ -12,7 +12,7 @@ import { Effect } from 'effect'
 
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
-import { BillingWebhookService } from '../services/billing-webhook.service'
+import { BillingWebhookService } from '../services/billing-webhook/billing-webhook.service'
 
 import type { Request } from 'express'
 

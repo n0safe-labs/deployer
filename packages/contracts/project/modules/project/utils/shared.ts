@@ -1,9 +1,12 @@
 import z from 'zod/v4'
 
-import { environmentStatusSchema } from '@deployer/contracts-common'
+import {
+    environmentStatusSchema,
+    projectIdParamSchema,
+} from '@deployer/contracts-common'
 import { standard } from '@deployer/orpc-utils'
 
-export const projectIdParamSchema = z.object({ id: z.uuid() })
+export { projectIdParamSchema }
 
 export const projectEnvironmentParamsSchema = z.object({
     id: z.uuid(),

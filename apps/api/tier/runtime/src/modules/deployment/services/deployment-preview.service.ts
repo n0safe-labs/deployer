@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../ports/deployment.ports'

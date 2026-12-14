@@ -34,7 +34,11 @@ import { RECORD_TYPES, ttlLabel } from '../../core/records'
 
 import { BulkProxySheet } from '../sheets/bulk-proxy-sheet'
 import { downloadText } from '../models/download'
-import { EXPORT_FORMATS, buildExport, type ExportFormat } from '../models/export-format'
+import {
+    EXPORT_FORMATS,
+    buildExport,
+    type ExportFormat,
+} from '../models/export-format'
 import { HostnameTestSheet } from '../sheets/hostname-test-sheet'
 import { ImportSheet } from '../import/import-sheet'
 import { RecordSheet } from '../sheets/record-sheet'

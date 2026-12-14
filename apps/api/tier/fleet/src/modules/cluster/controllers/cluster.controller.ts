@@ -12,15 +12,15 @@ import {
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     SwarmCluster,
     SwarmParticipationDefaultsService,
 } from '@deployer/swarm'
 
 import { Cluster, Node } from '../../../core/access/fleet.resources'
-import { attemptSync } from '../../../core/effects'
+import { attemptSync } from '@deployer/shared/core/utils/effects'
 import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
 import { ClusterService } from '../services/cluster/cluster.service'

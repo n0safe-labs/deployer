@@ -20,7 +20,7 @@ describe('RelayStoreModule fanout selection', () => {
     it('uses the in-memory fanout without RELAY_REDIS_URL', async () => {
         vi.stubEnv('RELAY_REDIS_URL', '')
         const moduleRef = await compileRelayStoreModule()
-        const { SessionFanout } = await import('./session-fanout')
+        const { SessionFanout } = await import('./fanout/session-fanout')
 
         try {
             expect(moduleRef.get(SessionFanout)).toBeInstanceOf(
@@ -34,8 +34,8 @@ describe('RelayStoreModule fanout selection', () => {
     it('uses the Redis fanout when RELAY_REDIS_URL is set', async () => {
         vi.stubEnv('RELAY_REDIS_URL', 'redis://127.0.0.1:6379')
         const moduleRef = await compileRelayStoreModule()
-        const { SessionFanout } = await import('./session-fanout')
-        const { RedisSessionFanout } = await import('./redis-session-fanout')
+        const { SessionFanout } = await import('./fanout/session-fanout')
+        const { RedisSessionFanout } = await import('./fanout/redis-session-fanout')
 
         try {
             expect(moduleRef.get(SessionFanout)).toBeInstanceOf(

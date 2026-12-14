@@ -19,7 +19,7 @@ import {
     type MetricConditionReading,
     type MetricConditionState,
     type MetricRuleEvaluation,
-} from '@deployer/shared/core/modules/notifications/alert-rules'
+} from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import type {
     AlertRuleMatch,
     AlertRuleRow,
@@ -35,7 +35,7 @@ import {
     selectAlertRule,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics.service'
+import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
 import {
     PLATFORM_ALERT_RESOURCE_PREFIX,
     platformAlertCodeOfResourceKey,
@@ -54,7 +54,7 @@ import {
     type AlertRuleWithConditions,
 } from '../repositories/alert-evaluator.repository'
 
-import type { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics.ports'
+import type { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 
 /** The default tick: every minute is fast enough to page and cheap for the DB. */

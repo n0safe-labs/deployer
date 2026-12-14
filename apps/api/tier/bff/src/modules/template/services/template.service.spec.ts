@@ -10,7 +10,7 @@ import {
 } from '@deployer/project-contracts/modules/template/index'
 import type { TemplateRegistryManifestImportInput } from '@deployer/project-contracts/modules/template/index'
 
-import { TemplateClientsPort } from '../template.ports'
+import { TemplateClientsPort } from '../template.clients.port'
 
 import { TemplateService } from './template.service'
 

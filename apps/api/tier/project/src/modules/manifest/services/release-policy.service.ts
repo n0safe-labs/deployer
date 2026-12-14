@@ -17,8 +17,8 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 import type { AttemptFailure } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@project/core/database/database.port'
-import type { Actor } from '@project/core/utils/actor.utils'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ReleasePolicyRepository,

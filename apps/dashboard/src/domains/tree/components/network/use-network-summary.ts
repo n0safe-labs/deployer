@@ -4,7 +4,10 @@ import { useMemo } from 'react'
 
 import { useSchemaContext } from '@/domains/tree/schema'
 
-import { networkSummary, type NetworkSummary } from '../../network/network-summary'
+import {
+    networkSummary,
+    type NetworkSummary,
+} from '../../network/network-summary'
 import { useTree } from '../../core/store'
 
 /**

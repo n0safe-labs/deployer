@@ -11,7 +11,7 @@ import {
     DOOR_LABEL,
     LOOPBACK_DOOR_ADDRESS,
     type NodeDoorsSetting,
-} from '../doors/doors.types'
+} from '../doors.types'
 
 const setting: NodeDoorsSetting = {
     image: 'nginx:alpine',

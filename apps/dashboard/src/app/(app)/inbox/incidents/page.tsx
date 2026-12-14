@@ -42,7 +42,7 @@ import {
 } from '../_components/inbox-model'
 import { InboxTabs } from '../_components/inbox-tabs'
 
-import { isForbiddenError } from './_components/incident-errors'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     INCIDENT_WINDOW_LABELS,
     INCIDENT_WINDOWS,

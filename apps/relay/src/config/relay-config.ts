@@ -1,5 +1,7 @@
 import { Context } from 'effect'
 
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
+
 /** How the relay is deployed. `hosted` requires a public URL, UI URL and a real pepper. */
 export type RelayMode = 'hosted' | 'local'
 
@@ -226,10 +228,6 @@ function positiveInt(value: string | undefined, fallback: number): number {
     if (value === undefined) return fallback
     const parsed = Number.parseInt(value, 10)
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
-}
-
-function trimTrailingSlash(value: string): string {
-    return value.replace(/\/+$/, '')
 }
 
 function assertUrl(value: string, name: string): void {

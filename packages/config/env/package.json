@@ -62,6 +62,7 @@
         "build:types": "bun --bun pkg-build --types"
     },
     "dependencies": {
+        "@deployer/shared-utils": "*",
         "@n0safe-labs/type-guards": "^1.0.0",
         "dotenv": "catalog:dev",
         "zod": "catalog:utils"

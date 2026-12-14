@@ -6,7 +6,7 @@ import type { DockerodeNodeSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import { SWARM_NODE_LABEL_REGION } from '@deployer/node-state'
 
-import { describeFailure } from '../../../../core/effects'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
 import {
     CloudServersStore,
     type CloudServersStoreShape,

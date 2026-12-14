@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { ProvisioningController } from './controllers/provisioning.controller'
-import { ProvisioningClientsPort } from './provisioning.ports'
+import { ProvisioningClientsPort } from './provisioning.clients.port'
 import { ProvisioningService } from './services/provisioning.service'
 
 /**

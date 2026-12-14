@@ -7,7 +7,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { platformAuditActor } from '../../platform-audit/platform-audit.actor'
 import { BillingSelfServeService } from '../services/billing-self-serve.service'

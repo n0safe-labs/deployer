@@ -34,7 +34,7 @@ checklist at the end.
    stops evaluating when its last subscriber leaves.
 
 The only dashboard timer that is not data polling is the display clock:
-`apps/dashboard/src/lib/use-now.ts` (`useSyncExternalStore` + `setInterval`). It is
+`apps/dashboard/src/lib/state/use-now.ts` (`useSyncExternalStore` + `setInterval`). It is
 allowlisted by the guard.
 
 ## 2. Decision table
@@ -44,11 +44,11 @@ allowlisted by the guard.
 | Logs (service, release, container, node)                                          | SSE stream; pull with `eventIterator()` when reader speed must backpressure the engine                     | `serviceObservability.logsStream`; `logs.stream`; `releaseLogStream`                             | Re-read a log tail on `refetchInterval` while it is being written |
 | Metrics and samples                                                               | `observable(sample)` stream, accumulated in the tab with a capped buffer                                   | `containers.metrics`; `serviceObservability.metricsStream`                                       | Poll a query for samples; keep an unbounded array                 |
 | Events, progress, task/container/inventory state                                  | Event-hub `observable()` (`stream*` procedures)                                                            | `cluster.streamNodes`, `cluster.streamSnapshot`; Docker runtime events                           | Poll the snapshot endpoint while an event stream exists           |
-| A computed snapshot with no domain event (analytics rollup, participation config) | `liveSnapshot(evaluate, { intervalMs })` on the **server**; one scheduled evaluation shared by subscribers | `apps/api/shared/src/core/utils/live-snapshot.utils.ts`; `cluster.streamSwarmConfig`             | Recreate the interval in every browser tab                        |
+| A computed snapshot with no domain event (analytics rollup, participation config) | `liveSnapshot(evaluate, { intervalMs })` on the **server**; one scheduled evaluation shared by subscribers | `apps/api/shared/src/core/utils/live-snapshot/live-snapshot.utils.ts`; `cluster.streamSwarmConfig`             | Recreate the interval in every browser tab                        |
 | Durable rows, lists, detail, settings, history                                    | Query cache over a normal procedure; invalidate on mutation or refresh explicitly                          | `status-page/hooks.ts` (“No polling: the scheduler on fleet is the cadence”); `backups/hooks.ts` | A timer to discover state that a mutation just changed            |
 | Docker pull/build progress                                                        | `followProgress` over the engine progress stream, exposed to the UI as a stream                            | `packages/docker/src/engine/images/progress.ts`; image build/pull services                       | Poll `.inspect()` every second                                    |
 | Long-running setup/upgrade/deploy operation                                       | One stream with durable resume where available (`afterId` / `Last-Event-ID`)                               | `releaseLogStream`; setup/app observables                                                        | Poll a status endpoint plus a separate log endpoint               |
-| UI clock                                                                          | `useNow()` (`useSyncExternalStore`)                                                                        | `apps/dashboard/src/lib/use-now.ts`                                                              | Re-render data reads on a timer                                   |
+| UI clock                                                                          | `useNow()` (`useSyncExternalStore`)                                                                        | `apps/dashboard/src/lib/state/use-now.ts`                                                              | Re-render data reads on a timer                                   |
 | Debounce, toast dismissal, one-shot UI delay                                      | A local `setTimeout` is fine; it is not data refresh                                                       | form/search/debounce hooks                                                                       | A repeating timer that fetches                                    |
 
 ## 3. How a stream is wired
@@ -180,7 +180,7 @@ useEffect(() => {
 
 A stream with initial history seeds the query once and appends from the subscription:
 `useServiceLogStream` uses `staleTime: Infinity`, merges the seed, and unsubscribes on
-pause (`apps/dashboard/src/domains/service-config/observability-hooks.ts`). A durable log
+pause (`apps/dashboard/src/domains/service-config/hooks/observability-hooks.ts`). A durable log
 stream resumes from a cursor (`afterId` / `Last-Event-ID`), so a dropped connection loses
 no line (`apps/dashboard/src/domains/releases/hooks.ts`).
 
@@ -203,9 +203,9 @@ no line (`apps/dashboard/src/domains/releases/hooks.ts`).
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts/fleet/modules/cluster/index.ts`                                          | Stream contracts (`streamSnapshot`, `streamNodes`, `streamSwarmConfig`) and the comment that a client poll became a stream |
 | `apps/api/tier/fleet/src/modules/cluster/controllers/cluster.controller.ts`                  | Auth + `liveSnapshot` for a computed snapshot; event-hub observables for state                                             |
-| `apps/api/shared/src/core/utils/live-snapshot.utils.ts`                                      | `Stream.fromEffectSchedule`, change suppression, failure isolation, last-subscriber cleanup                                |
+| `apps/api/shared/src/core/utils/live-snapshot/live-snapshot.utils.ts`                                      | `Stream.fromEffectSchedule`, change suppression, failure isolation, last-subscriber cleanup                                |
 | `apps/dashboard/src/lib/orpc/index.ts`                                                       | `ObservableLinkPlugin` installed once for the browser                                                                      |
-| `apps/dashboard/src/domains/service-config/observability-hooks.ts`                           | Query seeds history (`staleTime: Infinity`) while logs and metrics streams append live data                                |
+| `apps/dashboard/src/domains/service-config/hooks/observability-hooks.ts`                           | Query seeds history (`staleTime: Infinity`) while logs and metrics streams append live data                                |
 | `apps/dashboard/src/domains/containers/hooks.ts`                                             | Metrics stream accumulated in a capped buffer; abort/unsubscribe                                                           |
 | `apps/dashboard/src/domains/releases/hooks.ts`                                               | Durable release log stream with cursor resume; history read only once settled                                              |
 | `packages/contracts/node-agent/mesh/logs/index.ts`                                           | `eventIterator` because a log reader must apply backpressure                                                               |
@@ -214,7 +214,7 @@ no line (`apps/dashboard/src/domains/releases/hooks.ts`).
 | `apps/api/tier/bff/src/modules/platform-metrics/repositories/platform-metrics.repository.ts` | Durable reads through Drizzle, not a browser timer                                                                         |
 | `apps/dashboard/src/domains/backups/hooks.ts`                                                | Mutation invalidation keeps a durable screen current                                                                       |
 | `apps/dashboard/src/domains/status-page/hooks.ts`                                            | The scheduler is the cadence; the screen re-reads on refresh/mutation, not a timer                                         |
-| `apps/dashboard/src/lib/use-now.ts`                                                          | The one approved dashboard interval: a display clock                                                                       |
+| `apps/dashboard/src/lib/state/use-now.ts`                                                          | The one approved dashboard interval: a display clock                                                                       |
 
 ## 6. Legacy polling ratchet
 
@@ -249,18 +249,18 @@ and delete the entry at zero. **Do not add an entry.**
 | `src/domains/containers/hooks.ts`                   |     3 | Add/consume container inspect/process streams; read files on demand         |
 | `src/domains/email/hooks.ts`                        |     1 | Remove the timer; email mutations already invalidate `EMAIL_KEY`            |
 | `src/domains/fleet/hooks.ts`                        |     7 | Add/consume the fleet/cluster event streams                                 |
-| `src/domains/fleet/provision-hooks.ts`              |     1 | Add/consume provisioning progress events                                    |
-| `src/domains/fleet/swarm-hooks.ts`                  |     5 | Add/consume the swarm/cluster streams                                       |
+| `src/domains/fleet/hooks/provision-hooks.ts`              |     1 | Add/consume provisioning progress events                                    |
+| `src/domains/fleet/hooks/swarm-hooks.ts`                  |     5 | Add/consume the swarm/cluster streams                                       |
 | `src/domains/inbox/hooks.ts`                        |     3 | Add/consume the inbox event stream                                          |
 | `src/domains/log-drains/hooks.ts`                   |     2 | Invalidate after drain mutations; stream test/fire results                  |
 | `src/domains/network/hooks.ts`                      |     2 | Add/consume network/topology events                                         |
 | `src/domains/on-call/hooks.ts`                      |     1 | Remove the timer; schedule mutations already invalidate `SCOPE`             |
 | `src/domains/platform-metrics/hooks.ts`             |     1 | Add a `liveSnapshot`/stream for the summary; manual Refresh is interim      |
 | `src/domains/releases/hooks.ts`                     |     6 | Add/consume release events for the ledger/queue; logs already stream        |
-| `src/domains/service-config/observability-hooks.ts` |     1 | Remove the seed query's poll; `metricsStream` already exists                |
+| `src/domains/service-config/hooks/observability-hooks.ts` |     1 | Remove the seed query's poll; `metricsStream` already exists                |
 | `src/domains/settings/hooks.ts`                     |     2 | Invalidate after settings mutations                                         |
 | `src/domains/swarm/hooks.ts`                        |     1 | Invalidate scan history when the image-scan stream completes                |
-| `src/domains/topology/internal-hooks.ts`            |     1 | Add/consume topology events                                                 |
+| `src/domains/topology/detect-match/internal-hooks.ts`            |     1 | Add/consume topology events                                                 |
 | `src/domains/upgrade/hooks.ts`                      |     1 | Add/consume an upgrade status stream; poll only while a run is in flight    |
 
 Backend `setInterval` enforcement is the next ratchet. Until it exists, review backend

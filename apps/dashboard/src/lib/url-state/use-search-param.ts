@@ -14,8 +14,15 @@ import {
     type ListQueryHistory,
     type ListQueryValues,
 } from './search-params/list-query'
-import { buildUrlStateParsers, expandResetPatch } from './search-params/nuqs-parsers'
-import type { BuildSearchOptions, UrlSchema, UrlState } from './search-params/search-params'
+import {
+    buildUrlStateParsers,
+    expandResetPatch,
+} from './search-params/nuqs-parsers'
+import type {
+    BuildSearchOptions,
+    UrlSchema,
+    UrlState,
+} from './search-params/search-params'
 
 export interface UseUrlStateOptions<
     S extends UrlSchema,

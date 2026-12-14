@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
 
-import { DatabasePort } from '@identity/core/database/database.port'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AnalyticsRepository } from '../repositories/analytics.repository'
 

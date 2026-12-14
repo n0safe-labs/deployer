@@ -40,7 +40,7 @@ import {
 import {
     ClusterSettings,
     type ClusterSettingsShape,
-} from '../../mesh-node/cluster-settings'
+} from '../../mesh-node/cluster-settings/cluster-settings'
 import {
     NodeConfigSnapshot,
     type NodeConfigSnapshotShape,
@@ -50,11 +50,11 @@ import {
     AppInstanceService,
     type AppInstanceServiceShape,
 } from '../../platform-ingress/services/app-instance.service'
-import { HostnameService } from '../../platform-ingress/services/hostname.service'
+import { HostnameService } from '../../platform-ingress/services/hostname/hostname.service'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '../../platform-ingress/services/ingress-lanes.service'
+} from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     PlatformConfigService,
     type PlatformConfigServiceShape,
@@ -62,7 +62,7 @@ import {
 import {
     PlatformWebTargetService,
     type PlatformWebTargetServiceShape,
-} from '../../platform-ingress/services/platform-web-target.service'
+} from '../../platform-ingress/services/platform-web-target/platform-web-target.service'
 import { CoreReachabilityModule } from '../../reachability/core-reachability.module'
 import {
     NodeNetworkConfigRepository,
@@ -79,11 +79,11 @@ import {
 } from '../../supervision/index'
 import { makeNodeAgentSwarmRegistration } from '../node-agent/node-agent.supervisor'
 
-import { makeEdgeConnectorRegistration } from './edge-connector.supervisor'
-import { makeManagedWebRegistration } from './managed-web.supervisor'
-import { makeRedisRegistration } from './redis.supervisor'
-import { makeSwarmAppWiringRegistration } from './swarm-app-wiring.supervisor'
-import { makeTraefikRegistration } from './traefik.supervisor'
+import { makeEdgeConnectorRegistration } from './edge-connector/edge-connector.supervisor'
+import { makeManagedWebRegistration } from './managed-web/managed-web.supervisor'
+import { makeRedisRegistration } from './redis/redis.supervisor'
+import { makeSwarmAppWiringRegistration } from './swarm-app-wiring/swarm-app-wiring.supervisor'
+import { makeTraefikRegistration } from './traefik/traefik.supervisor'
 
 const PLATFORM_SUPERVISORS = Symbol('PLATFORM_SUPERVISORS')
 

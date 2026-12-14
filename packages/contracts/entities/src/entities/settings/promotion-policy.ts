@@ -7,6 +7,8 @@
  * unknown role is not a grant, and a value that is not a list falls back to the default.
  */
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 export const PROMOTION_ROLE_VALUES = [
     'owner',
     'maintainer',
@@ -60,9 +62,6 @@ export type PromotionDecision =
 
 /** The capability a caller must hold when the caller supplies its capability set. */
 export const PROMOTE_CAPABILITY = 'deployment:promote'
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const isPromotionRole = (value: unknown): value is PromotionRole =>
     PROMOTION_ROLE_VALUES.some((role) => role === value)

@@ -4,6 +4,7 @@
 // node agent serves on the runtime socket. Internal contract packages are never
 // composed into this surface.
 export * from './modules/discovery'
+export * from './modules/logs'
 export * from './modules/meta'
 
 // Deliberately no combined root router: the SDK and the node agent compose

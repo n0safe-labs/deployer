@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 
 import { pushContract } from '@deployer/identity-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { NotificationChannelsService } from '@deployer/shared/core/modules/notifications/index'
 
 import { Push } from '../access/push.resource'

@@ -32,7 +32,7 @@ import {
     projectUpdateResourceConfigContract,
     projectUpdateSecurityConfigContract,
 } from './config'
-import { projectCreateContract } from './create'
+import { projectCreateContract } from './create/create'
 import { projectDeleteContract } from './delete'
 import {
     projectCreateDeploymentRuleContract,
@@ -220,7 +220,7 @@ export * from './list'
 export * from './archive'
 export * from './restore'
 export * from './findById'
-export * from './create'
+export * from './create/create'
 export * from './update'
 export * from './plan'
 export * from './delete'

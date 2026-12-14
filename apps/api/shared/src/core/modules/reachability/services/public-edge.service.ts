@@ -28,7 +28,7 @@ import {
     type EdgeProvider,
 } from '../../edge/edge-provider'
 import { EdgeProviderRegistry } from '../../edge/edge-provider.registry'
-import { LANE_ENTRYPOINTS } from '../../platform-ingress/services/lane-traefik-config'
+import { LANE_ENTRYPOINTS } from '../../platform-ingress/services/lane-traefik-config/lane-traefik-config'
 import { platformTraefikContainerName } from '../../platform-ingress/services/platform-names'
 import { EdgeProviderFailure } from '../reachability.errors'
 import {

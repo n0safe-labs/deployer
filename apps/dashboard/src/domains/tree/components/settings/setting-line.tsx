@@ -12,7 +12,7 @@ import {
 
 import { cn, SegmentedControl, Switch } from '@deployer/ui/dashboard'
 
-import { describeState, type StateFacts } from './describe-state'
+import { describeState, type StateFacts } from './describe-state/describe-state'
 import { DomainSetup } from './domain-setup'
 import { hasScopedValue, nodeName } from './ladder-model'
 import { LadderPopover } from './ladder-popover'

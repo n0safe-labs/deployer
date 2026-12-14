@@ -5,8 +5,8 @@ import type { EnvironmentVariableEntry } from '@deployer/project-contracts/modul
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { ProjectsReadService } from './projects-read.service'
 

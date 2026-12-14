@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AnalyticsReportNotReady } from '../domain/analytics.errors'
+import { AnalyticsReportNotReady } from '../domain/analytics/analytics.errors'
 import { AnalyticsService } from '../services/analytics.service'
 
 import { AnalyticsController } from './analytics.controller'
@@ -33,7 +33,7 @@ vi.mock('@orpc/server', async (importOriginal) => ({
         effect: vi.fn((fn: unknown) => ({ effect: fn })),
     })),
 }))
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', () => ({
+vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
     requireAuth: vi.fn(() => ({})),
     requirePlatformRole: vi.fn(() => ({})),
 }))

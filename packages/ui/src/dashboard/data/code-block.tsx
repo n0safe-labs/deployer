@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo } from 'react'
 
 import { cn } from '../lib/cn'
-import { highlightDevtools } from '../lib/devtools-registry'
+import { highlightDevtools } from '../lib/devtools-registry/devtools-registry'
 import { highlighter } from '../lib/highlight'
 
 import { CopyButton } from './copy-button'

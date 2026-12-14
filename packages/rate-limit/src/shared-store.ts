@@ -1,6 +1,6 @@
 import type { Effect } from 'effect'
 
-import type { RateLimitDecision } from './sliding-window'
+import type { RateLimitDecision } from './sliding-window/sliding-window'
 
 /**
  * How a limiter is currently counting.

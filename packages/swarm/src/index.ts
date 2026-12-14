@@ -23,7 +23,7 @@ export type { SwarmBootstrapPorts } from './bootstrap/swarm-bootstrap'
 export type { SwarmJoinGrantPorts } from './join/swarm-join-grant'
 export type { SwarmParticipationPorts } from './participation/swarm-participation'
 
-export { SwarmLayer } from './swarm.layer'
+export { SwarmLayer } from './swarm.layer/swarm.layer'
 
 export { SwarmCluster } from './cluster/swarm-cluster'
 export type { SwarmClusterShape } from './cluster/swarm-cluster'

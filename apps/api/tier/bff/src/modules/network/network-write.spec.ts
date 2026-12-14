@@ -9,7 +9,7 @@ import {
     reachabilityContract,
 } from '@deployer/fleet-contracts'
 
-import { NetworkClientsPort } from './network.ports'
+import { NetworkClientsPort } from './network.clients.port'
 import { NetworkReadService } from './services/network-read.service'
 import { NetworkWriteService } from './services/network-write.service'
 

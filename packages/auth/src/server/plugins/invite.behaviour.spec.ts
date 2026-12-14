@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
-import { invitePlugin } from './invite'
+import { invitePlugin } from './invite/invite'
 
 /**
  * Behaviour of the two endpoints the audit found broken: the status filters (`usedAt` is `null` from the database, not

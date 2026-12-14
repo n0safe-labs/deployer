@@ -16,8 +16,8 @@ import { NodeConfigRepository } from '@deployer/node-state'
 import { SystemMetrics } from '@deployer/system-metrics'
 
 import { ApiEnvironment } from '../../../../config/env/env.service'
-import { DEPLOYER_VERSION } from '../../../utils/deployer-version'
-import { requireAuth } from '../../auth/orpc/middlewares'
+import { DEPLOYER_VERSION } from '../../../utils/deployer-version/deployer-version'
+import { requireAuth } from '../../auth/orpc/middlewares/middlewares'
 import { CoreEventSyncService } from '../../events/services/core-event-sync.service'
 import { Mesh } from '../access/mesh.resource'
 

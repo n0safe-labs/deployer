@@ -16,7 +16,12 @@ import { Groups, GroupsPath } from '@/routes'
 
 import { exposureLabel } from '../../network/exposure'
 import { decisionTrail, type TrailTarget } from '../../network/network'
-import { pathOfGroup, pathOfNode, serviceById, servicesBelow } from '../../core/path'
+import {
+    pathOfGroup,
+    pathOfNode,
+    serviceById,
+    servicesBelow,
+} from '../../core/path'
 import { useTree } from '../../core/store'
 import { serviceHref } from '../path-crumbs'
 

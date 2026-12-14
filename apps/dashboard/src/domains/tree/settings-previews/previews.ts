@@ -1,4 +1,7 @@
-import { visibleEnvironments, type VisibleEnvironment } from '../environments/environments'
+import {
+    visibleEnvironments,
+    type VisibleEnvironment,
+} from '../environments/environments'
 import { pathOfNode } from '../core/path'
 import { resolveSetting, type Resolved } from './settings'
 

@@ -5,7 +5,7 @@ export {
     type MeshDoor,
     type MeshProcedureDeclarations,
     type MeshProcedureMeta,
-} from './mesh-controller'
+} from './mesh-controller/mesh-controller'
 export {
     type MeshRouter,
     type MeshRouterBuildOptions,
@@ -16,4 +16,4 @@ export {
     type MeshRouterEntries,
     type MeshRouterResolverShape,
     type MeshRouters,
-} from './mesh-router.resolver'
+} from './mesh-router.resolver/mesh-router.resolver'

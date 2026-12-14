@@ -1,18 +1,9 @@
-// Installs `.effect()` on oRPC's procedure builder: the e2e harness loads the root module directly and
-// never runs `main.ts`, so without this import every Effect-based controller fails with
-// `.effect is not a function`.
-import '@orpc/effect/extensions/effect'
 import { Effect } from 'effect'
 
 import {
-    getSharedApiRuntimeContext as getShared,
-    useDescribeSharedApiRuntime as useDescribeShared,
-    type SharedApiRuntimeContext,
+    createTierE2eRuntime,
     type SharedApiRuntimeOptions,
-    type DescribeSharedRuntimeScope,
-    type SharedRuntimeOrpcClientOptions,
-} from '@deployer/shared/e2e-harness/shared-api-runtime'
-import { createSharedSetupOrpcClient as createSharedSetupOrpcClientRaw } from '@deployer/shared/e2e-harness/shared-api-runtime'
+} from '@deployer/shared/e2e-harness/runtime'
 
 import { DeploymentQueueWorker } from '@/modules/deployment/queue/deployment-queue/deployment-queue.worker.service'
 
@@ -21,45 +12,32 @@ import { seedNodeConfigPlugin } from './support/node-config-seed'
 /**
  * The shared e2e harness, bound to THIS service's root module.
  *
- * ── WHY THIS WRAPPER EXISTS ─────────────────────────────────────────────────
- * The harness is app-agnostic: it lives in `shared` and boots whatever module it is given.
- * `@/app.module` only resolves inside an app, so it cannot default, and repeating the
- * loader in every spec would be a copy per file that silently boots the wrong service the
- * day one drifts. Binding it once here means a spec gets the right graph, and exactly one
- * place names which app these e2e tests exercise.
+ * The harness is app-agnostic: it lives in `shared` and boots whatever module it is given, so it
+ * cannot default to `@/app.module` (that specifier only resolves inside an app). Binding it once
+ * here means a spec gets the right graph, and exactly one place names which app these e2e tests
+ * exercise.
  */
-const rootModuleLoader = async () =>
-    (await import('@/app.module')).RuntimeServiceModule
-
-function withRootModule(
-    options: SharedApiRuntimeOptions = {}
-): SharedApiRuntimeOptions {
-    return {
+export const {
+    getSharedApiRuntimeContext,
+    useDescribeSharedApiRuntime,
+    createSharedSetupOrpcClient,
+    stopSharedApiRuntime,
+} = createTierE2eRuntime({
+    rootModuleLoader: async () =>
+        (await import('@/app.module')).RuntimeServiceModule,
+    // The tier boots without `apps/setup` in e2e, so the fixture writes the node row the auth
+    // module needs. See `./support/node-config-seed.ts`.
+    extendOptions: (options) => ({
         ...options,
-        nest: { ...options.nest, rootModuleLoader },
-        // The tier boots without `apps/setup` in e2e, so the fixture writes the node row the auth
-        // module needs. See `./support/node-config-seed.ts`.
         plugins: [...(options.plugins ?? []), seedNodeConfigPlugin],
-    }
-}
-
-export async function getSharedApiRuntimeContext(
-    options?: SharedApiRuntimeOptions
-): Promise<SharedApiRuntimeContext> {
-    return getShared(withRootModule(options))
-}
-
-export function useDescribeSharedApiRuntime(
-    options: SharedApiRuntimeOptions = {}
-): DescribeSharedRuntimeScope {
-    return useDescribeShared(withRootModule(options))
-}
+    }),
+})
 
 export type {
+    DescribeSharedRuntimeScope,
     SharedApiRuntimeContext,
     SharedApiRuntimeOptions,
-    DescribeSharedRuntimeScope,
-}
+} from '@deployer/shared/e2e-harness/runtime'
 
 /**
  * Boot the app with `DeploymentQueueWorker` made inert.
@@ -103,21 +81,3 @@ export function withDeploymentQueueWorkerDisabled(
         },
     }
 }
-
-/**
- * The setup-surface client, bound to this app's root module.
- *
- * Bound here rather than called directly because it takes the same runtime options the
- * context does — an unbound call would boot a runtime with no root module and now fail.
- */
-export async function createSharedSetupOrpcClient(
-    options?: SharedRuntimeOrpcClientOptions,
-    runtimeOptions?: SharedApiRuntimeOptions
-) {
-    return createSharedSetupOrpcClientRaw(
-        options,
-        withRootModule(runtimeOptions)
-    )
-}
-
-export { stopSharedApiRuntime } from '@deployer/shared/e2e-harness/shared-api-runtime'

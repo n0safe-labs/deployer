@@ -38,7 +38,7 @@ import {
     eventTone,
     weekdayLabel,
 } from '@/domains/on-call/model'
-import { isNotFound } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { Settings } from '@/routes'
 
 import { OverrideSheet } from './_components/override-sheet'

@@ -16,13 +16,13 @@ import {
     secretReferenceText,
 } from '@deployer/schema/global/project/secret-reference'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     ProjectNotFoundError,
     ProjectServiceNotFoundError,

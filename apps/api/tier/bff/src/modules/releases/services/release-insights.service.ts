@@ -11,13 +11,13 @@ import {
     optional,
     ScreenReadService,
     type Section,
-} from '../../shared/services/screen-read.service'
+} from '../../../shared/screen-read/services/screen-read.service'
 import {
     granularityFor,
     looksLikeId,
     summarizeBuckets,
     topFailureReasons,
-} from '../release-mappers'
+} from '../release-mappers/release-mappers'
 import { resolveEach } from '../release-names'
 import {
     identityGroupingFor,
@@ -26,7 +26,7 @@ import {
     toRuntimeBreakdown,
     windowGroupingFor,
 } from '../release-insights.mapper'
-import { ReleasesClientsPort } from '../releases.ports'
+import { ReleasesClientsPort } from '../releases.clients.port'
 
 import { releaseInsightsCsvOf } from './release-insights-csv'
 

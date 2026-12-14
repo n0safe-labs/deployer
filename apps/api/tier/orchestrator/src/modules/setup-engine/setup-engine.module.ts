@@ -7,12 +7,12 @@ import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-
 
 import { SetupClusterModule } from '@/modules/setup-cluster/cluster.module'
 import { HandoverModule } from '@/modules/setup-handover/handover.module'
-import { HandoverOrchestratorService } from '@/modules/setup-handover/services/handover-orchestrator.service'
+import { HandoverOrchestratorService } from '@/modules/setup-handover/services/handover-orchestrator/handover-orchestrator.service'
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
-import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
-import { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
+import { SetupGateService } from '@/modules/setup-wizard/setup-gate/setup-gate.service'
 import { WizardModule } from '@/modules/setup-wizard/wizard.module'
 
 import { SetupSessionController } from './controllers/setup-session.controller'

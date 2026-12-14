@@ -9,7 +9,7 @@ import {
 } from '../schema'
 
 import { appendVariable, importVariable } from './env'
-import { parseToml, TomlParseError, type TomlTable } from './toml'
+import { parseToml, TomlParseError, type TomlTable } from './toml/toml'
 import {
     ConfigImportError,
     type ConfigImportDraft,

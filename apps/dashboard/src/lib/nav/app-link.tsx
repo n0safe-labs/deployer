@@ -4,11 +4,10 @@ import type { Route } from 'next'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-import type { LinkComponent } from '@deployer/ui/dashboard'
+import { cn, type LinkComponent } from '@deployer/ui/dashboard'
 
 import { isActivePath } from '@/lib/nav/active-path'
 import { startNavigation } from '@/lib/nav/navigation-progress'
-import { cn } from '@/lib/style/utils'
 
 import type { ComponentProps, MouseEvent, ReactNode } from 'react'
 

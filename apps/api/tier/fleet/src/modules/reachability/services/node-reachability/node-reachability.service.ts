@@ -13,7 +13,7 @@ import {
     ReachabilityService,
     type ReachabilityServiceShape,
 } from '@deployer/shared/core/modules/reachability/services/reachability.service'
-import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 /** A node's own network config as the contract sees it (the public edge belongs to the stack). */
 type NodeNetworkView = NodeNetworkConfigData

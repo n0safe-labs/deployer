@@ -9,15 +9,15 @@ import type {
 } from '@deployer/project-contracts/modules/comments/index'
 
 import { ServiceClients } from '@/clients/service-clients'
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { IncidentNotFoundError } from '../../inbox/inbox.errors'
 import {
     findGeneration,
     parseIncidentId,
-} from '../../inbox/incident-read-model'
+} from '@/modules/inbox/incident-read-model/incident-read-model'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 type BffComment = ResourceComment & {
     readonly canEdit: boolean

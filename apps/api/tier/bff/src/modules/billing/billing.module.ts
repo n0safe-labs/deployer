@@ -7,7 +7,7 @@ import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 
-import { BillingClientsPort } from './billing.ports'
+import { BillingClientsPort } from './billing.clients.port'
 import { BillingAccountController } from './controllers/billing-account.controller'
 import { BillingSelfServeController } from './controllers/billing-self-serve.controller'
 import { BillingWebhookController } from './controllers/billing-webhook.controller'
@@ -18,11 +18,11 @@ import { BillingAccountRepository } from './repositories/billing-account.reposit
 import { CostAllocationRepository } from './repositories/cost-allocation.repository'
 import { InvoiceRepository } from './repositories/invoice.repository'
 import { BillingSelfServeRepository } from './repositories/self-serve.repository'
-import { BillingAccountService } from './services/billing-account.service'
+import { BillingAccountService } from './services/billing-account/billing-account.service'
 import { BillingSelfServeService } from './services/billing-self-serve.service'
-import { BillingWebhookService } from './services/billing-webhook.service'
-import { CostAllocationService } from './services/cost-allocation.service'
-import { InvoiceService } from './services/invoice.service'
+import { BillingWebhookService } from './services/billing-webhook/billing-webhook.service'
+import { CostAllocationService } from './services/cost-allocation/cost-allocation.service'
+import { InvoiceService } from './services/invoice/invoice.service'
 
 /**
  * Billing — the tenant's FinOps and monetization surface (`B08`).

@@ -8,7 +8,7 @@ import {
     type SecretsProviderUpdate,
 } from '@deployer/bff-contracts/modules/secrets-providers'
 
-import { SecretsProvidersClientsPort } from '../secrets-providers.ports'
+import { SecretsProvidersClientsPort } from '../secrets-providers.clients.port'
 
 function runtime() {
     return Effect.gen(function* () {

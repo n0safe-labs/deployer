@@ -6,11 +6,11 @@ import { describe, expect, it } from 'vitest'
 import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
-import type { UserSession } from '@deployer/shared/core/modules/auth/orpc/auth-utils'
+import type { UserSession } from '@deployer/shared/core/modules/auth/orpc/auth-utils/auth-utils'
 import {
     SessionResolver,
     type SessionResolverShape,
-} from '@deployer/shared/core/modules/auth/orpc/session-resolver'
+} from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import {
     PlatformManagedWebService,

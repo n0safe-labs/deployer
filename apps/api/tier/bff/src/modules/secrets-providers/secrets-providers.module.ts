@@ -3,7 +3,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { SecretsProvidersController } from './controllers/secrets-providers.controller'
-import { SecretsProvidersClientsPort } from './secrets-providers.ports'
+import { SecretsProvidersClientsPort } from './secrets-providers.clients.port'
 import { SecretsProvidersService } from './services/secrets-providers.service'
 
 /**

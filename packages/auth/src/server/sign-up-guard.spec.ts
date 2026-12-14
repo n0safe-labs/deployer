@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { maySignUp, type SignUpAuthority } from './auth'
+import { maySignUp, type SignUpAuthority } from './auth/auth'
 
 /**
  * `AUTH-070`: sign-up is closed, and re-enabling it does not open it by itself.

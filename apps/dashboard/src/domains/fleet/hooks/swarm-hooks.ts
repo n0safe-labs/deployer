@@ -6,8 +6,8 @@ import { useMemo } from 'react'
 import type { FleetEngineEventSource } from '@deployer/bff-contracts'
 
 import type { PlacementNode } from '@/domains/swarm/model'
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { fleetEndpoints } from '../endpoints'

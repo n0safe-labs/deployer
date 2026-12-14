@@ -25,7 +25,7 @@ import {
     type DoorLane,
     type NodeDoorsSetting,
     doorContainerName,
-} from '../doors/doors.types'
+} from '../doors.types'
 
 const message = (error: unknown): string =>
     error instanceof Error ? error.message : String(error)

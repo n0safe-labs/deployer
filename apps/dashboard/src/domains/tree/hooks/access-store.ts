@@ -10,8 +10,8 @@ import {
 } from '@deployer/bff-contracts/modules/group-access'
 import { toast } from '@deployer/ui/dashboard'
 
-import { wrapWithInvalidations } from '@/lib/query/invalidation'
-import { useQuery } from '@/lib/query/tanstack'
+import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
+import { useQuery } from '@/lib/query'
 
 import { treeEndpoints } from '../endpoints'
 import { treeInvalidations } from '../invalidations'

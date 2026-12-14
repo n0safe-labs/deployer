@@ -5,7 +5,7 @@ export {
     type ServiceDrainPort,
     type ServiceReadinessPort,
 } from './service-health'
-export { createOrpcModule, type ApiRouter } from './orpc-host'
+export { createOrpcModule, type ApiRouter } from './orpc-host/orpc-host'
 export {
     MESH_CREDENTIAL_HEADER,
     MESH_CREDENTIAL_VERIFIER,
@@ -19,7 +19,7 @@ export {
     ServiceClient,
     ServiceClientModule,
     type ServiceClientShape,
-} from './service-client'
+} from './service-client/service-client'
 export {
     apiAppOptions,
     bootstrapApiServer,
@@ -38,7 +38,7 @@ export {
     edgeUse,
     mountHttpEdge,
     type HttpEdgeEntry,
-} from './http-edge'
+} from './http-edge/http-edge'
 export * from './preflight'
 export * from './health'
 export {
@@ -56,4 +56,4 @@ export {
     modulesOf,
     type AccessAuditMode,
     type AuditedModule,
-} from './access-audit'
+} from './access-audit/access-audit'

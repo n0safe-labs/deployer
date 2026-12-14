@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { SetupGateService } from './setup-gate.service'
+import { SetupGateService } from './setup-gate/setup-gate.service'
 
 /**
  * `managedWebEnabled()` is the bridge between the wizard's dashboard question

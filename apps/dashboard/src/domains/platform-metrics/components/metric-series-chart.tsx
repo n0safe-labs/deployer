@@ -3,7 +3,10 @@ import type {
     MetricSeriesPoint,
 } from '@deployer/bff-contracts'
 
-import { formatMetricValue, toSeriesSegments } from '../models/observability.model'
+import {
+    formatMetricValue,
+    toSeriesSegments,
+} from '../models/observability.model'
 
 const WIDTH = 640
 

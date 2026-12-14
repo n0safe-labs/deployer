@@ -2,11 +2,11 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ServiceClients } from '@/clients/service-clients'
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { IncidentNotFoundError } from '../../inbox/inbox.errors'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
-import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { BffCommentsService } from './comments.service'
 

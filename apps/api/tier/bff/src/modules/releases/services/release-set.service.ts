@@ -10,7 +10,7 @@ import type {
 } from '@deployer/bff-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
 
-import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     toReleaseSet,
@@ -18,8 +18,8 @@ import {
     toReleaseSetSummary,
     type ReleaseSetRollbackFailure,
     type ReleaseSetRolledBack,
-} from '../release-set-mappers'
-import { ReleasesClientsPort } from '../releases.ports'
+} from '../release-set-mappers/release-set-mappers'
+import { ReleasesClientsPort } from '../releases.clients.port'
 
 /** The runtime's own ceiling on a set; the contract rejects a longer list too. */
 const MAX_SET_SERVICES = 50

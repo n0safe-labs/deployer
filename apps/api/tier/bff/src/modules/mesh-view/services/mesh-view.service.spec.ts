@@ -13,7 +13,7 @@ import type {
 import type { IngressState, MeshMemberView } from '@deployer/fleet-contracts'
 
 import { MeshViewUnavailable } from '../mesh-view.errors'
-import { MeshViewClientsPort } from '../mesh-view.ports'
+import { MeshViewClientsPort } from '../mesh-view.clients.port'
 
 import { MeshViewService } from './mesh-view.service'
 

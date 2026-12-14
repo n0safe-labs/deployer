@@ -27,9 +27,9 @@ import {
 import {
     TraefikIngressConfigService,
     type TraefikIngressConfigServiceShape,
-} from '../services/traefik-ingress-config.service'
+} from '../services/traefik-ingress-config/traefik-ingress-config.service'
 
-import type { LaneTraefikConfig } from '../../platform-ingress/services/lane-traefik-config'
+import type { LaneTraefikConfig } from '../../platform-ingress/services/lane-traefik-config/lane-traefik-config'
 import type { Response } from 'express'
 
 /** The ingress token is missing or wrong. */

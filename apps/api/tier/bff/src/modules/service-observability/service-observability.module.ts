@@ -2,10 +2,10 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { ServiceObservabilityController } from './controllers/service-observability.controller'
-import { ServiceObservabilityClientsPort } from './service-observability.ports'
+import { ServiceObservabilityClientsPort } from './service-observability.clients.port'
 import { ServiceObservabilityService } from './services/service-observability.service'
 
 /**

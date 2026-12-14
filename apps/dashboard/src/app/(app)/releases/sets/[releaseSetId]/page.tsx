@@ -35,7 +35,7 @@ import {
     waveRows,
 } from '@/domains/releases/models/release-set-models'
 import { AppLink } from '@/lib/nav/app-link'
-import { isNotFound } from '@/lib/orpc'
+import { isNotFound } from '@/lib/errors/http-errors'
 import { Releases, ReleasesReleaseId, ReleasesSets } from '@/routes'
 
 import { RollbackSetDialog } from '../_components/rollback-set-dialog'

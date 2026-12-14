@@ -18,15 +18,15 @@
 import {
     chooseEndpoint,
     reflexiveCandidate,
-} from '../src/network/endpoint-discovery'
+} from '../src/network/endpoint-discovery/endpoint-discovery'
 import {
     RELAY_PORT_MAX,
     RELAY_PORT_MIN,
     chooseRelay,
     relayPortFor,
     relayedEndpoint,
-} from '../src/network/relay-plan'
-import { freshHandshakeKeys } from '../src/network/wireguard'
+} from '../src/network/relay-plan/relay-plan'
+import { freshHandshakeKeys } from '../src/network/wireguard/wireguard'
 
 type Probe = {
     readonly a: { readonly address: string; readonly port: number }

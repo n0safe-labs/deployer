@@ -52,6 +52,9 @@
     },
     "dependencies": {
         "@deployer/bff-contracts": "*",
+        "@deployer/orpc-utils": "*",
+        "@deployer/shared-utils": "*",
+        "@n0safe-labs/type-guards": "^1.0.0",
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc"

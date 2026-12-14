@@ -27,7 +27,7 @@ import {
 } from '@/modules/project/repositories/project.repository'
 import { ProjectService } from '@/modules/project/services/project/project.service'
 
-import type { Actor } from '@project/core/utils/actor.utils'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,

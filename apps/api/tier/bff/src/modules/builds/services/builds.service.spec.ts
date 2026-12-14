@@ -6,8 +6,8 @@ import type {
     BuildLogLine,
 } from '@deployer/bff-contracts/modules/builds'
 
-import { ScreenReadService } from '../../shared/services/screen-read.service'
-import { BuildsClientsPort } from '../builds.ports'
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { BuildsClientsPort } from '../builds.clients.port'
 
 import { BuildsService } from './builds.service'
 

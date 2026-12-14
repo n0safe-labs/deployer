@@ -1,5 +1,5 @@
 import { cn } from '../lib/cn'
-import { deploymentStatus, healthStatus } from '../lib/status'
+import { deploymentStatus, healthStatus } from '../lib/status/status'
 
 import type { Tone } from '../lib/types'
 

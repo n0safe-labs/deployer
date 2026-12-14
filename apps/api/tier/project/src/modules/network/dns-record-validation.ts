@@ -1,7 +1,7 @@
 import {
     RESERVED_HOST_LABELS,
     normalizeHost,
-} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
+} from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts/reserved-hosts'
 
 /**
  * The record types a service may provision through the platform's DNS provider.

@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
+import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { SystemInfoService } from '../services/system-info.service'
 

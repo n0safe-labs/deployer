@@ -9,7 +9,7 @@ import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.g
 import {
     requireAuth,
     requirePlatformRole,
-} from '@deployer/shared/core/modules/auth/orpc/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { DockerCatalog } from '../catalog/docker-catalog'
 import { DockerCleanup } from '../domains/cleanup/docker-cleanup/docker-cleanup.service'

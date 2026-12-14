@@ -14,11 +14,11 @@ import { GitlabAppsController } from './gitlab/controllers/gitlab-account.contro
 
 // The session is already resolved at the BFF boundary; only the role gate (SEC-002) is under test.
 vi.mock(
-    '@deployer/shared/core/modules/auth/orpc/middlewares',
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
     async (importOriginal) => {
         const actual =
             await importOriginal<
-                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares')
+                typeof import('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares')
             >()
         const { os } = await import('@orpc/server')
         return {

@@ -7,7 +7,7 @@ import { bffContract } from '../../../packages/contracts/bff/index'
 import {
     collectOperations,
     type ApiOperation,
-} from '../../../packages/sdk/src/api-reference'
+} from '../../../packages/sdk/src/api-reference/api-reference'
 
 /**
  * Regenerate the per-namespace API reference pages from `bffContract`.

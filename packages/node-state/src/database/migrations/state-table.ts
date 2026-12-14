@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import type { Database } from 'bun:sqlite'
 
@@ -38,8 +38,7 @@ export const recordMigrationApplied = (
         .run(name, hash, new Date().toISOString())
 }
 
-export const hashMigration = (content: string): string =>
-    createHash('sha256').update(content).digest('hex')
+export const hashMigration = (content: string): string => sha256Hex(content)
 
 export const appliedMigrationCount = (sqlite: Database): number =>
     (

@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BadRequestError } from '@n0safe-labs/errors'
 
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
-import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
-import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
+import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
+import { GitService } from '@deployer/shared/core/modules/git/services/git.service'
 
 import { BuilderGitPort } from '../../builders/builders.ports'
 import { DeploymentArtifactBuilder } from '../../builders/deployment-artifact-builder/deployment-artifact-builder.service'

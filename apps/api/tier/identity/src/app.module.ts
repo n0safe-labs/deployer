@@ -17,13 +17,13 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
-import { DatabasePortModule } from '@identity/core/database/database.module'
 import { reportDenial } from '@identity/core/orpc/denial'
 
 import { AnalyticsDomainModule } from './modules/analytics/analytics.module'
 import { ApiKeyDomainModule } from './modules/api-key/api-key.module'
 import { ApprovalDomainModule } from './modules/approval/approval.module'
 import { AuditDomainModule } from './modules/audit/audit.module'
+import { AuthzCatalogueDomainModule } from './modules/authz/authz-catalogue.module'
 import { OrganizationDomainModule } from './modules/organization/organization.module'
 import { PushDomainModule } from './modules/push/push.module'
 import { RoleSeedModule } from './modules/role/role-seed.module'
@@ -93,13 +93,13 @@ export class IdentityServiceModule extends createModuleContext({
 
         EffectRuntimeModule,
 
-        DatabasePortModule,
         UserDomainModule,
         PushDomainModule,
         AnalyticsDomainModule,
         ApiKeyDomainModule,
         ApprovalDomainModule,
         AuditDomainModule,
+        AuthzCatalogueDomainModule,
         OrganizationDomainModule,
         RoleDomainModule,
         RoleSeedModule,

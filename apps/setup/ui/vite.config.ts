@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
+import { sha256HexAsync } from '@deployer/shared-utils/hash'
+
 const root = fileURLToPath(new URL('.', import.meta.url))
 const uiVersion = process.env.SETUP_UI_VERSION ?? 'dev'
 const protocolVersion = Number(process.env.SETUP_PROTOCOL_VERSION ?? 1)
@@ -14,16 +16,6 @@ function bytesOf(source: string | Uint8Array): Uint8Array {
     return typeof source === 'string'
         ? new TextEncoder().encode(source)
         : source
-}
-
-async function sha256(source: string | Uint8Array): Promise<string> {
-    const bytes = bytesOf(source)
-    const data = new Uint8Array(bytes.byteLength)
-    data.set(bytes)
-    const digest = await crypto.subtle.digest('SHA-256', data)
-    return [...new Uint8Array(digest)]
-        .map((byte) => byte.toString(16).padStart(2, '0'))
-        .join('')
 }
 
 /**
@@ -53,7 +45,7 @@ function setupManifest(): Plugin {
                     return {
                         path: file,
                         size: bytesOf(source).byteLength,
-                        sha256: await sha256(source),
+                        sha256: await sha256HexAsync(source),
                     }
                 })
             )

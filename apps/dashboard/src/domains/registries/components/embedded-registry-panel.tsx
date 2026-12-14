@@ -20,7 +20,7 @@ import {
 import {
     EMBEDDED_REGISTRY_PHASE,
     embeddedDaemonTrustMark,
-} from '../embedded-model'
+} from '../models/embedded-model'
 import {
     useDisableEmbeddedRegistry,
     useEmbeddedRegistry,

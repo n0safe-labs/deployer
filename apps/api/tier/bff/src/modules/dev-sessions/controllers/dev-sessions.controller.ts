@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { devSessionsBffContract } from '@deployer/bff-contracts/modules/dev-sessions'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { DevSessionsService } from '../services/dev-sessions.service'
 

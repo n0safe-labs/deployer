@@ -8,11 +8,11 @@ import {
 } from '@deployer/shared/core/modules/setup/setup-preflight'
 
 import { CredentialStore } from '../../client/credential-store'
-import { OrchestratorClient } from '../../local/orchestrator-client'
-import { DeploymentMode } from '../../runtime/deployment-mode'
+import { OrchestratorClient } from '../../local/clients/orchestrator-client'
+import { DeploymentMode } from '../../runtime/config/deployment-mode'
 
-import type { CommandResult } from '../../runtime/cli-output'
-import type { DeployerEnvironment, ImageSource } from '../../runtime/config'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { DeployerEnvironment, ImageSource } from '../../runtime/config/config'
 
 export type DoctorCheck = {
     readonly id: string

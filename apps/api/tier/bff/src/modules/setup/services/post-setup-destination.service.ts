@@ -2,7 +2,7 @@ import { Cause, Context, Effect } from 'effect'
 
 import type { SetupPostSetupDestination } from '@deployer/contracts-entities'
 
-import type { PlatformConfigServiceShape } from '@/core/modules/platform-ingress/services/platform-config.service'
+import type { PlatformConfigServiceShape } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
 
 import { SetupHostnamePort, SetupPlatformConfigPort } from '../setup.ports'
 

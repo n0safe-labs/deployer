@@ -15,7 +15,7 @@ import {
 } from '@deployer/shared/core/modules/events/bus/postgres-event-bus.service'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
-import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 

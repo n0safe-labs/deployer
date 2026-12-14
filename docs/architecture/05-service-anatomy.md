@@ -15,21 +15,32 @@ and `docs/model-defined-api/04-backend-execution-model.md`.
 <app>/
   src/
     main.ts                       process entry (listen)
-    <app>.module.ts               root module
+    app.module.ts                 root module (bff: bff.module.ts)
     modules/
       <domain>/                   ONE directory per domain
         <domain>.module.ts        domain module
-        <domain>.controller.ts    ORPC surface (thin)
-        <domain>.service.ts       business rules
-        <domain>.repository.ts    data access
-        <domain>.service.spec.ts
-        <domain>.controller.spec.ts
-        entities/                 domain entity types (Zod-derived)
-        dto/                      input/output shapes where they differ from the entity
+        controllers/
+          <domain>.controller.ts  ORPC surface (thin)
+        services/
+          <domain>/
+            <domain>.service.ts   business rules
+        repositories/
+          <domain>.repository.ts  data access
+        domain/
+          <domain>/
+            <domain>.entity.ts    domain entity types (Zod-derived)
+        rules/                    pure rules (where the module has them)
+        ports/                    cross-boundary dependencies (where needed)
         <subset>/                 sub-domains, recursively the same shape
-  src/e2e/                       end-to-end workflows (when the app has them)
+    e2e/                          end-to-end workflows (when the app has them)
   package.json  tsconfig.json  eslint.config.ts
 ```
+
+Role folders appear only where the module has that role; a module keeps its
+`<domain>.module.ts` at the root. There is no `dto/` folder: contract shapes live
+in `packages/contracts`.
+
+> **Placement authority:** [19 — File structure convention](./19-file-structure.md).
 
 ## 5.2 The four primitives, and only these
 
@@ -49,7 +60,7 @@ call it a "helper service".
 ### Entity — the aggregate root
 
 ```ts
-// modules/project/entities/project.entity.ts
+// modules/project/domain/project/project.entity.ts
 export interface Project {
   readonly id: ProjectId;
   readonly name: string;
@@ -65,7 +76,7 @@ Entities come from the canonical Zod schemas in `@deployer/contracts-entities`; 
 ### Repository — all data access for the aggregate
 
 ```ts
-// modules/project/project.repository.ts
+// modules/project/repositories/project.repository.ts
 @Injectable()
 export class ProjectRepository {
   constructor(@Inject(PROJECT_DB) private readonly db: Db) {}
@@ -89,7 +100,7 @@ The `toProject` mapper is the only place a DB row becomes a domain entity.
 ### Service — the rules
 
 ```ts
-// modules/project/project.service.ts
+// modules/project/services/project/project.service.ts
 @Injectable()
 export class ProjectService {
   constructor(
@@ -114,7 +125,7 @@ export class ProjectService {
 ### Controller — thin, and only transport
 
 ```ts
-// modules/project/project.controller.ts
+// modules/project/controllers/project.controller.ts
 @Controller()
 export class ProjectController {
   constructor(private readonly projects: ProjectService) {}
@@ -158,12 +169,16 @@ with different collaborators.
 
 ```text
 apps/api/tier/bff/src/modules/
-  overview/            ← a SCREEN, not a domain
-    overview.module.ts
-    overview.controller.ts      exposes the front-facing contract
-    overview.service.ts         COMPOSES services (fan-out, join, shape)
-    clients/                    typed clients to the services it needs
+  board/                    ← a SCREEN, not a domain
+    board.module.ts
+    controllers/
+      board.controller.ts   exposes the front-facing contract
+    services/
+      board.service.ts      COMPOSES sources (fan-out, join, shape)
 ```
+
+The typed service clients are global (`apps/api/tier/bff/src/clients/`), not a
+per-screen `clients/` folder.
 
 Rules specific to the BFF:
 

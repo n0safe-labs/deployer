@@ -38,6 +38,7 @@ import {
     useIncident,
     useVerifyIncident,
 } from '@/domains/inbox/hooks'
+import { isForbiddenError, isNotFound } from '@/lib/errors/http-errors'
 import { AppLink } from '@/lib/nav/app-link'
 import { Audit, Inbox, InboxIncidents, ServicesServiceId } from '@/routes'
 
@@ -50,10 +51,6 @@ import {
 } from '../../_components/inbox-model'
 import { IncidentReportButton } from '../../_components/incident-report-button'
 import { PostmortemPanel } from '../../_components/postmortems/postmortem-panel'
-import {
-    isForbiddenError,
-    isMissingError,
-} from '../_components/incident-errors'
 
 const NOTE_MAX = 4000
 const REASON_MAX = 500
@@ -174,7 +171,7 @@ export default function IncidentPage() {
                         role. Ask an administrator for access, or go back to the
                         inbox.
                     </InlineAlert>
-                ) : isMissingError(query.error) ? (
+                ) : isNotFound(query.error) ? (
                     <Missing
                         what="incident with this id"
                         hint="It was pruned, or the link was never a whole incident. The inbox lists what is retained."

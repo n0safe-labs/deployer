@@ -17,7 +17,7 @@ import { WebSocket } from 'ws'
 
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
-import { SetupSessionClient } from '../local/setup-session-client'
+import { SetupSessionClient } from '../local/clients/setup-session-client'
 
 import {
     buildTunnelRouter,
@@ -25,7 +25,7 @@ import {
     type TunnelSessionState,
 } from './tunnel-router'
 
-import type { SetupSessionClientShape } from '../local/setup-session-client'
+import type { SetupSessionClientShape } from '../local/clients/setup-session-client'
 import type { Router } from '@orpc/server'
 
 /** A tunnel failure is local to the socket; the setup run is unaffected. */

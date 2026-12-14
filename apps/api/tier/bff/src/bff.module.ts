@@ -4,10 +4,10 @@ import {
     EffectHostModule,
     EffectRuntimeModule,
 } from '@deployer/nest-effect'
-import { installScopeCapabilitySource } from '@deployer/shared/core/authz/access-policy'
-import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability.source'
+import { installScopeCapabilitySource } from '@deployer/shared/core/authz/access-policy/access-policy'
+import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.source'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
@@ -18,10 +18,10 @@ import {
     ServiceHealthModule,
 } from '@deployer/shared/server'
 
-import { registerSchemaCodecs } from '@/config/drizzle/schema-codecs'
-import { EnvModule } from '@/config/env/env.module'
-import { AuthModule } from '@/core/modules/auth/auth.module'
-import { DatabaseModule } from '@/core/modules/database/database.module'
+import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-codecs'
+import { EnvModule } from '@deployer/shared/config/env/env.module'
+import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
 import { AccessModule } from './modules/access/access.module'

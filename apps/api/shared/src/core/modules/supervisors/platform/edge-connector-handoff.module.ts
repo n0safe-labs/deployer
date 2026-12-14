@@ -28,12 +28,12 @@ import { deactivatedSupervisor } from '../../managed-services'
 import {
     ClusterSettings,
     type ClusterSettingsShape,
-} from '../../mesh-node/cluster-settings'
+} from '../../mesh-node/cluster-settings/cluster-settings'
 import { CorePlatformIngressModule } from '../../platform-ingress/platform-ingress.module'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
-} from '../../platform-ingress/services/ingress-lanes.service'
+} from '../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { CoreReachabilityModule } from '../../reachability/core-reachability.module'
 import {
     NodeNetworkConfigRepository,
@@ -49,7 +49,7 @@ import {
     type SupervisorEventBusFacade,
 } from '../../supervision/index'
 
-import { makeEdgeConnectorRegistration } from './edge-connector.supervisor'
+import { makeEdgeConnectorRegistration } from './edge-connector/edge-connector.supervisor'
 
 const EDGE_CONNECTOR_SUPERVISORS = Symbol('EDGE_CONNECTOR_SUPERVISORS')
 

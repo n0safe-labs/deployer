@@ -4,14 +4,14 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { IncidentRepository } from '../inbox/repositories/incident.repository'
-import { ScreenReadService } from '../shared/services/screen-read.service'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { AttentionOwnershipController } from './attention-ownership.controller'
-import { AttentionClientsPort } from './attention.ports'
+import { AttentionClientsPort } from '@/modules/attention/attention.clients.port'
 import { AttentionItemRepository } from './repositories/attention-item.repository'
-import { AttentionInboxService } from './services/attention-inbox.service'
-import { AttentionStateService } from './services/attention-state.service'
-import { AttentionService } from './services/attention.service'
+import { AttentionInboxService } from '@/modules/attention/services/attention-inbox/attention-inbox.service'
+import { AttentionStateService } from '@/modules/attention/services/attention-state/attention-state.service'
+import { AttentionService } from '@/modules/attention/services/attention/attention.service'
 
 /**
  * Attention ownership (E05): assign/snooze-with-reason for the persisted

@@ -1,0 +1,33 @@
+{
+    "moves": {
+        "lib/query.ts": "lib/query/index.ts",
+        "lib/query/index.ts": "lib/url-state/index.ts",
+        "lib/query/search-params.ts": "lib/url-state/search-params/search-params.ts",
+        "lib/query/search-params.spec.ts": "lib/url-state/search-params/search-params.spec.ts",
+        "lib/query/nuqs-parsers.ts": "lib/url-state/search-params/nuqs-parsers.ts",
+        "lib/query/nuqs-parsers.spec.ts": "lib/url-state/search-params/nuqs-parsers.spec.ts",
+        "lib/query/list-query.ts": "lib/url-state/search-params/list-query.ts",
+        "lib/query/list-query.spec.ts": "lib/url-state/search-params/list-query.spec.ts",
+        "lib/query/use-search-param.ts": "lib/url-state/use-search-param.ts",
+        "lib/query/NuqsProvider.tsx": "lib/url-state/NuqsProvider.tsx",
+        "lib/query/NuqsProvider.spec.ts": "lib/url-state/NuqsProvider.spec.ts",
+        "lib/query-client.ts": "lib/query/query-client.ts",
+        "lib/query-client.spec.ts": "lib/query/query-client.spec.ts",
+        "lib/query-keys.ts": "lib/query/query-keys.ts",
+        "lib/invalidation.ts": "lib/query/invalidation.ts",
+        "lib/invalidation.spec.ts": "lib/query/invalidation.spec.ts",
+        "lib/use-mutation-toast.ts": "lib/query/use-mutation-toast.ts",
+        "lib/live-orpc.ts": "lib/query/live-orpc.ts",
+        "lib/stream-feed.ts": "lib/query/stream-feed.ts",
+        "lib/stream-feed.spec.ts": "lib/query/stream-feed.spec.ts",
+        "lib/stream-query.spec.ts": "lib/query/stream-query.spec.ts",
+        "lib/active-path.ts": "lib/nav/active-path.ts",
+        "lib/app-link.tsx": "lib/nav/app-link.tsx",
+        "lib/nav.ts": "lib/nav/nav.ts",
+        "lib/nav.spec.ts": "lib/nav/nav.spec.ts",
+        "lib/navigation-progress.ts": "lib/nav/navigation-progress.ts",
+        "lib/navigation-progress.spec.ts": "lib/nav/navigation-progress.spec.ts",
+        "lib/url-state.spec.ts": "lib/url-state/url-state.spec.ts"
+    },
+    "retarget": {}
+}

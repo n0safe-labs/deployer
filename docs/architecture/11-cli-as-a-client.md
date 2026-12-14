@@ -195,23 +195,34 @@ Machine-readable outcomes, so scripts can branch without parsing:
 ## 11.8 Where each command lives in code
 
 ```text
-apps/api/cli/                 @deployer/api-cli   (bin: `deployer`)
+apps/cli/                     @deployer/cli   (bin: `deployer`)
   src/
-    main.ts                   commander wiring; exit-code mapping
+    main.ts                   commander/Nest bootstrap; exit-code mapping
+    cli.module.ts             root module: local + setup + client command groups
     commands/
-      local/                  status, start, stop, join, upgrade, doctor, version
-      client/                 configure, config, projects, services, deployments,
-                              nodes, users, health, logs, restart, events, login
+      local/                  status, start, stop, upgrade, doctor, version,
+                              backup, restore, drill
+      setup/                  configure, install, join
+      client/                 one folder per feature: access, config, projects,
+                              services, deployments, databases, domains, mesh,
+                              ops, platform, login, logout, whoami, …
     client/
-      token-store.ts          ~/.config/deployer/credentials.json (0600)
-      platform-client.ts      typed oRPC client over the BFF
-    services/
-      engine/                 dockerode: engine + swarm facts
-      node-config/            reads/writes node_config (SQLite)
-      configurator/           session + tunnel for `start` / `configure`
+      credential-store.ts     ~/.config/deployer/credentials.json (0600)
+      bff-client.ts           typed oRPC client over the BFF
+      streams.ts              log/event streaming
+      auth-http.ts            token acquisition
+    local/
+      local-services.module.ts  engine, node_config and tunnel providers
+      lifecycle/              compose stack + start/stop lifecycle
+      install/                installer + preflight
+      state/                  node_config (SQLite) + project paths
+      clients/                orchestrator + setup-session clients
+    tunnel/                   outbound tunnel for `start` / `configure`
+    runtime/                  config, output/errors, command runner
 ```
 
-The rule: **`commands/local`** may import the engine and SQLite directly;
-**`commands/client`** may only import `client/platform-client.ts`. A client
-command that reaches for the database is a bug — it would work on the node and
-fail everywhere the CLI is used as a remote tool.
+The rule: **`commands/local`** and **`commands/setup`** may import the local
+engine, `node_config` and the tunnel directly; **`commands/client`** may only
+import `client/bff-client.ts`. A client command that reaches for the database is
+a bug — it would work on the node and fail everywhere the CLI is used as a remote
+tool.
