@@ -66,6 +66,12 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
     // wants a status code, not a shape).
     'GET /health/platform/ready',
 
+    // The public status probe (`/health/status`): liveness + build identity
+    // only, implemented directly plus as a plain HTTP route for uptime
+    // monitors, until the primary wires `platformStatusContract` into the
+    // barrel — at which point it is a contracted route and this entry is inert.
+    'GET /health/status',
+
     // Prometheus scrape. Plain text by design; authenticates as an API key or
     // session holding `analytics:read` and composes the same snapshot as the JSON
     // summary. A contract procedure would advertise a JSON shape a scraper cannot use.

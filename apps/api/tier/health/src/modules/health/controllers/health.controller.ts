@@ -20,8 +20,25 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
 
 import { HealthService } from '../services/health.service'
+
+/**
+ * The build commit, when the build stamped one.
+ *
+ * Read per request from `DEPLOYER_BUILD_COMMIT ?? GIT_COMMIT`, trimmed;
+ * empty becomes `null`. Never fabricated: an unstamped dev build answers
+ * `null` rather than inventing a revision.
+ */
+export function readBuildCommit(
+    env: Readonly<Record<string, string | undefined>> = process.env
+): string | null {
+    const raw = env.DEPLOYER_BUILD_COMMIT ?? env.GIT_COMMIT ?? null
+    if (raw === null) return null
+    const trimmed = raw.trim()
+    return trimmed === '' ? null : trimmed
+}
 
 /**
  * One pass through the Effect service, translated to the typed contract
@@ -72,9 +89,12 @@ const Cluster = defineResource('cluster', { scope: 'platform' })
 @Controller()
 export class HealthController {
     /**
-     * Liveness + the indicator summary.
+     * Public liveness plus build identity — and nothing else.
      *
-     * Runs a real pass so the answer is a fact, not a cached opinion.
+     * Runs a real pass so the answer is a fact, not a cached opinion, but
+     * only the verdict crosses the boundary: no `indicators` (or `detail` /
+     * `info` / `error` / `details` / `supervisors`), which name hosts and
+     * dependencies and stay on the authenticated `detailed` surface.
      *
      * ── THE STANCE IS DECLARED HERE, NOT INHERITED ──────────────────────────
      * `publicAccess()` is the explicit opt-out: this is the endpoint a compose probe and the
@@ -93,10 +113,15 @@ export class HealthController {
                 )
             )
             .effect(function* ({ context }) {
-                const { status, timestamp, service, indicators } =
-                    yield* report(context)
+                const { status, timestamp, service } = yield* report(context)
 
-                return { status, timestamp, service, indicators }
+                return {
+                    status,
+                    service,
+                    version: DEPLOYER_VERSION,
+                    commit: readBuildCommit(),
+                    timestamp,
+                }
             })
     }
 

@@ -109,14 +109,35 @@ describe('HealthController', () => {
             expect(runOnce).toHaveBeenCalled()
         })
 
-        it('reports ok with the per-indicator detail when everything is up', async () => {
-            const result = await call<{
-                status: string
-                indicators: { name: string; status: string }[]
-            }>(controller.check())
+        it('reports ok with only the public fields when everything is up', async () => {
+            const result = await call<Record<string, unknown>>(
+                controller.check()
+            )
 
-            expect(result.status).toBe('ok')
-            expect(result.indicators[0]?.name).toBe('database')
+            expect(result).toMatchObject({ status: 'ok' })
+            // The public surface is exactly liveness + build identity: no
+            // indicator name, detail record or Terminus payload may cross it.
+            expect(Object.keys(result).sort()).toEqual([
+                'commit',
+                'service',
+                'status',
+                'timestamp',
+                'version',
+            ])
+            for (const forbidden of [
+                'indicators',
+                'detail',
+                'info',
+                'error',
+                'details',
+                'supervisors',
+            ]) {
+                expect(result).not.toHaveProperty(forbidden)
+            }
+            expect(typeof result.version).toBe('string')
+            expect(
+                result.commit === null || typeof result.commit === 'string'
+            ).toBe(true)
         })
 
         it('reports degraded when any indicator is down', async () => {
@@ -136,11 +157,14 @@ describe('HealthController', () => {
                 )
             )
 
-            const result = await call<{ status: string }>(controller.check())
+            const result = await call<Record<string, unknown>>(
+                controller.check()
+            )
 
-            // `degraded` rather than an error: a health endpoint that fails when a
-            // dependency is down has hidden the diagnosis it exists to provide.
+            // `degraded` is the public verdict; the failing indicator's name
+            // and reason stay on the authenticated `detailed` surface.
             expect(result.status).toBe('degraded')
+            expect(result).not.toHaveProperty('indicators')
         })
     })
 

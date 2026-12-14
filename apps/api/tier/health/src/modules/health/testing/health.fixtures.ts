@@ -5,6 +5,7 @@ import type {
     healthDetailedOutput,
 } from '@deployer/health-contracts'
 import type { HealthSnapshot } from '@deployer/shared/server'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version'
 
 import type { HealthRegistryShape } from '../services/health.service'
 import type { z } from 'zod'
@@ -53,16 +54,10 @@ export function healthCheckPayload(
 ): HealthCheckPayload {
     return {
         status: 'ok',
-        timestamp: new Date('2026-10-09T00:00:00.000Z'),
         service: 'svc-health',
-        indicators: [
-            {
-                name: 'database',
-                status: 'up',
-                latencyMs: 3,
-                detail: { version: 'PostgreSQL 16.4' },
-            },
-        ],
+        version: DEPLOYER_VERSION,
+        commit: null,
+        timestamp: new Date('2026-10-09T00:00:00.000Z'),
         ...overrides,
     }
 }

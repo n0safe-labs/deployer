@@ -90,6 +90,33 @@ describe('health procedure access stance', () => {
                 call(controller.check(), contextFor(sessionOf('u1', 'user')))
             ).resolves.toMatchObject({ status: 'ok' })
         })
+
+        it('carries only the public fields anonymously — no operator-only field', async () => {
+            const controller = new HealthController()
+
+            const result = await call<Record<string, unknown>>(
+                controller.check(),
+                contextFor(null)
+            )
+
+            expect(Object.keys(result).sort()).toEqual([
+                'commit',
+                'service',
+                'status',
+                'timestamp',
+                'version',
+            ])
+            for (const forbidden of [
+                'indicators',
+                'detail',
+                'info',
+                'error',
+                'details',
+                'supervisors',
+            ]) {
+                expect(result).not.toHaveProperty(forbidden)
+            }
+        })
     })
 
     describe('detailed — authenticated operator and above', () => {
@@ -122,5 +149,18 @@ describe('health procedure access stance', () => {
                 ).resolves.toMatchObject({ status: 'ok' })
             }
         )
+
+        it('still carries indicators for an authenticated operator', async () => {
+            const controller = new HealthController()
+
+            const result = await call<{
+                indicators: { name: string; status: string }[]
+            }>(controller.detailed(), contextFor(sessionOf('u3', 'operator')))
+
+            expect(result.indicators[0]).toMatchObject({
+                name: 'database',
+                status: 'up',
+            })
+        })
     })
 })
