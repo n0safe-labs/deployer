@@ -2,12 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import {
-    projectClearEnvironmentMatrixOverrideContract,
-    projectGetEnvironmentMatrixContract,
-    projectSetEnvironmentMatrixDefaultContract,
-    projectSetEnvironmentMatrixOverrideContract,
-} from '@deployer/project-contracts/modules/project/environments/matrix'
+import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Project } from '@project/core/access/project.resources'
@@ -27,9 +22,9 @@ import { EnvironmentMatrixService } from '../services/environment-matrix/environ
  */
 @Controller()
 export class EnvironmentMatrixController {
-    @Implement(projectGetEnvironmentMatrixContract)
+    @Implement(projectContract.getEnvironmentMatrix)
     getEnvironmentMatrix() {
-        return procedure(projectGetEnvironmentMatrixContract)
+        return procedure(projectContract.getEnvironmentMatrix)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>
@@ -45,9 +40,9 @@ export class EnvironmentMatrixController {
             })
     }
 
-    @Implement(projectSetEnvironmentMatrixDefaultContract)
+    @Implement(projectContract.setEnvironmentMatrixDefault)
     setEnvironmentMatrixDefault() {
-        return procedure(projectSetEnvironmentMatrixDefaultContract)
+        return procedure(projectContract.setEnvironmentMatrixDefault)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>
@@ -64,9 +59,9 @@ export class EnvironmentMatrixController {
             })
     }
 
-    @Implement(projectSetEnvironmentMatrixOverrideContract)
+    @Implement(projectContract.setEnvironmentMatrixOverride)
     setEnvironmentMatrixOverride() {
-        return procedure(projectSetEnvironmentMatrixOverrideContract)
+        return procedure(projectContract.setEnvironmentMatrixOverride)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>
@@ -83,9 +78,9 @@ export class EnvironmentMatrixController {
             })
     }
 
-    @Implement(projectClearEnvironmentMatrixOverrideContract)
+    @Implement(projectContract.clearEnvironmentMatrixOverride)
     clearEnvironmentMatrixOverride() {
-        return procedure(projectClearEnvironmentMatrixOverrideContract)
+        return procedure(projectContract.clearEnvironmentMatrixOverride)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>

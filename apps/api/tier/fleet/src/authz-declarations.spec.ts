@@ -160,9 +160,9 @@ describe('fleet authz declarations', () => {
         ).toEqual([
             ['cluster', 33],
             ['cloud', 13],
-            ['nodes', 12],
+            ['nodes', 14],
             ['previews', 3],
-            ['platform', 10],
+            ['platform', 11],
             ['providerSchema', 8],
             ['providers', 47],
             ['reachability', 17],

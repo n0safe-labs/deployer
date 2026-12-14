@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import { projectCloneEnvironmentManifestContract } from '@deployer/project-contracts/modules/project/environments/clone-manifest'
+import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Project } from '@project/core/access/project.resources'
@@ -21,9 +21,9 @@ import { EnvironmentCloneService } from '../services/environment-clone/environme
  */
 @Controller()
 export class EnvironmentCloneController {
-    @Implement(projectCloneEnvironmentManifestContract)
+    @Implement(projectContract.cloneManifest)
     cloneManifest() {
-        return procedure(projectCloneEnvironmentManifestContract)
+        return procedure(projectContract.cloneManifest)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>

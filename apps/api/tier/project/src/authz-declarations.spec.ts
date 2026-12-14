@@ -11,6 +11,8 @@ import {
     requiredPermissions,
 } from '@deployer/shared/core/authz/declaration-rules'
 
+import { ActivityController } from './modules/activity/controllers/activity.controller'
+import { CommentsController } from './modules/comments/controllers/comments.controller'
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
 import { DeclarativeController } from './modules/declarative/controllers/declarative.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
@@ -40,6 +42,8 @@ const projectTransfer = auditController(
     'projectTransfer'
 )
 const service = auditController(new ServiceController(), 'service')
+const activity = auditController(new ActivityController(), 'activity')
+const comments = auditController(new CommentsController(), 'comments')
 const declarative = auditController(new DeclarativeController(), 'declarative')
 const manifest = auditController(new ManifestController(), 'manifest')
 // The template catalogue is served from `@deployer/bff-contracts`, so it is not a key of `projectServiceContract`; it is
@@ -61,6 +65,8 @@ const domain: AccessAudit = (() => {
 })()
 
 const audited = new Map<string, AccessAudit>([
+    ['activity', activity],
+    ['comments', comments],
     ['configRepo', configRepo],
     ['declarative', declarative],
     ['domain', domain],
@@ -81,7 +87,7 @@ describe('project authz declarations', () => {
 
     it('declares on the template catalogue too', () => {
         // The catalogue gained three versioning/registry procedures (18 → 21).
-        expect(template.declared).toHaveLength(21)
+        expect(template.declared).toHaveLength(25)
         expect(template.delegated).toEqual([])
         expect(template.publicSurface).toEqual([])
     })
@@ -90,22 +96,31 @@ describe('project authz declarations', () => {
         expect(
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['configRepo', 13],
+            ['activity', 5],
+            ['comments', 5],
+            ['configRepo', 14],
             ['declarative', 13],
             ['domain', 13],
             ['group', 21],
             ['groupAccess', 5],
             ['manifest', 6],
-            ['project', 61],
+            ['project', 72],
             ['projectTransfer', 6],
-            ['service', 27],
+            ['service', 31],
         ])
     })
 
-    it('gates every route; nothing is public', () => {
+    it('gates every route; nothing is public except the invitation preview', () => {
+        // The invitation preview is the one deliberate anonymous route: the token
+        // in the URL is the credential, and the answer is limited to the project
+        // name, the role and the expiry. Everything else must be gated.
+        const publicSurface = [...audited.values()].flatMap(
+            (audit) => audit.publicSurface
+        )
         expect(
-            [...audited.values()].flatMap((audit) => audit.publicSurface)
+            publicSurface.filter((entry) => entry.path !== 'project.previewInvitation')
         ).toEqual([])
+        expect(publicSurface).toHaveLength(1)
     })
 
     it('keeps the four caller-scoped routes deferred, each naming why', () => {
@@ -113,6 +128,11 @@ describe('project authz declarations', () => {
         expect(
             [...audited.values()].flatMap((audit) => audit.deferred)
         ).toEqual([
+            'comments.list',
+            'comments.create',
+            'comments.update',
+            'comments.remove',
+            'comments.history',
             'configRepo.status',
             'configRepo.plan',
             'configRepo.apply',
@@ -121,6 +141,7 @@ describe('project authz declarations', () => {
             'configRepo.history',
             'configRepo.revisions',
             'configRepo.diff',
+            'configRepo.restorePreview',
             'configRepo.restore',
             'configRepo.managed',
             'configRepo.sync',
@@ -128,6 +149,8 @@ describe('project authz declarations', () => {
             'configRepo.publish',
             'domain.checkSubdomainAvailability',
             'project.list',
+            'project.acceptTransfer',
+            'project.declineTransfer',
             'project.streamQuery',
             'service.list',
             'service.catalog',

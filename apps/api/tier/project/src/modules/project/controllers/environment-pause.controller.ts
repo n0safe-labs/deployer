@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessRequired, procedure } from '@deployer/nest-effect'
-import { projectEnvironmentPauseContract } from '@deployer/project-contracts/modules/project/environments/pause'
+import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { Project } from '@project/core/access/project.resources'
@@ -22,9 +22,9 @@ import { EnvironmentPauseService } from '../services/environment-pause/environme
  */
 @Controller()
 export class EnvironmentPauseController {
-    @Implement(projectEnvironmentPauseContract.pause)
+    @Implement(projectContract.pauseEnvironment)
     pause() {
-        return procedure(projectEnvironmentPauseContract.pause)
+        return procedure(projectContract.pauseEnvironment)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>
@@ -41,9 +41,9 @@ export class EnvironmentPauseController {
             })
     }
 
-    @Implement(projectEnvironmentPauseContract.resume)
+    @Implement(projectContract.resumeEnvironment)
     resume() {
-        return procedure(projectEnvironmentPauseContract.resume)
+        return procedure(projectContract.resumeEnvironment)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>
@@ -60,9 +60,9 @@ export class EnvironmentPauseController {
             })
     }
 
-    @Implement(projectEnvironmentPauseContract.getState)
+    @Implement(projectContract.getEnvironmentPauseState)
     getState() {
-        return procedure(projectEnvironmentPauseContract.getState)
+        return procedure(projectContract.getEnvironmentPauseState)
             .use(requireAuth())
             .use(
                 accessRequired(({ input }) =>

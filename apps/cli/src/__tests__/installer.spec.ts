@@ -407,14 +407,17 @@ describe('installer steps', () => {
         const installer = makeInstaller({ httpGet })
         await runInstall(installer)
 
-        expect(httpGet).toHaveBeenCalledWith(
+        // The poll passes an AbortSignal as its third argument (the abort-signal
+        // ratchet); the contract this test guards is the URL and the setup Host.
+        const polls = httpGet.mock.calls.map((call) => [call[0], call[1]])
+        expect(polls).toContainEqual([
             'http://127.0.0.1:80/setup/health',
-            'setup.deployer.localhost'
-        )
-        expect(httpGet).toHaveBeenCalledWith(
+            'setup.deployer.localhost',
+        ])
+        expect(polls).toContainEqual([
             'http://127.0.0.1:80/',
-            'web.deployer.localhost'
-        )
+            'web.deployer.localhost',
+        ])
     })
 
     it('--no-wait leaves the install in progress, never completed', async () => {

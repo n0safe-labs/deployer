@@ -6,7 +6,10 @@ import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
+    activityContract,
+    commentsContract,
     configRepoContract,
+    declarativeContract,
     domainContract,
     groupAccessContract,
     groupContract,
@@ -37,7 +40,10 @@ import {
  * hole from becoming a forgotten one.
  */
 const contract = oc.router({
+    activity: activityContract,
+    comments: commentsContract,
     configRepo: configRepoContract,
+    declarative: declarativeContract,
     manifest: manifestContract,
     project: projectContract,
     service: serviceContract,
