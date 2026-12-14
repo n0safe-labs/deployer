@@ -59,6 +59,7 @@ const KINDS: IntegrationChannelKind[] = [
     'discord',
     'webhook',
     'push',
+    'email',
     'ntfy',
     'gotify',
     'pushover',
@@ -249,7 +250,9 @@ export function ChannelSheet({
                 errors.from = 'Enter the verified sender address'
             }
             if (
-                (values.kind === 'push' || values.kind === 'resend') &&
+                (values.kind === 'push' ||
+                    values.kind === 'resend' ||
+                    values.kind === 'email') &&
                 !editing &&
                 parseRecipients(values.recipients).length === 0
             ) {
@@ -294,7 +297,8 @@ export function ChannelSheet({
                 : {}),
             ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
             ...(Object.keys(config).length > 0 ? { config } : {}),
-            ...(values.kind === 'resend' && recipients.length > 0
+            ...((values.kind === 'resend' || values.kind === 'email') &&
+            recipients.length > 0
                 ? { recipients }
                 : {}),
             ...(values.kind === 'push' && recipients.length > 0
@@ -541,7 +545,7 @@ export function ChannelSheet({
                 </Field>
             ) : null}
 
-            {kind === 'push' || kind === 'resend' ? (
+            {kind === 'push' || kind === 'resend' || kind === 'email' ? (
                 <Field
                     label={
                         kind === 'push'
@@ -553,7 +557,9 @@ export function ChannelSheet({
                             ? 'Separate with commas. Leave empty to keep the stored recipients.'
                             : kind === 'push'
                               ? 'Separate with commas. Each account receives alerts on the devices it turned notifications on for.'
-                              : 'Separate with commas. Each address receives the alert through Resend.'
+                              : kind === 'email'
+                                ? 'Separate with commas. Each address receives the alert by email through the platform SMTP transport.'
+                                : 'Separate with commas. Each address receives the alert through Resend.'
                     }
                     error={form.error('recipients')}
                     required={!editing}

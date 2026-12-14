@@ -398,6 +398,7 @@ export const integrationChannelKindSchema = z.enum([
     'discord',
     'webhook',
     'push',
+    'email',
     'ntfy',
     'gotify',
     'pushover',

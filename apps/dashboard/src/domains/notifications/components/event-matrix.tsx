@@ -171,8 +171,16 @@ export function ChannelConfiguredMark({
 }) {
     if (!channel.configured)
         return (
-            <span title={channel.notConfiguredReason ?? undefined}>
+            <span
+                className="space-y-0.5"
+                title={channel.notConfiguredReason ?? undefined}
+            >
                 <StatusMark tone="motion" word="Needs setup" />
+                {channel.notConfiguredReason === null ? null : (
+                    <span className="text-muted-foreground block text-xs">
+                        {channel.notConfiguredReason}
+                    </span>
+                )}
             </span>
         )
     return channel.enabled ? (

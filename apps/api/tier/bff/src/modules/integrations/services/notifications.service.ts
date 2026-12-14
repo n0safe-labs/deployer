@@ -10,11 +10,12 @@ import type {
     IntegrationPushTest,
     IntegrationSeverity,
 } from '@deployer/bff-contracts'
+import type { ApiEnv } from '@deployer/env'
 import {
     pushContract,
-    type NotificationChannel,
     type NotificationChannelConfig,
 } from '@deployer/identity-contracts'
+import { resolveSmtpConfig } from '@deployer/shared/core/modules/notifications/index'
 
 import {
     optional,
@@ -25,7 +26,10 @@ import {
     IntegrationChannelMissingError,
     IntegrationNoEventsError,
 } from '../integrations.errors'
-import { IntegrationsClientsPort } from '../integrations.ports'
+import {
+    IntegrationsClientsPort,
+    IntegrationsEnvPort,
+} from '../integrations.ports'
 import {
     attemptsState,
     failedSources,
@@ -42,22 +46,22 @@ const ATTEMPT_WINDOW = 100
 const LOG_PAGE = 50
 
 /**
- * The integrations screen does not know the `email` kind yet (its editor is a
- * follow-up), so an email channel is omitted rather than mislabelled.
+ * Why an email channel is not sendable when the platform has no SMTP transport.
+ *
+ * Identity's own readiness only knows the stored recipients: it cannot see the
+ * BFF's environment, so an email channel with recipients would read as
+ * configured on a platform that cannot send mail at all. The channel list
+ * therefore checks the same `resolveSmtpConfig` the email adapter uses and
+ * names the missing setting instead of claiming sendability.
  */
-const isVisibleChannel = (
-    channel: NotificationChannel
-): channel is NotificationChannel & { kind: IntegrationChannelKind } =>
-    channel.kind !== 'email'
+const EMAIL_MISSING_SMTP_REASON =
+    'Not configured: this platform has no SMTP transport (Settings → Email).'
 
-/** A create/update through THIS contract can only carry a visible kind. */
-function savedKind(kind: NotificationChannel['kind']): IntegrationChannelKind {
-    if (kind === 'email')
-        throw new Error(
-            'email channels are not exposed by the integrations screen yet'
-        )
-    return kind
-}
+const envSource = (env: {
+    readonly get: (key: keyof ApiEnv) => unknown
+}): { readonly get: (key: string) => unknown } => ({
+    get: (key: string) => env.get(key as keyof ApiEnv),
+})
 
 /**
  * The filter to store for a chosen set of events, or a refusal.
@@ -111,6 +115,7 @@ class NotificationsServiceImpl {
     channels() {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
+            const env = yield* IntegrationsEnvPort
             const push = clients.effectFor('identity', pushContract)
             const sections: Section[] = []
 
@@ -127,14 +132,26 @@ class NotificationsServiceImpl {
             )
 
             const latest = latestAttempts(ledger?.deliveries ?? [])
-            // Email channels are delivered by the API but have no editor on the
-            // notifications screen yet (follow-up); keep them out of the existing
-            // screen contract instead of widening it without a control.
-            const listed = (list?.channels ?? []).filter(isVisibleChannel)
+            // The same resolver the email adapter sends through: when it is not
+            // `configured`, an email channel cannot attempt a send even if its
+            // recipients are stored, so it must not read as configured.
+            const smtpConfigured =
+                resolveSmtpConfig(envSource(env)).status === 'configured'
             const view: IntegrationChannels = {
-                channels: listed.map((channel) =>
-                    toChannel(channel, latest.get(channel.id) ?? null)
-                ),
+                channels: (list?.channels ?? []).map((channel) => {
+                    const mapped = toChannel(
+                        channel,
+                        latest.get(channel.id) ?? null
+                    )
+                    if (channel.kind === 'email' && !smtpConfigured) {
+                        return {
+                            ...mapped,
+                            configured: false,
+                            notConfiguredReason: EMAIL_MISSING_SMTP_REASON,
+                        }
+                    }
+                    return mapped
+                }),
                 events: [...EVENT_CATALOG],
                 attempts:
                     list === null
@@ -210,7 +227,7 @@ class NotificationsServiceImpl {
             return {
                 id: created.id,
                 name: created.name,
-                kind: savedKind(created.kind),
+                kind: created.kind,
                 enabled: created.enabled,
             }
         })
@@ -280,7 +297,7 @@ class NotificationsServiceImpl {
             return {
                 id: updated.id,
                 name: updated.name,
-                kind: savedKind(updated.kind),
+                kind: updated.kind,
                 enabled: updated.enabled,
             }
         })

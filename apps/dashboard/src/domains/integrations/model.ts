@@ -38,6 +38,7 @@ export const CHANNEL_KIND_LABEL: Record<IntegrationChannelKind, string> = {
     discord: 'Discord',
     webhook: 'Webhook',
     push: 'Web push',
+    email: 'Email',
     ntfy: 'ntfy',
     gotify: 'Gotify',
     pushover: 'Pushover',

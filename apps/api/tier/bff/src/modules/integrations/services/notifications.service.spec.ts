@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 import type { NotificationChannel } from '@deployer/identity-contracts'
 
-import { IntegrationsClientsPort } from '../integrations.ports'
+import {
+    IntegrationsClientsPort,
+    IntegrationsEnvPort,
+} from '../integrations.ports'
 
 import { NotificationsService } from './notifications.service'
 
@@ -34,9 +37,28 @@ const channel = (
     ...overrides,
 })
 
-function harness(list: NotificationChannel[] = []) {
+const SMTP_MISSING_REASON =
+    'Not configured: this platform has no SMTP transport (Settings → Email).'
+
+const SMTP_ENV: Readonly<Record<string, unknown>> = {
+    SMTP_HOST: 'smtp.example.com',
+    SMTP_FROM: 'alerts@example.com',
+}
+
+function harness(
+    list: NotificationChannel[] = [],
+    options: {
+        readonly env?: Readonly<Record<string, unknown>>
+        readonly testResult?: {
+            readonly delivered: boolean
+            readonly statusCode?: number | null
+            readonly error?: string | null
+        }
+    } = {}
+) {
     const created: unknown[] = []
     const updated: unknown[] = []
+    const tested: unknown[] = []
     const client = {
         channels: {
             list: () => Effect.succeed({ channels: list }),
@@ -61,28 +83,48 @@ function harness(list: NotificationChannel[] = []) {
             create: (input: unknown) =>
                 Effect.sync(() => {
                     created.push(input)
-                    return channel()
+                    const body = input as {
+                        readonly kind?: NotificationChannel['kind']
+                        readonly name?: string
+                    }
+                    return channel({
+                        ...(body.kind === undefined ? {} : { kind: body.kind }),
+                        ...(body.name === undefined ? {} : { name: body.name }),
+                    })
                 }),
             update: (input: unknown) =>
                 Effect.sync(() => {
                     updated.push(input)
-                    return channel()
+                    const kind = (
+                        input as {
+                            readonly body?: {
+                                readonly kind?: NotificationChannel['kind']
+                            }
+                        }
+                    ).body?.kind
+                    return channel(kind === undefined ? {} : { kind })
                 }),
             delete: () => Effect.succeed({ deleted: true as const }),
-            test: () =>
-                Effect.succeed({
-                    delivered: true,
-                    statusCode: 200,
+            test: (input: unknown) =>
+                Effect.sync(() => {
+                    tested.push(input)
+                    return (
+                        options.testResult ?? {
+                            delivered: true,
+                            statusCode: 200,
+                        }
+                    )
                 }),
         },
     }
     const port = {
         effectFor: () => client,
     }
+    const envPort = {
+        get: (key: string) => (options.env ?? {})[key],
+    }
     const service = new NotificationsService.live()
-    const provide = <A, E>(
-        effect: Effect.Effect<A, E, IntegrationsClientsPort>
-    ) =>
+    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.runPromise(
             effect.pipe(
                 Effect.provideService(
@@ -90,10 +132,16 @@ function harness(list: NotificationChannel[] = []) {
                     port as unknown as Context.Service.Shape<
                         typeof IntegrationsClientsPort
                     >
+                ),
+                Effect.provideService(
+                    IntegrationsEnvPort,
+                    envPort as unknown as Context.Service.Shape<
+                        typeof IntegrationsEnvPort
+                    >
                 )
-            )
+            ) as Effect.Effect<A, E>
         )
-    return { service, provide, created, updated }
+    return { service, provide, created, updated, tested }
 }
 
 describe('the BFF notifications service', () => {
@@ -144,13 +192,111 @@ describe('the BFF notifications service', () => {
         ).not.toHaveProperty('urls')
     })
 
-    it('hides the SMTP email kind the integrations editor does not own', async () => {
+    it('includes an email channel, marked not configured while SMTP is absent', async () => {
         const { service, provide } = harness([
-            channel({ kind: 'email', name: 'Email alerts' }),
+            channel({
+                id: 'email-1',
+                kind: 'email',
+                name: 'Email alerts',
+                maskedTarget: null,
+                config: { recipients: ['ops@example.com'] },
+                configured: true,
+                notConfiguredReason: null,
+            }),
+            channel({ id: 'channel-1' }),
         ])
         const view = await provide(service.channels())
 
-        expect(view.channels).toHaveLength(0)
+        expect(view.channels).toHaveLength(2)
+        expect(view.channels[0]).toMatchObject({
+            id: 'email-1',
+            kind: 'email',
+            configured: false,
+            notConfiguredReason: SMTP_MISSING_REASON,
+            config: { recipients: ['ops@example.com'] },
+        })
+        // Other kinds are unchanged by the missing SMTP transport.
+        expect(view.channels[1]).toMatchObject({
+            kind: 'gotify',
+            configured: true,
+            notConfiguredReason: null,
+        })
+    })
+
+    it('keeps an email channel configured when SMTP is present', async () => {
+        const { service, provide } = harness(
+            [
+                channel({
+                    id: 'email-1',
+                    kind: 'email',
+                    name: 'Email alerts',
+                    maskedTarget: null,
+                    config: { recipients: ['ops@example.com'] },
+                    configured: true,
+                    notConfiguredReason: null,
+                }),
+            ],
+            { env: SMTP_ENV }
+        )
+        const view = await provide(service.channels())
+
+        expect(view.channels[0]).toMatchObject({
+            kind: 'email',
+            configured: true,
+            notConfiguredReason: null,
+        })
+    })
+
+    it('forwards an email channel with its recipients', async () => {
+        const { service, provide, created } = harness()
+        const saved = await provide(
+            service.createChannel({
+                kind: 'email',
+                name: 'Email alerts',
+                recipients: ['ops@example.com'],
+                events: ['deployment.failed'],
+                enabled: true,
+            })
+        )
+
+        expect(saved).toMatchObject({
+            kind: 'email',
+            name: 'Email alerts',
+        })
+        expect(created[0]).toMatchObject({
+            kind: 'email',
+            recipients: ['ops@example.com'],
+        })
+    })
+
+    it('forwards the real refusal of an email test-send', async () => {
+        const refusal = 'smtp_not_configured: SMTP_HOST is not set'
+        const { service, provide, tested } = harness(
+            [
+                channel({
+                    id: 'email-1',
+                    kind: 'email',
+                    name: 'Email alerts',
+                    maskedTarget: null,
+                    config: { recipients: ['ops@example.com'] },
+                }),
+            ],
+            {
+                testResult: {
+                    delivered: false,
+                    statusCode: null,
+                    error: refusal,
+                },
+            }
+        )
+        const result = await provide(service.testChannel('email-1'))
+
+        expect(result).toMatchObject({
+            delivered: false,
+            statusCode: null,
+            error: refusal,
+        })
+        expect(tested).toHaveLength(1)
     })
 
     it('forwards a new channel with secrets, config and the event matrix', async () => {

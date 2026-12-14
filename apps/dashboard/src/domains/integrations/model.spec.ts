@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
     attemptMark,
     browserName,
+    CHANNEL_KIND_LABEL,
     describeEvents,
     githubCallbackUrl,
     httpLabel,
@@ -11,9 +12,18 @@ import {
     mapWithConcurrency,
     matchesActiveWord,
     parseRecipients,
+    requiresUrl,
     toggleEvent,
     urlBase64ToBytes,
 } from './model'
+
+describe('channel kinds', () => {
+    it('labels email and never asks it for a target URL', () => {
+        expect(CHANNEL_KIND_LABEL.email).toBe('Email')
+        expect(requiresUrl('email')).toBe(false)
+        expect(requiresUrl('slack')).toBe(true)
+    })
+})
 
 describe('parseRecipients', () => {
     it('splits on commas, spaces and new lines and drops blanks and duplicates', () => {
