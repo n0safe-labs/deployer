@@ -46,12 +46,12 @@ type ProjectRegistryCredentialModule = {
     >
 }
 
-// From `modules/deployment/builders/project-registry-credentials/` the
-// registry bundle is three levels up:
-// `modules/registry/project-registry-credentials/project-registry-credentials`.
-// (One level up from the old flat `builders/` location resolved to the
-// nonexistent `modules/deployment/registry/…`, and the catch below then
-// cached "no module" forever — platform credentials silently, every build.)
+// From `modules/deployment/builders/project-registry-credentials/` the registry
+// bundle is three levels up: `modules/registry/project-registry-credentials/`,
+// whose module file repeats the unit name (there is no barrel). (Two levels up
+// resolved to the nonexistent `modules/deployment/registry/…`, and the catch
+// below then cached "no module" forever — platform credentials silently, every
+// build.)
 const MODULE_SPECIFIER =
     '../../../registry/project-registry-credentials/project-registry-credentials'
 

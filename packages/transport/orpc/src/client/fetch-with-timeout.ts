@@ -114,8 +114,7 @@ type AbortSignalStatics = {
     readonly timeout?: ((milliseconds: number) => AbortSignal) | undefined
 }
 
-const abortSignalStatics = (): AbortSignalStatics =>
-    AbortSignal as unknown as AbortSignalStatics
+const abortSignalStatics = (): AbortSignalStatics => AbortSignal
 
 /**
  * A signal that aborts after `ms`, on every runtime.
@@ -224,15 +223,12 @@ const noop = (): void => undefined
  * symbol as a non-function property. Requiring the method to be callable is
  * what keeps a look-alike container from being treated as a stream.
  */
-export function isAsyncIterable<T>(
-    value: unknown
-): value is AsyncIterable<T> {
+export function isAsyncIterable<T>(value: unknown): value is AsyncIterable<T> {
     return (
         typeof value === 'object' &&
         value !== null &&
         Symbol.asyncIterator in value &&
-        typeof (value as AsyncIterable<T>)[Symbol.asyncIterator] ===
-            'function'
+        typeof (value as AsyncIterable<T>)[Symbol.asyncIterator] === 'function'
     )
 }
 
@@ -266,9 +262,7 @@ export function fetchWithTimeout(
     const numericTimeout =
         typeof timeoutOrOptions === 'number' ? timeoutOrOptions : undefined
     const fromObject =
-        typeof timeoutOrOptions === 'object' && timeoutOrOptions !== null
-            ? timeoutOrOptions
-            : undefined
+        typeof timeoutOrOptions === 'object' ? timeoutOrOptions : undefined
     const options: FetchWithTimeoutOptions = { ...fromObject, ...maybeOptions }
     const timeoutMs =
         options.timeoutMs ?? numericTimeout ?? DEFAULT_REQUEST_TIMEOUT_MS
@@ -283,9 +277,7 @@ export function fetchWithTimeout(
         // supplies a predicate (e.g. a `…Stream` name check) takes ownership
         // of the decision and its signals are combined instead of exempted.
         const isExempt =
-            exempt === undefined
-                ? isStreamingRequest(init)
-                : exempt(init)
+            exempt === undefined ? isStreamingRequest(init) : exempt(init)
         if (isExempt) return fetchImpl(input, init)
 
         const { signal, cleanup } = combineSignals(

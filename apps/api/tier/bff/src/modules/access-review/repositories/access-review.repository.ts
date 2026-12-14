@@ -20,8 +20,10 @@ import {
 export type NewAccessReviewCampaign = {
     readonly organizationId: string
     readonly name: string
-    readonly scope: 'organization' | 'project'
+    readonly scope: 'organization' | 'project' | 'role'
     readonly projectId: string | null
+    readonly roleId: string | null
+    readonly roleName: string | null
     readonly status: AccessReviewStatus
     readonly recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
     readonly dueAt: Date | null
@@ -35,7 +37,7 @@ export type NewAccessReviewCampaign = {
 export type NewAccessReviewItem = {
     readonly subjectUserId: string
     readonly subjectLabel: string
-    readonly grantKind: 'organization_member' | 'role_grant'
+    readonly grantKind: 'organization_member' | 'role_grant' | 'platform_role'
     readonly grantRef: Readonly<Record<string, unknown>>
     readonly grantSnapshot: Readonly<Record<string, unknown>>
     readonly grantKey: string
@@ -52,7 +54,8 @@ export type AccessReviewCampaignPatch = {
 export type AccessReviewListFilter = {
     readonly organizationId: string
     readonly status?: AccessReviewStatus | undefined
-    readonly scope?: 'organization' | 'project' | undefined
+    readonly scope?: 'organization' | 'project' | 'role' | undefined
+    readonly roleId?: string | undefined
     readonly beforeId?: string | undefined
     readonly limit: number
 }
@@ -180,6 +183,8 @@ const insertCampaign: AccessReviewRepositoryShape['insertCampaign'] = (
                     name: row.name,
                     scope: row.scope,
                     projectId: row.projectId,
+                    roleId: row.roleId,
+                    roleName: row.roleName,
                     status: row.status,
                     recurrence: row.recurrence,
                     dueAt: row.dueAt,
@@ -240,6 +245,9 @@ const listCampaigns: AccessReviewRepositoryShape['listCampaigns'] = (filter) =>
             }
             if (filter.scope !== undefined) {
                 conditions.push(eq(accessReviewCampaign.scope, filter.scope))
+            }
+            if (filter.roleId !== undefined) {
+                conditions.push(eq(accessReviewCampaign.roleId, filter.roleId))
             }
             if (filter.beforeId !== undefined) {
                 const [cursor] = await db

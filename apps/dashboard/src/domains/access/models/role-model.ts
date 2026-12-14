@@ -28,6 +28,17 @@ export const ROLE_SCOPE_LABELS: Readonly<Record<RoleScope, string>> = {
     node: 'Node',
 }
 
+/**
+ * Where a role started from, in past-tense provenance words.
+ *
+ * `template` is the slug recorded at creation; the role's permissions are the resolved set and
+ * are never re-derived from it. `null` (or blank) for a role nobody started from a template.
+ */
+export function roleTemplateLabel(template: string | null): string | null {
+    if (template === null || template.trim() === '') return null
+    return `Started from ${template}`
+}
+
 export function roleScopeLabel(scope: string): string {
     switch (scope) {
         case 'global':

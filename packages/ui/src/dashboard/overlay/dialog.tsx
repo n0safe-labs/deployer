@@ -50,7 +50,7 @@ export function OverlayHeader({
     return (
         <div
             className={cn(
-                'border-border space-y-1 border-b py-4 pr-14 pl-6',
+                'border-border space-y-1 border-b py-4 pe-14 ps-6',
                 hideTitle && 'sr-only'
             )}
         >
@@ -70,7 +70,7 @@ export function CloseCorner({ label = 'Close' }: { label?: string }) {
     return (
         <DialogPrimitive.Close
             aria-label={label}
-            className="text-muted-foreground hover:bg-muted hover:text-foreground absolute top-3 right-3 grid size-9 place-items-center rounded-lg"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground absolute top-3 end-3 grid size-9 place-items-center rounded-lg"
         >
             <X aria-hidden className="size-4" />
         </DialogPrimitive.Close>
@@ -103,7 +103,7 @@ export function DialogContent({
     title: string
     description?: ReactNode
     hideTitle?: boolean
-    /** Buttons, right-aligned; stacked with the primary on top at phone width. */
+    /** Buttons, end-aligned; stacked with the primary on top at phone width. */
     footer?: ReactNode
     size?: DialogSize
 }) {
@@ -115,6 +115,7 @@ export function DialogContent({
                 {...props}
                 className={cn(
                     SURFACE_CLASS,
+                    /* Centred: physical left-1/2 + -translate-x-1/2 is symmetric in both writing directions, so it must not mirror like a start-anchored offset. */
                     'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg duration-150',
                     SIZE[size],
                     className

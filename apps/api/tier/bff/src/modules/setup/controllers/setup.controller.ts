@@ -8,9 +8,9 @@ import { NodeConfigRepository } from '@deployer/node-state'
 import { DatabaseProbeService } from '@deployer/shared/core/modules/database/services/database-probe.service'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
-import { publicAccess } from '@/core/modules/auth/orpc/middlewares/middlewares'
-import { InitializationService } from '@/core/modules/setup/services/initialization/initialization.service'
-import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
+import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { InitializationService } from '@deployer/shared/core/modules/setup/services/initialization/initialization.service'
+import { NodeConfigNotFound } from '@deployer/shared/core/modules/setup/setup.errors'
 
 import { PostSetupDestinationService } from '../services/post-setup-destination.service'
 import { PostSetupVerificationService } from '../services/post-setup-verification.service'

@@ -321,7 +321,7 @@ describe('BucketPolicyService', () => {
         ).catch((cause: unknown) => cause)
 
         expect(error).toBeInstanceOf(RuntimeConflict)
-        expect(String((error as Error).message)).toContain('HTTP 403')
+        expect((error as Error).message).toContain('HTTP 403')
         expect(state.failures).toHaveLength(1)
         expect(state.rows.get(BUCKET_ID)?.status).toBe('failed')
         expect(state.rows.get(BUCKET_ID)?.lastError).toContain('403')
@@ -428,9 +428,7 @@ describe('bucket policy document rules', () => {
     })
 
     it('refuses an array as a policy document', () => {
-        expect(
-            normalizePolicyDocument([] as unknown as Record<string, unknown>)
-        ).toEqual({
+        expect(normalizePolicyDocument([])).toEqual({
             ok: false,
             reason: 'A bucket policy must be a JSON object, not an array or a scalar',
         })

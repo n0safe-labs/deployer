@@ -10,7 +10,9 @@ import type {
     BillingInvoiceDetail,
     BillingInvoiceEvent,
     BillingInvoiceLine,
+    BillingInvoiceArtifact,
     BillingPaymentMethod,
+    BillingPlanChange,
     BillingPriceSheet,
     BillingSubscription,
 } from '@deployer/bff-contracts/modules/billing'
@@ -36,6 +38,8 @@ import type {
     BillingInvoiceLineRow,
     BillingInvoiceRow,
 } from '@deployer/schema/global/billing/invoice'
+import type { BillingInvoiceArtifactRow } from '@deployer/schema/global/billing/invoice-artifact'
+import type { BillingPlanChangeRow } from '@deployer/schema/global/billing/plan-change'
 
 /**
  * Row-to-payload mapping for the billing screens.
@@ -293,6 +297,39 @@ export function toDunningAttempt(
         attemptedAt: row.attemptedAt === null ? null : iso(row.attemptedAt),
         nextRetryAt: row.nextRetryAt === null ? null : iso(row.nextRetryAt),
         error: row.error,
+    }
+}
+
+export function toPlanChange(row: BillingPlanChangeRow): BillingPlanChange {
+    return {
+        id: row.id,
+        billingAccountId: row.billingAccountId,
+        fromPlanId: row.fromPlanId,
+        toPlanId: row.toPlanId,
+        fromSeats: row.fromSeats,
+        toSeats: row.toSeats,
+        proratedChargeMinor: row.proratedChargeMinor,
+        currency: row.currency,
+        effectiveAt: iso(row.effectiveAt),
+        provider: row.provider,
+        auditRef: row.auditRef,
+        createdAt: iso(row.createdAt),
+    }
+}
+
+export function toInvoiceArtifact(
+    row: BillingInvoiceArtifactRow
+): BillingInvoiceArtifact {
+    return {
+        id: row.id,
+        invoiceId: row.invoiceId,
+        number: row.number,
+        filename: row.filename,
+        mediaType: 'application/pdf',
+        byteLength: row.byteLength,
+        sha256: row.sha256,
+        createdAt: iso(row.createdAt),
+        updatedAt: iso(row.updatedAt),
     }
 }
 

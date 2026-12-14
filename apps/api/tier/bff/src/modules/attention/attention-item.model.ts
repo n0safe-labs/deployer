@@ -35,15 +35,40 @@ export type AttentionRow = {
     readonly lastSeenAt: string
     readonly seenAt: string | null
     readonly snoozedUntil: string | null
+    /** Assigned operator; on the shared row visible to everyone. */
+    readonly ownerUserId: string | null
+    /** Who snoozed the row; set only with `snoozedUntil`. */
+    readonly snoozedByUserId: string | null
+    /** Why the row was snoozed, verbatim; set only with `snoozedUntil`. */
+    readonly snoozeReason: string | null
     readonly dismissedAt: string | null
     readonly resolvedAt: string | null
 }
 
-/** What a sync or a consumer writes for the SHARED condition. */
+/** Which row an assignment landed on. */
+export type AttentionAssignTarget = 'shared' | 'personal' | 'missing'
+
+/**
+ * What a sync or a consumer writes for the SHARED condition.
+ *
+ * `ownerUserId` is optional here on purpose: the sync derives rows from
+ * sources that know no assignment, and an omitted owner must never erase a
+ * stored one (the repository keeps the existing owner on conflict). Only the
+ * assign path writes it. Snooze who/why never appear: a shared row carries
+ * no snooze (see the schema checks).
+ */
 export type AttentionSharedWrite = Omit<
     AttentionRow,
-    'userId' | 'seenAt' | 'snoozedUntil' | 'dismissedAt'
->
+    | 'userId'
+    | 'seenAt'
+    | 'snoozedUntil'
+    | 'dismissedAt'
+    | 'ownerUserId'
+    | 'snoozedByUserId'
+    | 'snoozeReason'
+> & {
+    readonly ownerUserId?: string | null | undefined
+}
 
 /**
  * What a person's override row carries.
@@ -56,6 +81,14 @@ export type AttentionUserWrite = AttentionSharedWrite & {
     readonly seenAt: string | null
     readonly snoozedUntil: string | null
     readonly dismissedAt: string | null
+    /**
+     * Optional for the same reason as the shared write's owner: writers that
+     * know no assignment/snooze-actor (watch delivery, legacy quiet writes)
+     * omit them and the repository stores null on insert / preserves the
+     * stored value on conflict unless the patch names the column.
+     */
+    readonly snoozedByUserId?: string | null | undefined
+    readonly snoozeReason?: string | null | undefined
 }
 
 /** The state columns a quiet write may move; omitted keys are left alone. */
@@ -63,6 +96,9 @@ export type AttentionUserPatch = {
     readonly seenAt?: string | null
     readonly snoozedUntil?: string | null
     readonly dismissedAt?: string | null
+    readonly ownerUserId?: string | null
+    readonly snoozedByUserId?: string | null
+    readonly snoozeReason?: string | null
 }
 
 /** One row ready for the contract, with the dashboard target resolved. */

@@ -42,6 +42,14 @@ import type { StepUpSink } from '../plugins/step-up/step-up'
 import type { AnyRelations } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 
+/** Absolute session lifetime; the sign-in copy names this as "30 days without use". */
+const SESSION_LIFETIME_DAYS = 30
+/** Better Auth's trusted-device cookie/TOTP bypass window; copy names 30 days. */
+const TRUST_DEVICE_MAX_AGE_SECONDS = SESSION_LIFETIME_DAYS * 24 * 60 * 60
+/** The credential policy the invite/admin sign-up path enforces: 8..128. */
+const PASSWORD_MIN_LENGTH = 8
+const PASSWORD_MAX_LENGTH = 128
+
 /** The environment the factory reads. One named shape, shared by every helper. */ export interface AuthFactoryEnv {
     DEV_AUTH_KEY: string | undefined
     DEFAULT_ADMIN_EMAIL: string | undefined
@@ -345,6 +353,8 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // mint a user, and `role` below was writable by anyone.
             enabled: true,
             disableSignUp: true,
+            minPasswordLength: PASSWORD_MIN_LENGTH,
+            maxPasswordLength: PASSWORD_MAX_LENGTH,
             ...(options.mail === undefined
                 ? {}
                 : {
@@ -451,7 +461,7 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // re-authenticate mid-incident, short enough that an abandoned session dies. `freshAge` is what BA's own
             // sensitive endpoints (set-password, change-email, two-factor) demand before acting, which is the
             // step-up the platform relies on instead of a second password prompt.
-            expiresIn: 60 * 60 * 24 * 30,
+            expiresIn: SESSION_LIFETIME_DAYS * 24 * 60 * 60,
             updateAge: 60 * 60 * 24,
             freshAge: 60 * 60 * 24,
             cookieCache: {
@@ -554,7 +564,10 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // TOTP + backup codes. `issuer` is required: it is what an
             // authenticator app displays to distinguish this platform's codes
             // from any other.
-            useTwoFactor({ issuer: 'Deployer' }),
+            useTwoFactor({
+                issuer: 'Deployer',
+                trustDeviceMaxAge: TRUST_DEVICE_MAX_AGE_SECONDS,
+            }),
             // RFC 8628. Lets the CLI authenticate through a browser approval
             // instead of holding a privileged static credential, and provides
             // the approval page Agent Auth reuses for capability grants.

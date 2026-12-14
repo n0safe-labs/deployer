@@ -4,12 +4,12 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { TemplateService } from '../services/template.service'
 
 const DELEGATED =
-    'the project service owns the template catalogue checks: reads use the caller session, catalogue writes assert a platform operator, the registry import follows the owner trust policy, and install checks membership on the target project'
+    'the project service owns the template catalogue checks: reads use the caller session, catalogue writes assert a platform operator, the registry import follows the owner trust policy, install checks membership on the target project, marketplace browse and parameter validation follow the owner rules, and verification runs assert a platform operator'
 
 /**
  * Templates, mounted for the catalogue and detail screens.
@@ -107,6 +107,39 @@ export class TemplateController {
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.install(input)
+            })
+    }
+
+    @Implement(bffContract.template.browseCatalogue)
+    browseCatalogue() {
+        return procedure(bffContract.template.browseCatalogue)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.browseCatalogue(input)
+            })
+    }
+
+    @Implement(bffContract.template.validateParameters)
+    validateParameters() {
+        return procedure(bffContract.template.validateParameters)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.validateParameters(input)
+            })
+    }
+
+    @Implement(bffContract.template.runVerification)
+    runVerification() {
+        return procedure(bffContract.template.runVerification)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.runVerification(input)
             })
     }
 

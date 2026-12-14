@@ -40,12 +40,8 @@ export {
     deploymentRunResources,
     deploymentRuns,
 } from '../../global/runtime/deployment-run'
-export {
-    deploymentScheduleStates,
-} from '../../global/runtime/deployment-schedule-state'
-export {
-    deploymentTriggerEvents,
-} from '../../global/runtime/deployment-trigger-event'
+export { deploymentScheduleStates } from '../../global/runtime/deployment-schedule-state'
+export { deploymentTriggerEvents } from '../../global/runtime/deployment-trigger-event'
 export {
     deploymentApprovalVotes,
     deploymentApprovals,
@@ -56,9 +52,7 @@ export {
     deployments,
     environmentPromotions,
 } from '../../global/runtime/deployment'
-export {
-    dockerRuntimeActivities,
-} from '../../global/runtime/docker-runtime-activity'
+export { dockerRuntimeActivities } from '../../global/runtime/docker-runtime-activity'
 export {
     dockerImageSboms,
     dockerImageSecurityLifecycle,
@@ -70,13 +64,9 @@ export {
     edgeFunctionVersions,
     edgeFunctions,
 } from '../../global/runtime/edge-function'
-export {
-    workloadEgressEnforcements,
-} from '../../global/runtime/egress-enforcement'
+export { workloadEgressEnforcements } from '../../global/runtime/egress-enforcement'
 export { deploymentCache } from '../../global/runtime/github-provider'
-export {
-    imageProjectMembership,
-} from '../../global/runtime/image-project-membership'
+export { imageProjectMembership } from '../../global/runtime/image-project-membership'
 export { kubernetesClusters } from '../../global/runtime/kubernetes-cluster'
 export { logDrainDeliveries, logDrains } from '../../global/runtime/log-drain'
 export { requestCaptures, runtimeLogs } from '../../global/runtime/logs'
@@ -93,9 +83,7 @@ export {
     managedDatabases,
 } from '../../global/runtime/managed-database'
 export { meteringRollups, meteringSamples } from '../../global/runtime/metering'
-export {
-    projectRegistryCredentials,
-} from '../../global/runtime/project-registry-credential'
+export { projectRegistryCredentials } from '../../global/runtime/project-registry-credential'
 export { requestEvents } from '../../global/runtime/request-events'
 export {
     runbookActionRuns,
@@ -129,3 +117,9 @@ export {
     webhookDeliveryAttempts,
     webhookSubscriptions,
 } from '../../global/runtime/webhook'
+
+export {
+    devSessionEvents,
+    devSessions,
+    serviceEnvironmentCapabilities,
+} from '../../global/runtime/dev-session'

@@ -118,7 +118,12 @@ export function RepositoriesSheet({
     ]
 
     return (
-        <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+        <Sheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) onClose()
+            }}
+        >
             <SheetContent
                 title={`Repositories of ${connection.name}`}
                 description="What this credential can read, and the branches of one repository. Nothing here changes the connection."
@@ -216,8 +221,7 @@ export function RepositoriesSheet({
                                             void branches.refetch()
                                         }}
                                     />
-                                ) : (branches.data?.branches.length ?? 0) ===
-                                  0 ? (
+                                ) : branches.data.branches.length === 0 ? (
                                     <EmptyState
                                         title="No branches"
                                         hint="The provider returned no branches for this repository."

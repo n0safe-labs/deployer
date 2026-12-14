@@ -33,7 +33,7 @@ export function SkeletonRows({
             {Array.from({ length: rows }, (_, i) => (
                 <div key={i} className="flex items-center gap-4 px-4 py-3.5">
                     <Skeleton className="w-40" />
-                    <Skeleton className="ml-auto w-20" />
+                    <Skeleton className="ms-auto w-20" />
                 </div>
             ))}
         </div>

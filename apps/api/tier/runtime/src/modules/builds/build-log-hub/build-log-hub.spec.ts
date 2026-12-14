@@ -27,14 +27,10 @@ function line(seq: number, text = `line ${String(seq)}`): BuildLogLine {
 }
 
 async function collect(
-    stream: Stream.Stream<BuildLogLine, never>,
+    stream: Stream.Stream<BuildLogLine>,
     take: number
 ): Promise<readonly BuildLogLine[]> {
-    return Effect.runPromise(
-        Stream.runCollect(stream.pipe(Stream.take(take))) as Effect.Effect<
-            readonly BuildLogLine[]
-        >
-    )
+    return Effect.runPromise(Stream.runCollect(stream.pipe(Stream.take(take))))
 }
 
 afterEach(() => {

@@ -15,6 +15,9 @@ import type {
     FleetNode,
     FleetNodeAction,
     FleetNodeDetail,
+    FleetNodeLifecycleAction,
+    FleetNodeLifecycleApplyResult,
+    FleetNodeLifecyclePreview,
     FleetOverview,
     FleetPlatformServices,
     FleetPruneImagesResult,
@@ -251,11 +254,19 @@ class FleetServiceImpl {
             let movingTasks: number | null = null
             let allocation: FleetNodeDetail['allocation'] = null
             let metrics: FleetNodeDetail['metrics'] = []
+            let hardware: FleetNodeDetail['hardware'] = null
+            let capacity: FleetNodeDetail['capacity'] = null
             const windowMinutes = 60
 
             if (found !== null) {
                 const registered = found.serverUrl !== null
-                const [taskPage, allocationPage, history] = yield* Effect.all(
+                const [
+                    taskPage,
+                    allocationPage,
+                    history,
+                    hardwareRead,
+                    capacityRead,
+                ] = yield* Effect.all(
                     [
                         found.swarmNodeId === null
                             ? Effect.succeed(null)
@@ -283,6 +294,20 @@ class FleetServiceImpl {
                                       serverNodeId: found.id,
                                       windowMinutes,
                                   })
+                              )
+                            : Effect.succeed(null),
+                        registered
+                            ? optional(
+                                  extra,
+                                  'hardware',
+                                  nodes.nodeInventory({ nodeId: found.id })
+                              )
+                            : Effect.succeed(null),
+                        registered
+                            ? optional(
+                                  extra,
+                                  'capacity',
+                                  nodes.nodeCapacity({ nodeId: found.id })
                               )
                             : Effect.succeed(null),
                     ] as const,
@@ -321,6 +346,8 @@ class FleetServiceImpl {
                         memoryUsage: point.memoryUsage,
                     }))
                 }
+                hardware = hardwareRead
+                capacity = capacityRead
                 if (
                     found.scheduling !== null &&
                     found.role !== null &&
@@ -344,6 +371,8 @@ class FleetServiceImpl {
                 movingTasks,
                 allocation,
                 metrics,
+                hardware,
+                capacity,
                 metricsWindowMinutes: windowMinutes,
                 // Pending admissions are an overview fact; this page has no panel
                 // for them, so a failed admissions read is not a missing section.
@@ -1285,15 +1314,18 @@ class FleetServiceImpl {
             const params = { nodeId }
             const failedSteps: string[] = []
             switch (action) {
+                // Lifecycle is preview-first now (D01): the bare engine call is
+                // refused so no caller can change scheduling without the
+                // consequence preview and its confirm token. Promote, demote
+                // and remove keep their direct behaviour below.
                 case 'drain':
-                    yield* cluster.drainNode({ params })
-                    break
                 case 'pause':
-                    yield* cluster.pauseNode({ params })
-                    break
                 case 'activate':
-                    yield* cluster.activateNode({ params })
-                    break
+                    return yield* Effect.fail(
+                        standardErrorActions.BAD_REQUEST(
+                            `"${action}" needs a preview first: preview the lifecycle change, show its consequences, then apply it with the confirm token the preview issued.`
+                        )
+                    )
                 case 'promote':
                     yield* cluster.promoteNode({ params })
                     break
@@ -1323,6 +1355,44 @@ class FleetServiceImpl {
         })
     }
 
+    /**
+     * The consequence preview for a lifecycle action, computed by the fleet
+     * service. The BFF forwards credentials and changes nothing itself; the
+     * preview's confirm token goes back to the caller verbatim.
+     */
+    previewNodeLifecycle(
+        nodeId: string,
+        action: FleetNodeLifecycleAction
+    ): Effect.Effect<FleetNodeLifecyclePreview, unknown, FleetClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const preview = yield* nodes.previewNodeLifecycle({
+                nodeId,
+                action,
+            })
+            return preview.body
+        })
+    }
+
+    /** Apply a previewed lifecycle action with its single-use confirm token. */
+    applyNodeLifecycle(
+        nodeId: string,
+        action: FleetNodeLifecycleAction,
+        confirmToken: string
+    ): Effect.Effect<FleetNodeLifecycleApplyResult, unknown, FleetClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const applied = yield* nodes.applyNodeLifecycle({
+                nodeId,
+                action,
+                confirmToken,
+            })
+            return applied.body
+        })
+    }
+
     updateNode(input: {
         nodeId: string
         platformRole?: 'both' | 'control' | 'worker' | undefined
@@ -1332,20 +1402,38 @@ class FleetServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
-            yield* cluster.updateNode({
-                params: { nodeId: input.nodeId },
-                body: {
-                    ...(input.platformRole === undefined
-                        ? {}
-                        : { platformRole: input.platformRole }),
-                    ...(input.ingress === undefined
-                        ? {}
-                        : { ingress: input.ingress }),
-                    ...(input.labels === undefined
-                        ? {}
-                        : { labels: input.labels }),
-                },
-            })
+            const nodes = clients.effectFor('fleet', nodesContract)
+
+            // Labels first: this procedure validates the DNS-ish key, the
+            // reserved keys and duplicates, and answers from the engine's
+            // read-back. A refusal therefore happens before the role changes.
+            if (
+                input.labels !== undefined &&
+                Object.keys(input.labels).length > 0
+            ) {
+                yield* nodes.setNodeLabels({
+                    nodeId: input.nodeId,
+                    labels: Object.entries(input.labels).map(
+                        ([key, value]) => ({ key, value })
+                    ),
+                })
+            }
+            if (
+                input.platformRole !== undefined ||
+                input.ingress !== undefined
+            ) {
+                yield* cluster.updateNode({
+                    params: { nodeId: input.nodeId },
+                    body: {
+                        ...(input.platformRole === undefined
+                            ? {}
+                            : { platformRole: input.platformRole }),
+                        ...(input.ingress === undefined
+                            ? {}
+                            : { ingress: input.ingress }),
+                    },
+                })
+            }
             return { ok: true }
         })
     }

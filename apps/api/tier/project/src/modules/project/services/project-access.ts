@@ -5,9 +5,32 @@ import {
     type ProjectAccess,
     type ProjectRole,
 } from '../domain/project/project.entity'
-import { ResourceNotFound } from '../domain/project/project.errors'
+import {
+    ProjectArchived,
+    ResourceNotFound,
+} from '../domain/project/project.errors'
 import { rule } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
+
+/** Options for {@link assertProjectAccess} / {@link assertProjectAccessWithRole}. */
+export interface ProjectAccessOptions {
+    /**
+     * Let a non-read access through on an ARCHIVED project. Only the
+     * archive/restore pair passes this (restore must reach an archived
+     * project; archive must reach its own already-archived refusal) plus a
+     * generic update that is itself an archive/restore request, which the
+     * service then owner-checks explicitly.
+     */
+    allowArchived?: boolean
+}
+
+/** Is this project archived? The stamp lives in `metadata.archivedAt`. */
+export function isProjectArchived(project: {
+    archivedAt?: string | null
+    metadata?: { archivedAt?: string } | null
+}): boolean {
+    return Boolean(project.archivedAt ?? project.metadata?.archivedAt)
+}
 
 /**
  * Load a project and prove the caller may act on it at `access` level.
@@ -22,11 +45,17 @@ import { ProjectStore } from '../repositories/project.repository'
  * Returns the role the caller did it AS, because a membership change has to
  * compare the role being granted against the granter's own (see
  * `projectRules.assertCanGrant`).
+ *
+ * An archived project refuses every non-read access with `ProjectArchived`
+ * (409) unless `allowArchived` is passed: reads keep working, writes do not.
+ * The membership check runs first, so a stranger still gets the plain
+ * forbidden refusal and learns nothing about the archive state.
  */
 export function assertProjectAccessWithRole(
     projectId: string,
     userId: string,
-    access: ProjectAccess
+    access: ProjectAccess,
+    options?: ProjectAccessOptions
 ) {
     return Effect.gen(function* () {
         const projects = yield* ProjectStore
@@ -50,6 +79,15 @@ export function assertProjectAccessWithRole(
         const role: ProjectRole = yield* rule(() =>
             projectRules.assertAccess(project, userId, collaborator, access)
         )
+        if (
+            access !== 'read' &&
+            options?.allowArchived !== true &&
+            isProjectArchived(project)
+        ) {
+            return yield* Effect.fail(
+                new ProjectArchived({ projectId: project.id })
+            )
+        }
         return { project, role }
     })
 }
@@ -58,9 +96,10 @@ export function assertProjectAccessWithRole(
 export function assertProjectAccess(
     projectId: string,
     userId: string,
-    access: ProjectAccess
+    access: ProjectAccess,
+    options?: ProjectAccessOptions
 ) {
-    return assertProjectAccessWithRole(projectId, userId, access).pipe(
+    return assertProjectAccessWithRole(projectId, userId, access, options).pipe(
         Effect.map(({ project }) => project)
     )
 }

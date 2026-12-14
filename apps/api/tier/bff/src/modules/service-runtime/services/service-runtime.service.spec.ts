@@ -1166,6 +1166,58 @@ describe('image auto-update manual check (FEAT-069)', () => {
     })
 })
 
+function makeImageUpdateService(compareImageUpdate: ReturnType<typeof vi.fn>) {
+    const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(ServiceRuntimeClientsPort, {
+                effectFor: () => ({ compareImageUpdate }),
+            } as unknown as ServiceRuntimeClientsPort['Service'])
+        )
+    ) as unknown as {
+        imageUpdate: (
+            serviceId: string
+        ) => Effect.Effect<Record<string, unknown>>
+    }
+    return { service, compareImageUpdate }
+}
+
+describe('image update comparison (E10, read-only)', () => {
+    const answer = {
+        serviceId: SERVICE_ID,
+        image: 'ghcr.io/acme/app:latest',
+        runningDigest: `sha256:${'a'.repeat(64)}`,
+        registryDigest: `sha256:${'b'.repeat(64)}`,
+        verdict: 'update_available' as const,
+        source: 'registry' as const,
+        reason: null,
+        checkedAt: '2026-01-05T12:00:00.000Z',
+    }
+
+    it('forwards the service id to the runtime and returns its answer unchanged', async () => {
+        const compareImageUpdate = vi.fn(() => Effect.succeed(answer))
+        const { service } = makeImageUpdateService(compareImageUpdate)
+
+        const result = await Effect.runPromise(service.imageUpdate(SERVICE_ID))
+
+        expect(compareImageUpdate).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID },
+        })
+        expect(result).toEqual(answer)
+    })
+
+    it('surfaces a typed runtime failure unchanged', async () => {
+        const refusal = new Error('Service not found')
+        const compareImageUpdate = vi.fn(() => Effect.fail(refusal))
+        const { service } = makeImageUpdateService(compareImageUpdate)
+
+        const error = await Effect.runPromise(
+            Effect.flip(service.imageUpdate(SERVICE_ID))
+        )
+
+        expect(error).toBe(refusal)
+    })
+})
+
 // ─── Named-volume backups ───────────────────────────────────────────────────
 
 const BACKUP_ID = '33333333-3333-4333-8333-333333333333'

@@ -71,7 +71,9 @@ export function Pagination({
                 ) : null}
                 <Button
                     size="sm"
-                    iconStart={<ChevronLeft aria-hidden />}
+                    iconStart={
+                        <ChevronLeft aria-hidden className="rtl:rotate-180" />
+                    }
                     disabled={disabled || !range.hasPrev}
                     onClick={() => {
                         onOffsetChange(range.prevOffset)
@@ -87,7 +89,7 @@ export function Pagination({
                     }}
                 >
                     Next
-                    <ChevronRight aria-hidden />
+                    <ChevronRight aria-hidden className="rtl:rotate-180" />
                 </Button>
             </div>
         </nav>

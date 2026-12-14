@@ -58,10 +58,20 @@ export const accessReviewCampaign = pgTable(
             .references(() => organization.id, { onDelete: 'cascade' }),
         /** A human name for the cycle ("Q1 2027 owners"). */
         name: text('name').notNull(),
-        /** `organization` = everyone in the tenant; `project` = grants on one project. */
-        scope: text('scope').$type<'organization' | 'project'>().notNull(),
-        /** The project a `project` campaign reviews; null for an organization one. */
+        /**
+         * `organization` = everyone in the tenant; `project` = grants on one project;
+         * `role` = the holders of one role (its assignments, plus its platform-role accounts
+         * when the role is a system one).
+         */
+        scope: text('scope')
+            .$type<'organization' | 'project' | 'role'>()
+            .notNull(),
+        /** The project a `project` campaign reviews; null for an organization/role one. */
         projectId: text('project_id'),
+        /** The role a `role` campaign reviews; null unless `scope` is `role`. */
+        roleId: text('role_id'),
+        /** The role's slug, copied at create so the campaign still reads if the role is deleted. */
+        roleName: text('role_name'),
         status: text('status')
             .$type<'draft' | 'active' | 'completed' | 'cancelled'>()
             .notNull()
@@ -108,6 +118,7 @@ export const accessReviewCampaign = pgTable(
             table.status
         ),
         index('access_review_campaign_project_idx').on(table.projectId),
+        index('access_review_campaign_role_idx').on(table.roleId),
         // A campaign may have at most one direct successor. NULLs are excluded so the
         // first campaign of every chain (and every `none` recurrence) is unaffected.
         uniqueIndex('access_review_campaign_previous_uidx')
@@ -115,11 +126,11 @@ export const accessReviewCampaign = pgTable(
             .where(sql`${table.previousCampaignId} is not null`),
         check(
             'access_review_campaign_scope_check',
-            sql`${table.scope} in ('organization', 'project')`
+            sql`${table.scope} in ('organization', 'project', 'role')`
         ),
         check(
             'access_review_campaign_scope_project_check',
-            sql`(${table.scope} = 'organization' and ${table.projectId} is null) or (${table.scope} = 'project' and ${table.projectId} is not null)`
+            sql`(${table.scope} = 'organization' and ${table.projectId} is null and ${table.roleId} is null) or (${table.scope} = 'project' and ${table.projectId} is not null and ${table.roleId} is null) or (${table.scope} = 'role' and ${table.roleId} is not null and ${table.projectId} is null)`
         ),
         check(
             'access_review_campaign_status_check',
@@ -152,9 +163,9 @@ export const accessReviewItem = pgTable(
         subjectUserId: text('subject_user_id').notNull(),
         /** Name (and, when known, email) captured at snapshot time. */
         subjectLabel: text('subject_label').notNull(),
-        /** Which identity write removes it. */
+        /** Which identity write removes it. `platform_role` has no grant row to remove. */
         grantKind: text('grant_kind')
-            .$type<'organization_member' | 'role_grant'>()
+            .$type<'organization_member' | 'role_grant' | 'platform_role'>()
             .notNull(),
         /**
          * The exact identifiers the apply step needs: organizationId, role,
@@ -195,7 +206,7 @@ export const accessReviewItem = pgTable(
         ),
         check(
             'access_review_item_grant_kind_check',
-            sql`${table.grantKind} in ('organization_member', 'role_grant')`
+            sql`${table.grantKind} in ('organization_member', 'role_grant', 'platform_role')`
         ),
         check(
             'access_review_item_decision_check',

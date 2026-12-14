@@ -6,13 +6,21 @@ import {
     type ProjectPlan,
 } from '@deployer/contracts-entities'
 
+import type { ProjectInvitation } from '@deployer/project-contracts/modules/project/collaborators/invitation.schema'
+import type {
+    ProjectTransferOffer,
+    ProjectTransferPreview,
+} from '@deployer/project-contracts/modules/project/collaborators/transfer.schema'
+
 import type {
     CollaboratorRow,
     EnvironmentRow,
+    InvitationRow,
     PlanRow,
     ProjectRole,
     ProjectRow,
     TemplateRow,
+    TransferOfferRow,
 } from './project.repository.types'
 
 /**
@@ -106,6 +114,57 @@ export function transformEnvironment(row: EnvironmentRow) {
         requireApproval: row.metadata?.requireApproval ?? false,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+/**
+ * Invitation lifecycle from the row's three facts, in precedence order:
+ * accepted, then revoked, then expired past `expiresAt`, else pending.
+ */
+export function invitationStatus(
+    row: Pick<InvitationRow, 'acceptedAt' | 'revokedAt' | 'expiresAt'>,
+    now: Date = new Date()
+): ProjectInvitation['status'] {
+    if (row.acceptedAt) return 'accepted'
+    if (row.revokedAt) return 'revoked'
+    if (row.expiresAt.getTime() <= now.getTime()) return 'expired'
+    return 'pending'
+}
+
+/** DB invitation row → the listed wire shape (never carries the token or its hash). */
+export function transformInvitation(row: InvitationRow): ProjectInvitation {
+    const role: ProjectRole = LEGACY_TO_CANONICAL_ROLE[row.role] ?? 'member'
+    return {
+        id: row.id,
+        projectId: row.projectId,
+        email: row.email,
+        // Ownership is transferred, never invited, so a stored `owner` row
+        // cannot exist (DB check); the cast is the assignable-only wire type.
+        role: role as ProjectInvitation['role'],
+        permissions: row.permissions ?? null,
+        invitedBy: row.invitedBy,
+        createdAt: row.createdAt.toISOString(),
+        expiresAt: row.expiresAt.toISOString(),
+        status: invitationStatus(row),
+        acceptedAt: row.acceptedAt?.toISOString() ?? null,
+        revokedAt: row.revokedAt?.toISOString() ?? null,
+    }
+}
+
+/** DB transfer-offer row → the wire shape, preview exactly as frozen at proposal time. */
+export function transformTransferOffer(
+    row: TransferOfferRow
+): ProjectTransferOffer {
+    return {
+        id: row.id,
+        projectId: row.projectId,
+        fromUserId: row.fromUserId,
+        toUserId: row.toUserId,
+        status: row.status,
+        preview: row.preview as unknown as ProjectTransferPreview,
+        createdAt: row.createdAt.toISOString(),
+        expiresAt: row.expiresAt.toISOString(),
+        resolvedAt: row.resolvedAt?.toISOString() ?? null,
     }
 }
 

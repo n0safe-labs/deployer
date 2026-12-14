@@ -4,7 +4,10 @@ import { Context, Effect } from 'effect'
 
 import type { MeshSetting } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store/agent-store'
 import {
     generateSettingKeyPair,
     signSetting,

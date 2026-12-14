@@ -28,11 +28,12 @@ import {
     describeScope,
     matrixRows,
     roleScopeLabel,
+    roleTemplateLabel,
 } from '@/domains/access/models/role-model'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
-import { AccessUsers } from '@/routes'
+import { AccessReview, AccessUsers } from '@/routes'
 
 import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
 
@@ -135,6 +136,12 @@ export default function RolesPage() {
                                 <span className="text-muted-foreground block font-mono text-xs">
                                     {row.name}
                                 </span>
+                                {roleTemplateLabel(row.template) ===
+                                null ? null : (
+                                    <span className="text-muted-foreground block text-xs">
+                                        {roleTemplateLabel(row.template)}
+                                    </span>
+                                )}
                             </span>
                         ),
                     },
@@ -250,10 +257,18 @@ export default function RolesPage() {
                         }
                     />
                 }
-                rowActions={(row) =>
-                    row.isSystem || !canWrite
-                        ? canAssign && !row.isSystem
+                rowActions={(row) => {
+                    const reviewHolders = {
+                        label: 'Review holders',
+                        href: AccessReview(undefined, {
+                            scope: 'role',
+                            roleId: row.id,
+                        }),
+                    }
+                    if (row.isSystem || !canWrite) {
+                        return canAssign && !row.isSystem
                             ? [
+                                  reviewHolders,
                                   {
                                       label: 'Assign role',
                                       disabled: blocked,
@@ -262,33 +277,35 @@ export default function RolesPage() {
                                       },
                                   },
                               ]
-                            : []
-                        : [
-                              {
-                                  label: 'Assign role',
-                                  disabled: blocked,
-                                  onSelect: () => {
-                                      setAssigning(row.id)
-                                  },
-                              },
-                              {
-                                  label: 'Edit role',
-                                  disabled: blocked,
-                                  onSelect: () => {
-                                      setEditing(row)
-                                  },
-                              },
-                              {
-                                  label: 'Delete role',
-                                  tone: 'danger',
-                                  separatorBefore: true,
-                                  disabled: blocked || (row.holders ?? 0) > 0,
-                                  onSelect: () => {
-                                      setDeleting(row)
-                                  },
-                              },
-                          ]
-                }
+                            : [reviewHolders]
+                    }
+                    return [
+                        reviewHolders,
+                        {
+                            label: 'Assign role',
+                            disabled: blocked,
+                            onSelect: () => {
+                                setAssigning(row.id)
+                            },
+                        },
+                        {
+                            label: 'Edit role',
+                            disabled: blocked,
+                            onSelect: () => {
+                                setEditing(row)
+                            },
+                        },
+                        {
+                            label: 'Delete role',
+                            tone: 'danger',
+                            separatorBefore: true,
+                            disabled: blocked || (row.holders ?? 0) > 0,
+                            onSelect: () => {
+                                setDeleting(row)
+                            },
+                        },
+                    ]
+                }}
                 rowActionsLabel={(row) => `Actions for the role ${row.label}`}
             />
 

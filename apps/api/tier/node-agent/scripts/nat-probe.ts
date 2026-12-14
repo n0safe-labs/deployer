@@ -20,7 +20,7 @@ import {
     STUN_TRANSACTION_ID_LENGTH,
     decodeBindingResponse,
     encodeBindingRequest,
-} from '../src/network/stun'
+} from '../src/network/stun/stun'
 
 type Mapped = { address: string; port: number }
 

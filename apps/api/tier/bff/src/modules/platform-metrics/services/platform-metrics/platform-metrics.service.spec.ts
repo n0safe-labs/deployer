@@ -7,6 +7,8 @@ import {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import { runWithServiceAuth } from '@/clients/service-auth-context'
+
 import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../../repositories/platform-metrics.repository'
 
@@ -285,17 +287,22 @@ async function run(
     repo: PlatformMetricsRepositoryShape,
     client: unknown
 ): Promise<PlatformOperationalSummary> {
-    return Effect.runPromise(
-        new PlatformMetricsService.live()
-            .snapshot(NOW)
-            .pipe(
-                Effect.provideService(PlatformMetricsRepository, repo),
-                Effect.provideService(
-                    PlatformMetricsClientsPort,
-                    client as never
-                ),
-                Effect.provideService(DatabasePort, {} as never)
-            )
+    // A request context, not a bare fiber: the service only degrades to the
+    // "no background credential" path when there is genuinely no caller, so the
+    // spec has to stand in for one or it would test the degraded branch.
+    return runWithServiceAuth({}, () =>
+        Effect.runPromise(
+            new PlatformMetricsService.live()
+                .snapshot(NOW)
+                .pipe(
+                    Effect.provideService(PlatformMetricsRepository, repo),
+                    Effect.provideService(
+                        PlatformMetricsClientsPort,
+                        client as never
+                    ),
+                    Effect.provideService(DatabasePort, {} as never)
+                )
+        )
     )
 }
 

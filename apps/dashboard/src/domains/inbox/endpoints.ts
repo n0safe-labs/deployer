@@ -13,6 +13,8 @@ export const inboxEndpoints = {
     bell: orpc.inbox.bell,
     markSeen: orpc.inbox.markSeen,
     snooze: orpc.inbox.snooze,
+    attentionAssign: orpc.inbox.attentionAssign,
+    attentionSnooze: orpc.inbox.attentionSnooze,
     dismiss: orpc.inbox.dismiss,
     restore: orpc.inbox.restore,
     approvalList: orpc.inbox.approvalList,

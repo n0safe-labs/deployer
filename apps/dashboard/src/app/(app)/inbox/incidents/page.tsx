@@ -22,8 +22,12 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useIncidents, useServiceCatalog } from '@/domains/inbox/hooks'
-import { isForbiddenError, isNotFound } from '@/lib/errors/http-errors'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
+import { isNotFound } from '@/lib/orpc'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import {
@@ -38,10 +42,12 @@ import {
 } from '../_components/inbox-model'
 import { InboxTabs } from '../_components/inbox-tabs'
 
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     INCIDENT_WINDOW_LABELS,
     INCIDENT_WINDOWS,
     incidentListQuery,
+    incidentSortQuery,
     type IncidentWindow,
 } from './_components/incident-list-query'
 
@@ -53,8 +59,13 @@ const LIST = {
     severity: param.oneOf(SEVERITIES, 'all'),
     service: param.string(),
     window: param.oneOf(INCIDENT_WINDOWS, '30d'),
+    sort: param.sort({ id: 'openedAt', direction: 'desc' }),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 export default function IncidentsPage() {
@@ -63,14 +74,23 @@ export default function IncidentsPage() {
     // The window start is derived from the clock: memoize it so a re-render does not
     // mint a new query key (and a new request) every few milliseconds.
     const filters = useMemo(
-        () =>
-            incidentListQuery({
+        () => ({
+            ...incidentListQuery({
                 state: state.state,
                 severity: state.severity,
                 service: state.service,
                 window: state.window,
             }),
-        [state.state, state.severity, state.service, state.window]
+            ...incidentSortQuery(state.sort),
+        }),
+        [
+            state.state,
+            state.severity,
+            state.service,
+            state.window,
+            state.sort?.id,
+            state.sort?.direction,
+        ]
     )
     const query = useIncidents({
         ...filters,
@@ -187,6 +207,7 @@ export default function IncidentsPage() {
                     {
                         id: 'state',
                         header: 'State',
+                        sortable: true,
                         cell: (row) => (
                             <StatusMark {...incidentStateMark(row.state)} />
                         ),
@@ -194,6 +215,7 @@ export default function IncidentsPage() {
                     {
                         id: 'severity',
                         header: 'Severity',
+                        sortable: true,
                         hideBelow: 'sm',
                         cell: (row) => (
                             <StatusMark
@@ -252,11 +274,16 @@ export default function IncidentsPage() {
                     {
                         id: 'openedAt',
                         header: 'Opened',
+                        sortable: true,
                         align: 'end',
                         hideBelow: 'md',
                         cell: (row) => <Time value={row.openedAt} />,
                     },
                 ]}
+                sort={state.sort}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SegmentedControl
@@ -305,6 +332,46 @@ export default function IncidentsPage() {
                                 value: window,
                                 label: INCIDENT_WINDOW_LABELS[window],
                             }))}
+                        />
+                        <SavedViewControls
+                            screen="incidents"
+                            currentFilters={serialiseFilters(
+                                savedViewAllowedFilterKeys.incidents,
+                                {
+                                    state: state.state,
+                                    severity: state.severity,
+                                    service: state.service,
+                                    window: state.window,
+                                }
+                            )}
+                            filtersActive={filtered}
+                            onApply={(view) => {
+                                const filters = view.filters
+                                const nextState = savedString(filters.state)
+                                const nextSeverity = savedString(
+                                    filters.severity
+                                )
+                                const nextWindow = savedString(filters.window)
+                                set({
+                                    state: (
+                                        STATES as readonly string[]
+                                    ).includes(nextState)
+                                        ? (nextState as (typeof STATES)[number])
+                                        : 'all',
+                                    severity: (
+                                        SEVERITIES as readonly string[]
+                                    ).includes(nextSeverity)
+                                        ? (nextSeverity as (typeof SEVERITIES)[number])
+                                        : 'all',
+                                    service: savedString(filters.service),
+                                    window: (
+                                        INCIDENT_WINDOWS as readonly string[]
+                                    ).includes(nextWindow)
+                                        ? (nextWindow as IncidentWindow)
+                                        : '30d',
+                                    offset: 0,
+                                })
+                            }}
                         />
                     </div>
                 }

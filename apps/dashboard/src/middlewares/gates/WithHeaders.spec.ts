@@ -116,11 +116,7 @@ describe('buildHeaderResponse', () => {
         expect(
             res.headers.get('x-middleware-override-headers') ?? ''
         ).not.toContain('spoofed-header')
-        const cookies = (
-            res.headers as Headers & {
-                getSetCookie?: () => string[]
-            }
-        ).getSetCookie?.() ?? [res.headers.get('set-cookie') ?? '']
+        const cookies = res.headers.getSetCookie()
         expect(cookies.join(' ')).toContain('session=abc')
     })
 })

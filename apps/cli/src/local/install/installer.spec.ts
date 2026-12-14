@@ -14,10 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import type { SetupPreflightCheck } from '@deployer/shared/core/modules/setup/setup-preflight'
 
-import {
-    InstallPreflight,
-    configuredSetupHost,
-} from './install-preflight'
+import { InstallPreflight, configuredSetupHost } from './install-preflight'
 import {
     ensureInstallEnv,
     installEnvValue,
@@ -26,10 +23,7 @@ import {
     readInstallState,
     writeInstallState,
 } from './install-state'
-import {
-    InstallerService,
-    installSetupWaitMs,
-} from './installer.service'
+import { InstallerService, installSetupWaitMs } from './installer.service'
 import { CliOutput } from '../../runtime/output-errors/cli-output'
 
 import type { ComposeStackShape } from '../lifecycle/compose-stack'
@@ -407,16 +401,17 @@ describe('installer steps', () => {
         const installer = makeInstaller({ httpGet })
         await runInstall(installer)
 
-        expect(httpGet).toHaveBeenCalledWith(
+        // The poll passes an AbortSignal as its third argument (the abort-signal
+        // ratchet); the contract this test guards is the URL and the setup Host.
+        const polls = httpGet.mock.calls.map((call) => [call[0], call[1]])
+        expect(polls).toContainEqual([
             'http://127.0.0.1:80/setup/health',
             'setup.deployer.localhost',
-            expect.any(AbortSignal)
-        )
-        expect(httpGet).toHaveBeenCalledWith(
+        ])
+        expect(polls).toContainEqual([
             'http://127.0.0.1:80/',
             'web.deployer.localhost',
-            expect.any(AbortSignal)
-        )
+        ])
     })
 
     it('--no-wait leaves the install in progress, never completed', async () => {

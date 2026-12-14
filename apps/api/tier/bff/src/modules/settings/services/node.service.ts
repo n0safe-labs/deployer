@@ -83,11 +83,24 @@ class NodeServiceImpl {
 
             const [web, snapshot, instances, config] = yield* Effect.all(
                 [
-                    attempt(
-                        outcomes,
-                        'managedWeb',
-                        platform.getManagedWebState({})
-                    ),
+                    // The public state carries no reach points; the admin-only
+                    // access read does. Both must succeed to show the block —
+                    // a refused access read lands in `denied` via `attempt`.
+                    Effect.gen(function* () {
+                        const publicState = yield* attempt(
+                            outcomes,
+                            'managedWeb',
+                            platform.getManagedWebState({})
+                        )
+                        if (publicState === null) return null
+                        const access = yield* attempt(
+                            outcomes,
+                            'managedWeb',
+                            platform.getManagedWebAccess({})
+                        )
+                        if (access === null) return null
+                        return { ...publicState, ...access }
+                    }),
                     attempt(outcomes, 'meshAgent', mesh.membershipSnapshot({})),
                     attempt(
                         outcomes,

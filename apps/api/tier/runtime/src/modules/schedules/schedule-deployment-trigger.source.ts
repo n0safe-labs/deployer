@@ -28,7 +28,7 @@ type ScheduleTickPayload = {
  * release targets, and the slot is the idempotency key recorded in
  * `deployment_schedule_states`.
  */
-export class ScheduleDeploymentTriggerSource implements DeploymentTriggerSource<never> {
+export class ScheduleDeploymentTriggerSource implements DeploymentTriggerSource {
     readonly sourceId = 'schedule'
 
     isEnabled(): boolean {
@@ -45,7 +45,7 @@ export class ScheduleDeploymentTriggerSource implements DeploymentTriggerSource<
 
     toTriggerInput(
         event: DeploymentTriggerEvent
-    ): Effect.Effect<readonly DeploymentTriggerInput[] | null, unknown, never> {
+    ): Effect.Effect<readonly DeploymentTriggerInput[] | null, unknown> {
         const payload = this.asPayload(event.payload)
         if (payload === null) return Effect.succeed(null)
         return Effect.succeed([

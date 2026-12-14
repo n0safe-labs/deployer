@@ -8,7 +8,12 @@ import { cn } from '../lib/cn'
 import { virtualDevtools } from '../lib/devtools-registry/devtools-registry'
 import { formatNumber } from '../lib/format/format'
 
-import { splitHighlight, tail, type LogLevel, type LogLine } from './log-model/log-model'
+import {
+    splitHighlight,
+    tail,
+    type LogLevel,
+    type LogLine,
+} from './log-model/log-model'
 
 const LEVEL_CLASS: Record<LogLevel, string> = {
     debug: 'text-muted-foreground',
@@ -180,7 +185,7 @@ export function LogViewer({
                                     style={{
                                         position: 'absolute',
                                         top: 0,
-                                        left: 0,
+                                        insetInlineStart: 0,
                                         transform: `translateY(${String(item.start)}px)`,
                                         width: wrap ? '100%' : 'max-content',
                                         minWidth: '100%',
@@ -190,7 +195,7 @@ export function LogViewer({
                                     {lineNumbers ? (
                                         <span
                                             aria-hidden
-                                            className="text-muted-foreground w-12 shrink-0 text-right select-none"
+                                            className="text-muted-foreground w-12 shrink-0 text-end select-none"
                                         >
                                             {number}
                                         </span>

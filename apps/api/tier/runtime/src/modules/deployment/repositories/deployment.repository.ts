@@ -21,6 +21,8 @@ import {
 } from 'drizzle-orm'
 import { Cause, Effect, Exit } from 'effect'
 
+import { Logger } from '@nestjs/common'
+
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
@@ -70,6 +72,8 @@ import {
     deploymentStreams,
     environmentPromotions,
 } from '@deployer/schema/global/runtime/deployment'
+import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
+import { deploymentJobs } from '@deployer/schema/global/runtime/deployment-job'
 import { deploymentManifests } from '@deployer/schema/global/runtime/deployment-manifest'
 import { deploymentQueueJobs } from '@deployer/schema/global/runtime/deployment-queue'
 import { dockerImageSboms } from '@deployer/schema/global/runtime/docker-security-scan'
@@ -113,6 +117,8 @@ import {
 
 import { sealDeploymentManifest } from './deployment-manifest.repository'
 
+import type { ProjectActivityClientShape } from '../activity/project-activity.client'
+
 import type { DeploymentLogSink } from '../log-drains/log-drain/log-drain.sink'
 import type { DynamicEnvironmentRow } from '../services/dynamic-environment/dynamic-environment'
 
@@ -123,6 +129,33 @@ type EnvironmentRow = typeof environments.$inferSelect
 type DeploymentLogRow = typeof deploymentLogs.$inferSelect
 type DeploymentRollbackRow = typeof deploymentRollbacks.$inferSelect
 type DeploymentStreamRow = typeof deploymentStreams.$inferSelect
+
+/** E04: one queue-claim attempt of a deployment, as the depth timeline reads it. */
+export type DeploymentQueueAttemptRow = {
+    createdAt: Date
+    startedAt: Date | null
+    completedAt: Date | null
+    status: string
+    leaseOwner: string | null
+}
+
+/** E04: one builder run of a deployment, as the depth timeline reads it. */
+export type DeploymentBuildAttemptRow = {
+    startedAt: Date | null
+    completedAt: Date | null
+    durationMs: number | null
+    state: string
+    sourceRef: string | null
+    builder: string
+}
+
+/** E04: the promotion ledger row that produced a deployment, when one exists. */
+export type DeploymentPromotionRow = {
+    startedAt: Date
+    completedAt: Date | null
+    status: string
+    sourceDeploymentId: string | null
+}
 
 type DeploymentStatus = DeploymentRow['status']
 type DeploymentPhase = DeploymentRow['phase']
@@ -137,6 +170,21 @@ export const TERMINAL_DEPLOYMENT_STATUSES = [
     'failed',
     'cancelled',
 ] as const
+
+/**
+ * D05 §g: the statuses in which a deployment has NOT started executing yet
+ * (the release-set vocabulary: an approval-parked member has not started
+ * either). `deployment_started` fires on the transition OUT of this set
+ * INTO a started one — never on a move inside it.
+ */
+export const DEPLOYMENT_NOT_STARTED_STATUSES = [
+    'pending',
+    'awaiting_approval',
+    'queued',
+] as const
+
+/** D05 §g: the statuses in which a deployment is executing. */
+export const DEPLOYMENT_STARTED_STATUSES = ['building', 'deploying'] as const
 
 /** The `WHERE` fragment that refuses any write to a deployment already in a terminal state. */
 export function deploymentNotTerminal(): SQL {
@@ -398,8 +446,19 @@ export class DeploymentRepository {
     constructor(
         private readonly databaseService: GlobalDatabaseServiceShape,
         /** Optional by design: the repository works without a drain pipeline, and the module binds one. */
-        private readonly logDrainSink?: DeploymentLogSink
+        private readonly logDrainSink?: DeploymentLogSink,
+        /**
+         * Optional by design, for the same reason: the repository stamps the
+         * D05 feed facts (`deployment_started`/`deployment_finished`) for
+         * the transitions it writes when the deployment module binds the
+         * project-tier activity client, and silently records nothing when
+         * it does not. Recording never fails a status write (see
+         * `recordDeploymentLifecycleActivity`).
+         */
+        private readonly activityClient?: ProjectActivityClientShape
     ) {}
+
+    private readonly logger = new Logger('DeploymentRepository')
 
     private runtimeDb: DbShape<GlobalDatabase> | undefined
 
@@ -419,6 +478,121 @@ export class DeploymentRepository {
         if (Exit.isSuccess(exit)) return exit.value
         const failure = Cause.squash(exit.cause)
         throw failure instanceof DbError ? failure.cause : failure
+    }
+
+    /**
+     * The status a row held BEFORE this transaction's write, read under a
+     * row lock (`SELECT … FOR UPDATE`).
+     *
+     * ── WHY THE LOCK IS THE EXACTLY-ONCE GUARD ─────────────────────────────
+     * The project activity door is insert-only, so a duplicate
+     * `deployment_started` can only be prevented here, at the transition:
+     * two writers racing `queued → building` both want to be the one that
+     * started the deployment. Locking the row before reading serializes
+     * them — the loser blocks, then reads `building` and knows the start
+     * already happened (and its own guarded UPDATE, or its recording
+     * decision, follows from that committed fact). A plain read would let
+     * both racers observe `queued` and both record.
+     */
+    private async deploymentStatusBeforeUpdate(
+        tx: GlobalDatabase,
+        id: string
+    ): Promise<DeploymentStatus | null> {
+        const [row] = await tx
+            .select({ status: deployments.status })
+            .from(deployments)
+            .where(eq(deployments.id, id))
+            .for('update')
+        return row?.status ?? null
+    }
+
+    /**
+     * D05 §g: stamp `deployment_started` / `deployment_finished` on the
+     * project activity feed for ONE committed status transition.
+     *
+     * Exactly-once reasoning (the door is insert-only, so the guard lives
+     * here):
+     * - `deployment_started` fires only when `previousStatus` is in
+     *   `DEPLOYMENT_NOT_STARTED_STATUSES` and the new status is in
+     *   `DEPLOYMENT_STARTED_STATUSES`. A repeated write with the same
+     *   started status reads `building` as its previous status and records
+     *   nothing; a move inside the not-started set (`pending → queued`,
+     *   approval parking) records nothing either.
+     * - `deployment_finished` fires only on a transition INTO a terminal
+     *   status (`TERMINAL_DEPLOYMENT_STATUSES`). The writes below carry
+     *   `deploymentNotTerminal()`, so a row already terminal matches 0
+     *   rows and this helper is never called for it — a second terminal
+     *   write cannot re-fire.
+     * - Both fire AFTER the status transaction commits (callers invoke
+     *   this only with the committed row), so a refused or rolled-back
+     *   transition records nothing.
+     *
+     * The deployments row carries no `projectId` column, so the project is
+     * resolved from the service row (the same read the release-set service
+     * makes); no project, no record — a feed entry without a real project
+     * would be a fabrication. Recording failure is warned and swallowed:
+     * the status write already committed and must not be failed by the
+     * feed.
+     */
+    private async recordDeploymentLifecycleActivity(
+        previousStatus: DeploymentStatus | null,
+        row: DeploymentRow
+    ): Promise<void> {
+        const client = this.activityClient
+        if (client === undefined || previousStatus === null) return
+
+        const newStatus = row.status
+        const finished = (
+            TERMINAL_DEPLOYMENT_STATUSES as readonly DeploymentStatus[]
+        ).includes(newStatus)
+        const started =
+            (
+                DEPLOYMENT_NOT_STARTED_STATUSES as readonly DeploymentStatus[]
+            ).includes(previousStatus) &&
+            (
+                DEPLOYMENT_STARTED_STATUSES as readonly DeploymentStatus[]
+            ).includes(newStatus)
+        if (!finished && !started) return
+
+        const kind = finished ? 'deployment_finished' : 'deployment_started'
+        try {
+            const projectId = await this.getServiceProjectId(row.serviceId)
+            if (projectId === null) {
+                this.logger.warn(
+                    `project activity "${kind}" for deployment ${row.id} was not recorded: service ${row.serviceId} has no project`
+                )
+                return
+            }
+            const serviceName = await this.findServiceName(row.serviceId)
+            await Effect.runPromise(
+                client.record({
+                    projectId,
+                    actorKind: 'system',
+                    kind,
+                    resourceKind: 'deployment',
+                    resourceId: row.id,
+                    ...(serviceName === null
+                        ? {}
+                        : { resourceLabel: serviceName }),
+                    href: `/releases/${row.id}`,
+                    detail: finished
+                        ? `Deployment finished: ${newStatus}`
+                        : `Deployment started: ${newStatus}`,
+                    metadata: {
+                        deploymentId: row.id,
+                        status: newStatus,
+                        previousStatus,
+                        serviceId: row.serviceId,
+                    },
+                })
+            )
+        } catch (cause) {
+            this.logger.warn(
+                `project activity "${kind}" for deployment ${row.id} was not recorded: ${
+                    cause instanceof Error ? cause.message : String(cause)
+                }`
+            )
+        }
     }
 
     /**
@@ -1692,6 +1866,8 @@ export class DeploymentRepository {
         name: string
         type: EnvironmentRow['type']
         kind: EnvironmentRow['kind']
+        /** E04: `false` is the paused state the deployment guard refuses. */
+        isActive: boolean
         /** The env's own approval gate, read from its JSONB metadata. */
         requireApproval: boolean
         /** The env's deployment rules (traffic policy, profiles) — B05 reads `trafficPolicy`. */
@@ -1708,6 +1884,7 @@ export class DeploymentRepository {
                 name: environments.name,
                 type: environments.type,
                 kind: environments.kind,
+                isActive: environments.isActive,
                 metadata: environments.metadata,
                 rules: environments.rules,
             })
@@ -1739,6 +1916,7 @@ export class DeploymentRepository {
             name: row.name,
             type: row.type,
             kind: row.kind,
+            isActive: row.isActive,
             requireApproval: row.metadata?.requireApproval === true,
             rules: isRecord(row.rules) ? row.rules : null,
         }
@@ -2024,7 +2202,13 @@ export class DeploymentRepository {
         if (errorMessage !== undefined) {
             updates.errorMessage = errorMessage
         }
+        let previousStatus: DeploymentStatus | null = null
         const [row] = await this.inTransaction(async (tx: GlobalDatabase) => {
+            // Read the pre-transition status under the row lock FIRST, so
+            // the D05 lifecycle stamp below can tell a first start/finish
+            // from a repeated write (see `deploymentStatusBeforeUpdate`).
+            previousStatus = await this.deploymentStatusBeforeUpdate(tx, id)
+
             const [updated] = await tx
                 .update(deployments)
                 .set(updates)
@@ -2060,7 +2244,11 @@ export class DeploymentRepository {
 
             return [updated]
         })
-        return row ? toDto(row) : null
+        if (!row) return null
+        // AFTER the commit: only a transition that actually landed may
+        // stamp the feed, and the stamp failing must not fail this write.
+        await this.recordDeploymentLifecycleActivity(previousStatus, row)
+        return toDto(row)
     }
 
     // ─── PROJ-089: production approvals ─────────────────────────────────────
@@ -2506,7 +2694,17 @@ export class DeploymentRepository {
             updates.metadata = data.metadata
         }
 
+        // The execution workflow lands `building`/`deploying`/`success`
+        // through THIS method, not `updateStatus`, so the D05 lifecycle
+        // stamp lives in both status writers (see
+        // `recordDeploymentLifecycleActivity`). A status-less artifact
+        // write is not a transition: no lock, no stamp.
+        let previousStatus: DeploymentStatus | null = null
         const row = await this.inTransaction(async (tx: GlobalDatabase) => {
+            if (data.status !== undefined) {
+                previousStatus = await this.deploymentStatusBeforeUpdate(tx, id)
+            }
+
             const [updated] = await tx
                 .update(deployments)
                 .set(updates)
@@ -2532,7 +2730,12 @@ export class DeploymentRepository {
             return updated
         })
 
-        return row ? toDto(row) : null
+        if (!row) return null
+        // AFTER the commit, exactly as in `updateStatus`.
+        if (data.status !== undefined) {
+            await this.recordDeploymentLifecycleActivity(previousStatus, row)
+        }
+        return toDto(row)
     }
 
     /**
@@ -2856,6 +3059,70 @@ export class DeploymentRepository {
             // twice (or skipped) across pages.
             .orderBy(deploymentLogs.timestamp, deploymentLogs.id)
         return rows.map(toLogDto)
+    }
+
+    /**
+     * E04: every queue-claim attempt of one deployment, oldest claim first.
+     * Unclaimed attempts (null `startedAt`) sort last in Postgres' ASC order,
+     * so the timeline's first claim is simply the first non-null stamp.
+     */
+    async findDeploymentQueueAttempts(
+        deploymentId: string
+    ): Promise<DeploymentQueueAttemptRow[]> {
+        const db = this.databaseService.db
+        return db
+            .select({
+                createdAt: deploymentJobs.createdAt,
+                startedAt: deploymentJobs.startedAt,
+                completedAt: deploymentJobs.completedAt,
+                status: deploymentJobs.status,
+                leaseOwner: deploymentJobs.leaseOwner,
+            })
+            .from(deploymentJobs)
+            .where(eq(deploymentJobs.deploymentId, deploymentId))
+            .orderBy(
+                asc(deploymentJobs.startedAt),
+                asc(deploymentJobs.createdAt)
+            )
+    }
+
+    /** E04: the newest builder runs of one deployment (the timeline's build fallback). */
+    async findDeploymentBuildAttempts(
+        deploymentId: string
+    ): Promise<DeploymentBuildAttemptRow[]> {
+        const db = this.databaseService.db
+        return db
+            .select({
+                startedAt: buildAttempts.startedAt,
+                completedAt: buildAttempts.completedAt,
+                durationMs: buildAttempts.durationMs,
+                state: buildAttempts.state,
+                sourceRef: buildAttempts.sourceRef,
+                builder: buildAttempts.builder,
+            })
+            .from(buildAttempts)
+            .where(eq(buildAttempts.deploymentId, deploymentId))
+            .orderBy(desc(buildAttempts.createdAt))
+            .limit(10)
+    }
+
+    /** E04: the promotion that produced this deployment, when the target was reached by promotion. */
+    async findDeploymentPromotionForTarget(
+        deploymentId: string
+    ): Promise<DeploymentPromotionRow | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({
+                startedAt: environmentPromotions.startedAt,
+                completedAt: environmentPromotions.completedAt,
+                status: environmentPromotions.status,
+                sourceDeploymentId: environmentPromotions.sourceDeploymentId,
+            })
+            .from(environmentPromotions)
+            .where(eq(environmentPromotions.targetDeploymentId, deploymentId))
+            .orderBy(desc(environmentPromotions.createdAt))
+            .limit(1)
+        return row ?? null
     }
 
     async countLogs(deploymentId: string, filters?: DeploymentLogFilters) {
@@ -3309,6 +3576,41 @@ export class DeploymentRepository {
             .orderBy(desc(deployments.createdAt))
             .limit(1)
         return row ? toDto(row) : null
+    }
+
+    /**
+     * E03: whether the environment a scale targets is paused. Scoped to the
+     * service's project (the seed's project id) and addressed by the
+     * deployment's environment reference (name or slug — deployments are
+     * addressed by either). `null` means no such environment row in this
+     * project: the caller treats unknown as NOT paused and says so, rather
+     * than refusing a scale on a guess.
+     */
+    async findEnvironmentActiveState(
+        projectId: string,
+        environmentName: string
+    ): Promise<{ isActive: boolean; name: string } | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({
+                isActive: environments.isActive,
+                name: environments.name,
+            })
+            .from(environments)
+            .where(
+                and(
+                    eq(environments.projectId, projectId),
+                    or(
+                        eq(environments.name, environmentName),
+                        eq(environments.slug, environmentName)
+                    )
+                )
+            )
+            // Name/slug are unique per project (PROJ-050); the ordering only
+            // makes a legacy un-deduplicated table deterministic.
+            .orderBy(asc(environments.createdAt), asc(environments.id))
+            .limit(1)
+        return row ?? null
     }
 
     /** Services carrying a retention policy, for the retention sweep (FEAT-050). */

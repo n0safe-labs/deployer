@@ -23,7 +23,10 @@
 
 import { and, or, inArray, sql as rawSql, type SQL } from 'drizzle-orm'
 
-import { compileDFilter, type ColumnResolver } from '../filter-compiler/filter-compiler'
+import {
+    compileDFilter,
+    type ColumnResolver,
+} from '../filter-compiler/filter-compiler'
 import { matchFilter } from '../filter-matcher/filter-matcher'
 import { getAncestorChain } from '../resource-graph/resource-graph'
 

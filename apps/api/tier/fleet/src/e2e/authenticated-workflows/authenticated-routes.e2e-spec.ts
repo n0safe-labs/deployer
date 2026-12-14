@@ -95,9 +95,10 @@ describe('Fleet routes e2e: an authenticated admin', () => {
         }
     )
 
-    // The managed-web Layer reads the platform config and the supervisor through the real runtime. The controller
-    // documents itself as public, and there is NO global guard any more (`AuthModule` installs none), so an anonymous
-    // caller is answered too. If this ever needs a session, put the requirement on the procedure, not on a guard.
+    // The managed-web Layer reads the platform config and the supervisor through the real runtime. The public
+    // `state` documents itself as public (there is NO global guard any more — `AuthModule` installs none), so an
+    // anonymous caller is answered too, but it carries only the public shape: no hostname, origin or tunnel.
+    // The reach points live on the admin-only `access` read; an anonymous caller there is refused 401.
     it('answers the managed web console state through the Effect services', async () => {
         await context.http.get('/platform/managed-web/state').expect(200)
         const response = await context.http
@@ -105,9 +106,24 @@ describe('Fleet routes e2e: an authenticated admin', () => {
             .set('cookie', admin.cookie)
             .expect(200)
 
-        const body = response.body as { enabled: boolean; webHostname: string }
+        const body = response.body as { enabled: boolean }
         expect(typeof body.enabled).toBe('boolean')
-        expect(body.webHostname.length).toBeGreaterThan(0)
+        expect(Object.keys(body).sort()).toEqual([
+            'enabled',
+            'external',
+            'healthy',
+            'supervisorState',
+        ])
+        expect(body).not.toHaveProperty('webHostname')
+
+        const access = await context.http
+            .get('/platform/managed-web/access')
+            .set('cookie', admin.cookie)
+            .expect(200)
+        const accessBody = access.body as { webHostname: string }
+        expect(accessBody.webHostname.length).toBeGreaterThan(0)
+
+        await context.http.get('/platform/managed-web/access').expect(401)
     })
 
     // The code and DNS providers' Effect services over the fleet database: each answer reads Postgres

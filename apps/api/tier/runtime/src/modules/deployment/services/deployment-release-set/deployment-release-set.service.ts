@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, type Effect } from 'effect'
+import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -32,6 +32,7 @@ import {
     type DeploymentReleaseSetPlan,
 } from '../deployment-cascade/deployment-cascade.policy'
 
+import type { ProjectActivityClientShape } from '../../activity/project-activity.client'
 import type { DeploymentServiceShape } from '../deployment/deployment.service'
 import type {
     DeploymentRun,
@@ -279,7 +280,14 @@ export class DeploymentReleaseSetService extends Context.Service<
             private readonly deployments: DeploymentReleaseSetDeployments,
             private readonly repository: DeploymentRepository,
             private readonly runs: DeploymentRunRepositoryShape,
-            private readonly host: EffectHostShape
+            private readonly host: EffectHostShape,
+            /**
+             * Optional by design: the deployment module binds the D05
+             * project-activity client so a created set stamps
+             * `release_created` on the project feed; without it nothing is
+             * recorded. Recording never fails creation (see the anchor).
+             */
+            private readonly activityClient?: ProjectActivityClientShape
         ) {}
 
         create(
@@ -501,6 +509,50 @@ export class DeploymentReleaseSetService extends Context.Service<
                         releaseSet,
                         expiresAt: Date.now() + RELEASE_SET_IDEMPOTENCY_TTL_MS,
                     })
+                }
+
+                // D05 §g: stamp `release_created` on the project feed,
+                // once per set actually created. The anchor is here — after
+                // the wrapper run row exists, its cascades are triggered
+                // and the plan is persisted — so a trigger failure (which
+                // rethrows above) records nothing, and an idempotent replay
+                // (which returns the cached set near the top of `create`)
+                // never reaches this line a second time. Recording is a
+                // side fact: the client never fails by contract, and this
+                // guard keeps even a misbehaving client from failing a
+                // creation that already succeeded.
+                if (this.activityClient !== undefined) {
+                    const activityClient = this.activityClient
+                    try {
+                        await this.host.runUnwrapped(
+                            activityClient.record({
+                                projectId,
+                                actorKind: 'system',
+                                kind: 'release_created',
+                                resourceKind: 'release',
+                                resourceId: releaseSetId,
+                                resourceLabel: `Release set in ${input.environment}`,
+                                href: `/releases/sets/${releaseSetId}`,
+                                detail: `Release set created in ${input.environment} for ${String(requested.length)} requested service(s)`,
+                                metadata: {
+                                    releaseSetId,
+                                    environment: input.environment,
+                                    serviceIds: requested,
+                                    serviceCount: requested.length,
+                                },
+                            })
+                        )
+                    } catch (cause) {
+                        await this.host.runUnwrapped(
+                            Effect.logWarning(
+                                `project activity "release_created" for release set ${releaseSetId} (project ${projectId}) was not recorded: ${
+                                    cause instanceof Error
+                                        ? cause.message
+                                        : String(cause)
+                                }`
+                            )
+                        )
+                    }
                 }
                 return releaseSet
             })

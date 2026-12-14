@@ -1,7 +1,10 @@
 import { HealthIndicatorService } from '@nestjs/terminus'
 import { describe, expect, it } from 'vitest'
 
-import { SetupPhase, type SetupPhaseShape } from '../setup-phase/setup-phase.service'
+import {
+    SetupPhase,
+    type SetupPhaseShape,
+} from '../setup-phase/setup-phase.service'
 import {
     SetupReadinessIndicator,
     type SetupReadinessIndicatorShape,

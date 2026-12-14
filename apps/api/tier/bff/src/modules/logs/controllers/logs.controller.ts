@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { bffLogsExplorerContract } from '@deployer/bff-contracts/modules/logs'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { LogsService } from '../services/logs.service'
 

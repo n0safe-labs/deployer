@@ -33,10 +33,13 @@ vi.mock('@orpc/server', async (importOriginal) => ({
         effect: vi.fn((fn: unknown) => ({ effect: fn })),
     })),
 }))
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
-    requireAuth: vi.fn(() => ({})),
-    requirePlatformRole: vi.fn(() => ({})),
-}))
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    () => ({
+        requireAuth: vi.fn(() => ({})),
+        requirePlatformRole: vi.fn(() => ({})),
+    })
+)
 vi.mock('@identity/core/orpc/serve', () => ({
     serve:
         () =>

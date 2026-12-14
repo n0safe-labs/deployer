@@ -97,6 +97,29 @@ export const managedWebStateOutputSchema = z.object({
 })
 export type ManagedWebState = z.infer<typeof managedWebStateOutputSchema>
 
+/**
+ * Anonymous-safe subset of the full state: enough to answer "is the web app
+ * down?" on the public URL, with no hostname, origin or tunnel reach point.
+ */
+export const managedWebPublicStateOutputSchema = z.object({
+    enabled: z.boolean(),
+    external: z.boolean(),
+    supervisorState: z.string().nullable(),
+    healthy: z.boolean().nullable(),
+})
+export type ManagedWebPublicState = z.infer<
+    typeof managedWebPublicStateOutputSchema
+>
+
+/** Admin-only reach points of the managed web app. */
+export const managedWebAccessOutputSchema = z.object({
+    webHostname: z.string().min(1),
+    customOrigin: z.string().nullable(),
+    tunnel: managedWebTunnelIdentitySchema.nullable(),
+    detail: z.string().nullable(),
+})
+export type ManagedWebAccess = z.infer<typeof managedWebAccessOutputSchema>
+
 /** Set/clear the custom public origin. `null` (or empty) clears it. */
 export const setManagedWebOriginInputSchema = z.object({
     origin: z.string().min(1).nullable(),
@@ -191,11 +214,21 @@ export const revokeAppInstanceContract = revokeOps
  * operator still gets the status).
  */
 export const getManagedWebStateContract = standard
-    .zod(managedWebStateOutputSchema, 'getManagedWebState')
+    .zod(managedWebPublicStateOutputSchema, 'getManagedWebState')
     .read()
     .path('/platform/managed-web/state')
     .input(z.object({}))
-    .output(managedWebStateOutputSchema)
+    .output(managedWebPublicStateOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** READ the managed web reach points. Admin-only counterpart of the public state. */
+export const getManagedWebAccessContract = standard
+    .zod(managedWebAccessOutputSchema, 'getManagedWebAccess')
+    .read()
+    .path('/platform/managed-web/access')
+    .input(z.object({}))
+    .output(managedWebAccessOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

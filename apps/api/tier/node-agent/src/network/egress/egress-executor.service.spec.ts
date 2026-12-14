@@ -7,7 +7,10 @@ import {
     workloadEgressPolicy,
 } from '@deployer/node-agent-contracts/node/egress-rules'
 
-import { DockerEngine, type DockerEngineShape } from '../doors/docker-engine/docker-engine'
+import {
+    DockerEngine,
+    type DockerEngineShape,
+} from '../doors/docker-engine/docker-engine'
 import { HostCommands, type CommandResult } from '../host-commands.port'
 
 import { EgressExecutor } from './egress-executor.service'

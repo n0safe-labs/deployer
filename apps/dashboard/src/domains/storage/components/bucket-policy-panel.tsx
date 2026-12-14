@@ -198,9 +198,7 @@ function PolicyEditor({
                     </InlineAlert>
                 ) : null}
 
-                {putError !== null &&
-                putError !== undefined &&
-                isObjectStorageUnavailable(putError) ? (
+                {putError !== null && isObjectStorageUnavailable(putError) ? (
                     <InlineAlert
                         tone="warn"
                         title="Object storage is not configured"
@@ -212,7 +210,7 @@ function PolicyEditor({
                     </InlineAlert>
                 ) : null}
 
-                {putError !== null && putError !== undefined ? (
+                {putError !== null ? (
                     <InlineAlert
                         tone="danger"
                         title="Could not apply the policy"
@@ -221,7 +219,7 @@ function PolicyEditor({
                     </InlineAlert>
                 ) : null}
 
-                {remove.error !== null && remove.error !== undefined ? (
+                {remove.error !== null ? (
                     <InlineAlert
                         tone="danger"
                         title="Could not remove the policy"

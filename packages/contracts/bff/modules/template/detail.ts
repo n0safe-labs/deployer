@@ -11,6 +11,9 @@ import {
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     templateConfigViewSchema,
+    templateCreatesSchema,
+    templateParameterSchema,
+    templateVerificationSummarySchema,
     templateVersionConfigManifestSchema,
     templateVersionDescriptorSchema,
 } from '@deployer/project-contracts/modules/template/index'
@@ -38,6 +41,7 @@ export const templateDetailSectionSchema = z.enum([
     'installCompatibility',
     'compatibility',
     'versions',
+    'verification',
 ])
 export type TemplateDetailSection = z.infer<typeof templateDetailSectionSchema>
 
@@ -65,6 +69,24 @@ export const templateDetailSchema = z.object({
     versionManifests: z.array(templateVersionConfigManifestSchema).default([]),
     /** The install form: env defaults, required/generated/editable keys. */
     config: templateConfigViewSchema,
+    /**
+     * The marketplace v2 parameters the install form is generated from,
+     * derived from the stored row by the project contract's helper.
+     */
+    parameters: z.array(templateParameterSchema).default([]),
+    /** The real resources an install of this version creates. */
+    creates: templateCreatesSchema.default({ resources: [] }),
+    /**
+     * The latest verification verdict for this template's version. A failed
+     * verification read degrades to the unverified summary (also the schema
+     * default) and is named in `notChecked` — never a blanked detail screen.
+     */
+    verification: templateVerificationSummarySchema.default({
+        state: 'unverified',
+        version: null,
+        checkedAt: null,
+        evidence: null,
+    }),
     validation: templateValidationResultSchema.nullable(),
     /**
      * The install gate's own verdict: server-sourced facts only, never the

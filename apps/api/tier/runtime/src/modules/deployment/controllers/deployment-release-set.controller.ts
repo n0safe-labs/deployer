@@ -5,7 +5,7 @@ import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { DeploymentReleaseSetService } from '../services/deployment-release-set.service'
+import { DeploymentReleaseSetService } from '../services/deployment-release-set/deployment-release-set.service'
 
 import { callerId, platformRoleOf } from './requester'
 

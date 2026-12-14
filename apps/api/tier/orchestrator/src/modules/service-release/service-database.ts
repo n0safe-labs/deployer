@@ -1,11 +1,11 @@
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Context, Effect } from 'effect'
+
+import { fromAbortable } from '@n0safe-labs/effect-core'
 import { Pool } from 'pg'
 
 import {
     DB_SERVICES,
-    SPLIT_READY_SERVICES,
-    isSplitReady,
     resolveManagedGlobalDbUrl,
     resolveServiceDbUrl,
     splitServiceNames,
@@ -79,7 +79,9 @@ const isDuplicate = (error: unknown): boolean => {
 /** The message plus its SQLSTATE, never the statement's parameters. */
 export const describe = (error: unknown): string => {
     const state = sqlStateOf(error)
-    return state === null ? messageOf(error) : `${messageOf(error)} (SQLSTATE ${state})`
+    return state === null
+        ? messageOf(error)
+        : `${messageOf(error)} (SQLSTATE ${state})`
 }
 
 const toServiceReleaseError = (
@@ -122,9 +124,7 @@ export const planServiceDatabaseSetup = (
     try {
         url = new URL(serviceUrl)
     } catch {
-        throw new Error(
-            `Service '${service}' database URL is not a valid URL.`
-        )
+        throw new Error(`Service '${service}' database URL is not a valid URL.`)
     }
     const role = decodeURIComponent(url.username)
     const password = decodeURIComponent(url.password)
@@ -134,12 +134,17 @@ export const planServiceDatabaseSetup = (
     if (password.length === 0)
         throw new Error(`Service '${service}' database URL has no password.`)
     if (database.length === 0 || database.includes('/'))
-        throw new Error(`Service '${service}' database URL has no database name.`)
+        throw new Error(
+            `Service '${service}' database URL has no database name.`
+        )
     return { role, database, password }
 }
 
 export type ServiceDatabaseQueries = {
-    readonly existsRole: { readonly sql: string; readonly params: readonly unknown[] }
+    readonly existsRole: {
+        readonly sql: string
+        readonly params: readonly unknown[]
+    }
     readonly createRole: string
     readonly alterRole: string
     readonly existsDatabase: {
@@ -230,18 +235,18 @@ export type PlanServiceDatabaseBootstrapResult =
       }
     | {
           readonly ok: false
-          readonly code:
-              | 'UPGRADE_SERVICE_MIGRATION_MISSING'
-              | 'UPGRADE_SERVICE_DB_NOT_READY'
+          readonly code: 'UPGRADE_SERVICE_MIGRATION_MISSING'
           readonly service: PlatformServiceName
           readonly reason: string
       }
 
 /**
- * The database owners among the selected services, in catalog order. A selected
- * service that is not split-ready (platform tables / BFF sessions still shared)
- * or has no committed migration would boot against an empty schema, so that is
- * a refusal, not a skip.
+ * The database owners among the selected services, in catalog order.
+ *
+ * `selected` is already the operator's per-service split opt-in
+ * (`splitServiceNames`), so the only remaining gate is the migration: a selected
+ * owner with no committed migration would boot against an empty schema, and that
+ * is a refusal, not a skip.
  */
 export const planServiceDatabaseBootstrap = (
     input: PlanServiceDatabaseBootstrapInput
@@ -249,13 +254,6 @@ export const planServiceDatabaseBootstrap = (
     const services: PlatformServiceName[] = []
     for (const entry of PLATFORM_SERVICE_CATALOG) {
         if (!entry.database || !input.selected.includes(entry.name)) continue
-        if (!isSplitReady(entry.name))
-            return {
-                ok: false,
-                code: 'UPGRADE_SERVICE_DB_NOT_READY',
-                service: entry.name,
-                reason: `Service '${entry.name}' has a database baseline but its split path is not ready: it still reads or writes platform tables or identity's session tables. Only ${SPLIT_READY_SERVICES.join(', ')} may be selected until the platform database/client exists.`,
-            }
         if (!input.hasMigrations(entry.name))
             return {
                 ok: false,
@@ -272,8 +270,12 @@ export type ServiceDatabaseProvisionerShape = {
     readonly selected: () => Effect.Effect<readonly DbService[]>
     /** The admin connection URL, or null when this node has no configuration or no URL. */
     readonly adminDatabaseUrl: () => Effect.Effect<string | null>
-    readonly ensure: (service: DbService) => Effect.Effect<void, ServiceReleaseError>
-    readonly migrate: (service: DbService) => Effect.Effect<void, ServiceReleaseError>
+    readonly ensure: (
+        service: DbService
+    ) => Effect.Effect<void, ServiceReleaseError>
+    readonly migrate: (
+        service: DbService
+    ) => Effect.Effect<void, ServiceReleaseError>
     /**
      * Converge cross-service READ access over `postgres_fdw` for every split
      * service. A no-op when nothing needs importing.
@@ -310,7 +312,9 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
         })
     }
 
-    ensure(service: DbService): ReturnType<ServiceDatabaseProvisionerShape['ensure']> {
+    ensure(
+        service: DbService
+    ): ReturnType<ServiceDatabaseProvisionerShape['ensure']> {
         return Effect.gen({ self: this }, function* () {
             const row = yield* this.nodeConfig.find().pipe(
                 Effect.mapError(
@@ -363,19 +367,21 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
                     ),
             })
 
-            yield* Effect.tryPromise({
-                try: () => ensureWithAdminPool(adminUrl, setup),
-                catch: (error: unknown) =>
+            yield* fromAbortable(
+                () => ensureWithAdminPool(adminUrl, setup),
+                (error: unknown) =>
                     toServiceReleaseError(
                         error,
                         'UPGRADE_SERVICE_DB_SETUP_FAILED',
                         service
-                    ),
-            })
+                    )
+            )
         })
     }
 
-    migrate(service: DbService): ReturnType<ServiceDatabaseProvisionerShape['migrate']> {
+    migrate(
+        service: DbService
+    ): ReturnType<ServiceDatabaseProvisionerShape['migrate']> {
         return Effect.gen({ self: this }, function* () {
             const serviceUrl = yield* Effect.try({
                 try: () => this.serviceUrlOf(service),
@@ -386,9 +392,9 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
                         service
                     ),
             })
-            yield* Effect.tryPromise({
-                try: () => migrateServiceDatabase(service, serviceUrl),
-                catch: (error: unknown) =>
+            yield* fromAbortable(
+                () => migrateServiceDatabase(service, serviceUrl),
+                (error: unknown) =>
                     error instanceof ServiceMigrationsMissingError
                         ? new ServiceReleaseError({
                               code: 'UPGRADE_SERVICE_MIGRATION_MISSING',
@@ -399,8 +405,8 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
                               error,
                               'UPGRADE_SERVICE_DB_MIGRATION_FAILED',
                               service
-                          ),
-            })
+                          )
+            )
         })
     }
 
@@ -464,7 +470,9 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
         })
     }
 
-    foreignTables(): ReturnType<ServiceDatabaseProvisionerShape['foreignTables']> {
+    foreignTables(): ReturnType<
+        ServiceDatabaseProvisionerShape['foreignTables']
+    > {
         return Effect.gen({ self: this }, function* () {
             const selected = yield* this.selected()
             if (selected.length === 0) return
@@ -514,21 +522,21 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
                             service
                         ),
                 })
-                yield* Effect.tryPromise({
-                    try: () =>
+                yield* fromAbortable(
+                    () =>
                         convergeForeignTables({
                             adminUrl,
                             service,
                             reader,
                             plans: plan.imports,
                         }),
-                    catch: (error: unknown) =>
+                    (error: unknown) =>
                         toServiceReleaseError(
                             error,
                             'UPGRADE_SERVICE_DB_FDW_FAILED',
                             service
-                        ),
-                })
+                        )
+                )
             }
         })
     }

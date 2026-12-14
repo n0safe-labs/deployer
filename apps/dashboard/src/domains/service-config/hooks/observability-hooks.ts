@@ -11,7 +11,7 @@ import type {
     ServiceObservabilitySample,
 } from '@deployer/bff-contracts'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { serviceConfigEndpoints } from '../endpoints'
 import { canLoadOlder, MAX_LOG_LINES } from '../models/observability-logs.model'

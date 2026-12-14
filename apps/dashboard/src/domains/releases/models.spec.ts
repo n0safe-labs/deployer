@@ -1,20 +1,27 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ReleaseComparison, ReleaseLogs } from '@deployer/bff-contracts'
+import type {
+    ReleaseComparison,
+    ReleaseLogs,
+    ReleaseScalePreview,
+} from '@deployer/bff-contracts'
 
 import {
     approvalProgressLabel,
     approvalVoteLabel,
     approvalVoteName,
+    canApplyScalePreview,
     changeSentence,
     comparisonRows,
     deadLetterReasonWords,
     diagnosisCount,
     diagnosisEvidenceSource,
     DIAGNOSIS_SEVERITY,
+    formatByteCount,
     ledgerInput,
     manifestIntegrityLabel,
     mergeReleaseLogLines,
+    parseReplicaTarget,
     passportTimelineTone,
     percentLabel,
     projectLimit,
@@ -27,8 +34,11 @@ import {
     releaseSourceFacts,
     releaseTitle,
     releaseWhere,
+    scaleCapacityWord,
     shortCommit,
+    signedDurationMs,
     sourceLabel,
+    STAGE_STATE,
     splitLogBatch,
 } from './models'
 
@@ -581,5 +591,121 @@ describe('passport wording', () => {
             expect(rows[1]?.value).toBe('Unchanged')
             expect(rows[2]?.value).toBe('main')
         })
+    })
+})
+
+describe('node-step timeline wording', () => {
+    it('words each stage state, with only a recorded stage live', () => {
+        expect(STAGE_STATE.recorded).toEqual({
+            word: 'Recorded',
+            tone: 'live',
+        })
+        expect(STAGE_STATE.not_recorded).toEqual({
+            word: 'Not recorded',
+            tone: 'idle',
+        })
+        expect(STAGE_STATE.skipped).toEqual({
+            word: 'Not applicable',
+            tone: 'idle',
+        })
+    })
+
+    it('signs a delta without locale or rounding surprises', () => {
+        expect(signedDurationMs(0)).toBe('+0 ms')
+        expect(signedDurationMs(420)).toBe('+420 ms')
+        expect(signedDurationMs(-400)).toBe('−400 ms')
+        expect(signedDurationMs(4200)).toBe('+4.2 s')
+        expect(signedDurationMs(42_000)).toBe('+42 s')
+        expect(signedDurationMs(80_000)).toBe('+1m 20s')
+        expect(signedDurationMs(-80_000)).toBe('−1m 20s')
+        expect(signedDurationMs(7_200_000)).toBe('+2h 00m')
+        expect(signedDurationMs(90_000_000)).toBe('+1d 1h')
+    })
+})
+
+describe('scale wording (D01 Feature 2)', () => {
+    const preview = (
+        overrides: Partial<ReleaseScalePreview> = {}
+    ): ReleaseScalePreview => ({
+        serviceId: '11111111-1111-4111-8111-111111111111',
+        serviceName: 'api',
+        currentReplicas: 2,
+        currentReplicasReason: null,
+        targetReplicas: 5,
+        environment: 'production',
+        environmentMinReplicas: 1,
+        environmentMaxReplicas: 10,
+        environmentBoundsReason: null,
+        autoscalingMinReplicas: null,
+        autoscalingCeiling: 20,
+        autoscalingReason: null,
+        quotaLimitReplicas: 50,
+        quotaAllowed: true,
+        quotaReason: null,
+        capacity: {
+            status: 'known',
+            fits: true,
+            reason: 'Projected replicas fit the eligible nodes.',
+            eligibleNodeCount: 3,
+            totalCpuNanoCpus: 4_000_000_000,
+            projectedCpuNanoCpus: 1_000_000_000,
+            totalMemoryBytes: 8_589_934_592,
+            projectedMemoryBytes: 2_147_483_648,
+        },
+        scaleToZeroAllowed: false,
+        scaleToZeroSource: 'none',
+        scaleToZeroReason: 'No scale-to-zero declaration is configured.',
+        allowed: true,
+        refusalCode: null,
+        refusalReason: null,
+        ...overrides,
+    })
+
+    it('parses only the counts the procedures accept', () => {
+        expect(parseReplicaTarget('3')).toBe(3)
+        expect(parseReplicaTarget(' 0 ')).toBe(0)
+        expect(parseReplicaTarget('100')).toBe(100)
+        expect(parseReplicaTarget('')).toBeNull()
+        expect(parseReplicaTarget('101')).toBeNull()
+        expect(parseReplicaTarget('-1')).toBeNull()
+        expect(parseReplicaTarget('2.5')).toBeNull()
+        expect(parseReplicaTarget('three')).toBeNull()
+    })
+
+    it('applies only a preview that allowed the exact count in the box', () => {
+        expect(canApplyScalePreview(preview(), 5)).toBe(true)
+        expect(canApplyScalePreview(preview(), 4)).toBe(false)
+        expect(canApplyScalePreview(preview(), null)).toBe(false)
+        expect(canApplyScalePreview(null, 5)).toBe(false)
+        expect(
+            canApplyScalePreview(
+                preview({ allowed: false, targetReplicas: 0 }),
+                0
+            )
+        ).toBe(false)
+    })
+
+    it('words capacity without upgrading the unknown', () => {
+        expect(scaleCapacityWord(preview().capacity)).toBe('Known — fits')
+        expect(
+            scaleCapacityWord({
+                ...preview().capacity,
+                fits: false,
+            })
+        ).toBe('Known — does not fit')
+        expect(
+            scaleCapacityWord({
+                ...preview().capacity,
+                status: 'unknown',
+                fits: null,
+            })
+        ).toBe('Unknown — not measured')
+    })
+
+    it('formats bytes and leaves the unreported null', () => {
+        expect(formatByteCount(null)).toBeNull()
+        expect(formatByteCount(512)).toBe('512 B')
+        expect(formatByteCount(1_572_864)).toBe('1.5 MiB')
+        expect(formatByteCount(8_589_934_592)).toBe('8.0 GiB')
     })
 })

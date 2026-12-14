@@ -4,6 +4,7 @@ import {
     PlatformHealthController,
     PlatformHealthProbeController,
 } from './controllers/platform-health.controller'
+import { PlatformStatusController } from './controllers/platform-status.controller'
 import { PlatformHealthService } from './services/platform-health.service'
 
 /**
@@ -15,7 +16,11 @@ import { PlatformHealthService } from './services/platform-health.service'
  */
 export class PlatformHealthModule extends createModuleContext(
     {
-        controllers: [PlatformHealthController, PlatformHealthProbeController],
+        controllers: [
+            PlatformHealthController,
+            PlatformHealthProbeController,
+            PlatformStatusController,
+        ],
         providers: [
             {
                 provide: PlatformHealthService,

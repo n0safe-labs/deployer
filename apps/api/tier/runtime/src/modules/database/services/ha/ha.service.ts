@@ -17,7 +17,10 @@ import type {
     DatabaseHaStatusResponse,
 } from '@deployer/runtime-contracts'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 import { RuntimeHaRefused } from '../../ha-refused.error'
 import { RuntimeHaUnsupported } from '../../ha-unsupported.error'
 import {
@@ -71,7 +74,10 @@ import {
 import { HaStore } from '../../repositories/ha.repository'
 import { PitrStore } from '../../repositories/pitr.repository'
 
-import type { HaPromotionObservation, HaStandbyObservation } from '../../ha/ha.rules'
+import type {
+    HaPromotionObservation,
+    HaStandbyObservation,
+} from '../../ha/ha.rules'
 import type {
     HaDatabaseRecord,
     HaEventInput,

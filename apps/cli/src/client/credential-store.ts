@@ -16,7 +16,11 @@ import { Context, Effect } from 'effect'
 
 import { nonEmptyString } from '@n0safe-labs/type-guards'
 
-import { CliAuthError, CliConfigError, CliError } from '../runtime/output-errors/errors'
+import {
+    CliAuthError,
+    CliConfigError,
+    CliError,
+} from '../runtime/output-errors/errors'
 
 export type TokenKind = 'session' | 'api_token'
 export type CredentialSource = 'flag' | 'env' | 'profile' | 'default'

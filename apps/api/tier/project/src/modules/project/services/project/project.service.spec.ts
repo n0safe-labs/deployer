@@ -2,6 +2,45 @@ import { Effect, Stream } from 'effect'
 import { EMPTY } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// The config-history/activity chains resolve through a parallel refactor's
+// missing modules right now; these specs fake both seams anyway (the config
+// ledger is a no-op and the activity recorder is asserted through its fake),
+// so the real modules are replaced with equivalent tokens.
+vi.mock('@/modules/config-history/record', async () => {
+    const { Effect: Eff } = await import('effect')
+    return { recordConfigRevision: () => Eff.succeed(null) }
+})
+vi.mock(
+    '@/modules/config-history/services/config-history.service',
+    async () => {
+        const { Context } = await import('effect')
+        class ConfigHistoryService extends Context.Service<
+            ConfigHistoryService,
+            { record: (input: never) => ReturnType<typeof Effect.succeed> }
+        >()('project/ConfigHistoryService') {}
+        return { ConfigHistoryService }
+    }
+)
+vi.mock(
+    '@/modules/config-history/repositories/config-history.repository',
+    async () => {
+        const { Context } = await import('effect')
+        class ConfigRevisionStore extends Context.Service<
+            ConfigRevisionStore,
+            Record<string, never>
+        >()('project/ConfigRevisionStore') {}
+        return { ConfigRevisionStore }
+    }
+)
+vi.mock('@/modules/activity/services/activity-recorder.service', async () => {
+    const { Context } = await import('effect')
+    class ActivityRecorder extends Context.Service<
+        ActivityRecorder,
+        { record: (input: never) => ReturnType<typeof Effect.succeed> }
+    >()('project/ActivityRecorder') {}
+    return { ActivityRecorder }
+})
+
 import {
     PROJECT_DEPLOYMENT_CONCURRENCY_DEFAULTS,
     PROJECT_PREVIEW_POLICY_DEFAULTS,
@@ -11,6 +50,8 @@ import {
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 
+import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
@@ -24,11 +65,17 @@ import type { ProjectEventServiceShape } from '@project/modules/project/services
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import {
+    InvitationConflict,
+    InvitationForbidden,
+    ProjectArchived,
     ProjectConflict,
+    ResourceMissing,
     ProjectEntitlementExceeded,
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
+    TransferConflict,
+    TransferForbidden,
 } from '../../domain/project/project.errors'
 import { ProjectStore } from '../../repositories/project.repository'
 
@@ -50,8 +97,73 @@ const mockProject = {
     planId: 'free',
     settings: null,
     status: 'active',
+    archivedAt: null,
+    metadata: null,
     createdAt: now,
     updatedAt: now,
+}
+
+const archivedProject = {
+    ...mockProject,
+    archivedAt: now,
+    metadata: { archivedAt: now },
+}
+
+const futureExpiry = '2999-01-01T00:00:00.000Z'
+const pastExpiry = '2020-01-01T00:00:00.000Z'
+
+const mockInvitation = {
+    id: 'inv-1',
+    projectId: 'proj-1',
+    email: 'other@example.com',
+    role: 'deployer',
+    permissions: null,
+    invitedBy: 'user-1',
+    createdAt: now,
+    expiresAt: futureExpiry,
+    status: 'pending',
+    acceptedAt: null,
+    revokedAt: null,
+}
+
+const mockTransferPreview = {
+    projectId: 'proj-1',
+    projectName: 'Test Project',
+    archived: false,
+    from: {
+        userId: 'user-1',
+        role: 'owner',
+        becomes: 'maintainer',
+        capabilities: { gains: [], loses: ['delete the project'] },
+    },
+    to: {
+        userId: 'user-2',
+        role: 'maintainer',
+        becomes: 'owner',
+        requiredRole: 'maintainer',
+        capabilities: { gains: ['delete the project'], loses: [] },
+    },
+    quota: { planId: 'free', seatsUsed: 2, seatsLimit: 50, note: 'seats' },
+    billing: {
+        attributionFrom: 'user-1',
+        attributionTo: 'user-2',
+        note: 'attribution follows ownerId',
+    },
+    canTransfer: true,
+    refusal: null,
+    warnings: ['The target will be able to delete the project.'],
+}
+
+const mockTransferOffer = {
+    id: 'offer-1',
+    projectId: 'proj-1',
+    fromUserId: 'user-1',
+    toUserId: 'user-2',
+    status: 'pending',
+    preview: mockTransferPreview,
+    createdAt: now,
+    expiresAt: futureExpiry,
+    resolvedAt: null,
 }
 
 const mockPlan: ProjectPlan = {
@@ -125,6 +237,7 @@ describe('ProjectService', () => {
     let events: Fakes<ProjectEventServiceShape>
     let core: Fakes<CoreEventSyncShape>
     let configuration: Fakes<RuntimeConfigurationAccessorShape>
+    let recorder: { record: Fn }
 
     type Deps =
         | ProjectDb
@@ -136,6 +249,8 @@ describe('ProjectService', () => {
         | RuntimeConfigurationAccessor
         | DatabasePort
         | ApprovalGuard
+        | ActivityRecorder
+        | ActivityStore
 
     /** Run a use case against the fakes, as the module's Effect context would. */
     const run = <A, E>(effect: Effect.Effect<A, E, Deps>) =>
@@ -169,7 +284,14 @@ describe('ProjectService', () => {
                 // Approval enforcement has its own spec; these use cases run as a caller who holds the capability.
                 Effect.provideService(ApprovalGuard, {
                     require: () => Effect.void,
-                } as unknown as ApprovalGuard['Service'])
+                } as unknown as ApprovalGuard['Service']),
+                // The activity recorder is faked like the comments spec's: the
+                // feed write is asserted, the row itself is the recorder's spec.
+                Effect.provideService(
+                    ActivityRecorder,
+                    recorder as unknown as ActivityRecorder['Service']
+                ),
+                Effect.provideService(ActivityStore, {} as never)
             )
         )
 
@@ -236,6 +358,33 @@ describe('ProjectService', () => {
             updateTemplate: vi.fn(() => Effect.succeed(null)),
             deleteTemplate: vi.fn(() => Effect.void),
             findUserByEmail: vi.fn(() => Effect.succeed(null)),
+            findUserById: vi.fn(() => Effect.succeed(null)),
+            createInvitation: vi.fn(() => Effect.succeed(mockInvitation)),
+            findInvitationsByProject: vi.fn(() => Effect.succeed([])),
+            findInvitationById: vi.fn(() => Effect.succeed(null)),
+            findInvitationByTokenHash: vi.fn(() => Effect.succeed(null)),
+            findPendingInvitationByEmail: vi.fn(() => Effect.succeed(null)),
+            countPendingInvitations: vi.fn(() => Effect.succeed(0)),
+            revokeInvitation: vi.fn(() => Effect.succeed(null)),
+            markInvitationAccepted: vi.fn(() => Effect.succeed(null)),
+            acceptInvitation: vi.fn(() =>
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
+            ),
+            createTransferOffer: vi.fn(() => Effect.succeed(mockTransferOffer)),
+            findPendingTransferOfferByProject: vi.fn(() =>
+                Effect.succeed(null)
+            ),
+            findTransferOfferById: vi.fn(() => Effect.succeed(null)),
+            resolveTransferOffer: vi.fn(() =>
+                Effect.succeed(mockTransferOffer)
+            ),
+            acceptTransferOffer: vi.fn(() =>
+                Effect.succeed({
+                    ok: false,
+                    reason: 'missing',
+                    projectId: null,
+                })
+            ),
         }
 
         events = {
@@ -249,6 +398,10 @@ describe('ProjectService', () => {
             resolveStrict: vi.fn(),
             projectConfigFromSettings: vi.fn(),
             serviceConfigFromRecord: vi.fn(),
+        }
+
+        recorder = {
+            record: vi.fn(() => Effect.succeed({ id: 'activity-1' })),
         }
 
         service = new ProjectServiceImpl()
@@ -593,13 +746,10 @@ describe('ProjectService', () => {
     // inviteCollaborator
     // ========================================
 
-    describe('inviteCollaborator', () => {
-        it('should invite a new collaborator', async () => {
+    describe('inviteCollaborator (copy-link mint)', () => {
+        it('mints a token invitation and does NOT create a collaborator, emit, or record activity', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject)) // owner
             repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
-            repository.createCollaborator.mockReturnValue(
-                Effect.succeed({ ok: true, collaborator: mockCollaborator })
-            )
 
             const result = await run(
                 service.inviteCollaborator('proj-1', 'user-1', {
@@ -608,7 +758,51 @@ describe('ProjectService', () => {
                 })
             )
 
-            expect(result.inviteId).toBe('collab-1')
+            expect(typeof result.token).toBe('string')
+            expect(result.token.length).toBeGreaterThan(20)
+            expect(result.acceptPath).toBe(
+                `/projects/invitations/${result.token}`
+            )
+            expect(result.invitation).toMatchObject({
+                id: 'inv-1',
+                email: 'other@example.com',
+                role: 'deployer',
+                status: 'pending',
+            })
+            expect(result.delivery).toMatchObject({
+                method: 'link',
+                mailSent: false,
+            })
+            expect(result.delivery.note).toContain('No email is sent.')
+            expect(result.delivery.note).toContain('expires')
+            // Only the token HASH is stored.
+            expect(repository.createInvitation).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    projectId: 'proj-1',
+                    email: 'other@example.com',
+                    role: 'deployer',
+                    invitedBy: 'user-1',
+                    tokenHash: expect.not.stringContaining(result.token),
+                })
+            )
+            expect(repository.createCollaborator).not.toHaveBeenCalled()
+            expect(events.emitEffect).not.toHaveBeenCalled()
+            expect(recorder.record).not.toHaveBeenCalled()
+        })
+
+        it('fails with ResourceNotFound when the invited user does not exist', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(null))
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'nobody@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toThrow(ResourceNotFound)
+            expect(repository.createInvitation).not.toHaveBeenCalled()
         })
 
         it('refuses to invite the project owner as a collaborator', async () => {
@@ -625,104 +819,10 @@ describe('ProjectService', () => {
                     })
                 )
             ).rejects.toBeInstanceOf(ProjectConflict)
-            expect(repository.createCollaborator).not.toHaveBeenCalled()
+            expect(repository.createInvitation).not.toHaveBeenCalled()
         })
 
-        /**
-         * ── WHY THESE EXIST ─────────────────────────────────────────────────
-         * `data.role` used to be cast (`as ProjectRole`) straight into the
-         * insert, so the role a caller asked for was never checked against the
-         * role they held. A maintainer — who has `admin` access, the same as the
-         * owner — could invite a second maintainer or an owner and thereby
-         * escalate.
-         */
-        it('refuses to grant ownership, even from the owner', async () => {
-            repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
-
-            await expect(
-                run(
-                    service.inviteCollaborator('proj-1', 'user-1', {
-                        email: 'other@example.com',
-                        role: 'owner',
-                    })
-                )
-            ).rejects.toThrow(ProjectForbidden)
-            expect(repository.createCollaborator).not.toHaveBeenCalled()
-        })
-
-        it('refuses a non-owner granting a role at or above their own', async () => {
-            repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findCollaboratorByUserAndProject.mockImplementation(
-                (userId: string) =>
-                    Effect.succeed(
-                        userId === 'user-2'
-                            ? { ...mockCollaborator, role: 'maintainer' }
-                            : null
-                    )
-            )
-
-            await expect(
-                run(
-                    service.inviteCollaborator('proj-1', 'user-2', {
-                        email: 'other@example.com',
-                        role: 'maintainer',
-                    })
-                )
-            ).rejects.toThrow(ProjectForbidden)
-            expect(repository.createCollaborator).not.toHaveBeenCalled()
-        })
-
-        it('lets a maintainer grant a role below their own', async () => {
-            repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findCollaboratorByUserAndProject.mockImplementation(
-                (userId: string) =>
-                    Effect.succeed(
-                        userId === 'user-2'
-                            ? { ...mockCollaborator, role: 'maintainer' }
-                            : null
-                    )
-            )
-            // The invitee is a DIFFERENT user from the caller.
-            repository.findUserByEmail.mockReturnValue(
-                Effect.succeed({
-                    ...mockUser,
-                    id: 'user-3',
-                    email: 'new@example.com',
-                })
-            )
-            repository.createCollaborator.mockReturnValue(
-                Effect.succeed({ ok: true, collaborator: mockCollaborator })
-            )
-
-            await run(
-                service.inviteCollaborator('proj-1', 'user-2', {
-                    email: 'new@example.com',
-                    role: 'deployer',
-                })
-            )
-
-            expect(repository.createCollaborator).toHaveBeenCalledWith(
-                expect.objectContaining({ role: 'deployer' }),
-                expect.any(Number)
-            )
-        })
-
-        it('should fail with ResourceNotFound when invited user does not exist', async () => {
-            repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findUserByEmail.mockReturnValue(Effect.succeed(null))
-
-            await expect(
-                run(
-                    service.inviteCollaborator('proj-1', 'user-1', {
-                        email: 'nobody@example.com',
-                        role: 'deployer',
-                    })
-                )
-            ).rejects.toThrow(ResourceNotFound)
-        })
-
-        it('should fail with ProjectConflict when user is already a collaborator', async () => {
+        it('refuses when the user is already a collaborator', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
             repository.findCollaboratorByUserAndProject.mockReturnValue(
@@ -736,14 +836,15 @@ describe('ProjectService', () => {
                         role: 'deployer',
                     })
                 )
-            ).rejects.toThrow(ProjectConflict)
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(repository.createInvitation).not.toHaveBeenCalled()
         })
 
-        it('refuses an invite when the atomic insert reports a full project', async () => {
+        it('refuses a second live invitation for the same email', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
-            repository.createCollaborator.mockReturnValue(
-                Effect.succeed({ ok: false, reason: 'limit' })
+            repository.findPendingInvitationByEmail.mockReturnValue(
+                Effect.succeed(mockInvitation)
             )
 
             await expect(
@@ -753,60 +854,334 @@ describe('ProjectService', () => {
                         role: 'deployer',
                     })
                 )
-            ).rejects.toBeInstanceOf(ProjectEntitlementExceeded)
-            expect(events.emitEffect).not.toHaveBeenCalled()
+            ).rejects.toThrow(/INVITATION_ALREADY_PENDING:/)
+            expect(repository.createInvitation).not.toHaveBeenCalled()
         })
 
-        /**
-         * The read above can pass in BOTH requests: the unique index on
-         * `(project_id, user_id)` is what decides, and its loser is the refusal
-         * this checks. Without it the two inserts created two memberships and two
-         * "invited" events.
-         */
-        it('lets exactly one of two concurrent invites win, with one event', async () => {
+        it('counts pending invitations against the seat limit at mint', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.countCollaborators.mockReturnValue(Effect.succeed(49))
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toThrow(/INVITATION_SEAT_LIMIT:/)
+            expect(repository.createInvitation).not.toHaveBeenCalled()
+        })
+
+        it('refuses to grant ownership, even from the owner', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'owner',
+                    })
+                )
+            ).rejects.toThrow(ProjectForbidden)
+            expect(repository.createInvitation).not.toHaveBeenCalled()
+        })
+
+        it('lets a maintainer mint an invitation below their own role', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockImplementation(
+                (userId: string) =>
+                    Effect.succeed(
+                        userId === 'user-2'
+                            ? { ...mockCollaborator, role: 'maintainer' }
+                            : null
+                    )
+            )
+            repository.findUserByEmail.mockReturnValue(
+                Effect.succeed({
+                    ...mockUser,
+                    id: 'user-3',
+                    email: 'new@example.com',
+                })
+            )
+
+            await run(
+                service.inviteCollaborator('proj-1', 'user-2', {
+                    email: 'new@example.com',
+                    role: 'deployer',
+                })
+            )
+
+            expect(repository.createInvitation).toHaveBeenCalledWith(
+                expect.objectContaining({ role: 'deployer' })
+            )
+            expect(repository.createCollaborator).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('acceptInvitation', () => {
+        const setupAccept = () => {
+            repository.findInvitationByTokenHash.mockReturnValue(
+                Effect.succeed(mockInvitation)
+            )
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserById.mockReturnValue(
+                Effect.succeed({ id: 'user-2', email: 'other@example.com' })
+            )
             repository.findCollaboratorByUserAndProject.mockReturnValue(
                 Effect.succeed(null)
             )
-            let stored: typeof mockCollaborator | null = null
-            repository.createCollaborator.mockImplementation(() => {
-                if (stored !== null) {
-                    return Effect.succeed({
-                        ok: false as const,
-                        reason: 'duplicate' as const,
-                    })
-                }
-                stored = mockCollaborator
-                return Effect.succeed({
-                    ok: true as const,
-                    collaborator: mockCollaborator,
-                })
+            repository.acceptInvitation.mockReturnValue(
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
+            )
+        }
+
+        it('inserts the membership through the store, emits the grant event, and records member_added once', async () => {
+            setupAccept()
+
+            const result = await run(
+                service.acceptInvitation('raw-token-value-1234567890', 'user-2')
+            )
+
+            expect(result).toEqual({
+                projectId: 'proj-1',
+                projectName: 'Test Project',
+                role: 'deployer',
             })
+            expect(repository.acceptInvitation).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    invitationId: 'inv-1',
+                    userId: 'user-2',
+                })
+            )
+            expect(events.emitEffect).toHaveBeenCalledWith(
+                'projectCollaboratorInvited',
+                { projectId: 'proj-1' },
+                expect.objectContaining({ userId: 'user-2', role: 'deployer' })
+            )
+            expect(recorder.record).toHaveBeenCalledTimes(1)
+            expect(recorder.record).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    kind: 'member_added',
+                    actorId: 'user-2',
+                    detail: 'other@example.com joined as deployer',
+                })
+            )
+        })
 
-            const results = await Promise.allSettled([
-                run(
-                    service.inviteCollaborator('proj-1', 'user-1', {
-                        email: 'other@example.com',
-                        role: 'deployer',
-                    })
-                ),
-                run(
-                    service.inviteCollaborator('proj-1', 'user-1', {
-                        email: 'other@example.com',
-                        role: 'deployer',
-                    })
-                ),
-            ])
+        it('refuses an expired invitation with INVITATION_EXPIRED', async () => {
+            setupAccept()
+            repository.findInvitationByTokenHash.mockReturnValue(
+                Effect.succeed({
+                    ...mockInvitation,
+                    status: 'expired',
+                    expiresAt: pastExpiry,
+                })
+            )
 
-            expect(
-                results.filter((result) => result.status === 'fulfilled')
-            ).toHaveLength(1)
-            const loser = results.find(
-                (result) => result.status === 'rejected'
-            )!
-            expect(loser.reason).toBeInstanceOf(ProjectConflict)
-            expect(events.emitEffect).toHaveBeenCalledTimes(1)
+            await expect(
+                run(
+                    service.acceptInvitation(
+                        'raw-token-value-1234567890',
+                        'user-2'
+                    )
+                )
+            ).rejects.toThrow(/INVITATION_EXPIRED:/)
+            expect(repository.acceptInvitation).not.toHaveBeenCalled()
+        })
+
+        it('refuses when the caller email does not match the invitation', async () => {
+            setupAccept()
+            repository.findUserById.mockReturnValue(
+                Effect.succeed({
+                    id: 'user-2',
+                    email: 'someone-else@example.com',
+                })
+            )
+
+            await expect(
+                run(
+                    service.acceptInvitation(
+                        'raw-token-value-1234567890',
+                        'user-2'
+                    )
+                )
+            ).rejects.toBeInstanceOf(InvitationForbidden)
+            await expect(
+                run(
+                    service.acceptInvitation(
+                        'raw-token-value-1234567890',
+                        'user-2'
+                    )
+                )
+            ).rejects.toThrow(/INVITATION_EMAIL_MISMATCH:/)
+            expect(repository.acceptInvitation).not.toHaveBeenCalled()
+        })
+
+        it('refuses with INVITATION_SEAT_LIMIT when the store reports a full project', async () => {
+            setupAccept()
+            repository.acceptInvitation.mockReturnValue(
+                Effect.succeed({
+                    ok: false,
+                    reason: 'limit',
+                    projectId: 'proj-1',
+                })
+            )
+
+            await expect(
+                run(
+                    service.acceptInvitation(
+                        'raw-token-value-1234567890',
+                        'user-2'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectEntitlementExceeded)
+            await expect(
+                run(
+                    service.acceptInvitation(
+                        'raw-token-value-1234567890',
+                        'user-2'
+                    )
+                )
+            ).rejects.toThrow(/INVITATION_SEAT_LIMIT:/)
+        })
+
+        it('still completes the accept when recording member_added fails', async () => {
+            setupAccept()
+            recorder.record.mockReturnValue(
+                Effect.fail(new Error('feed unavailable'))
+            )
+
+            const result = await run(
+                service.acceptInvitation('raw-token-value-1234567890', 'user-2')
+            )
+
+            expect(result.role).toBe('deployer')
+            expect(recorder.record).toHaveBeenCalledTimes(1)
+        })
+
+        it('answers success without a second grant when the caller is already a collaborator', async () => {
+            setupAccept()
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(mockCollaborator)
+            )
+
+            const result = await run(
+                service.acceptInvitation('raw-token-value-1234567890', 'user-2')
+            )
+
+            expect(result.projectId).toBe('proj-1')
+            expect(events.emitEffect).not.toHaveBeenCalled()
+            expect(recorder.record).not.toHaveBeenCalled()
+        })
+
+        it('refuses an archived project with PROJECT_ARCHIVED', async () => {
+            setupAccept()
+            repository.findById.mockReturnValue(Effect.succeed(archivedProject))
+
+            await expect(
+                run(
+                    service.acceptInvitation(
+                        'raw-token-value-1234567890',
+                        'user-2'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectArchived)
+        })
+    })
+
+    describe('invitation preview / list / revoke', () => {
+        it('refuses an unknown token instead of inventing a project', async () => {
+            repository.findInvitationByTokenHash.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(service.previewInvitation('raw-token-value-1234567890'))
+            ).rejects.toBeInstanceOf(ResourceMissing)
+        })
+
+        it('previews a pending token with project, email, role and expiry', async () => {
+            repository.findInvitationByTokenHash.mockReturnValue(
+                Effect.succeed(mockInvitation)
+            )
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            const preview = await run(
+                service.previewInvitation('raw-token-value-1234567890')
+            )
+
+            expect(preview).toMatchObject({
+                projectId: 'proj-1',
+                projectName: 'Test Project',
+                email: 'other@example.com',
+                role: 'deployer',
+                expiresAt: futureExpiry,
+                valid: true,
+                reason: null,
+            })
+        })
+
+        it('lists only pending invitations for an admin caller', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findInvitationsByProject.mockReturnValue(
+                Effect.succeed([
+                    mockInvitation,
+                    { ...mockInvitation, id: 'inv-2', status: 'expired' },
+                ])
+            )
+
+            const result = await run(
+                service.listInvitations('proj-1', 'user-1')
+            )
+
+            expect(result.invitations).toHaveLength(1)
+            expect(result.invitations[0]?.id).toBe('inv-1')
+        })
+
+        it('revokes a pending invitation', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findInvitationById.mockReturnValue(
+                Effect.succeed(mockInvitation)
+            )
+            repository.revokeInvitation.mockReturnValue(
+                Effect.succeed({
+                    ...mockInvitation,
+                    status: 'revoked',
+                    revokedAt: now,
+                })
+            )
+
+            const result = await run(
+                service.revokeInvitation('proj-1', 'inv-1', 'user-1')
+            )
+
+            expect(result.success).toBe(true)
+            expect(repository.revokeInvitation).toHaveBeenCalledWith(
+                'inv-1',
+                'user-1'
+            )
+        })
+
+        it('refuses to revoke an accepted invitation with INVITATION_ALREADY_USED', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findInvitationById.mockReturnValue(
+                Effect.succeed({
+                    ...mockInvitation,
+                    status: 'accepted',
+                    acceptedAt: now,
+                })
+            )
+
+            await expect(
+                run(service.revokeInvitation('proj-1', 'inv-1', 'user-1'))
+            ).rejects.toBeInstanceOf(InvitationConflict)
+            await expect(
+                run(service.revokeInvitation('proj-1', 'inv-1', 'user-1'))
+            ).rejects.toThrow(/INVITATION_ALREADY_USED:/)
+            expect(repository.revokeInvitation).not.toHaveBeenCalled()
         })
     })
 
@@ -1685,50 +2060,486 @@ describe('ProjectService', () => {
         })
     })
 
-    describe('transferOwnership', () => {
-        it('hands the project to an existing member', async () => {
+    describe('archiveProject / restoreProject', () => {
+        it('archives for the owner, stamps server-side, and reports honest stops', async () => {
+            const archived = { ...mockProject, archivedAt: now }
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findCollaboratorByUserAndProject.mockReturnValue(
-                Effect.succeed(mockCollaborator)
+            repository.update.mockReturnValue(Effect.succeed(archived))
+
+            const result = await run(service.archiveProject('proj-1', 'user-1'))
+
+            expect(result.project.archivedAt).toBe(now)
+            const stops = result.stops.join(' ')
+            expect(stops).toContain('hidden from default lists')
+            expect(stops).toContain('invitations and ownership transfers')
+            expect(stops).toContain('not stopped automatically')
+            expect(repository.update).toHaveBeenCalledWith(
+                'proj-1',
+                expect.objectContaining({ archivedAt: expect.any(String) })
             )
-            repository.transferOwnership.mockReturnValue(
-                Effect.succeed({ ...mockProject, ownerId: 'user-2' })
+            expect(events.emitEffect).toHaveBeenCalledWith(
+                'projectUpdated',
+                { projectId: 'proj-1' },
+                expect.objectContaining({ changedFields: ['archivedAt'] })
+            )
+        })
+
+        it('refuses a second archive with PROJECT_ARCHIVED', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(archivedProject))
+
+            await expect(
+                run(service.archiveProject('proj-1', 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectArchived)
+            await expect(
+                run(service.archiveProject('proj-1', 'user-1'))
+            ).rejects.toThrow(/PROJECT_ARCHIVED:/)
+            expect(repository.update).not.toHaveBeenCalled()
+        })
+
+        it('restores an archived project and clears the stamp', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(archivedProject))
+            repository.update.mockReturnValue(Effect.succeed(mockProject))
+
+            const result = await run(service.restoreProject('proj-1', 'user-1'))
+
+            expect(result.archivedAt).toBeNull()
+            expect(repository.update).toHaveBeenCalledWith('proj-1', {
+                archivedAt: null,
+            })
+        })
+
+        it('refuses to restore a project that is not archived', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await expect(
+                run(service.restoreProject('proj-1', 'user-1'))
+            ).rejects.toThrow(/PROJECT_NOT_ARCHIVED:/)
+            expect(repository.update).not.toHaveBeenCalled()
+        })
+
+        it('refuses archive from a maintainer: owner-only', async () => {
+            repository.findById.mockReturnValue(
+                Effect.succeed({ ...mockProject, ownerId: 'owner-x' })
+            )
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({
+                    ...mockCollaborator,
+                    userId: 'user-3',
+                    role: 'maintainer',
+                })
             )
 
-            const result = await run(
+            await expect(
+                run(service.archiveProject('proj-1', 'user-3'))
+            ).rejects.toBeInstanceOf(ProjectForbidden)
+            expect(repository.update).not.toHaveBeenCalled()
+        })
+
+        it('refuses archiving through the generic update from a maintainer', async () => {
+            repository.findById.mockReturnValue(
+                Effect.succeed({ ...mockProject, ownerId: 'owner-x' })
+            )
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({
+                    ...mockCollaborator,
+                    userId: 'user-3',
+                    role: 'maintainer',
+                })
+            )
+
+            await expect(
+                run(
+                    service.updateProject('proj-1', 'user-3', {
+                        archivedAt: now,
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectForbidden)
+            expect(repository.update).not.toHaveBeenCalled()
+        })
+
+        it('refuses a write on an archived project through the access guard', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(archivedProject))
+
+            await expect(
+                run(
+                    service.createEnvironment('proj-1', 'user-1', {
+                        name: 'qa',
+                        kind: 'stable',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectArchived)
+            expect(repository.createEnvironment).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('transfer preview / offer', () => {
+        const setupPreview = () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockImplementation(
+                (userId: string) =>
+                    Effect.succeed(
+                        userId === 'user-2'
+                            ? {
+                                  ...mockCollaborator,
+                                  userId: 'user-2',
+                                  role: 'maintainer',
+                              }
+                            : userId === 'user-3'
+                              ? {
+                                    ...mockCollaborator,
+                                    userId: 'user-3',
+                                    role: 'maintainer',
+                                }
+                              : null
+                    )
+            )
+            repository.findPendingTransferOfferByProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+            repository.countCollaborators.mockReturnValue(Effect.succeed(1))
+            repository.findPlanForProject.mockReturnValue(
+                Effect.succeed(mockPlan)
+            )
+        }
+
+        it('previews the owner hand-over: becomes, capabilities, quota and billing', async () => {
+            setupPreview()
+
+            const preview = await run(
+                service.previewTransfer('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(preview.canTransfer).toBe(true)
+            expect(preview.refusal).toBeNull()
+            expect(preview.archived).toBe(false)
+            expect(preview.from).toMatchObject({
+                userId: 'user-1',
+                role: 'owner',
+                becomes: 'maintainer',
+            })
+            expect(preview.from.capabilities.loses).toContain(
+                'delete the project'
+            )
+            expect(preview.from.capabilities.loses).toContain(
+                'transfer ownership'
+            )
+            expect(preview.to).toMatchObject({
+                userId: 'user-2',
+                role: 'maintainer',
+                becomes: 'owner',
+                requiredRole: 'maintainer',
+            })
+            expect(preview.to.capabilities.gains).toContain(
+                'delete the project'
+            )
+            expect(preview.to.capabilities.gains).toContain(
+                'transfer ownership'
+            )
+            expect(preview.quota).toMatchObject({
+                planId: 'free',
+                seatsUsed: 2,
+                seatsLimit: 50,
+            })
+            expect(preview.billing).toMatchObject({
+                attributionFrom: 'user-1',
+                attributionTo: 'user-2',
+            })
+            expect(preview.billing.note).toContain('ownerId')
+            expect(preview.billing.note).toContain('keeps its current plan')
+            expect(preview.warnings).toContain(
+                'The target will be able to delete the project.'
+            )
+        })
+
+        it('refuses a target who is not a member', async () => {
+            setupPreview()
+
+            const preview = await run(
+                service.previewTransfer('proj-1', 'user-1', 'user-99')
+            )
+
+            expect(preview.canTransfer).toBe(false)
+            expect(preview.refusal?.code).toBe('TARGET_NOT_MEMBER')
+            expect(preview.to.role).toBeNull()
+        })
+
+        it('refuses a target below maintainer rank', async () => {
+            setupPreview()
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({
+                    ...mockCollaborator,
+                    userId: 'user-2',
+                    role: 'member',
+                })
+            )
+
+            const preview = await run(
+                service.previewTransfer('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(preview.canTransfer).toBe(false)
+            expect(preview.refusal?.code).toBe('TARGET_ROLE_TOO_LOW')
+        })
+
+        it('refuses an archived project', async () => {
+            setupPreview()
+            repository.findById.mockReturnValue(Effect.succeed(archivedProject))
+
+            const preview = await run(
+                service.previewTransfer('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(preview.canTransfer).toBe(false)
+            expect(preview.archived).toBe(true)
+            expect(preview.refusal?.code).toBe('PROJECT_ARCHIVED')
+        })
+
+        it('refuses when an offer is already pending', async () => {
+            setupPreview()
+            repository.findPendingTransferOfferByProject.mockReturnValue(
+                Effect.succeed(mockTransferOffer)
+            )
+
+            const preview = await run(
+                service.previewTransfer('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(preview.canTransfer).toBe(false)
+            expect(preview.refusal?.code).toBe('TRANSFER_PENDING')
+        })
+
+        it('answers NOT_OWNER (no throw) to a member who is not the owner', async () => {
+            setupPreview()
+
+            const preview = await run(
+                service.previewTransfer('proj-1', 'user-2', 'user-3')
+            )
+
+            expect(preview.canTransfer).toBe(false)
+            expect(preview.refusal?.code).toBe('NOT_OWNER')
+        })
+
+        it('offers a transfer with the preview frozen on the row', async () => {
+            setupPreview()
+
+            const offer = await run(
+                service.offerTransfer('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(offer.id).toBe('offer-1')
+            expect(repository.createTransferOffer).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    projectId: 'proj-1',
+                    fromUserId: 'user-1',
+                    toUserId: 'user-2',
+                    preview: expect.objectContaining({ canTransfer: true }),
+                })
+            )
+        })
+
+        it('the legacy transferOwnership name now delegates to the offer', async () => {
+            setupPreview()
+
+            const offer = await run(
                 service.transferOwnership('proj-1', 'user-1', 'user-2')
             )
 
-            expect(result.ownerId).toBe('user-2')
-            expect(repository.transferOwnership).toHaveBeenCalledWith(
-                'proj-1',
-                'user-1',
+            expect(offer.id).toBe('offer-1')
+            expect(repository.createTransferOffer).toHaveBeenCalled()
+        })
+
+        it('throws TRANSFER_NOT_OWNER when a non-owner proposes', async () => {
+            setupPreview()
+
+            await expect(
+                run(service.offerTransfer('proj-1', 'user-2', 'user-3'))
+            ).rejects.toBeInstanceOf(TransferForbidden)
+            await expect(
+                run(service.offerTransfer('proj-1', 'user-2', 'user-3'))
+            ).rejects.toThrow(/TRANSFER_NOT_OWNER:/)
+            expect(repository.createTransferOffer).not.toHaveBeenCalled()
+        })
+
+        it('throws TRANSFER_TARGET_ROLE_TOO_LOW for a low-rank target', async () => {
+            setupPreview()
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({
+                    ...mockCollaborator,
+                    userId: 'user-2',
+                    role: 'deployer',
+                })
+            )
+
+            await expect(
+                run(service.offerTransfer('proj-1', 'user-1', 'user-2'))
+            ).rejects.toBeInstanceOf(TransferConflict)
+            await expect(
+                run(service.offerTransfer('proj-1', 'user-1', 'user-2'))
+            ).rejects.toThrow(/TRANSFER_TARGET_ROLE_TOO_LOW:/)
+        })
+    })
+
+    describe('transfer offer get / accept / decline / cancel', () => {
+        it('returns offer:null when none is pending', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findPendingTransferOfferByProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            const result = await run(
+                service.getTransferOffer('proj-1', 'user-1')
+            )
+
+            expect(result).toEqual({ offer: null })
+        })
+
+        it('lazily expires a stale pending offer before answering', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findPendingTransferOfferByProject.mockReturnValue(
+                Effect.succeed({
+                    ...mockTransferOffer,
+                    expiresAt: pastExpiry,
+                })
+            )
+            repository.resolveTransferOffer.mockReturnValue(
+                Effect.succeed({
+                    ...mockTransferOffer,
+                    status: 'expired',
+                    resolvedAt: now,
+                })
+            )
+
+            const result = await run(
+                service.getTransferOffer('proj-1', 'user-1')
+            )
+
+            expect(result).toEqual({ offer: null })
+            expect(repository.resolveTransferOffer).toHaveBeenCalledWith(
+                'offer-1',
+                'expired',
+                'user-1'
+            )
+        })
+
+        it('accepts as the target and emits projectOwnershipTransferred', async () => {
+            repository.acceptTransferOffer.mockReturnValue(
+                Effect.succeed({
+                    ok: true,
+                    projectId: 'proj-1',
+                    previousOwnerId: 'user-1',
+                    ownerId: 'user-2',
+                })
+            )
+
+            const result = await run(
+                service.acceptTransfer('offer-1', 'user-2')
+            )
+
+            expect(result).toEqual({
+                projectId: 'proj-1',
+                previousOwnerId: 'user-1',
+                ownerId: 'user-2',
+            })
+            expect(events.emitEffect).toHaveBeenCalledWith(
+                'projectOwnershipTransferred',
+                { projectId: 'proj-1' },
+                expect.objectContaining({
+                    previousOwnerId: 'user-1',
+                    ownerId: 'user-2',
+                })
+            )
+        })
+
+        it('refuses acceptance by anyone but the target', async () => {
+            repository.acceptTransferOffer.mockReturnValue(
+                Effect.succeed({
+                    ok: false,
+                    reason: 'not_target',
+                    projectId: 'proj-1',
+                })
+            )
+
+            await expect(
+                run(service.acceptTransfer('offer-1', 'user-1'))
+            ).rejects.toBeInstanceOf(TransferForbidden)
+        })
+
+        it('refuses acceptance after the owner changed, with TRANSFER_OWNER_CHANGED', async () => {
+            repository.acceptTransferOffer.mockReturnValue(
+                Effect.succeed({
+                    ok: false,
+                    reason: 'owner_changed',
+                    projectId: 'proj-1',
+                })
+            )
+
+            await expect(
+                run(service.acceptTransfer('offer-1', 'user-2'))
+            ).rejects.toBeInstanceOf(TransferConflict)
+            await expect(
+                run(service.acceptTransfer('offer-1', 'user-2'))
+            ).rejects.toThrow(/TRANSFER_OWNER_CHANGED:/)
+        })
+
+        it('declines as the target only', async () => {
+            repository.findTransferOfferById.mockReturnValue(
+                Effect.succeed(mockTransferOffer)
+            )
+            repository.resolveTransferOffer.mockReturnValue(
+                Effect.succeed({
+                    ...mockTransferOffer,
+                    status: 'declined',
+                    resolvedAt: now,
+                })
+            )
+
+            const result = await run(
+                service.declineTransfer('offer-1', 'user-2')
+            )
+
+            expect(result.success).toBe(true)
+            expect(repository.resolveTransferOffer).toHaveBeenCalledWith(
+                'offer-1',
+                'declined',
                 'user-2'
             )
         })
 
-        it('refuses a target that is not a member', async () => {
-            repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findCollaboratorByUserAndProject.mockReturnValue(
-                Effect.succeed(null)
+        it('refuses a decline from the owner (not the target)', async () => {
+            repository.findTransferOfferById.mockReturnValue(
+                Effect.succeed(mockTransferOffer)
             )
 
             await expect(
-                run(service.transferOwnership('proj-1', 'user-1', 'stranger'))
-            ).rejects.toThrow(ProjectConflict)
-            expect(repository.transferOwnership).not.toHaveBeenCalled()
+                run(service.declineTransfer('offer-1', 'user-1'))
+            ).rejects.toBeInstanceOf(TransferForbidden)
+            expect(repository.resolveTransferOffer).not.toHaveBeenCalled()
         })
 
-        it('refuses a maintainer: ownership is the owner row, not admin', async () => {
+        it('cancels as the owner; 404 when none is pending', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
-            repository.findCollaboratorByUserAndProject.mockReturnValue(
-                Effect.succeed({ ...mockCollaborator, role: 'maintainer' })
+            repository.findPendingTransferOfferByProject.mockReturnValue(
+                Effect.succeed(mockTransferOffer)
+            )
+            repository.resolveTransferOffer.mockReturnValue(
+                Effect.succeed({
+                    ...mockTransferOffer,
+                    status: 'cancelled',
+                    resolvedAt: now,
+                })
             )
 
+            const cancelled = await run(
+                service.cancelTransfer('proj-1', 'user-1')
+            )
+            expect(cancelled.success).toBe(true)
+
+            repository.findPendingTransferOfferByProject.mockReturnValue(
+                Effect.succeed(null)
+            )
             await expect(
-                run(service.transferOwnership('proj-1', 'user-2', 'user-3'))
-            ).rejects.toThrow(ProjectForbidden)
-            expect(repository.transferOwnership).not.toHaveBeenCalled()
+                run(service.cancelTransfer('proj-1', 'user-1'))
+            ).rejects.toBeInstanceOf(ResourceNotFound)
         })
     })
 

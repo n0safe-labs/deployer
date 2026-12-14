@@ -46,11 +46,11 @@ import { usePush } from '@/routes/hooks'
 
 export default function PreviewDetailPage() {
     const params = useParams<{ previewId: string }>()
-    const previewId = params.previewId ?? ''
+    const previewId = params.previewId
     const pushPreviews = usePush(Previews)
     const query = usePrPreview(previewId)
     // Captured before the pending/error narrowing below, which otherwise
-    // narrows `query` to `never` on the data-undefined path and hides refetch.
+    // hides the query needed by the retry action.
     const retry = () => {
         void query.refetch()
     }
@@ -101,15 +101,6 @@ export default function PreviewDetailPage() {
     }
 
     const preview = query.data
-    if (preview === undefined) {
-        return (
-            <PageFrame>
-                {back}
-                <ReadError what="this pull-request preview" onRetry={retry} />
-            </PageFrame>
-        )
-    }
-
     const expired = isExpired(preview, now)
     const check = preview.statusCheck
     const refusal = check === null ? null : refusalLabel(check.refusalReason)

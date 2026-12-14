@@ -51,7 +51,7 @@ export function Breadcrumbs({
                             {last ? null : (
                                 <ChevronRight
                                     aria-hidden
-                                    className="size-4 shrink-0"
+                                    className="size-4 shrink-0 rtl:rotate-180"
                                 />
                             )}
                         </li>

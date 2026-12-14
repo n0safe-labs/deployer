@@ -1,11 +1,14 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import {
+    cleanup,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import {
-    CommandPalette,
-    type CommandGroup,
-} from '@deployer/ui/dashboard'
+import { CommandPalette, type CommandGroup } from '@deployer/ui/dashboard'
 
 /**
  * Reproduction probe for cmdk's aria-activedescendant lag.
@@ -51,9 +54,7 @@ const groups: readonly CommandGroup[] = [
 ]
 
 function renderPalette() {
-    render(
-        <CommandPalette open onOpenChange={vi.fn()} groups={groups} />
-    )
+    render(<CommandPalette open onOpenChange={vi.fn()} groups={groups} />)
     const dialog = screen.getByRole('dialog', { name: 'Command palette' })
     const input = within(dialog).getByRole('combobox', {
         name: 'Command palette',
@@ -65,9 +66,7 @@ function selectedEl(dialog: HTMLElement): Element | null {
     return dialog.querySelector('[cmdk-item][aria-selected="true"]')
 }
 
-function descendantEl(
-    input: HTMLElement
-): HTMLElement | null {
+function descendantEl(input: HTMLElement): HTMLElement | null {
     const id = input.getAttribute('aria-activedescendant')
     return id ? document.getElementById(id) : null
 }

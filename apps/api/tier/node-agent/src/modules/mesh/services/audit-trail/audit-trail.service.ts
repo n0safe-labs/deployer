@@ -8,7 +8,10 @@ import {
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 import {
     auditCheckpointOf,
     auditEventHash,

@@ -2,38 +2,38 @@
     "name": "@deployer/shared-utils",
     "version": "1.0.0",
     "description": "The platform's canonical primitives: canonical JSON encoding, SHA-256 (sync Node and async WebCrypto), and trailing-slash trimming. Zero runtime dependencies.",
-    "main": "./dist/cjs/index.js",
-    "types": "./dist/types/index.d.ts",
+    "main": "./src/index.ts",
+    "types": "./src/index.ts",
     "exports": {
         ".": {
-            "types": "./dist/types/index.d.ts",
-            "import": "./dist/esm/index.mjs",
-            "require": "./dist/cjs/index.js"
+            "types": "./src/index.ts",
+            "import": "./src/index.ts",
+            "require": "./src/index.ts"
         },
         "./canonical-json": {
-            "types": "./dist/types/canonical-json.d.ts",
-            "import": "./dist/esm/canonical-json.mjs",
-            "require": "./dist/cjs/canonical-json.js"
+            "types": "./src/canonical-json.ts",
+            "import": "./src/canonical-json.ts",
+            "require": "./src/canonical-json.ts"
         },
         "./hash": {
-            "types": "./dist/types/hash.d.ts",
-            "import": "./dist/esm/hash.mjs",
-            "require": "./dist/cjs/hash.js"
+            "types": "./src/hash.ts",
+            "import": "./src/hash.ts",
+            "require": "./src/hash.ts"
         },
         "./hash-node": {
-            "types": "./dist/types/hash-node.d.ts",
-            "import": "./dist/esm/hash-node.mjs",
-            "require": "./dist/cjs/hash-node.js"
+            "types": "./src/hash-node.ts",
+            "import": "./src/hash-node.ts",
+            "require": "./src/hash-node.ts"
         },
         "./strings": {
-            "types": "./dist/types/strings.d.ts",
-            "import": "./dist/esm/strings.mjs",
-            "require": "./dist/cjs/strings.js"
+            "types": "./src/strings.ts",
+            "import": "./src/strings.ts",
+            "require": "./src/strings.ts"
         },
         "./*": {
-            "types": "./dist/types/*.d.ts",
-            "import": "./dist/esm/*.mjs",
-            "require": "./dist/cjs/*.js"
+            "types": "./src/*.ts",
+            "import": "./src/*.ts",
+            "require": "./src/*.ts"
         }
     },
     "scripts": {

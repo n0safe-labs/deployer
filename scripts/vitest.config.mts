@@ -15,6 +15,7 @@ export default defineConfig(
             include: [
                 'scripts/check-dashboard-polling.spec.ts',
                 'scripts/__tests__/check-design-tokens.spec.ts',
+                'scripts/__tests__/check-a11y-audit.spec.ts',
             ],
         },
     })

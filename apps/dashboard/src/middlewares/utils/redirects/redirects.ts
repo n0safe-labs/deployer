@@ -11,7 +11,9 @@
  * as `src/i18n/return-to.ts`).
  */
 
-type RequestLike = { url: string }
+interface RequestLike {
+    url: string
+}
 
 /**
  * Validate a candidate internal target path. Returns the path unchanged when

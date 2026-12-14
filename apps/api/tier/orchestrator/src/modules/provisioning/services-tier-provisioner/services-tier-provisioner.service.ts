@@ -606,8 +606,7 @@ class ServicesTierProvisionerImpl {
                     process.env[
                         `SERVICE_DB_${app.bareName.toUpperCase()}_PASSWORD`
                     ]?.trim() ?? ''
-                if (password !== '')
-                    env.push(`SERVICE_DB_PASSWORD=${password}`)
+                if (password !== '') env.push(`SERVICE_DB_PASSWORD=${password}`)
                 // identity OWNS the role tables; the other four ask it for the
                 // catalogue instead of reading a database they no longer share.
                 if (app.bareName !== 'identity')

@@ -361,6 +361,12 @@ export function RoleEditor({
         >
             <div className="space-y-4">
                 <StepUpNotice quiet />
+                {role !== null && role.template !== null ? (
+                    <p className="text-muted-foreground text-sm">
+                        Started from template "{role.template}". Editing
+                        permissions does not change the template.
+                    </p>
+                ) : null}
                 <Field
                     label="Start from a template"
                     hint="The server filters templates to the scope you chose. Applying the template replaces the capabilities and fills the rank, label and description defaults."
@@ -547,8 +553,7 @@ export function RoleEditor({
                             )
                         ) : serverDiff.isPending ? (
                             <p className="text-muted-foreground">
-                                Measuring {role?.label ?? 'the role'} against
-                                the template…
+                                Measuring {role.label} against the template…
                             </p>
                         ) : serverDiff.isError ? (
                             <p className="text-muted-foreground">
@@ -556,7 +561,7 @@ export function RoleEditor({
                                 The server refuses what you may not grant when
                                 you save, with its reason.
                             </p>
-                        ) : serverDiff.data === undefined ? null : (
+                        ) : (
                             <div className="space-y-1.5">
                                 <p className="text-muted-foreground">
                                     {summarizeDiff(serverDiff.data)} against the

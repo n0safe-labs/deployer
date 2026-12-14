@@ -72,7 +72,8 @@ describe('decideEnvGate', () => {
 })
 
 describe('WithEnv handler', () => {
-    const terminal = async (): Promise<NextResponse> => NextResponse.next()
+    const terminal = (): Promise<NextResponse> =>
+        Promise.resolve(NextResponse.next())
 
     it('redirects to /unavailable when env is invalid', async () => {
         const handler = createWithEnv({ getApiBaseUrl: () => '' })(terminal)

@@ -85,7 +85,8 @@ export const createScratchServiceDatabase = async (
             )
         } catch (error: unknown) {
             throw new Error(
-                `Could not drop scratch database "${setup.database}": ${redactSecrets(messageOf(error), setup.password)}`
+                `Could not drop scratch database "${setup.database}": ${redactSecrets(messageOf(error), setup.password)}`,
+                { cause: error }
             )
         } finally {
             await pool.end()
@@ -98,7 +99,8 @@ export const createScratchServiceDatabase = async (
     } catch (error: unknown) {
         await drop().catch(() => undefined)
         throw new Error(
-            `Could not create scratch database "${setup.database}" as role "${setup.role}": ${redactSecrets(messageOf(error), setup.password)}`
+            `Could not create scratch database "${setup.database}" as role "${setup.role}": ${redactSecrets(messageOf(error), setup.password)}`,
+            { cause: error }
         )
     } finally {
         await pool.end()

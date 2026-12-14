@@ -27,4 +27,12 @@ export const templatesInvalidations = defineInvalidations(templatesEndpoints, {
         orpc.services.key(),
         orpc.groups.key(),
     ],
+    // A verification run rewrites the verified state the gallery cards and
+    // the detail panel render, so refresh the catalogue scopes and detail.
+    runVerification: ({ keys }) => [
+        keys.catalogue(),
+        keys.browseCatalogue(),
+        keys.detail(),
+        orpc.template.key(),
+    ],
 })

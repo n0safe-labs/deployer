@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-import { edgeUse, type HttpEdgeEntry } from '../../../server/http-edge/http-edge'
+import {
+    edgeUse,
+    type HttpEdgeEntry,
+} from '../../../server/http-edge/http-edge'
 
 import type { IncomingHttpHeaders } from 'node:http'
 

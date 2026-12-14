@@ -5,10 +5,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
 import { services } from './deployment'
-import {
-    environments,
-    serviceEnvironments,
-} from './environment'
+import { environments, serviceEnvironments } from './environment'
 import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
 
 /**

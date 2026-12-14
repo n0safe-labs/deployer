@@ -10,6 +10,10 @@
         // `node_modules/@types/bun` at the repo root) is what makes the pruned
         // install inside Docker behave the same as a local checkout.
         "types": ["node", "bun"],
+        // ES2022 lib: base.json targets ES2017 with no explicit `lib`, so
+        // `Object.hasOwn` (ES2022) used by `src/__tests__/service-database.test.ts`
+        // is outside the type library. Runtime is modern Bun/Node.
+        "lib": ["ES2022"],
         "outDir": "dist",
         "module": "ESNext",
         "moduleResolution": "bundler",

@@ -32,6 +32,7 @@ export const attentionItemKinds = [
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ] as const
 
 export type AttentionItemKind = (typeof attentionItemKinds)[number]
@@ -57,6 +58,7 @@ export const attentionItemSourceTypes = [
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ] as const
 
 export type AttentionItemSourceType = (typeof attentionItemSourceTypes)[number]
@@ -151,6 +153,19 @@ export const attentionItems = pgTable(
         seenAt: timestamp('seen_at', { withTimezone: true }),
         /** Per-user: quiet until this instant (capped at a day by the service). */
         snoozedUntil: timestamp('snoozed_until', { withTimezone: true }),
+        /**
+         * The operator this row is assigned to. On the SHARED row it is visible
+         * to everyone; on a personal row it is that row's own assignment.
+         */
+        ownerUserId: text('owner_user_id').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        /** Who snoozed it; only set together with `snoozedUntil` (check below). */
+        snoozedByUserId: text('snoozed_by_user_id').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        /** Why it was snoozed, verbatim; only set together with `snoozedUntil`. */
+        snoozeReason: text('snooze_reason'),
         /** Per-user: dismissed until the evidence generation changes. */
         dismissedAt: timestamp('dismissed_at', { withTimezone: true }),
         /** Set by the sync when the source no longer reports the condition. */
@@ -192,10 +207,22 @@ export const attentionItems = pgTable(
             'attention_items_severity_check',
             sql`${table.severity} in ('blocking', 'action')`
         ),
+        // Assignment lookups ("mine" / "unassigned") read one owner's rows.
+        index('attention_items_owner_idx')
+            .on(table.ownerUserId)
+            .where(sql`${table.ownerUserId} is not null`),
         // Quiet state belongs to a person; a shared row carries none of it.
+        // A shared row MAY carry an owner (assignment is visible to everyone),
+        // but still no seen/snooze/dismiss — and no snooze actor, via the
+        // snooze-actor check below.
         check(
             'attention_items_shared_state_check',
-            sql`${table.userId} is not null or (${table.seenAt} is null and ${table.snoozedUntil} is null and ${table.dismissedAt} is null)`
+            sql`${table.userId} is not null or (${table.seenAt} is null and ${table.snoozedUntil} is null and ${table.dismissedAt} is null and ${table.snoozedByUserId} is null and ${table.snoozeReason} is null)`
+        ),
+        // Who/why may only be set while a snooze is in force.
+        check(
+            'attention_items_snooze_actor_check',
+            sql`(${table.snoozedByUserId} is null and ${table.snoozeReason} is null) or ${table.snoozedUntil} is not null`
         ),
     ]
 )

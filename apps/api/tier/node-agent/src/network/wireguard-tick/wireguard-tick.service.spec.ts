@@ -44,7 +44,9 @@ const stun = vi.hoisted(() => ({
     } | null,
 }))
 vi.mock('../endpoint-discovery/endpoint-discovery', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../endpoint-discovery/endpoint-discovery')>()),
+    ...(await importOriginal<
+        typeof import('../endpoint-discovery/endpoint-discovery')
+    >()),
     discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
 }))
 
@@ -54,7 +56,10 @@ import {
     WireguardTick,
     type WireguardConvergence,
 } from './wireguard-tick.service'
-import { WireguardDriver, type WireguardDriverShape } from '../wireguard/wireguard.service'
+import {
+    WireguardDriver,
+    type WireguardDriverShape,
+} from '../wireguard/wireguard.service'
 
 const PEER: AgentOverlay = {
     wireguardKey: 'PEERKEY',

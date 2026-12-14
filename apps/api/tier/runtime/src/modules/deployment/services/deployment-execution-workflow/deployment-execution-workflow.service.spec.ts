@@ -1022,11 +1022,16 @@ describe('DeploymentExecutionWorkflow', () => {
         })
         expect(env.DEPLOYER_RUNTIME_TOKEN).not.toBe('spoofed')
         expect(env.DEPLOYER_RUNTIME_TOKEN?.split('.')).toHaveLength(3)
+        const token = env.DEPLOYER_RUNTIME_TOKEN
+        if (token === undefined) {
+            throw new Error('expected the workflow to mint a runtime token')
+        }
+        const encodedPayload = token.split('.')[1]
+        if (encodedPayload === undefined) {
+            throw new Error('expected the runtime token to carry a payload')
+        }
         const payload = JSON.parse(
-            Buffer.from(
-                env.DEPLOYER_RUNTIME_TOKEN?.split('.')[1] as string,
-                'base64url'
-            ).toString('utf8')
+            Buffer.from(encodedPayload, 'base64url').toString('utf8')
         ) as Record<string, unknown>
         expect(payload).toMatchObject({
             aud: 'deployer-runtime',

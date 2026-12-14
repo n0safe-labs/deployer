@@ -13,7 +13,7 @@ import {
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { DeploymentService } from '../services/deployment.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
 
 import { DeploymentController } from './deployment.controller'
 
@@ -210,7 +210,11 @@ describe('DeploymentController authorization', () => {
 
         expect(violations).toEqual([])
         expect(stale).toEqual([])
-        expect(audit.declared).toHaveLength(74)
+        // Nine procedures added since the 74-procedure baseline: getPassport,
+        // replay, rollbackFromManifest, scalePreview, compareImageUpdate,
+        // getDeploymentTimeline, compareDeploymentTimelines,
+        // getRedeploySourcePlan, redeployFromSource.
+        expect(audit.declared).toHaveLength(83)
         // DEPLOY-081: the deploy hook is the one route with no session; its token is
         // the credential, so the declaration is `accessPublic` and must say why.
         expect(audit.publicSurface.map((entry) => entry.path)).toEqual([

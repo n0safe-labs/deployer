@@ -12,7 +12,10 @@ import { createHash } from 'node:crypto'
 
 import { Context, Duration, Effect } from 'effect'
 
-import { RuntimeInvalid, RuntimeNotFound } from '../../../../core/runtime.errors'
+import {
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 import {
     requireObjectStoreBindingMetadata,
     storageBindingEnvironment,

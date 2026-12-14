@@ -3,7 +3,10 @@ import { HealthIndicatorService, TerminusModule } from '@nestjs/terminus'
 import { createModuleContext } from '@deployer/nest-effect'
 
 import { SetupHealthController } from './setup-health.controller'
-import { SetupPhase, type SetupPhaseShape } from './setup-phase/setup-phase.service'
+import {
+    SetupPhase,
+    type SetupPhaseShape,
+} from './setup-phase/setup-phase.service'
 import {
     SetupReadinessIndicator,
     type SetupReadinessIndicatorShape,

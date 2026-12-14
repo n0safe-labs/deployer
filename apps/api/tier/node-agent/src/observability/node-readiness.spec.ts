@@ -2,7 +2,10 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { AgentStore, AgentStoreError } from '../local/agent-store/agent-store'
-import { DockerEngine, DockerEngineError } from '../network/doors/docker-engine/docker-engine'
+import {
+    DockerEngine,
+    DockerEngineError,
+} from '../network/doors/docker-engine/docker-engine'
 import { HostCommands } from '../network/host-commands.port'
 import { WireguardPaths } from '../network/wireguard-paths.port'
 import {

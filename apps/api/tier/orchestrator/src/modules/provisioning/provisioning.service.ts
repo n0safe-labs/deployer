@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { TierProvisioningFailed } from './provisioning.errors'
 
 import type { ApiServiceProvisioner } from './api-service-provisioner/api-service-provisioner.service'
@@ -44,14 +46,14 @@ class ProvisioningServiceImpl {
         imageOverrides: TierImageOverrides = {},
         versionOverrides: TierVersionOverrides = {}
     ): Effect.Effect<Provisioned, TierProvisioningFailed> {
-        return Effect.tryPromise({
-            try: () => this.once(managedWeb, imageOverrides, versionOverrides),
-            catch: (error) =>
+        return fromAbortable(
+            () => this.once(managedWeb, imageOverrides, versionOverrides),
+            (error) =>
                 new TierProvisioningFailed({
                     reason:
                         error instanceof Error ? error.message : String(error),
-                }),
-        })
+                })
+        )
     }
 
     private once(

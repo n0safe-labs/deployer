@@ -40,6 +40,27 @@ export const fleetInvalidations = defineInvalidations(fleetEndpoints, {
         keys.swarmEvents(),
         orpc.fleet.key(),
     ],
+    // The preview persists only its pending token server-side; no fleet read
+    // shows it, so it invalidates nothing. Apply changes scheduling, so it
+    // refetches the whole section like the other node writes.
+    previewNodeLifecycle: () => [],
+    applyNodeLifecycle: ({ keys }) => [
+        keys.overview(),
+        keys.node(),
+        keys.admissions(),
+        keys.membership(),
+        keys.containers(),
+        keys.containerLogs(),
+        keys.images(),
+        keys.volumes(),
+        keys.activity(),
+        keys.nodeEvacuation(),
+        keys.swarmServices(),
+        keys.swarmService(),
+        keys.swarmNetworks(),
+        keys.swarmEvents(),
+        orpc.fleet.key(),
+    ],
     updateNode: ({ keys }) => [
         keys.overview(),
         keys.node(),

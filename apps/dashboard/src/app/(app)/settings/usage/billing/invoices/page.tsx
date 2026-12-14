@@ -34,6 +34,7 @@ import {
 import { useActiveOrganization } from '@/domains/organizations/hooks'
 import {
     useCreateInvoiceDraft,
+    useDownloadInvoicePdf,
     useExportInvoice,
     useInvoice,
     useInvoicePreview,
@@ -48,13 +49,18 @@ import {
     INVOICE_LINE_KIND_LABELS,
     INVOICE_STATUS_LABELS,
 } from '@/domains/usage/billing/labels'
-import { formatMinor, invoiceStatusTone } from '@/domains/usage/billing/model'
+import {
+    formatMinor,
+    invoiceStatusTone,
+    missingTaxIdentityFromUnknown,
+} from '@/domains/usage/billing/model'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { TenantLine } from '../_components/tenant-line'
 
 import { InvoiceSheet } from './_components/invoice-sheet'
+import { PdfRefusalAlert } from './_components/pdf-refusal'
 
 const INVOICE_STATUSES = Object.keys(
     INVOICE_STATUS_LABELS
@@ -184,6 +190,16 @@ export default function BillingInvoicesPage() {
     const markUncollectible = useMarkInvoiceUncollectible()
     const createDraft = useCreateInvoiceDraft()
     const exportInvoice = useExportInvoice()
+    const downloadPdf = useDownloadInvoicePdf()
+    const [pdfRefusalId, setPdfRefusalId] = useState<string | null>(null)
+    const pdfRefusal =
+        pdfRefusalId !== null && downloadPdf.isError
+            ? missingTaxIdentityFromUnknown(downloadPdf.error)
+            : null
+    const downloadInvoicePdf = (id: string): void => {
+        setPdfRefusalId(id)
+        downloadPdf.mutate(id)
+    }
 
     const rows = invoices.data?.invoices ?? []
     const total = invoices.data?.total ?? 0
@@ -224,6 +240,10 @@ export default function BillingInvoicesPage() {
                     </Button>
                 }
             />
+
+            {pdfRefusal === null || selected !== null ? null : (
+                <PdfRefusalAlert refusal={pdfRefusal} />
+            )}
 
             <Panel
                 title="Invoices"
@@ -341,6 +361,12 @@ export default function BillingInvoicesPage() {
                             },
                         },
                         {
+                            label: 'Download PDF',
+                            onSelect: () => {
+                                downloadInvoicePdf(invoice.id)
+                            },
+                        },
+                        {
                             label: 'Export CSV',
                             onSelect: () => {
                                 exportInvoice.mutate(invoice.id)
@@ -440,6 +466,10 @@ export default function BillingInvoicesPage() {
                     failed={detail.isError && detail.data === undefined}
                     pending={detailPending}
                     exporting={exportInvoice.pending}
+                    downloadingPdf={downloadPdf.pending}
+                    pdfRefusal={
+                        detail.data?.id === pdfRefusalId ? pdfRefusal : null
+                    }
                     onRetryRead={() => void detail.refetch()}
                     onClose={() => {
                         setSelected(null)
@@ -470,6 +500,11 @@ export default function BillingInvoicesPage() {
                     onExport={() => {
                         if (detail.data !== undefined) {
                             exportInvoice.mutate(detail.data.id)
+                        }
+                    }}
+                    onDownloadPdf={() => {
+                        if (detail.data !== undefined) {
+                            downloadInvoicePdf(detail.data.id)
                         }
                     }}
                 />

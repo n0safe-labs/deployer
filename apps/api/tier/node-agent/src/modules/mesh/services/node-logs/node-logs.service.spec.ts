@@ -15,7 +15,10 @@ import {
     AgentLinkFactory,
     agentLinkFactoryOver,
 } from '../agent-link-factory.service'
-import { NodeAgents, type NodeAgentsShape } from '../node-agents/node-agents.service'
+import {
+    NodeAgents,
+    type NodeAgentsShape,
+} from '../node-agents/node-agents.service'
 import { NodeIdentity } from '../node-identity.service'
 import {
     containerMatchesName,

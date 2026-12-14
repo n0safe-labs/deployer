@@ -10,7 +10,7 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { orpc, orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 /** The project picker on the import screen; no second project store. */
 export function useImportProjects() {

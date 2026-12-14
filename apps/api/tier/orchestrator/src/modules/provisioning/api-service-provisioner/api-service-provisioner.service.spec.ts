@@ -165,7 +165,7 @@ describe('ApiServiceProvisioner', () => {
             )
         })
 
-        it("honours a BFF override when this process carries no ambient tag", async () => {
+        it('honours a BFF override when this process carries no ambient tag', async () => {
             const { provisioner } = makeProvisioner({}, {}, [
                 { name: 'svc-bff', image: 'svc-bff:next', port: 3005 },
             ])

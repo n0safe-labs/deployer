@@ -5,10 +5,7 @@ import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 import z from 'zod/v4'
 
-import {
-    procedure,
-    type AuthenticatedContext,
-} from '@deployer/nest-effect'
+import { procedure, type AuthenticatedContext } from '@deployer/nest-effect'
 
 import {
     DEPENDENCIES,
@@ -72,8 +69,7 @@ class SneakyController {
 UseInterceptors(ImplementInterceptor)(
     SneakyController.prototype,
     'sneaky',
-    Object.getOwnPropertyDescriptor(SneakyController.prototype, 'sneaky') ??
-        {}
+    Object.getOwnPropertyDescriptor(SneakyController.prototype, 'sneaky') ?? {}
 )
 
 @Module({

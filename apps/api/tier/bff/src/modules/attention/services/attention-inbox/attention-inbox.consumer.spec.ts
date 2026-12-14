@@ -53,6 +53,9 @@ function makeRepository() {
         rows.set(write.fingerprint, {
             ...write,
             userId: null,
+            ownerUserId: write.ownerUserId ?? null,
+            snoozedByUserId: null,
+            snoozeReason: null,
             seenAt: null,
             snoozedUntil: null,
             dismissedAt: null,
@@ -97,6 +100,9 @@ function makeRepository() {
             }),
         listAccessReviewSignals: () => Effect.succeed([]),
         listFailedDeliveries: () => Effect.succeed([]),
+        findOwnRow: () => Effect.succeed(null),
+        assignOwner: () => Effect.succeed('missing' as const),
+        setSnooze: () => Effect.succeed('missing' as const),
     }
 
     return { repository, rows }

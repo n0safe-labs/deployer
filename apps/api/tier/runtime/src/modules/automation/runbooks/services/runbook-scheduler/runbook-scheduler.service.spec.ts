@@ -9,7 +9,10 @@ import {
 } from '../../repositories/runbook.repository'
 
 import { RunbookScheduler } from './runbook-scheduler.service'
-import { RunbookService, type RunbookServiceShape } from '../runbook/runbook.service'
+import {
+    RunbookService,
+    type RunbookServiceShape,
+} from '../runbook/runbook.service'
 
 import type { RunbookScheduleInputRow } from '../../repositories/runbook.repository'
 

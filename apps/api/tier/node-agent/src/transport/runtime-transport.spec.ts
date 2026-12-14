@@ -1,6 +1,6 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- the spec sets the runtime-door env vars before compiling the app; they are runtime inputs, not build inputs */
-import { createHmac } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createHash, createHmac } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -88,6 +88,7 @@ const limitedToken = mint({
 const ENV_KEYS = [
     'NODE_AGENT_RUNTIME_ENABLED',
     'NODE_AGENT_RUNTIME_SOCKET',
+    'NODE_AGENT_RUNTIME_TOKENS_FILE',
     'NODE_AGENT_DATA_DIR',
     'MESH_NODE_ID',
     'NODE_AGENT_SOCKET_UID',
@@ -299,6 +300,41 @@ describe('runtime transport', () => {
                 socketPath: enabledSocketPath,
                 dataDir,
             })
+
+            // The runtime door verifies workload tokens against the agent's
+            // token registry file (digests only, never plaintext). Write the
+            // two tokens this spec uses, then boot.
+            const tokensFile = join(rootDir, 'workload-tokens.json')
+            writeFileSync(
+                tokensFile,
+                JSON.stringify([
+                    {
+                        workloadId: 'api:dep-api-1',
+                        tokenHash: createHash('sha256')
+                            .update(fullToken)
+                            .digest('hex'),
+                        serviceId: 'api',
+                        deploymentId: 'dep-api-1',
+                        projectId: 'proj-1',
+                        environment: 'production',
+                        scopes: ['identity', 'discovery'],
+                        expiresAt: Date.now() + TTL_SECONDS * 1000,
+                    },
+                    {
+                        workloadId: 'limited:dep-limited-1',
+                        tokenHash: createHash('sha256')
+                            .update(limitedToken)
+                            .digest('hex'),
+                        serviceId: 'limited',
+                        deploymentId: 'dep-limited-1',
+                        projectId: 'proj-1',
+                        environment: 'production',
+                        scopes: ['identity'],
+                        expiresAt: Date.now() + TTL_SECONDS * 1000,
+                    },
+                ])
+            )
+            setEnv('NODE_AGENT_RUNTIME_TOKENS_FILE', tokensFile)
 
             const bootedRuntime = await bootRuntimeTransport()
             app = bootedRuntime.app

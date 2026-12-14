@@ -7,7 +7,11 @@ import type {
     ManagedDatabase,
 } from '@deployer/contracts-entities'
 
-import { Command, Option, SubCommand } from '../../../runtime/command/effect-command'
+import {
+    Command,
+    Option,
+    SubCommand,
+} from '../../../runtime/command/effect-command'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 

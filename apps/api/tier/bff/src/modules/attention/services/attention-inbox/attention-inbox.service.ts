@@ -3,12 +3,15 @@ import { Context, Effect } from 'effect'
 import type {
     InboxAttentionKind,
     InboxAttentionList,
+    InboxAttentionOwner,
     InboxAttentionSource,
     InboxBell,
     InboxFilter,
 } from '@deployer/bff-contracts'
 import type { AttentionItemSourceType } from '@deployer/schema/global/platform/attention-item'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     groupIncidents,
@@ -21,6 +24,7 @@ import {
 import { IncidentRepository } from '../../../inbox/repositories/incident.repository'
 import {
     optional,
+    ScreenReadService,
     type Section,
 } from '../../../../shared/screen-read/services/screen-read.service'
 import {
@@ -52,6 +56,7 @@ export type AttentionInboxFilter = {
     readonly kind?: InboxAttentionKind | undefined
     readonly source?: InboxAttentionSource | undefined
     readonly severity?: AttentionSeverity | undefined
+    readonly owner?: InboxAttentionOwner | undefined
     readonly limit?: number | undefined
     readonly offset?: number | undefined
 }
@@ -95,6 +100,9 @@ const fallbackRow = (row: AttentionSharedWrite): AttentionRow => ({
     userId: null,
     seenAt: null,
     snoozedUntil: null,
+    ownerUserId: row.ownerUserId ?? null,
+    snoozedByUserId: null,
+    snoozeReason: null,
     dismissedAt: null,
 })
 
@@ -274,6 +282,38 @@ class AttentionInboxServiceImpl {
         })
     }
 
+    /**
+     * Display names for one page's owner/snoozer ids, in one bounded read.
+     *
+     * Best-effort enrichment only: a missing service, a failed read or an
+     * unknown id all degrade to a null name, never a fake `notChecked`
+     * source and never an invented name. `serviceOption` keeps the legacy
+     * inbox module (which declares no `ScreenReadService`) working.
+     */
+    private namesFor(
+        ids: readonly string[]
+    ): Effect.Effect<Map<string, string>, never, IdentityReadsPort> {
+        return Effect.gen(function* () {
+            const distinct = [...new Set(ids)]
+            if (distinct.length === 0) return new Map<string, string>()
+            const readsOption = yield* Effect.serviceOption(ScreenReadService)
+            if (readsOption._tag === 'None') return new Map<string, string>()
+            const users = yield* readsOption.value
+                .listUsers({
+                    limit: 100,
+                    offset: 0,
+                    filter: {
+                        id: { operator: 'in' as const, value: distinct },
+                    },
+                })
+                .pipe(Effect.catchCause(() => Effect.succeed(null)))
+            if (users === null) return new Map<string, string>()
+            return new Map(users.data.map((user) => [user.id, user.name]))
+        }).pipe(
+            Effect.catchCause(() => Effect.succeed(new Map<string, string>()))
+        )
+    }
+
     /** One page of the queue, filtered by state/kind/source/severity. */
     list(
         userId: string,
@@ -286,6 +326,7 @@ class AttentionInboxServiceImpl {
         | IncidentRepository
         | AttentionItemRepository
         | DatabasePort
+        | IdentityReadsPort
     > {
         return Effect.gen({ self: this }, function* () {
             const now = new Date()
@@ -302,6 +343,7 @@ class AttentionInboxServiceImpl {
 
             const query: AttentionQueueFilter = {
                 state: filter.state,
+                callerUserId: userId,
                 ...(filter.kind === undefined ? {} : { kind: filter.kind }),
                 ...(filter.source === undefined
                     ? {}
@@ -309,6 +351,7 @@ class AttentionInboxServiceImpl {
                 ...(filter.severity === undefined
                     ? {}
                     : { severity: filter.severity }),
+                ...(filter.owner === undefined ? {} : { owner: filter.owner }),
             }
             const selected = selectAttentionRows(
                 loaded ?? {
@@ -320,7 +363,28 @@ class AttentionInboxServiceImpl {
             )
             const limit = filter.limit ?? 50
             const offset = filter.offset ?? 0
-            const items = selected.slice(offset, offset + limit)
+            const page = selected.slice(offset, offset + limit)
+
+            // Names for exactly this page's owner/snoozer ids, one bounded
+            // read; any failure leaves the names null (see `namesFor`).
+            const names = yield* this.namesFor(
+                page.flatMap((item) =>
+                    [item.ownerUserId, item.snoozedByUserId].filter(
+                        (id): id is string => id !== null
+                    )
+                )
+            )
+            const items = page.map((item) => ({
+                ...item,
+                ownerName:
+                    item.ownerUserId === null
+                        ? null
+                        : (names.get(item.ownerUserId) ?? null),
+                snoozedByName:
+                    item.snoozedByUserId === null
+                        ? null
+                        : (names.get(item.snoozedByUserId) ?? null),
+            }))
 
             return {
                 items,

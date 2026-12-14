@@ -140,8 +140,8 @@ describe('WithAuth handler', () => {
     }
 
     it('lets public paths through without consulting the session checker', async () => {
-        const checkSession = vi.fn(
-            async (): Promise<ResolvedSessionState> => 'invalid'
+        const checkSession = vi.fn((): Promise<ResolvedSessionState> =>
+            Promise.resolve<ResolvedSessionState>('invalid')
         )
         const handler = createWithAuth({ checkSession })(terminal)
         const res = await handler(req('http://localhost/signin'))
@@ -150,8 +150,8 @@ describe('WithAuth handler', () => {
     })
 
     it('redirects protected paths without a session cookie to signin (no fetch)', async () => {
-        const checkSession = vi.fn(
-            async (): Promise<ResolvedSessionState> => 'valid'
+        const checkSession = vi.fn((): Promise<ResolvedSessionState> =>
+            Promise.resolve<ResolvedSessionState>('valid')
         )
         const handler = createWithAuth({ checkSession })(terminal)
         const res = await handler(req('http://localhost/settings?tab=secrets'))
@@ -166,8 +166,8 @@ describe('WithAuth handler', () => {
     })
 
     it('allows a protected path when the session is valid', async () => {
-        const checkSession = vi.fn(
-            async (): Promise<ResolvedSessionState> => 'valid'
+        const checkSession = vi.fn((): Promise<ResolvedSessionState> =>
+            Promise.resolve<ResolvedSessionState>('valid')
         )
         const handler = createWithAuth({ checkSession })(terminal)
         const res = await handler(req('http://localhost/fleet', VALID_COOKIE))
@@ -177,7 +177,8 @@ describe('WithAuth handler', () => {
 
     it('redirects to signin when the session is definitively invalid', async () => {
         const handler = createWithAuth({
-            checkSession: async () => 'invalid',
+            checkSession: (): Promise<ResolvedSessionState> =>
+                Promise.resolve<ResolvedSessionState>('invalid'),
         })(terminal)
         const res = await handler(
             req('http://localhost/fleet/nodes', VALID_COOKIE)
@@ -189,7 +190,8 @@ describe('WithAuth handler', () => {
 
     it('fails open on transient session errors', async () => {
         const handler = createWithAuth({
-            checkSession: async () => 'transient-error',
+            checkSession: (): Promise<ResolvedSessionState> =>
+                Promise.resolve<ResolvedSessionState>('transient-error'),
         })(terminal)
         const res = await handler(req('http://localhost/fleet', VALID_COOKIE))
         expect(res.status).toBe(200)
@@ -197,9 +199,7 @@ describe('WithAuth handler', () => {
 
     it('treats a throwing checker as transient-error (fail open)', async () => {
         const handler = createWithAuth({
-            checkSession: async () => {
-                throw new Error('network down')
-            },
+            checkSession: () => Promise.reject(new Error('network down')),
         })(terminal)
         const res = await handler(req('http://localhost/fleet', VALID_COOKIE))
         expect(res.status).toBe(200)

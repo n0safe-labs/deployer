@@ -1,19 +1,24 @@
 'use client'
 
-import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import type {
     ClusterTriggerNodeEvacuationInput,
     FleetActivityItem,
     FleetContainerAction,
     FleetNodeAction,
+    FleetNodeLifecycleAction,
 } from '@deployer/bff-contracts'
 
 import { useConsoleNode } from '@/domains/console-node/hooks'
 import { requireConsoleNodeId } from '@/domains/console-node/model'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { liveOrpc } from '@/lib/query/live-orpc'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { mergeActivityItems } from './models/activity-model'
@@ -276,6 +281,42 @@ export function useChangeNode(action: FleetNodeAction) {
         mutationFn: (nodeId: string) =>
             fleetEndpoints.changeNode.call({ nodeId, action }),
         onSuccess: enhanced.changeNode.withInvalidationOnSuccess(),
+    })
+}
+
+/**
+ * The consequence preview for a drain/pause/activate. A plain mutation (no
+ * toast): a refusal is data the dialog renders verbatim, and the confirm
+ * token it returns is the only thing apply accepts — never invented here.
+ */
+export function usePreviewNodeLifecycle() {
+    return useMutation({
+        mutationFn: (input: {
+            nodeId: string
+            action: FleetNodeLifecycleAction
+        }) => fleetEndpoints.previewNodeLifecycle.call(input),
+    })
+}
+
+/** Apply a previewed lifecycle action with the preview's single-use token. */
+export function useApplyNodeLifecycle(action: FleetNodeLifecycleAction) {
+    const copy = NODE_ACTION_COPY[action]
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: copy.button,
+        success: copy.done,
+        mutationFn: (input: { nodeId: string; confirmToken: string }) =>
+            fleetEndpoints.applyNodeLifecycle.call({
+                nodeId: input.nodeId,
+                action,
+                confirmToken: input.confirmToken,
+            }),
+        onSuccess: enhanced.applyNodeLifecycle.withInvalidationOnSuccess(),
     })
 }
 

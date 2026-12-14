@@ -69,7 +69,7 @@ export function StepIndicator({
                                     state === 'current' ? 'step' : undefined
                                 }
                                 className={cn(
-                                    'group flex w-full flex-col gap-2 py-1 text-left',
+                                    'group flex w-full flex-col gap-2 py-1 text-start',
                                     'focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none',
                                     clickable
                                         ? 'cursor-pointer'
@@ -142,7 +142,7 @@ export function SetupSummary({ rows }: { rows: readonly SetupSummaryRow[] }) {
                         </dt>
                         <dd
                             className={cn(
-                                'truncate text-right font-medium',
+                                'truncate text-end font-medium',
                                 row.value === null
                                     ? 'text-muted-foreground/50 font-normal'
                                     : 'text-foreground'

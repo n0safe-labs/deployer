@@ -13,6 +13,11 @@ import {
 
 import { templateCatalogueContract } from './catalogue'
 import { templateDetailContract } from './detail'
+import {
+    templateMarketplaceBrowseContract,
+    bffTemplateRunVerificationContract,
+    bffTemplateValidateParametersContract,
+} from './marketplace'
 
 /**
  * Templates — the dashboard's screen contract.
@@ -29,6 +34,9 @@ import { templateDetailContract } from './detail'
  * pair, `install`, and the registry manifest import. Those are ACTIONS with rules
  * the owner must enforce and an edge gate the BFF must apply; re-declaring their
  * shape here would drift. The input/output schemas are the project contract's own.
+ * Marketplace v2 adds `browseCatalogue` (owner-side search/pagination),
+ * `validateParameters` (owner validation, secret-stripped at the edge) and
+ * `runVerification`, mounted in `./marketplace` on the owner's schemas.
  *
  * The registry list read is deliberately NOT mounted: the owner still serves it,
  * but the catalogue screen gets its registry state from the project service's
@@ -46,20 +54,36 @@ export const bffTemplateContract = oc
         applyVersionMigration: templateApplyVersionMigrationContract,
         install: templateInstallContract,
         importRegistryManifest: templateImportRegistryManifestContract,
+        browseCatalogue: templateMarketplaceBrowseContract,
+        validateParameters: bffTemplateValidateParametersContract,
+        runVerification: bffTemplateRunVerificationContract,
     })
 
 export type BffTemplateContract = typeof bffTemplateContract
 
 export * from './catalogue'
 export * from './detail'
+export * from './marketplace'
 
 export type {
+    TemplateBrowseCatalogueInput,
+    TemplateBrowseCatalogueOutput,
     TemplateConfigField,
     TemplateConfigFieldKind,
     TemplateConfigGroup,
     TemplateConfigView,
+    TemplateCreates,
+    TemplateCreatesResource,
+    TemplateFacet,
     TemplateInstallInput,
     TemplateListInput,
+    TemplateMarketplaceCard,
+    TemplateParameter,
+    TemplateParameterFieldError,
+    TemplateParameterOption,
+    TemplateParameterType,
+    TemplateParametersValidationInput,
+    TemplateParametersValidationResult,
     TemplateRegistryManifest,
     TemplateRegistryManifestImportInput,
     TemplateRegistryManifestImportResult,
@@ -70,6 +94,9 @@ export type {
     TemplateRegistryTrustPolicy,
     TemplateRegistryVersion,
     TemplateTrust,
+    TemplateVerifiedState,
+    TemplateVerificationRecord,
+    TemplateVerificationSummary,
     TemplateVersionConfigChange,
     TemplateVersionConfigManifest,
     TemplateVersionDescriptor,
@@ -77,10 +104,23 @@ export type {
 } from '@deployer/project-contracts/modules/template/index'
 
 export {
+    templateBrowseCatalogueInputSchema,
+    templateBrowseCatalogueOutputSchema,
     templateConfigFieldKindSchema,
     templateConfigFieldSchema,
     templateConfigGroupSchema,
     templateConfigViewSchema,
+    templateCreatesResourceSchema,
+    templateCreatesSchema,
+    templateFacetSchema,
+    templateMarketplaceCardSchema,
+    templateMarketplaceProviderSchema,
+    templateParameterFieldErrorSchema,
+    templateParameterOptionSchema,
+    templateParameterSchema,
+    templateParameterTypeSchema,
+    templateParametersValidationInputSchema,
+    templateParametersValidationResultSchema,
     templateRegistryManifestImportInputSchema,
     templateRegistryManifestImportResultSchema,
     templateRegistryManifestListResultSchema,
@@ -91,6 +131,10 @@ export {
     templateRegistryTrustPolicySchema,
     templateRegistryVersionSchema,
     templateTrustSchema,
+    templateVerifiedStateSchema,
+    templateVerificationEvidenceSchema,
+    templateVerificationRecordSchema,
+    templateVerificationSummarySchema,
     templateVersionConfigChangeSchema,
     templateVersionConfigManifestSchema,
     templateVersionDescriptorSchema,

@@ -21,6 +21,8 @@ export const fleetEndpoints = {
     activityStream: orpc.fleet.activityStream,
     nodeEvacuation: orpc.fleet.nodeEvacuation,
     changeNode: orpc.fleet.changeNode,
+    previewNodeLifecycle: orpc.fleet.previewNodeLifecycle,
+    applyNodeLifecycle: orpc.fleet.applyNodeLifecycle,
     updateNode: orpc.fleet.updateNode,
     setCapacity: orpc.fleet.setCapacity,
     saveAllocation: orpc.fleet.saveAllocation,

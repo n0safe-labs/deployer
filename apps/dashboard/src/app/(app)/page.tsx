@@ -18,11 +18,16 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useBoard } from '@/domains/board/hooks'
+import { RecentFavouritesPanel } from '@/domains/saved-views/components/board-recents'
 import { useFleetOverview } from '@/domains/fleet/hooks'
+import {
+    GuidedBoardPanel,
+    OnboardingSidePanels,
+} from '@/domains/onboarding/components/board-panels'
 import { ReleaseActivityPanel } from '@/domains/insights/components/release-activity-panel'
 import { ResourcesPanel } from '@/domains/insights/components/resources-panel'
 import { SetupChecklist } from '@/domains/insights/components/setup-checklist'
-import { useT } from '@/i18n/core/provider'
+import { useT } from '@/i18n/provider'
 import { AppLink } from '@/lib/nav/app-link'
 import { humanizeStamps } from '@/lib/format/text-humanize/humanize'
 import { Fleet, Inbox, Releases } from '@/routes'
@@ -256,6 +261,7 @@ export default function BoardPage() {
 
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
                 <div className="space-y-6">
+                    <GuidedBoardPanel />
                     <SetupChecklist
                         releasesTotal={
                             board === undefined || releasesUnread
@@ -379,6 +385,8 @@ export default function BoardPage() {
                         )}
                     </Panel>
 
+                    <RecentFavouritesPanel />
+
                     <ResourcesPanel
                         nodes={fleet.data?.nodes ?? []}
                         loading={fleet.isPending}
@@ -387,6 +395,8 @@ export default function BoardPage() {
                         limit={4}
                         seeAll={Fleet()}
                     />
+
+                    <OnboardingSidePanels />
                 </div>
             </div>
             <NewReleaseSheet open={starting} onOpenChange={setStarting} />

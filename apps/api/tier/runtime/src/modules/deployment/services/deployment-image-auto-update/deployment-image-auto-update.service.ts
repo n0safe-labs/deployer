@@ -173,6 +173,23 @@ function failureMessage(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause)
 }
 
+/**
+ * E10: the read-only answer to "would the configured image tag now resolve to
+ * a different digest than the deployment in force?". Nothing is queued and no
+ * stored status is written; `unknown` is honest whenever a digest could not
+ * be compared, with the reason named.
+ */
+export type ImageUpdateComparison = {
+    serviceId: string
+    image: string | null
+    runningDigest: string | null
+    registryDigest: string | null
+    verdict: 'current' | 'update_available' | 'unknown'
+    source: 'registry' | 'pinned_reference' | 'none'
+    reason: string | null
+    checkedAt: string
+}
+
 export type DeploymentImageAutoUpdateRequirements =
     | DeploymentRepositoryPort
     | ImageAutoUpdateDeploymentsPort
@@ -185,6 +202,16 @@ export type DeploymentImageAutoUpdateShape =
         readonly sweep: () => Effect.Effect<
             number,
             never,
+            DeploymentImageAutoUpdateRequirements
+        >
+        /** Read-only comparison: access-checked, queues nothing, persists nothing. */
+        readonly compare: (
+            serviceId: string,
+            requesterId: string,
+            requesterPlatformRole: import('@deployer/auth').PlatformRole | null
+        ) => Effect.Effect<
+            ImageUpdateComparison,
+            unknown,
             DeploymentImageAutoUpdateRequirements
         >
         /** Manual "Check now": access-checked, ignores the schedule, persists the outcome. */
@@ -265,6 +292,127 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                     checked += 1
                 }
                 return checked
+            })
+        }
+
+        // `Effect.gen` cannot infer `R` through this service's self-referential
+        // `Shape` under the current effect typings (the existing `checkNow` has
+        // the same debt). The cast restores the declared context; every service
+        // the generator yields is provided by the runtime module.
+        compare(
+            serviceId: string,
+            requesterId: string,
+            requesterPlatformRole: import('@deployer/auth').PlatformRole | null
+        ): ReturnType<DeploymentImageAutoUpdateShape['compare']> {
+            return Effect.gen(function* () {
+                const checkedAt = new Date().toISOString()
+                const deployments = yield* ImageAutoUpdateDeploymentsPort
+                yield* deployments.assertServiceWriteAccess(
+                    serviceId,
+                    requesterId,
+                    requesterPlatformRole
+                )
+
+                const repository = yield* DeploymentRepositoryPort
+                const candidate = yield* Effect.tryPromise({
+                    try: () =>
+                        repository.findImageAutoUpdateCandidate(serviceId),
+                    catch: (cause) => cause,
+                }).pipe(
+                    Effect.mapError(
+                        (cause) =>
+                            new RuntimeNotFound({
+                                reason: `Service '${serviceId}' could not be read: ${failureMessage(cause)}`,
+                            })
+                    )
+                )
+                if (candidate === null) {
+                    return yield* new RuntimeNotFound({
+                        reason: `Service '${serviceId}' not found`,
+                    })
+                }
+
+                const deployment = candidate.deployment
+                const runningDigest =
+                    deployment === null ? null : recordedDigestOf(deployment)
+                const image = prebuiltImageOf(candidate)
+                if (image === null) {
+                    return {
+                        serviceId,
+                        image: null,
+                        runningDigest,
+                        registryDigest: null,
+                        verdict: 'unknown' as const,
+                        source: 'none' as const,
+                        reason: 'Only a service whose source is a prebuilt container image can be compared. This service deploys from a repository, so no image digest was resolved.',
+                        checkedAt,
+                    }
+                }
+
+                const pinned = imageDigestFromReference(image) !== null
+                if (deployment === null) {
+                    return {
+                        serviceId,
+                        image,
+                        runningDigest: null,
+                        registryDigest: null,
+                        verdict: 'unknown' as const,
+                        source: pinned
+                            ? ('pinned_reference' as const)
+                            : ('none' as const),
+                        reason: 'No successful non-preview deployment exists to compare against; deploy this service once, then its image can be compared.',
+                        checkedAt,
+                    }
+                }
+
+                const registry = yield* RegistryImageDigest
+                const resolved = yield* Effect.result(
+                    registry.resolveDigest(image)
+                )
+                if (Result.isFailure(resolved)) {
+                    return {
+                        serviceId,
+                        image,
+                        runningDigest,
+                        registryDigest: null,
+                        verdict: 'unknown' as const,
+                        source: pinned
+                            ? ('pinned_reference' as const)
+                            : ('none' as const),
+                        reason: resolved.failure.reason,
+                        checkedAt,
+                    }
+                }
+                const registryDigest = resolved.success.digest.toLowerCase()
+                const source = pinned
+                    ? ('pinned_reference' as const)
+                    : ('registry' as const)
+                if (runningDigest === null) {
+                    return {
+                        serviceId,
+                        image,
+                        runningDigest: null,
+                        registryDigest,
+                        verdict: 'unknown' as const,
+                        source,
+                        reason: `The deployment in force (${deployment.id}) records no image digest, so '${image}' cannot be compared.`,
+                        checkedAt,
+                    }
+                }
+
+                return {
+                    serviceId,
+                    image,
+                    runningDigest,
+                    registryDigest,
+                    verdict:
+                        registryDigest === runningDigest
+                            ? ('current' as const)
+                            : ('update_available' as const),
+                    source,
+                    reason: null,
+                    checkedAt,
+                }
             })
         }
 

@@ -786,7 +786,9 @@ function RunsPanel({
                         <Button
                             variant="secondary"
                             loading={resume.isPending}
-                            onClick={() => resume.mutate(schedule.id)}
+                            onClick={() => {
+                                resume.mutate(schedule.id)
+                            }}
                         >
                             Resume
                         </Button>
@@ -794,9 +796,9 @@ function RunsPanel({
                         <Button
                             variant="secondary"
                             loading={pause.isPending}
-                            onClick={() =>
+                            onClick={() => {
                                 pause.mutate({ scheduleId: schedule.id })
-                            }
+                            }}
                         >
                             Pause
                         </Button>

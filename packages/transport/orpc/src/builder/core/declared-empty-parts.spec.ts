@@ -103,7 +103,9 @@ describe('declared empty input parts', () => {
 
     it('leaves a callback returning a plain schema unchanged', () => {
         const schema = z.object({ ok: z.boolean() })
-        const contract = zodRoute('POST').input(() => schema).build()
+        const contract = zodRoute('POST')
+            .input(() => schema)
+            .build()
 
         expect(contractInputSchema(contract)).toBe(schema)
     })
@@ -137,8 +139,8 @@ describe('declared empty input parts', () => {
         expect(input.shape).toHaveProperty('query')
         expect(input.shape).toHaveProperty('body')
         expect(input.safeParse({ body: { ok: true } }).success).toBe(true)
-        expect(
-            input.safeParse({ query: {}, body: { ok: true } }).success
-        ).toBe(true)
+        expect(input.safeParse({ query: {}, body: { ok: true } }).success).toBe(
+            true
+        )
     })
 })

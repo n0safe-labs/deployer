@@ -89,7 +89,7 @@ function DeferredBones({
         <div className="border-border bg-card overflow-hidden rounded-lg border">
             <div className="border-border flex items-center gap-3 border-b px-4 py-3">
                 <Skeleton className="h-9 w-56 max-w-full" />
-                <Skeleton className="ml-auto h-9 w-24" />
+                <Skeleton className="ms-auto h-9 w-24" />
             </div>
             <SkeletonRows rows={rows ?? 6} />
         </div>

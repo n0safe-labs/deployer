@@ -27,7 +27,10 @@ import {
 } from '../services/services.service'
 
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CliOutputShape, CommandResult } from '../../../runtime/output-errors/cli-output'
+import type {
+    CliOutputShape,
+    CommandResult,
+} from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
 
 export type DeploymentState = ReleaseRow['status'] | 'running'

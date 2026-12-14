@@ -18,14 +18,15 @@ import {
     ServiceHealthModule,
 } from '@deployer/shared/server'
 
-import { registerSchemaCodecs } from '@/config/drizzle/schema-codecs'
-import { EnvModule } from '@/config/env/env.module'
-import { AuthModule } from '@/core/modules/auth/auth.module'
-import { DatabaseModule } from '@/core/modules/database/database.module'
+import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-codecs'
+import { EnvModule } from '@deployer/shared/config/env/env.module'
+import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
 import { ServiceClientModule } from './clients/service-client.module'
 import { AccessModule } from './modules/access/access.module'
 import { AccessReviewModule } from './modules/access-review/access-review.module'
+import { BffActivityModule } from './modules/activity/activity.module'
 import { AiModule } from './modules/ai/ai.module'
 import { AlertsModule } from './modules/alerts/alerts.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
@@ -37,11 +38,18 @@ import { BuildServersModule } from './modules/build-servers/build-servers.module
 import { BuildsModule } from './modules/builds/builds.module'
 import { CdnModule } from './modules/cdn/cdn.module'
 import { ChatopsModule } from './modules/chatops/chatops.module'
+import { BffCommentsModule } from './modules/comments/comments.module'
 import { ConfigModule } from './modules/config/config.module'
 import { ContainersModule } from './modules/containers/containers.module'
 import { DatabasesModule } from './modules/databases/databases.module'
 import { DeclarativeModule } from './modules/declarative/declarative.module'
+import { DevSessionsModule } from './modules/dev-sessions/dev-sessions.module'
+import { DiagnosticsModule } from './modules/diagnostics/diagnostics.module'
 import { DockerCleanupModule } from './modules/docker-cleanup/docker-cleanup.module'
+import { EnvironmentCloneModule } from './modules/environment-clone/environment-clone.module'
+import { EnvironmentDiffModule } from './modules/environment-diff/environment-diff.module'
+import { EnvironmentMatrixModule } from './modules/environment-matrix/environment-matrix.module'
+import { EnvironmentPauseModule } from './modules/environment-pause/environment-pause.module'
 import { DocsModule } from './modules/docs/docs.module'
 import { EdgeModule } from './modules/edge/edge.module'
 import { EmailModule } from './modules/email/email.module'
@@ -52,6 +60,9 @@ import { GroupsModule } from './modules/groups/groups.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
 import { I18nModule } from './modules/i18n/i18n.module'
 import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
+import { AttentionMaintenanceModule } from './modules/attention/attention-maintenance.module'
+import { AttentionOwnershipModule } from './modules/attention/attention-ownership.module'
+import { BriefModule } from './modules/brief/brief.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
@@ -64,6 +75,7 @@ import { MeteringModule } from './modules/metering/metering.module'
 import { NetworkModule } from './modules/network/network.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
+import { OnboardingModule } from './modules/onboarding/onboarding.module'
 import { OrganizationsModule } from './modules/organizations/organizations.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
 import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
@@ -74,7 +86,9 @@ import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
 import { ReleasesModule } from './modules/releases/releases.module'
 import { RequestsModule } from './modules/requests/requests.module'
+import { SavedViewsModule } from './modules/saved-views/saved-views.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
+import { SearchModule } from './modules/search/search.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
 import { ServiceBuildModule } from './modules/service-build/service-build.module'
 import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
@@ -201,7 +215,15 @@ export class BffModule extends createModuleContext({
 
         // ── SCREENS ─────────────────────────────────────────────────────────
         BoardModule,
+        BffActivityModule,
         BackupsModule,
+        BffCommentsModule,
+        DiagnosticsModule,
+        DevSessionsModule,
+        EnvironmentPauseModule,
+        EnvironmentCloneModule,
+        EnvironmentDiffModule,
+        EnvironmentMatrixModule,
         AiModule,
         BitbucketIntegrationsModule,
         BuildServersModule,
@@ -241,6 +263,8 @@ export class BffModule extends createModuleContext({
         RequestsModule,
         WebhooksModule,
         SecretsProvidersModule,
+        SavedViewsModule,
+        SearchModule,
         ContainersModule,
         StorageBucketsModule,
         DatabasesModule,
@@ -248,8 +272,12 @@ export class BffModule extends createModuleContext({
         DockerCleanupModule,
         TemplateModule,
         StatusPageModule,
+        OnboardingModule,
         ChatopsModule,
         WorkloadIdentityModule,
+        AttentionMaintenanceModule,
+        AttentionOwnershipModule,
+        BriefModule,
         InboxModule,
         I18nModule,
         OrganizationsModule,

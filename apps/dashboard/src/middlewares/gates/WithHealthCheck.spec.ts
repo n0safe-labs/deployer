@@ -55,13 +55,16 @@ describe('decideHealthGate', () => {
 })
 
 describe('WithHealthCheck handler', () => {
-    const terminal = async (): Promise<NextResponse> => NextResponse.next()
+    const terminal = (): Promise<NextResponse> =>
+        Promise.resolve(NextResponse.next())
 
     function countingProbe(result: HealthProbeResult): {
         probe: HealthProbeFn
         calls: () => number
     } {
-        const fn = vi.fn(async (): Promise<HealthProbeResult> => result)
+        const fn = vi.fn((): Promise<HealthProbeResult> =>
+            Promise.resolve(result)
+        )
         return { probe: fn, calls: () => fn.mock.calls.length }
     }
 
@@ -94,9 +97,8 @@ describe('WithHealthCheck handler', () => {
     })
 
     it('a throwing probe fails open', async () => {
-        const probe: HealthProbeFn = async () => {
-            throw new Error('probe exploded')
-        }
+        const probe: HealthProbeFn = () =>
+            Promise.reject(new Error('probe exploded'))
         const handler = createWithHealthCheck({ probe })(terminal)
         const res = await handler(new NextRequest('http://localhost/settings'))
         expect(res.status).toBe(200)

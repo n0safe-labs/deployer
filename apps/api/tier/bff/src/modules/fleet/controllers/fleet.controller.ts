@@ -7,7 +7,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { FleetService } from '../services/fleet.service'
 
@@ -296,6 +296,43 @@ export class FleetController {
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.changeNode(input.nodeId, input.action)
+            })
+    }
+
+    @Implement(bffContract.fleet.previewNodeLifecycle)
+    previewNodeLifecycle() {
+        return procedure(bffContract.fleet.previewNodeLifecycle)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns node lifecycle and decides whether this caller may preview a drain, pause or activate; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.previewNodeLifecycle(
+                    input.nodeId,
+                    input.action
+                )
+            })
+    }
+
+    @Implement(bffContract.fleet.applyNodeLifecycle)
+    applyNodeLifecycle() {
+        return procedure(bffContract.fleet.applyNodeLifecycle)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns node lifecycle and decides whether this caller may apply a previewed drain, pause or activate with its confirm token; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.applyNodeLifecycle(
+                    input.nodeId,
+                    input.action,
+                    input.confirmToken
+                )
             })
     }
 

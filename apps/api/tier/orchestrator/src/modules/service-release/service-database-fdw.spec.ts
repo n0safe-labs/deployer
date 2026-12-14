@@ -127,7 +127,10 @@ describe('planForeignTables', () => {
                 },
             ],
             splitOf('identity', 'project'),
-            { globalDatabase: 'global_db', ownedTables: ['organization_member'] }
+            {
+                globalDatabase: 'global_db',
+                ownedTables: ['organization_member'],
+            }
         )
         expect(result).toEqual({ ok: true, imports: [] })
     })
@@ -162,9 +165,14 @@ describe('planForeignTables', () => {
     })
 
     it('never imports an infrastructure table', () => {
-        const result = planForeignTables('runtime', SHARED_TABLES, splitOf('runtime', 'project', 'fleet'), {
-            globalDatabase: 'deployer',
-        })
+        const result = planForeignTables(
+            'runtime',
+            SHARED_TABLES,
+            splitOf('runtime', 'project', 'fleet'),
+            {
+                globalDatabase: 'deployer',
+            }
+        )
         expect(result.ok).toBe(true)
         if (!result.ok) return
         const tables = result.imports.flatMap((plan) => plan.tables)
@@ -183,9 +191,14 @@ describe('planForeignTables', () => {
             shared('services', 'project', ['health']),
             shared('environments', 'project', ['health']),
         ]
-        const result = planForeignTables('health', duplicated, splitOf('project'), {
-            globalDatabase: 'global',
-        })
+        const result = planForeignTables(
+            'health',
+            duplicated,
+            splitOf('project'),
+            {
+                globalDatabase: 'global',
+            }
+        )
         expect(result).toEqual({
             ok: true,
             imports: [
@@ -201,15 +214,26 @@ describe('planForeignTables', () => {
     it('sends a non-database writer to the global database', () => {
         const result = planForeignTables(
             'health',
-            [shared('status_pages', 'bff', ['health']), shared('app_config', 'platform', ['health'])],
+            [
+                shared('status_pages', 'bff', ['health']),
+                shared('app_config', 'platform', ['health']),
+            ],
             splitOf('health', 'bff', 'platform'),
             { globalDatabase: 'deployer' }
         )
         expect(result).toEqual({
             ok: true,
             imports: [
-                { owner: 'bff', database: 'deployer', tables: ['status_pages'] },
-                { owner: 'platform', database: 'deployer', tables: ['app_config'] },
+                {
+                    owner: 'bff',
+                    database: 'deployer',
+                    tables: ['status_pages'],
+                },
+                {
+                    owner: 'platform',
+                    database: 'deployer',
+                    tables: ['app_config'],
+                },
             ],
         })
     })
@@ -233,10 +257,14 @@ describe('planForeignServerQueries', () => {
 
     it('creates the extension, the read-only server and the mapping in order', () => {
         expect(queries[0]).toBe('CREATE EXTENSION IF NOT EXISTS postgres_fdw')
-        expect(queries[1]).toContain('CREATE SERVER IF NOT EXISTS "fdw_project"')
+        expect(queries[1]).toContain(
+            'CREATE SERVER IF NOT EXISTS "fdw_project"'
+        )
         expect(queries[1]).toContain("updatable 'false'")
         expect(queries[1]).toContain("dbname 'project_db'")
-        expect(queries[3]).toContain('CREATE USER MAPPING IF NOT EXISTS FOR "health"')
+        expect(queries[3]).toContain(
+            'CREATE USER MAPPING IF NOT EXISTS FOR "health"'
+        )
         expect(queries[4]).toContain('ALTER USER MAPPING FOR "health"')
     })
 
@@ -261,18 +289,27 @@ describe('planForeignServerQueries', () => {
 
 describe('grants and import', () => {
     it('quotes a table name with an embedded quote in the SELECT grant', () => {
-        expect(planRemoteSelectGrant({ role: 'health', tables: ['we"ird'] })).toEqual([
+        expect(
+            planRemoteSelectGrant({ role: 'health', tables: ['we"ird'] })
+        ).toEqual([
             'GRANT USAGE ON SCHEMA public TO "health"',
             'GRANT SELECT ON TABLE public."we""ird" TO "health"',
         ])
-        expect(planLocalSelectGrant({ role: 'health', tables: ['services'] })).toEqual([
+        expect(
+            planLocalSelectGrant({ role: 'health', tables: ['services'] })
+        ).toEqual([
             'GRANT USAGE ON SCHEMA public TO "health"',
             'GRANT SELECT ON TABLE public."services" TO "health"',
         ])
     })
 
     it('builds the LIMIT TO import for the planned tables', () => {
-        expect(planImportForeignSchema({ server: 'fdw_project', tables: ['services', 'environments'] })).toBe(
+        expect(
+            planImportForeignSchema({
+                server: 'fdw_project',
+                tables: ['services', 'environments'],
+            })
+        ).toBe(
             'IMPORT FOREIGN SCHEMA public LIMIT TO ("services", "environments") FROM SERVER "fdw_project" INTO public'
         )
     })
@@ -280,7 +317,10 @@ describe('grants and import', () => {
 
 describe('databaseUrlFor', () => {
     it('changes only the database and keeps the credentials', () => {
-        const target = databaseUrlFor('postgresql://admin:top%40secret@db:5432/probe', 'project_db')
+        const target = databaseUrlFor(
+            'postgresql://admin:top%40secret@db:5432/probe',
+            'project_db'
+        )
         const parsed = new URL(target)
         expect(parsed.username).toBe('admin')
         expect(parsed.password).toBe('top%40secret')
@@ -303,7 +343,9 @@ describe('databaseUrlFor', () => {
 
 describe('globalDatabaseOf', () => {
     it('reads the database name from the admin URL', () => {
-        expect(globalDatabaseOf('postgresql://admin:secret@db:5432/deployer')).toBe('deployer')
+        expect(
+            globalDatabaseOf('postgresql://admin:secret@db:5432/deployer')
+        ).toBe('deployer')
     })
 
     it('throws without echoing credentials', () => {
@@ -317,9 +359,14 @@ describe('globalDatabaseOf', () => {
 
 describe('the plan carries no password', () => {
     it('serializes without a password field', () => {
-        const result = planForeignTables('health', healthTables, splitOf('project'), {
-            globalDatabase: 'deployer',
-        })
+        const result = planForeignTables(
+            'health',
+            healthTables,
+            splitOf('project'),
+            {
+                globalDatabase: 'deployer',
+            }
+        )
         expect(JSON.stringify(result)).not.toContain('password')
         expect(JSON.stringify(result)).not.toContain('secret')
     })

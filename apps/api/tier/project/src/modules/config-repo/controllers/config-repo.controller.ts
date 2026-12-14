@@ -143,6 +143,22 @@ export class ConfigRepoController {
             })
     }
 
+    @Implement(configRepoContract.restorePreview)
+    restorePreview() {
+        return procedure(configRepoContract.restorePreview)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'a restore preview is part of a config write; the handler requires admin on the owning project and writes nothing'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.restorePreview(input, actor)
+            })
+    }
+
     @Implement(configRepoContract.restore)
     restore() {
         return procedure(configRepoContract.restore)

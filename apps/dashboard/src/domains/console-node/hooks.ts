@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 import { FleetNodesNodeId } from '@/routes'
 
 import { consoleNodeEndpoints } from './endpoints'

@@ -68,10 +68,10 @@ export function DropdownMenuCheckboxItem({
 }: ComponentProps<typeof MenuPrimitive.CheckboxItem>) {
     return (
         <MenuPrimitive.CheckboxItem
-            className={cn(ITEM, 'pl-8', className)}
+            className={cn(ITEM, 'ps-8', className)}
             {...props}
         >
-            <span className="absolute left-2 grid size-4 place-items-center">
+            <span className="absolute start-2 grid size-4 place-items-center">
                 <MenuPrimitive.ItemIndicator>
                     <Check aria-hidden />
                 </MenuPrimitive.ItemIndicator>
@@ -88,10 +88,10 @@ export function DropdownMenuRadioItem({
 }: ComponentProps<typeof MenuPrimitive.RadioItem>) {
     return (
         <MenuPrimitive.RadioItem
-            className={cn(ITEM, 'pl-8', className)}
+            className={cn(ITEM, 'ps-8', className)}
             {...props}
         >
-            <span className="absolute left-2 grid size-4 place-items-center">
+            <span className="absolute start-2 grid size-4 place-items-center">
                 <MenuPrimitive.ItemIndicator>
                     <Check aria-hidden />
                 </MenuPrimitive.ItemIndicator>

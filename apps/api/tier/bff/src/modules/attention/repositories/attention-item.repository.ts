@@ -33,6 +33,7 @@ import {
 
 import type {
     AccessReviewSignal,
+    AttentionAssignTarget,
     AttentionRow,
     AttentionSharedWrite,
     AttentionUserPatch,
@@ -76,6 +77,9 @@ export function toAttentionRow(row: AttentionItemRow): AttentionRow {
         lastSeenAt: row.lastSeenAt.toISOString(),
         seenAt: iso(row.seenAt),
         snoozedUntil: iso(row.snoozedUntil),
+        ownerUserId: row.ownerUserId,
+        snoozedByUserId: row.snoozedByUserId,
+        snoozeReason: row.snoozeReason,
         dismissedAt: iso(row.dismissedAt),
         resolvedAt: iso(row.resolvedAt),
     }
@@ -96,6 +100,7 @@ function toSharedInsert(row: AttentionSharedWrite) {
         detail: row.detail,
         href: row.href,
         ownerCapability: row.ownerCapability,
+        ownerUserId: row.ownerUserId ?? null,
         firstSeenAt: new Date(row.firstSeenAt),
         lastSeenAt: new Date(row.lastSeenAt),
         resolvedAt: row.resolvedAt === null ? null : new Date(row.resolvedAt),
@@ -109,12 +114,22 @@ function toUserInsert(row: AttentionUserWrite) {
         seenAt: row.seenAt === null ? null : new Date(row.seenAt),
         snoozedUntil:
             row.snoozedUntil === null ? null : new Date(row.snoozedUntil),
+        snoozedByUserId: row.snoozedByUserId ?? null,
+        snoozeReason: row.snoozeReason ?? null,
         dismissedAt:
             row.dismissedAt === null ? null : new Date(row.dismissedAt),
     }
 }
 
-/** The display columns a quiet write refreshes from the shared row it copied. */
+/**
+ * The display columns a quiet write refreshes from the shared row it copied.
+ *
+ * `ownerUserId` is deliberately NOT here: a sync rewrite of the shared row
+ * must never erase an assignment, and a per-user override must never erase
+ * the shared owner (for a user row the owner is that row's own, moved only
+ * by `assignOwner` / an explicit patch). Snooze who/why likewise move only
+ * through the patch columns below.
+ */
 const REFRESHED_COLUMNS = {
     conditionId: sql`excluded."condition_id"`,
     kind: sql`excluded."kind"`,
@@ -160,6 +175,34 @@ export type AttentionItemRepositoryShape = {
     readonly findShared: (
         fingerprint: string
     ) => Effect.Effect<AttentionRow | null, StorageFailure, DatabasePort>
+    /** One person's own row for a fingerprint, or null (personal items). */
+    readonly findOwnRow: (
+        userId: string,
+        fingerprint: string
+    ) => Effect.Effect<AttentionRow | null, StorageFailure, DatabasePort>
+    /**
+     * Assign (or, with null, unassign) a row. The SHARED row wins when one
+     * exists (open or resolved); otherwise the caller's personal row.
+     */
+    readonly assignOwner: (
+        userId: string,
+        fingerprint: string,
+        ownerUserId: string | null
+    ) => Effect.Effect<AttentionAssignTarget, StorageFailure, DatabasePort>
+    /**
+     * Snooze with who/why: update the caller's personal row when one exists,
+     * else copy the shared row into a new personal override. Answers which
+     * row it landed on, or 'missing' when neither exists.
+     */
+    readonly setSnooze: (
+        userId: string,
+        fingerprint: string,
+        snooze: {
+            readonly until: string
+            readonly byUserId: string
+            readonly reason: string
+        }
+    ) => Effect.Effect<AttentionAssignTarget, StorageFailure, DatabasePort>
     /** Insert/refresh shared conditions; answers how many rows were written. */
     readonly upsertShared: (
         rows: readonly AttentionSharedWrite[],
@@ -263,6 +306,159 @@ export class AttentionItemRepository extends Context.Service<
             })
         }
 
+        findOwnRow(
+            userId: string,
+            fingerprint: string
+        ): ReturnType<AttentionItemRepositoryShape['findOwnRow']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(attentionItems)
+                        .where(
+                            and(
+                                eq(attentionItems.userId, userId),
+                                eq(attentionItems.fingerprint, fingerprint)
+                            )
+                        )
+                        .limit(1)
+                    return row === undefined ? null : toAttentionRow(row)
+                })
+            })
+        }
+
+        assignOwner(
+            userId: string,
+            fingerprint: string,
+            ownerUserId: string | null
+        ): ReturnType<AttentionItemRepositoryShape['assignOwner']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const shared = await db
+                        .update(attentionItems)
+                        .set({ ownerUserId, updatedAt: new Date() })
+                        .where(
+                            and(
+                                isNull(attentionItems.userId),
+                                eq(attentionItems.fingerprint, fingerprint)
+                            )
+                        )
+                        .returning({ id: attentionItems.id })
+                    if (shared.length > 0) return 'shared' as const
+
+                    const own = await db
+                        .update(attentionItems)
+                        .set({ ownerUserId, updatedAt: new Date() })
+                        .where(
+                            and(
+                                eq(attentionItems.userId, userId),
+                                eq(attentionItems.fingerprint, fingerprint)
+                            )
+                        )
+                        .returning({ id: attentionItems.id })
+                    return own.length > 0
+                        ? ('personal' as const)
+                        : ('missing' as const)
+                })
+            })
+        }
+
+        setSnooze(
+            userId: string,
+            fingerprint: string,
+            snooze: {
+                readonly until: string
+                readonly byUserId: string
+                readonly reason: string
+            }
+        ): ReturnType<AttentionItemRepositoryShape['setSnooze']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const [ownRow] = await db
+                        .select()
+                        .from(attentionItems)
+                        .where(
+                            and(
+                                eq(attentionItems.userId, userId),
+                                eq(attentionItems.fingerprint, fingerprint)
+                            )
+                        )
+                        .limit(1)
+                    if (ownRow !== undefined) {
+                        await db
+                            .update(attentionItems)
+                            .set({
+                                snoozedUntil: new Date(snooze.until),
+                                snoozedByUserId: snooze.byUserId,
+                                snoozeReason: snooze.reason,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(attentionItems.id, ownRow.id))
+                        return 'personal' as const
+                    }
+
+                    const [sharedRow] = await db
+                        .select()
+                        .from(attentionItems)
+                        .where(
+                            and(
+                                isNull(attentionItems.userId),
+                                eq(attentionItems.fingerprint, fingerprint)
+                            )
+                        )
+                        .limit(1)
+                    if (sharedRow === undefined) return 'missing' as const
+
+                    const shared = toAttentionRow(sharedRow)
+                    await db
+                        .insert(attentionItems)
+                        .values(
+                            toUserInsert({
+                                userId,
+                                conditionId: shared.conditionId,
+                                fingerprint: shared.fingerprint,
+                                kind: shared.kind,
+                                sourceType: shared.sourceType,
+                                sourceId: shared.sourceId,
+                                projectId: shared.projectId,
+                                serviceId: shared.serviceId,
+                                severity: shared.severity,
+                                title: shared.title,
+                                detail: shared.detail,
+                                href: shared.href,
+                                ownerCapability: shared.ownerCapability,
+                                ownerUserId: shared.ownerUserId,
+                                firstSeenAt: shared.firstSeenAt,
+                                lastSeenAt: shared.lastSeenAt,
+                                resolvedAt: shared.resolvedAt,
+                                seenAt: shared.seenAt,
+                                snoozedUntil: snooze.until,
+                                snoozedByUserId: snooze.byUserId,
+                                snoozeReason: snooze.reason,
+                                dismissedAt: null,
+                            })
+                        )
+                        .onConflictDoUpdate({
+                            target: [
+                                attentionItems.userId,
+                                attentionItems.fingerprint,
+                            ],
+                            targetWhere: sql`${attentionItems.userId} is not null`,
+                            set: {
+                                snoozedUntil: sql`excluded."snoozed_until"`,
+                                snoozedByUserId: sql`excluded."snoozed_by_user_id"`,
+                                snoozeReason: sql`excluded."snooze_reason"`,
+                                updatedAt: new Date(),
+                            },
+                        })
+                    return 'shared' as const
+                })
+            })
+        }
+
         upsertShared(
             rows: readonly AttentionSharedWrite[],
             options: { readonly reopen: boolean }
@@ -281,6 +477,8 @@ export class AttentionItemRepository extends Context.Service<
                                 ...REFRESHED_COLUMNS,
                                 // The age survives every later observation.
                                 firstSeenAt: sql`${attentionItems.firstSeenAt}`,
+                                // The assignment survives every sync rewrite.
+                                ownerUserId: sql`${attentionItems.ownerUserId}`,
                                 lastSeenAt: sql`greatest(${attentionItems.lastSeenAt}, excluded."last_seen_at")`,
                                 resolvedAt: options.reopen
                                     ? sql`null`
@@ -328,6 +526,21 @@ export class AttentionItemRepository extends Context.Service<
                                     : {
                                           dismissedAt: sql`excluded."dismissed_at"`,
                                       }),
+                                ...(patch.ownerUserId === undefined
+                                    ? {}
+                                    : {
+                                          ownerUserId: sql`excluded."owner_user_id"`,
+                                      }),
+                                ...(patch.snoozedByUserId === undefined
+                                    ? {}
+                                    : {
+                                          snoozedByUserId: sql`excluded."snoozed_by_user_id"`,
+                                      }),
+                                ...(patch.snoozeReason === undefined
+                                    ? {}
+                                    : {
+                                          snoozeReason: sql`excluded."snooze_reason"`,
+                                      }),
                                 updatedAt: new Date(),
                             },
                         })
@@ -370,6 +583,15 @@ export class AttentionItemRepository extends Context.Service<
                                               ? null
                                               : new Date(patch.dismissedAt),
                                   }),
+                            ...(patch.ownerUserId === undefined
+                                ? {}
+                                : { ownerUserId: patch.ownerUserId }),
+                            ...(patch.snoozedByUserId === undefined
+                                ? {}
+                                : { snoozedByUserId: patch.snoozedByUserId }),
+                            ...(patch.snoozeReason === undefined
+                                ? {}
+                                : { snoozeReason: patch.snoozeReason }),
                             updatedAt: new Date(),
                         })
                         .where(

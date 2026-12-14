@@ -17,7 +17,7 @@ import type { ProjectServiceView } from '@deployer/bff-contracts'
 
 import { useService } from '@/domains/services/hooks'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { serviceConfigEndpoints } from './endpoints'
@@ -70,6 +70,25 @@ export function useRevisionDiff(serviceId: string, revisionId: string | null) {
     return useQuery({
         ...serviceConfigEndpoints.revisionDiff.queryOptions({
             input: { params: { serviceId, revisionId: revisionId ?? '' } },
+        }),
+        enabled: revisionId !== null,
+    })
+}
+
+/**
+ * E07: what restoring this revision WOULD change — exact keys, field diff
+ * and skipped secrets — loaded before the confirm dialog may act. Idle
+ * until a revision is being restored.
+ */
+export function useRestorePreview(
+    serviceId: string,
+    revisionId: string | null
+) {
+    return useQuery({
+        ...serviceConfigEndpoints.restoreRevisionPreview.queryOptions({
+            input: {
+                params: { serviceId, revisionId: revisionId ?? '' },
+            },
         }),
         enabled: revisionId !== null,
     })

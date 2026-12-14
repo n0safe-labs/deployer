@@ -1,9 +1,9 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    BffProjectListQuery,
     ProjectDetailView,
     ProjectDomainRow,
-    ProjectListQuery,
     ProjectListView,
     ProjectMembersView,
     ProjectServiceRow,
@@ -11,6 +11,10 @@ import type {
     ProjectVariablesView,
 } from '@deployer/bff-contracts'
 import type { ServiceListInput } from '@deployer/project-contracts'
+import {
+    parseSecretReferenceValue,
+    secretReferenceText,
+} from '@deployer/schema/global/project/secret-reference'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
@@ -91,7 +95,7 @@ class ProjectsReadServiceImpl {
         })
     }
 
-    list(query: ProjectListQuery) {
+    list(query: BffProjectListQuery) {
         return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const page = yield* reads.listProjects(toProjectListQuery(query))
@@ -223,6 +227,18 @@ class ProjectsReadServiceImpl {
                 generatedAt: new Date().toISOString(),
             }
             return view
+        })
+    }
+
+    /** The project's collaborator rows, straight from the owner (E02 `members.list`). */
+    listMembers(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            const { collaborators } =
+                yield* projects.effect.project.getCollaborators({
+                    params: { id: projectId },
+                })
+            return { members: collaborators }
         })
     }
 
@@ -553,6 +569,62 @@ class ProjectsReadServiceImpl {
                 { concurrency: 'unbounded' }
             )
 
+            // E07 — secret references on FIXED rows. A whole-value
+            // `${{secrets.NAME}}` names a declarative registry binding; the
+            // read attaches only the pointer (name + what it resolves to),
+            // never the bound plaintext, which no read resolves: substitution
+            // happens solely in the runtime tier at deploy time. Dynamic rows
+            // are excluded — their `${secrets.KEY}` tokens are same-scope
+            // template lookups with their own semantics, untouched here.
+            // Degraded paths, both reported as `resolvesTo: null` rather than
+            // a guessed target: the registry leg fails (optional read), or no
+            // binding exists for the name. A secret-FLAGGED fixed row is a
+            // further degraded case: the project read returns `value: null`
+            // and a bullet mask for it, so the pointer itself is not
+            // recoverable here and no `secretReference` is attached — a
+            // reference row should be stored non-secret (its stored text is
+            // only a pointer, not credential material). `canRead` is omitted:
+            // this read carries no caller identity, so asserting per-caller
+            // readability would invent a rule; the governing rule is named by
+            // `readRule` (variable reads require project read access,
+            // enforced by the project service's delegated access check).
+            const entries = list.variables.filter((variable) =>
+                serviceId === undefined
+                    ? variable.serviceId === null
+                    : variable.serviceId === null ||
+                      variable.serviceId === serviceId
+            )
+            const referenceNameOf = (
+                variable: (typeof entries)[number]
+            ): string | null => {
+                if (variable.isDynamic) return null
+                return (
+                    parseSecretReferenceValue(variable.value) ??
+                    parseSecretReferenceValue(variable.masked)
+                )
+            }
+            const referencedNames = new Set<string>()
+            for (const entry of entries) {
+                const name = referenceNameOf(entry)
+                if (name !== null) referencedNames.add(name)
+            }
+            const bindings =
+                referencedNames.size === 0
+                    ? null
+                    : yield* optional(
+                          [],
+                          'secret registry',
+                          projects.effect.declarative.secrets.list({
+                              params: { projectId },
+                          })
+                      )
+            const bindingByName = new Map(
+                (bindings?.items ?? []).map((binding) => [
+                    binding.name,
+                    binding,
+                ])
+            )
+
             const view: ProjectVariablesView = {
                 project: { id: project.id, name: project.name },
                 environment: {
@@ -565,14 +637,39 @@ class ProjectsReadServiceImpl {
                     requireApproval: environment.requireApproval,
                     status: environment.status,
                 },
-                variables: list.variables
-                    .filter((variable) =>
-                        serviceId === undefined
-                            ? variable.serviceId === null
-                            : variable.serviceId === null ||
-                              variable.serviceId === serviceId
-                    )
-                    .map(toProjectVariable),
+                variables: entries.map((entry) => {
+                    const mapped = toProjectVariable(entry)
+                    const name = referenceNameOf(entry)
+                    if (name === null) return mapped
+                    const binding = bindingByName.get(name)
+                    const text = secretReferenceText(name)
+                    // Defence in depth for the no-plaintext invariant: a
+                    // reference row's wire value is the canonical reference
+                    // text, and any resolved-value surface is cleared, so no
+                    // field of this row can carry bound plaintext to a reader
+                    // even if an upstream entry arrived with one populated.
+                    return {
+                        ...mapped,
+                        value: text,
+                        masked: text,
+                        template: null,
+                        maskedResolved: null,
+                        hasResolvedValue: false,
+                        secretReference: {
+                            name,
+                            resolvesTo:
+                                binding === undefined
+                                    ? null
+                                    : {
+                                          environmentId: binding.environmentId,
+                                          environmentName:
+                                              binding.environmentName,
+                                          variableKey: binding.key,
+                                      },
+                            readRule: 'project-read' as const,
+                        },
+                    }
+                }),
                 generatedAt: new Date().toISOString(),
             }
             return view

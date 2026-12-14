@@ -54,7 +54,7 @@ export function ProgressBar({
                 />
             </div>
             {showValue ? (
-                <span className="w-10 shrink-0 text-right text-sm">
+                <span className="w-10 shrink-0 text-end text-sm">
                     {Math.round(percent)}%
                 </span>
             ) : null}

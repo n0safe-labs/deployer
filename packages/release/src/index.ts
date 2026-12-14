@@ -8,10 +8,7 @@ export {
     PLATFORM_SERVICE_ROLLOUT,
     platformService,
 } from './catalog/services'
-export type {
-    PlatformService,
-    PlatformServiceName,
-} from './catalog/services'
+export type { PlatformService, PlatformServiceName } from './catalog/services'
 export {
     DEFAULT_LOCAL_BUILD_DOCKERFILES,
     PLATFORM_IMAGE_ENV,

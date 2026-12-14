@@ -75,6 +75,8 @@ export class RuntimeClient {
     readonly meta: RuntimeAppClient['meta']
     /** The contract's discovery procedures, typed from the shared contract. */
     readonly discovery: RuntimeAppClient['discovery']
+    /** The contract's live log procedures, typed from the shared contract. */
+    readonly logs: RuntimeAppClient['logs']
 
     private readonly resolved: ResolvedRuntimeOptions
     private readonly transport: FetchLike
@@ -147,6 +149,7 @@ export class RuntimeClient {
         const api = createORPCClient<RuntimeAppClient>(link)
         this.meta = api.meta
         this.discovery = api.discovery
+        this.logs = api.logs
     }
 
     /** Who the runtime is serving; the only call that returns scopes. */

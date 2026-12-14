@@ -13,24 +13,12 @@ import { RuntimeConflict } from '../../../../core/runtime.errors'
  */
 export class DeploymentManifestMissing extends RuntimeConflict {
     readonly code = 'manifest_missing' as const
-
-    constructor(args: { reason: string }) {
-        super(args)
-    }
 }
 
 export class DeploymentManifestTampered extends RuntimeConflict {
     readonly code = 'manifest_tampered' as const
-
-    constructor(args: { reason: string }) {
-        super(args)
-    }
 }
 
 export class DeploymentManifestForeign extends RuntimeConflict {
     readonly code = 'manifest_foreign' as const
-
-    constructor(args: { reason: string }) {
-        super(args)
-    }
 }

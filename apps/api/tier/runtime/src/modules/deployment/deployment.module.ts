@@ -10,6 +10,10 @@ import {
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
@@ -57,6 +61,7 @@ import {
     type TraefikConfigRefresherShape,
 } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
@@ -73,6 +78,7 @@ import { RunnerEnvPort } from '../runners/runners.ports'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
 import { ScheduleDeploymentTriggerSource } from '../schedules/schedule-deployment-trigger.source'
 
+import { ProjectActivityClient } from './activity/project-activity.client'
 import {
     BUILDER_STRATEGIES,
     BuilderRegistry,
@@ -90,8 +96,13 @@ import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compo
 import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-builder.strategy'
 import { PublishedBuilderStrategy } from './builders/strategies/published-builder.strategy'
 import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder/static-site-builder.strategy'
-import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain/toolchain'
+import {
+    NIXPACKS,
+    PACK,
+    RAILPACK,
+} from './builders/strategies/toolchain/toolchain'
 import { DeploymentReleaseSetController } from './controllers/deployment-release-set.controller'
+import { DeploymentWindowController } from './controllers/deployment-window.controller'
 import { DeploymentController } from './controllers/deployment.controller'
 import { LogDrainController } from './controllers/log-drain.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
@@ -141,8 +152,10 @@ import {
     DeploymentRetentionService,
     startDeploymentRetention,
 } from './services/deployment-retention/deployment-retention.service'
+import { DeploymentScalePreviewService } from './services/deployment-scale/deployment-scale-preview.service'
 import { DeploymentScaleService } from './services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
+import { DeploymentWindowService } from './services/deployment-window/deployment-window.service'
 import { DeploymentService } from './services/deployment/deployment.service'
 import {
     IMAGE_GARBAGE_COLLECTION,
@@ -238,6 +251,9 @@ export class DeploymentDomainModule extends createModuleContext({
         // (`findById`), so this controller must be registered before `DeploymentController`
         // or the param route captures the static one.
         DeploymentReleaseSetController,
+        // ROUTE ORDER: `/window-summary` is also a literal sibling of `GET /deployments/:id`;
+        // registered before `DeploymentController` so `:id` cannot capture it.
+        DeploymentWindowController,
         DeploymentController,
         LogDrainController,
         PreviewGatewayController,
@@ -248,13 +264,43 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentSettingsImpact,
             useClass: DeploymentSettingsImpact.live,
         },
+        // E09: the read-only release window behind the chart. No lifecycle — one
+        // Effect per request, both reads issued together in the service.
+        {
+            provide: DeploymentWindowService,
+            useClass: DeploymentWindowService.live,
+        },
+        // D05 §g: the project-tier activity door. The runtime stamps its
+        // deployment facts (`deployment_started`/`deployment_finished` in
+        // the repository, `release_created` in the release-set service) on
+        // the project feed through this client — signed system actor, no
+        // forged user. It captures the two global transports the app
+        // already provides (`ServiceClientModule`, `PlatformSecret`)
+        // exactly as `ApprovalGuard` does; the factories below thread it
+        // into their constructors, whose parameters stay optional so a
+        // repository built elsewhere records nothing rather than failing.
+        {
+            provide: ProjectActivityClient,
+            useFactory: (
+                services: ServiceClientShape,
+                secrets: PlatformSecretShape
+            ) => new ProjectActivityClient.live(services, secrets),
+            inject: [ServiceClient, PlatformSecret],
+        },
         {
             provide: DeploymentRepository,
             useFactory: (
                 database: GlobalDatabaseServiceShape,
-                logDrains: LogDrainDispatcher
-            ) => new DeploymentRepository(database, logDrains),
-            inject: [GlobalDatabaseService, LogDrainDispatcher],
+                logDrains: LogDrainDispatcher,
+                activityClient: Context.Service.Shape<
+                    typeof ProjectActivityClient
+                >
+            ) => new DeploymentRepository(database, logDrains, activityClient),
+            inject: [
+                GlobalDatabaseService,
+                LogDrainDispatcher,
+                ProjectActivityClient,
+            ],
         },
         // Outbound log drains: the store, the bounded dispatcher and the admin surface.
         // The dispatcher is a plain Nest provider with start/stop hooks; the repository
@@ -519,19 +565,24 @@ export class DeploymentDomainModule extends createModuleContext({
                 deploymentRuns: Context.Service.Shape<
                     typeof DeploymentRunRepository
                 >,
-                host: EffectHostShape
+                host: EffectHostShape,
+                activityClient: Context.Service.Shape<
+                    typeof ProjectActivityClient
+                >
             ) =>
                 new DeploymentReleaseSetService.live(
                     deployments,
                     deploymentRepository,
                     deploymentRuns,
-                    host
+                    host,
+                    activityClient
                 ),
             inject: [
                 DeploymentService,
                 DeploymentRepository,
                 DeploymentRunRepository,
                 EffectHost,
+                ProjectActivityClient,
             ],
         },
         // What the queue, event and stream services need from the not-yet-migrated deployment core: ports bound
@@ -851,6 +902,10 @@ export class DeploymentDomainModule extends createModuleContext({
             useClass: DeploymentScaleService.live,
         },
         {
+            provide: DeploymentScalePreviewService,
+            useClass: DeploymentScalePreviewService.live,
+        },
+        {
             provide: DeploymentPreviewService,
             useClass: DeploymentPreviewService.live,
         },
@@ -918,6 +973,7 @@ export class DeploymentDomainModule extends createModuleContext({
         },
     ],
     exports: [
+        DeploymentScalePreviewService,
         DeploymentService,
         DeploymentRepository,
         DeploymentEventService,

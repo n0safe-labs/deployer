@@ -92,9 +92,10 @@ describe('the read-only route allowlist', () => {
             new URL('../../../public/sw.js', import.meta.url),
             'utf8'
         )
-        const block = source.match(
-            /\/\/ BEGIN:READ_ONLY_ROUTES([\s\S]*?)\/\/ END:READ_ONLY_ROUTES/
-        )
+        const block =
+            /\/\/ BEGIN:READ_ONLY_ROUTES([\s\S]*?)\/\/ END:READ_ONLY_ROUTES/.exec(
+                source
+            )
         expect(block).not.toBeNull()
         const workerRoutes = Array.from(
             block?.[1]?.matchAll(/'([^']+)'/g) ?? [],

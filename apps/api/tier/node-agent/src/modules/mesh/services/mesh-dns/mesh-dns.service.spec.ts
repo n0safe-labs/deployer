@@ -2,7 +2,10 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { OVERLAY_SELF_SECRET } from '../../../../network/overlay/overlay'
-import { MESH_DNS_SETTING_KEY, type MeshDnsSetting } from '../../rules/mesh-dns/mesh-dns'
+import {
+    MESH_DNS_SETTING_KEY,
+    type MeshDnsSetting,
+} from '../../rules/mesh-dns/mesh-dns'
 import { meshFixture } from '../../testing/mesh.fixtures'
 
 import { MeshDns } from './mesh-dns.service'

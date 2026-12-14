@@ -288,7 +288,7 @@ function ReleaseEvidence({ releaseId }: { releaseId: string }) {
         // queued: the panel says so in words below, and the effect re-runs
         // when the tab is back online.
         if (!online) return
-        if (release === undefined || release.status !== 'failed') return
+        if (release?.status !== 'failed') return
         const key = `${release.id}:${release.finishedAt ?? release.status}`
         if (lastDiagnosed.current === key) return
         lastDiagnosed.current = key

@@ -10,6 +10,7 @@ import {
     permissionAllowedAtScope,
     refusalExplanation,
     roleScopeLabel,
+    roleTemplateLabel,
     samePermissionSet,
     scopeNeedsResource,
 } from './role-model'
@@ -115,6 +116,17 @@ describe('role scopes', () => {
                 scopeId: 'p1',
             })
         ).toContain('bound to one resource')
+    })
+})
+
+describe('role provenance', () => {
+    it('words a recorded template in the past tense and nothing for none', () => {
+        expect(roleTemplateLabel('release-manager')).toBe(
+            'Started from release-manager'
+        )
+        expect(roleTemplateLabel(null)).toBeNull()
+        expect(roleTemplateLabel('')).toBeNull()
+        expect(roleTemplateLabel('  ')).toBeNull()
     })
 })
 

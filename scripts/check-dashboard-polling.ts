@@ -9,9 +9,9 @@
  * backpressure, and leaves a timer running for data the server already pushes.
  * `setInterval` is the same mistake one level lower.
  *
- * The approved dashboard intervals are the live clock (`src/lib/state/use-now.ts`),
+ * The approved dashboard intervals are the live clock (`src/lib/use-now.ts`),
  * which reads `Date.now()` for display, and the stream liveness watchdog in
- * `src/domains/service-config/hooks/observability-hooks.ts`, which resets a quiet SSE
+ * `src/domains/service-config/observability-hooks.ts`, which resets a quiet SSE
  * connection and never reads platform data.
  *
  * ── THE LEGACY LIST IS A RATCHET ────────────────────────────────────────────
@@ -80,6 +80,7 @@ export const LEGACY_REFETCH_INTERVAL_SITES = {
  */
 export const APPROVED_SET_INTERVAL_SITES = {
     'src/lib/state/use-now.ts': 1,
+    // The stream liveness watchdog: it resets a quiet SSE connection.
     'src/domains/service-config/hooks/observability-hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 

@@ -24,7 +24,7 @@ export function markGroupRename(from: string, to: string): void {
 
 /** Whether `path` is the old address of a rename that started moments ago. */
 export function isRenamingFrom(path: string): boolean {
-    if (intent === null || intent.from !== path) return false
+    if (intent?.from !== path) return false
     if (Date.now() - intent.at <= RENAME_TTL_MS) return true
     intent = null
     return false

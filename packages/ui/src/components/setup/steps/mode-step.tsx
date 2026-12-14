@@ -104,7 +104,7 @@ function ModeCard({
             content={
                 <>
                     <span>{description}</span>
-                    <ul className="list-disc pl-4 opacity-90">
+                    <ul className="list-disc ps-4 opacity-90">
                         {highlights.map((h) => (
                             <li key={h}>{h}</li>
                         ))}
@@ -118,7 +118,7 @@ function ModeCard({
                 role="radio"
                 aria-checked={selected}
                 className={cn(
-                    'group relative flex flex-col gap-4 rounded-xl border p-5 text-left transition-all duration-200',
+                    'group relative flex flex-col gap-4 rounded-xl border p-5 text-start transition-all duration-200',
                     'hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
                     selected
                         ? 'border-primary bg-primary/[0.04] ring-primary shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_10%,transparent)] ring-1'

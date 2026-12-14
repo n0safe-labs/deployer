@@ -182,7 +182,7 @@ export function BucketCredentialsPanel({ bucketId }: { bucketId: string }) {
                 </div>
             ) : null}
 
-            {rotate.error !== null && rotate.error !== undefined ? (
+            {rotate.error !== null ? (
                 <div className="mt-4">
                     <InlineAlert
                         tone="danger"
@@ -197,7 +197,7 @@ export function BucketCredentialsPanel({ bucketId }: { bucketId: string }) {
                 </div>
             ) : null}
 
-            {revoke.error !== null && revoke.error !== undefined ? (
+            {revoke.error !== null ? (
                 <div className="mt-4">
                     <InlineAlert
                         tone="danger"

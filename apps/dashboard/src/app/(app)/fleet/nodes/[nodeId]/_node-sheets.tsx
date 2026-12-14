@@ -18,7 +18,11 @@ import {
     useSetCapacity,
     useUpdateNode,
 } from '@/domains/fleet/hooks'
-import { labelsPatch, labelsToText } from '@/domains/fleet/models/label-patch'
+import {
+    editableLabels,
+    labelsPatch,
+    labelsToText,
+} from '@/domains/fleet/models/label-patch'
 
 type Parsed = { ok: true; value: number | null } | { ok: false }
 
@@ -294,11 +298,11 @@ export function NodeSettingsSheet({
         initial: {
             role: node.platformRole ?? 'both',
             ingress: node.isIngress,
-            labels: labelsToText(node.labels),
+            labels: labelsToText(editableLabels(node.labels)),
         },
     })
     const submit = form.submit((values) => {
-        const patch = labelsPatch(node.labels, values.labels)
+        const patch = labelsPatch(editableLabels(node.labels), values.labels)
         if (!patch.ok) {
             form.setServerErrors({ labels: patch.error })
             return

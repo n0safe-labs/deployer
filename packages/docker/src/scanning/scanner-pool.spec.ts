@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerInvalid } from '../errors/errors'
 
-import { makeScannerPool, scannerBuildContextCandidates, type ScannerConfig } from './scanner-pool'
+import {
+    makeScannerPool,
+    scannerBuildContextCandidates,
+    type ScannerConfig,
+} from './scanner-pool'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -85,9 +89,7 @@ describe('scannerBuildContextCandidates', () => {
 
         expect(candidates[0]).toBe('/override/scanner-runner')
         expect(candidates[1]).toBe('/configured/scanner-runner')
-        expect(candidates[2]).toBe(
-            '/repo/apps/api/infra/docker/scanner-runner'
-        )
+        expect(candidates[2]).toBe('/repo/apps/api/infra/docker/scanner-runner')
         expect(candidates[3]).toBe('/repo/apps/api/docker/scanner-runner')
     })
 
@@ -107,7 +109,9 @@ describe('scannerBuildContextCandidates', () => {
         const apiRepoIndex = candidates.indexOf(
             '/repo/apps/api/infra/docker/scanner-runner'
         )
-        const repoIndex = candidates.indexOf('/repo/infra/docker/scanner-runner')
+        const repoIndex = candidates.indexOf(
+            '/repo/infra/docker/scanner-runner'
+        )
         const monorepoIndex = candidates.indexOf(
             '/repo/products/internal/deployer/infra/docker/scanner-runner'
         )

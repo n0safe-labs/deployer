@@ -19,7 +19,10 @@ import { NodeSettings } from '../modules/node/services/node-settings/node-settin
 import { NodeState } from '../modules/node/services/node-state/node-state.service'
 
 import { AgentStore, openAgentStore } from './agent-store/agent-store'
-import { SwarmCredential, swarmCredentialFrom } from './swarm-credential/swarm-credential'
+import {
+    SwarmCredential,
+    swarmCredentialFrom,
+} from './swarm-credential/swarm-credential'
 
 type Config = ConfigService<NodeAgentEnv, true>
 

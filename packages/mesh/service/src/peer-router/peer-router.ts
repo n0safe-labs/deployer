@@ -2,7 +2,10 @@ import { implement } from '@orpc/server'
 
 import { DEFAULT_AGENT_SOCKET, nodeDoor } from '@deployer/mesh-client'
 
-import { meshPeerInfoContract, type MeshPeerInfo } from '../peer-contract/peer-contract'
+import {
+    meshPeerInfoContract,
+    type MeshPeerInfo,
+} from '../peer-contract/peer-contract'
 
 export type PeerInfoRouterOptions = {
     /** The service this replica belongs to. */

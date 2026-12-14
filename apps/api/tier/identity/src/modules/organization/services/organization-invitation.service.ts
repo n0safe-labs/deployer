@@ -11,7 +11,10 @@ import type {
 } from '@deployer/identity-contracts'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { actorFromCurrent, type Actor } from '@deployer/shared/core/utils/actor.utils'
+import {
+    actorFromCurrent,
+    type Actor,
+} from '@deployer/shared/core/utils/actor.utils'
 import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {

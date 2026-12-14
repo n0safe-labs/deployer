@@ -6,7 +6,10 @@ import { Context, Effect } from 'effect'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { DatabasePort, type StorageFailure } from '../../../database/storage'
-import { ProjectDomainNotFoundError, VerificationAttemptError } from '../../errors'
+import {
+    ProjectDomainNotFoundError,
+    VerificationAttemptError,
+} from '../../errors'
 
 import type {
     VerificationInstructions,

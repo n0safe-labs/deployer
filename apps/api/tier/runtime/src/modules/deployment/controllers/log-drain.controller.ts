@@ -8,7 +8,7 @@ import {
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { LogDrainService } from '../log-drains/log-drain.service'
+import { LogDrainService } from '../log-drains/log-drain/log-drain.service'
 
 /** Outbound log drains are platform configuration: only a platform administrator may see or change them. */
 const LOG_DRAIN_ROLES = ['superAdmin', 'admin'] as const

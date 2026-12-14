@@ -23,7 +23,9 @@ import {
 
 import type { SsoProviderView } from '@deployer/bff-contracts/modules/identity-sso'
 
+import { DevicesPanel } from '@/domains/identity-security/components/devices-panel'
 import { MfaPolicyPanel } from './_components/mfa-policy-panel'
+import { PasswordPanel } from '@/domains/identity-security/components/password-panel'
 
 import {
     useCreateScimToken,
@@ -222,6 +224,9 @@ export default function AuthenticationSettingsPage() {
                     passkey and two-factor sign-in stay available meanwhile.
                 </InlineAlert>
             ) : null}
+
+            <PasswordPanel />
+            <DevicesPanel />
 
             {providers.isError && data === undefined ? (
                 <ReadError

@@ -92,6 +92,15 @@ export const templateInstallations = pgTable(
         deploymentId: uuid('deployment_id'),
         createdBy: text('created_by').notNull(),
         metadata: jsonb('metadata').$type<Record<string, unknown> | null>(),
+        /**
+         * D03: supplied marketplace parameter values by key, redacted — a
+         * secret/generated parameter is recorded as `null`, never its value.
+         * Provenance only; the live values live in the service env.
+         */
+        parameterOverrides: jsonb('parameter_overrides').$type<Record<
+            string,
+            string | null
+        > | null>(),
         createdAt: timestamp('created_at').defaultNow().notNull(),
         updatedAt: timestamp('updated_at').defaultNow().notNull(),
     },

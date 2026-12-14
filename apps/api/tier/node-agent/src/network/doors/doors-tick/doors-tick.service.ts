@@ -5,7 +5,10 @@ import { primaryLanAddress } from '@deployer/node-agent-container'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store/agent-store'
 import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../overlay/overlay'
 
 import { DoorConverger } from '../door-converger/door-converger'

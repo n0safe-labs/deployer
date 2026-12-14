@@ -131,7 +131,10 @@ export function ActionBar({ view }: { view: FooterView }) {
                     disabled={!view.hasBack}
                     className="gap-2"
                 >
-                    <ArrowLeft className="size-4" aria-hidden="true" />
+                    <ArrowLeft
+                        className="size-4 rtl:rotate-180"
+                        aria-hidden="true"
+                    />
                     {view.backLabel}
                 </Button>
                 <Button
@@ -150,8 +153,15 @@ export function ActionBar({ view }: { view: FooterView }) {
                         />
                     ) : null}
                     {view.nextLabel}
+                    {/* Only the arrow flips in RTL; Rocket (icon="start") points up in both directions. */}
                     {view.loading ? null : (
-                        <NextIcon className="size-4" aria-hidden="true" />
+                        <NextIcon
+                            className={cn(
+                                'size-4',
+                                view.icon !== 'start' && 'rtl:rotate-180'
+                            )}
+                            aria-hidden="true"
+                        />
                     )}
                 </Button>
             </div>

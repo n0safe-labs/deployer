@@ -2,11 +2,15 @@ import type {
     ReleaseComparison,
     ReleaseDiagnosisEvidence,
     ReleaseDiagnosisSeverity,
+    ReleaseInsightEvent,
+    ReleaseInsightGrouping,
     ReleaseListInput,
     ReleaseLogs,
     ReleasePassportManifest,
     ReleasePassportTimelineEntry,
     ReleaseQueueDeadLetterReason,
+    ReleaseScalePreview,
+    ReleaseTimelineStage,
 } from '@deployer/bff-contracts'
 import type { SortState } from '@deployer/ui/dashboard'
 
@@ -312,6 +316,46 @@ export function passportTimelineTone(
     return tone === 'success' ? 'live' : tone === 'error' ? 'fault' : 'idle'
 }
 
+/**
+ * How a node-step stage reads. Only a stage the runtime recorded is `live`:
+ * an unrecorded or inapplicable stage is history the runtime did not (or
+ * could not) prove, never a completed step.
+ */
+export const STAGE_STATE: Record<
+    ReleaseTimelineStage['state'],
+    { word: string; tone: 'live' | 'idle' }
+> = {
+    recorded: { word: 'Recorded', tone: 'live' },
+    not_recorded: { word: 'Not recorded', tone: 'idle' },
+    skipped: { word: 'Not applicable', tone: 'idle' },
+}
+
+/**
+ * A signed duration for a comparison delta: `+1m 20s`, `−0.4 s`, `+0 ms`.
+ *
+ * The sign is the whole claim — a delta says one side took longer, and the
+ * screen must not colour that into "faster"/"slower" praise. Formatted by
+ * hand (mirroring the shared `Duration` units) so the output is identical in
+ * every locale and testable without a browser.
+ */
+export function signedDurationMs(ms: number): string {
+    if (!Number.isFinite(ms)) return '—'
+    const sign = ms < 0 ? '−' : '+'
+    const abs = Math.abs(ms)
+    if (abs < 1000) return `${sign}${String(Math.floor(abs))} ms`
+    const totalSeconds = Math.floor(abs / 1000)
+    if (totalSeconds < 10)
+        return `${sign}${(Math.floor(abs / 100) / 10).toFixed(1)} s`
+    if (totalSeconds < 60) return `${sign}${String(totalSeconds)} s`
+    const totalMinutes = Math.floor(totalSeconds / 60)
+    if (totalMinutes < 60)
+        return `${sign}${String(totalMinutes)}m ${String(totalSeconds % 60).padStart(2, '0')}s`
+    const totalHours = Math.floor(totalMinutes / 60)
+    if (totalHours < 24)
+        return `${sign}${String(totalHours)}h ${String(totalMinutes % 60).padStart(2, '0')}m`
+    return `${sign}${String(Math.floor(totalHours / 24))}d ${String(totalHours % 24)}h`
+}
+
 /** The integrity state as a word and a tone; a refused manifest is never "verified". */
 export function manifestIntegrityLabel(
     integrity: ReleasePassportManifest['integrity']
@@ -538,6 +582,60 @@ export function splitLogBatch<T extends { id: string; text: string }>(
     }))
 }
 
+/**
+ * The replica count an operator typed, as the preview/apply procedures accept
+ * it (an integer from 0 to 100), or `null` when the text is not one — empty,
+ * fractional, negative or out of range. The screen asks for a preview only
+ * with a value this accepts, so a malformed count is never sent and then
+ * blamed on the runtime.
+ */
+export function parseReplicaTarget(text: string): number | null {
+    const trimmed = text.trim()
+    if (!/^\d+$/.test(trimmed)) return null
+    const value = Number(trimmed)
+    return Number.isInteger(value) && value >= 0 && value <= 100 ? value : null
+}
+
+/**
+ * Whether Apply may use this preview for the count currently entered: the
+ * preview allowed it AND it judged exactly the count in the box. Editing the
+ * count after previewing invalidates the preview, so the operator previews
+ * again instead of applying a verdict about a different target.
+ */
+export function canApplyScalePreview(
+    preview: ReleaseScalePreview | null,
+    entered: number | null
+): boolean {
+    return (
+        preview !== null &&
+        entered !== null &&
+        preview.allowed &&
+        preview.targetReplicas === entered
+    )
+}
+
+/** A byte count as the capacity row shows it; `null` stays "not reported", never 0. */
+export function formatByteCount(bytes: number | null): string | null {
+    if (bytes === null) return null
+    if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`
+    if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
+    return `${String(bytes)} B`
+}
+
+/**
+ * The capacity verdict in one word: known-and-fits, known-and-over, or
+ * unknown. Unknown capacity never blocks a scale on the runtime, and the
+ * screen must not upgrade it to "fits" — `fits` is `null` until measured.
+ */
+export function scaleCapacityWord(
+    capacity: ReleaseScalePreview['capacity']
+): string {
+    if (capacity.status === 'unknown' || capacity.fits === null) {
+        return 'Unknown — not measured'
+    }
+    return capacity.fits ? 'Known — fits' : 'Known — does not fit'
+}
+
 /** The live log window: oldest first, de-duplicated by row id, bounded like the read. */
 export function mergeReleaseLogLines(
     previous: ReleaseLogs['lines'],
@@ -549,4 +647,163 @@ export function mergeReleaseLogLines(
         at: (line) => line.at,
         order: 'oldest-first',
     })
+}
+
+// ── Insights: grouping, breakdown, markers ─────────────────────────────────
+
+/** The dimensions the insights breakdown can fold on, in the control's order. */
+export const GROUPING_OPTIONS = [
+    { value: 'service', label: 'Service' },
+    { value: 'project', label: 'Project' },
+    { value: 'environment', label: 'Environment' },
+    { value: 'status', label: 'Status' },
+    { value: 'day', label: 'Day' },
+] as const
+
+export const GROUPING_VALUES = GROUPING_OPTIONS.map((option) => option.value)
+
+/** The grouping's name in a table header: "Environment". */
+export function groupingLabel(grouping: ReleaseInsightGrouping): string {
+    return (
+        GROUPING_OPTIONS.find((option) => option.value === grouping)?.label ??
+        'Service'
+    )
+}
+
+/** The grouping's name in a sentence: "by environment". */
+export function groupingWords(grouping: ReleaseInsightGrouping): string {
+    return groupingLabel(grouping).toLowerCase()
+}
+
+export interface ReleaseBreakdownRow {
+    key: string
+    label: string
+    releases: number
+    rollbacks: number
+}
+
+/**
+ * The breakdown the table shows: the first `limit` keys, then one "Other" row that
+ * sums the rest. The server returns every key; folding is presentation only, never a
+ * filter — the totals above the table still describe the whole window.
+ */
+export function foldBreakdown(
+    rows: readonly ReleaseBreakdownRow[],
+    limit = 12
+): ReleaseBreakdownRow[] {
+    if (rows.length <= limit) return [...rows]
+    const tail = rows.slice(limit)
+    return [
+        ...rows.slice(0, limit),
+        {
+            key: '__other',
+            label: 'Other',
+            releases: tail.reduce((sum, row) => sum + row.releases, 0),
+            rollbacks: tail.reduce((sum, row) => sum + row.rollbacks, 0),
+        },
+    ]
+}
+
+/** The lane's paint family for one event; the chart maps these to token classes. */
+export type MarkerTone = 'positive' | 'destructive' | 'live' | 'muted'
+
+/**
+ * How one deploy or rollback marker is toned, from the outcome the server stored.
+ *
+ * `success`/`completed` held; `failed` did not; anything still moving (queued,
+ * building, deploying, pending, in progress, awaiting approval) is live; a cancelled
+ * event is muted history. An unknown outcome is not guessed as a success.
+ */
+export function markerTone(outcome: string): MarkerTone {
+    if (outcome === 'success' || outcome === 'completed') return 'positive'
+    if (outcome === 'failed') return 'destructive'
+    if (outcome === 'cancelled') return 'muted'
+    return 'live'
+}
+
+const OUTCOME_WORDS: Record<string, string> = {
+    success: 'succeeded',
+    completed: 'completed',
+    failed: 'failed',
+    cancelled: 'cancelled',
+    pending: 'pending',
+    in_progress: 'in progress',
+    queued: 'queued',
+    building: 'building',
+    deploying: 'deploying',
+    awaiting_approval: 'waiting for approval',
+}
+
+/** An outcome as a person reads it; an unknown status keeps its own name. */
+export function outcomeWords(outcome: string): string {
+    return OUTCOME_WORDS[outcome] ?? outcome.replaceAll('_', ' ')
+}
+
+/** "Deploy" / "Rollback", for the event table. */
+export function eventKindWords(kind: ReleaseInsightEvent['kind']): string {
+    return kind === 'rollback' ? 'Rollback' : 'Deploy'
+}
+
+/** `HH:mm` in UTC: the same clock in the chart, the marker label and a test. */
+export function clockUtc(at: string): string {
+    const time = Date.parse(at)
+    if (!Number.isFinite(time)) return 'unknown time'
+    const date = new Date(time)
+    return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`
+}
+
+/** An axis label: `HH:mm` inside two days, month and day beyond that. */
+export function axisClock(at: string, spanMs: number): string {
+    const time = Date.parse(at)
+    if (!Number.isFinite(time)) return '—'
+    if (spanMs > 2 * 86_400_000) {
+        return new Date(time).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            timeZone: 'UTC',
+        })
+    }
+    return clockUtc(at)
+}
+
+/** The accessible name one marker carries: "deploy api-gateway, succeeded, 14:03". */
+export function eventMarkerLabel(
+    event: Pick<ReleaseInsightEvent, 'kind' | 'label' | 'outcome' | 'at'>
+): string {
+    return `${event.kind} ${event.label}, ${outcomeWords(event.outcome)}, ${clockUtc(event.at)}`
+}
+
+/**
+ * Where an event sits across the bucket window, as a 0–1 fraction; `null` when the
+ * time cannot be read. A single bucket pins every marker to the middle.
+ */
+export function eventFraction(
+    at: string,
+    firstAt: number,
+    lastAt: number
+): number | null {
+    const time = Date.parse(at)
+    if (!Number.isFinite(time)) return null
+    const span = lastAt - firstAt
+    if (!Number.isFinite(span) || span <= 0) return 0.5
+    return Math.min(1, Math.max(0, (time - firstAt) / span))
+}
+
+export const EVENTS_NOT_CHECKED_TEXT =
+    'Marker source not checked: the runtime did not answer, so this lane is unknown, not empty.'
+export const NO_EVENTS_TEXT = 'No deployments or rollbacks in this range.'
+export const EVENTS_TRUNCATED_TEXT =
+    'Showing only the newest events in this range; older ones are not in this lane.'
+
+/** What the marker lane must say, if anything. "Not checked" never reads as "none". */
+export function laneMessage(input: {
+    eventsChecked: boolean
+    eventCount: number
+    eventsTruncated: boolean
+}): string | null {
+    if (!input.eventsChecked) return EVENTS_NOT_CHECKED_TEXT
+    const notes: string[] = []
+    if (input.eventCount === 0) notes.push(NO_EVENTS_TEXT)
+    if (input.eventsTruncated) notes.push(EVENTS_TRUNCATED_TEXT)
+    return notes.length === 0 ? null : notes.join(' ')
 }

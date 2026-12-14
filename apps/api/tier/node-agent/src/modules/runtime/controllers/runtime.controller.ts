@@ -143,50 +143,43 @@ export class RuntimeController {
                 // cannot ask this node for another deployment's containers.
                 const deploymentId = context.workload.deploymentId
                 const notFoundMessage = `Deployment '${deploymentId}' was not found on this node`
-                // The typed query is required but the builder's runtime
-                // envelope omits it when every field is optional; read it
-                // defensively.
-                const limit = input.query?.limit ?? 300
-                const since = input.query?.since
+                // `runtimeLogsQuerySchema` defaults `limit` to 300.
+                const limit = input.query.limit
+                const since = input.query.since
                 const runtime = yield* RuntimeService
-                return yield* runtime
-                    .logs(deploymentId, {
+                return yield* Effect.catchIf(
+                    runtime.logs(deploymentId, {
                         limit,
                         ...(since === undefined ? {} : { since }),
-                    })
-                    .pipe(
-                        Effect.catchIf(
-                            (error): error is DockerEngineError =>
-                                error instanceof DockerEngineError,
-                            (error) => {
-                                if (error.status === 404) {
-                                    return Effect.fail(
-                                        errors.NOT_FOUND({
-                                            message: notFoundMessage,
-                                            data: {
-                                                statusCode: 404,
-                                                code: 'NOT_FOUND',
-                                                message: notFoundMessage,
-                                                orpcCode: 'NOT_FOUND',
-                                            },
-                                        })
-                                    )
-                                }
-                                const message = `Could not read logs for deployment '${deploymentId}': ${error.message}`
-                                return Effect.fail(
-                                    errors.BAD_GATEWAY({
-                                        message,
-                                        data: {
-                                            statusCode: 502,
-                                            code: 'BAD_GATEWAY',
-                                            message,
-                                            orpcCode: 'BAD_GATEWAY',
-                                        },
-                                    })
-                                )
-                            }
+                    }),
+                    (error: DockerEngineError) => error.status === 404,
+                    () =>
+                        Effect.fail(
+                            errors.NOT_FOUND({
+                                message: notFoundMessage,
+                                data: {
+                                    statusCode: 404,
+                                    code: 'NOT_FOUND',
+                                    message: notFoundMessage,
+                                    orpcCode: 'NOT_FOUND',
+                                },
+                            })
+                        ),
+                    (error: DockerEngineError) => {
+                        const message = `Could not read logs for deployment '${deploymentId}': ${error.message}`
+                        return Effect.fail(
+                            errors.BAD_GATEWAY({
+                                message,
+                                data: {
+                                    statusCode: 502,
+                                    code: 'BAD_GATEWAY',
+                                    message,
+                                    orpcCode: 'BAD_GATEWAY',
+                                },
+                            })
                         )
-                    )
+                    }
+                )
             })
     }
 }

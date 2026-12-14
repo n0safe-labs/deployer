@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { RuntimeConflict, RuntimeInvalid } from '../../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+} from '../../../../core/runtime.errors'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
@@ -70,7 +73,7 @@ function harness(input: {
         readonly actor: string | null
         readonly scheduledFor: Date | null
         readonly replaceRunId?: string | null
-    }) => Effect.Effect<ServiceScheduleRun | null, never>
+    }) => Effect.Effect<ServiceScheduleRun | null>
 }) {
     const repository = {
         find: vi.fn(() => Effect.succeed(input.found)),

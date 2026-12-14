@@ -10,7 +10,7 @@ import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import {
     DnsRecord,
@@ -24,6 +24,7 @@ import {
 } from '@deployer/shared/core/utils/actor.utils'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
+import { EnvImportService } from '../services/env-import/env-import.service'
 import { ServiceNetworkService } from '../services/service-network/service-network.service'
 import { ServiceSettingsService } from '../services/service-settings/service-settings.service'
 import { ServiceService } from '../services/service/service.service'
@@ -585,6 +586,87 @@ export class ServiceController {
                     unset: input.body.unset,
                     environmentKind: input.body.environmentKind ?? null,
                 })
+            })
+    }
+
+    // ========================================
+    // .env IMPORT + BULK DELETE (E07 feature 3)
+    // ========================================
+
+    @Implement(serviceContract.variablesImport.preview)
+    previewVariablesImport() {
+        return procedure(serviceContract.variablesImport.preview)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const envImport = yield* EnvImportService
+                return yield* envImport.previewImport(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.body.text
+                )
+            })
+    }
+
+    @Implement(serviceContract.variablesImport.apply)
+    applyVariablesImport() {
+        return procedure(serviceContract.variablesImport.apply)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const envImport = yield* EnvImportService
+                return yield* envImport.applyImport(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(serviceContract.variablesImport.previewDelete)
+    previewVariableDelete() {
+        return procedure(serviceContract.variablesImport.previewDelete)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const envImport = yield* EnvImportService
+                return yield* envImport.previewDelete(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.body.variableIds
+                )
+            })
+    }
+
+    @Implement(serviceContract.variablesImport.delete)
+    deleteVariables() {
+        return procedure(serviceContract.variablesImport.delete)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const envImport = yield* EnvImportService
+                return yield* envImport.deleteVariables(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.body.variableIds
+                )
             })
     }
 

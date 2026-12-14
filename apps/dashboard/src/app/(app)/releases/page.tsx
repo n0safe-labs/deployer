@@ -45,6 +45,10 @@ import {
     STATUS_OPTIONS,
     STATUS_VALUES,
 } from '@/domains/releases/models'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -63,6 +67,27 @@ const LIST = {
     sort: param.sort({ id: 'createdAt', direction: 'desc' }),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
+}
+
+/** A stored `sort` filter (`<id>:<direction>`) back to the list's sort state. */
+function parseSavedSort(value: unknown) {
+    const fallback = { id: 'createdAt', direction: 'desc' as const }
+    if (typeof value !== 'string') return fallback
+    const at = value.lastIndexOf(':')
+    if (at <= 0) return fallback
+    const id = value.slice(0, at)
+    const direction = value.slice(at + 1)
+    return id === 'createdAt' || id === 'status'
+        ? {
+              id,
+              direction:
+                  direction === 'desc' ? ('desc' as const) : ('asc' as const),
+          }
+        : fallback
 }
 
 export default function ReleasesPage() {
@@ -380,6 +405,40 @@ export default function ReleasesPage() {
                                 {`Service ${data?.service?.name ?? state.service.slice(0, 8)}, show all`}
                             </Button>
                         )}
+                        <SavedViewControls
+                            screen="releases"
+                            currentFilters={serialiseFilters(
+                                savedViewAllowedFilterKeys.releases,
+                                {
+                                    q: state.q,
+                                    status: state.status,
+                                    env: state.env,
+                                    service: state.service,
+                                    sort:
+                                        state.sort === null
+                                            ? null
+                                            : `${state.sort.id}:${state.sort.direction}`,
+                                }
+                            )}
+                            filtersActive={filtered}
+                            onApply={(view) => {
+                                const filters = view.filters
+                                const status = savedString(filters.status)
+                                const env = savedString(filters.env)
+                                set({
+                                    q: savedString(filters.q),
+                                    status: (
+                                        STATUS_VALUES as readonly string[]
+                                    ).includes(status)
+                                        ? (status as (typeof STATUS_VALUES)[number])
+                                        : 'all',
+                                    env: env === '' ? 'all' : env,
+                                    service: savedString(filters.service),
+                                    sort: parseSavedSort(filters.sort),
+                                    offset: 0,
+                                })
+                            }}
+                        />
                         {data !== undefined && !rowsUnread ? (
                             <Badge>{`${String(data.total)} ${data.total === 1 ? 'deployment' : 'deployments'}`}</Badge>
                         ) : null}

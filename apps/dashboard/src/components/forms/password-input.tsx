@@ -5,6 +5,7 @@ import { useState, type ComponentProps } from 'react'
 
 import { IconButton, TextInput } from '@deployer/ui/dashboard'
 
+import { useT } from '@/i18n/provider'
 import { passwordStrength, PASSWORD_MAX } from '@/lib/auth/password'
 
 const METER_TONE = ['bg-fault', 'bg-fault', 'bg-motion', 'bg-live'] as const
@@ -55,6 +56,7 @@ export function PasswordInput({
     /** Start with the characters visible (remount with a new `key` to reveal one set from outside). */
     defaultShown?: boolean
 }) {
+    const t = useT()
     const [shown, setShown] = useState(defaultShown)
     return (
         <div className="space-y-2">
@@ -69,7 +71,7 @@ export function PasswordInput({
                     className={`pr-11 ${className ?? ''}`}
                 />
                 <IconButton
-                    aria-label={shown ? 'Hide password' : 'Show password'}
+                    aria-label={shown ? t('password.hide') : t('password.show')}
                     aria-pressed={shown}
                     size="sm"
                     tooltip={false}

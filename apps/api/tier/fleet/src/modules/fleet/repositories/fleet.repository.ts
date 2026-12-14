@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -9,6 +9,10 @@ import {
     clusterNodeMetrics,
     type ClusterNodeResourceSample,
 } from '@deployer/schema/global/fleet/cluster'
+import {
+    nodeDrainStates,
+    type NodeDrainStateRow,
+} from '@deployer/schema/global/fleet/node-drain-state'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { attempt } from '@deployer/shared/core/utils/effects'
@@ -58,6 +62,7 @@ export class FleetRepository extends Context.Service<
                             swarmNodeId: clusterNodes.swarmNodeId,
                             maxCpuMillicores: clusterNodes.maxCpuMillicores,
                             maxMemoryMb: clusterNodes.maxMemoryMb,
+                            labels: clusterNodes.labels,
                         })
                         .from(clusterNodes)
                         .orderBy(asc(clusterNodes.displayName))
@@ -102,6 +107,7 @@ export class FleetRepository extends Context.Service<
                         const sample = byNode.get(server.nodeId)
                         return {
                             ...server,
+                            labels: server.labels ?? {},
                             cpuUsage: sample?.metrics ?? null,
                             reportedAt: sample?.reportedAt ?? null,
                         }
@@ -488,6 +494,140 @@ export class FleetRepository extends Context.Service<
          * winner: two reviewers deciding the same request concurrently produce exactly one row,
          * and the loser gets `[]` and reports a conflict instead of overwriting the decision.
          */
+        /**
+         * The registry row a lifecycle call names, by EITHER id: the registry
+         * `nodeId` dashboard routes carry, or the swarm id the engine carries.
+         */
+        findServerByAnyId(
+            id: string
+        ): ReturnType<FleetRepositoryShape['findServerByAnyId']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .select()
+                        .from(clusterNodes)
+                        .where(
+                            or(
+                                eq(clusterNodes.nodeId, id),
+                                eq(clusterNodes.swarmNodeId, id)
+                            )
+                        )
+                        .limit(1)
+                    return row ?? null
+                })
+            })
+        }
+
+        getNodeDrainState(
+            nodeId: string
+        ): ReturnType<FleetRepositoryShape['getNodeDrainState']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .select()
+                        .from(nodeDrainStates)
+                        .where(eq(nodeDrainStates.nodeId, nodeId))
+                        .limit(1)
+                    return row ?? null
+                })
+            })
+        }
+
+        /**
+         * Store the pending preview: its action, token hash/expiry and the exact
+         * snapshot the operator saw. One statement on the node primary key, so a
+         * newer preview replaces an older pending one atomically — the older
+         * token stops matching the stored hash and is refused at apply.
+         */
+        upsertNodeDrainPreview(values: {
+            nodeId: string
+            swarmNodeId: string | null
+            pendingAction: string | null
+            pendingTokenHash: string | null
+            pendingTokenExpiresAt: Date | null
+            previewSnapshot: Record<string, unknown>
+        }): ReturnType<FleetRepositoryShape['upsertNodeDrainPreview']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .insert(nodeDrainStates)
+                        .values({
+                            nodeId: values.nodeId,
+                            swarmNodeId: values.swarmNodeId,
+                            pendingAction: values.pendingAction,
+                            pendingTokenHash: values.pendingTokenHash,
+                            pendingTokenExpiresAt: values.pendingTokenExpiresAt,
+                            pendingTokenConsumedAt: null,
+                            previewSnapshot: values.previewSnapshot,
+                        })
+                        .onConflictDoUpdate({
+                            target: nodeDrainStates.nodeId,
+                            set: {
+                                swarmNodeId: values.swarmNodeId,
+                                pendingAction: values.pendingAction,
+                                pendingTokenHash: values.pendingTokenHash,
+                                pendingTokenExpiresAt:
+                                    values.pendingTokenExpiresAt,
+                                pendingTokenConsumedAt: null,
+                                previewSnapshot: values.previewSnapshot,
+                                updatedAt: new Date(),
+                            },
+                        })
+                        .returning()
+                    return row ?? null
+                })
+            })
+        }
+
+        /**
+         * Consume the pending token and record the applied state, as ONE
+         * conditional statement: the token hash matches and is unconsumed, so
+         * two concurrent applies of the same preview produce exactly one row;
+         * the loser gets `null` and reports the token already consumed instead
+         * of overwriting the winner's decision.
+         */
+        applyNodeDrainState(values: {
+            nodeId: string
+            tokenHash: string
+            state: 'active' | 'paused' | 'draining'
+            previousState: 'active' | 'paused' | 'draining'
+            action: string
+            actorUserId: string
+            appliedAt: Date
+        }): ReturnType<FleetRepositoryShape['applyNodeDrainState']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .update(nodeDrainStates)
+                        .set({
+                            state: values.state,
+                            previousState: values.previousState,
+                            lastAction: values.action,
+                            lastActorUserId: values.actorUserId,
+                            lastAppliedAt: values.appliedAt,
+                            pendingTokenConsumedAt: values.appliedAt,
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(nodeDrainStates.nodeId, values.nodeId),
+                                eq(
+                                    nodeDrainStates.pendingTokenHash,
+                                    values.tokenHash
+                                ),
+                                isNull(nodeDrainStates.pendingTokenConsumedAt)
+                            )
+                        )
+                        .returning()
+                    return row ?? null
+                })
+            })
+        }
+
         decideAdmissionRequestIfPending(
             requestId: string,
             decision: string,
@@ -519,6 +659,27 @@ export class FleetRepository extends Context.Service<
                 })
             })
         }
+
+        updateNodeLabels(
+            nodeId: string,
+            labels: Record<string, string>
+        ): ReturnType<FleetRepositoryShape['updateNodeLabels']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    const [row] = await database.db
+                        .update(clusterNodes)
+                        .set({
+                            labels,
+                            labelsUpdatedAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(clusterNodes.nodeId, nodeId))
+                        .returning()
+                    return row ?? null
+                })
+            })
+        }
     }
 }
 
@@ -539,6 +700,7 @@ export type FleetRepositoryShape = {
             swarmNodeId: string | null
             maxCpuMillicores: number | null
             maxMemoryMb: number | null
+            labels: Record<string, string>
             /** The newest resource sample; null when the node never reported one. */
             cpuUsage: ClusterNodeResourceSample | null
             reportedAt: Date | null
@@ -660,6 +822,41 @@ export type FleetRepositoryShape = {
         reviewedByUserId: string
     ) => Effect.Effect<
         typeof clusterAdmissionRequests.$inferSelect | null,
+        unknown,
+        FleetDatabasePort
+    >
+    readonly findServerByAnyId: (
+        id: string
+    ) => Effect.Effect<
+        typeof clusterNodes.$inferSelect | null,
+        unknown,
+        FleetDatabasePort
+    >
+    readonly getNodeDrainState: (
+        nodeId: string
+    ) => Effect.Effect<NodeDrainStateRow | null, unknown, FleetDatabasePort>
+    readonly upsertNodeDrainPreview: (values: {
+        nodeId: string
+        swarmNodeId: string | null
+        pendingAction: string | null
+        pendingTokenHash: string | null
+        pendingTokenExpiresAt: Date | null
+        previewSnapshot: Record<string, unknown>
+    }) => Effect.Effect<NodeDrainStateRow | null, unknown, FleetDatabasePort>
+    readonly applyNodeDrainState: (values: {
+        nodeId: string
+        tokenHash: string
+        state: 'active' | 'paused' | 'draining'
+        previousState: 'active' | 'paused' | 'draining'
+        action: string
+        actorUserId: string
+        appliedAt: Date
+    }) => Effect.Effect<NodeDrainStateRow | null, unknown, FleetDatabasePort>
+    readonly updateNodeLabels: (
+        nodeId: string,
+        labels: Record<string, string>
+    ) => Effect.Effect<
+        typeof clusterNodes.$inferSelect | null,
         unknown,
         FleetDatabasePort
     >

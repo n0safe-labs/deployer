@@ -7,7 +7,6 @@ import type {
     StorageCredentialStatus,
     StorageCredentialView,
     StoragePolicyStatus,
-    StoragePolicyView,
     StoragePolicyVisibility,
 } from '@deployer/bff-contracts/modules/storage'
 import type { Tone } from '@deployer/ui/dashboard'

@@ -185,7 +185,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
         return Effect.gen(function* () {
             const operations = yield* DatabaseOperationStore
             const row = yield* operations.findById(input.operationId)
-            if (row === null || row.databaseId !== input.databaseId) {
+            if (row?.databaseId !== input.databaseId) {
                 return yield* Effect.fail(
                     new RuntimeNotFound({
                         reason: `Database operation "${input.operationId}" was not found`,
@@ -410,7 +410,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                             refusal(
                                 'engine_unsupported',
                                 new RuntimeInvalid({
-                                    reason: `Image "${input.image}" is ${requestedEngine === null ? 'not a known database engine' : requestedEngine}; database "${database.name}" runs ${database.engine}. An in-place update must stay on the same engine.`,
+                                    reason: `Image "${input.image}" is ${requestedEngine ?? 'not a known database engine'}; database "${database.name}" runs ${database.engine}. An in-place update must stay on the same engine.`,
                                 })
                             )
                         )
@@ -630,10 +630,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                     const execution = yield* store.findExecution(
                         input.executionId
                     )
-                    if (
-                        execution === null ||
-                        execution.databaseId !== database.id
-                    ) {
+                    if (execution?.databaseId !== database.id) {
                         return yield* Effect.fail(
                             refusal(
                                 'backup_missing',
@@ -1163,7 +1160,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                 ...(overrides.resources === undefined
                     ? {}
                     : { resources: overrides.resources }),
-                ...(config !== null && config.enabled
+                ...(config?.enabled
                     ? { pitr: { archiveVolume: config.archiveVolume } }
                     : {}),
             })
@@ -1190,7 +1187,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                 runningBackups: executions.filter(
                     (execution) => execution.status === 'running'
                 ).length,
-                pitrEnabled: config !== null && config.enabled,
+                pitrEnabled: config?.enabled ?? false,
                 haEnabled:
                     bundle !== null &&
                     bundle.set.topology === 'replica-set' &&

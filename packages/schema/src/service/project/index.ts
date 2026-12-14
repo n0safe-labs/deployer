@@ -55,9 +55,7 @@ export {
 export { projectScanConfig } from '../../global/project/project-scan-config'
 export { serviceReleasePolicies } from '../../global/project/release-policy'
 export { secretReferences } from '../../global/project/secret-reference'
-export {
-    serviceComposeReviews,
-} from '../../global/project/service-compose-review'
+export { serviceComposeReviews } from '../../global/project/service-compose-review'
 export { serviceSettings } from '../../global/project/service-settings'
 export {
     deploymentTemplates,
@@ -75,3 +73,14 @@ export {
     routeConfigs,
     serviceConfigReferences,
 } from '../../global/traefik/index'
+
+export { projectInvitations } from '../../global/project/invitation'
+export { projectTransferOffers } from '../../global/project/transfer-offer'
+export {
+    resourceCommentMentions,
+    resourceCommentRevisions,
+    resourceComments,
+} from '../../global/project/resource-comment'
+export { projectActivityEvents } from '../../global/project/project-activity'
+export { watchSubscriptions } from '../../global/project/watch-subscription'
+export { templateVerifications } from '../../global/project/template-marketplace'

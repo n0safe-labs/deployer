@@ -2,7 +2,11 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    standard,
+    standardDomainErrorContracts,
+    standardDomainErrorPayloadSchema,
+} from '@deployer/orpc-utils'
 
 /**
  * Billing — the tenant's FinOps surface.
@@ -573,6 +577,226 @@ export const billingMetaSchema = z.object({
 })
 export type BillingMeta = z.output<typeof billingMetaSchema>
 
+// ─── Self-serve plan changes, invoice PDF and reconciliation (D07) ──────────
+
+/**
+ * The `app_config` keys the invoice PDF reads its seller tax identity from.
+ * A missing key is a typed refusal naming the exact key here — the renderer
+ * never emits a PDF with blank identity fields.
+ */
+export const BILLING_SELLER_NAME_SETTING = 'billing.seller.name'
+export const BILLING_SELLER_TAX_ID_SETTING = 'billing.seller.taxId'
+export const BILLING_SELLER_ADDRESS_SETTING = 'billing.seller.address'
+/**
+ * The buyer's tax identity is not an `app_config` key: it is the billing
+ * account's `tax_id` column, set through the account update's `taxId` field.
+ * Named in the same refusal so the operator knows exactly what to fill in.
+ */
+export const BILLING_BUYER_TAX_ID_SETTING = 'billing_account.tax_id'
+
+/** The usage dimensions a downgrade can fall below, named in a refusal. */
+export const billingPlanChangeExceedingKindSchema = z.enum([
+    'seats',
+    'services',
+    'storage',
+])
+export type BillingPlanChangeExceedingKind = z.output<
+    typeof billingPlanChangeExceedingKindSchema
+>
+
+/** One dimension where current usage exceeds the target plan's limit. */
+export const billingPlanChangeExceedingSchema = z.object({
+    kind: billingPlanChangeExceedingKindSchema,
+    /** The offending figure: current usage (or the requested seats). */
+    current: z.number(),
+    /** The target plan's entitlement for that dimension. */
+    limit: z.number(),
+})
+export type BillingPlanChangeExceeding = z.output<
+    typeof billingPlanChangeExceedingSchema
+>
+
+/**
+ * Why a plan change cannot be applied. `below_current_usage` names every
+ * dimension that exceeds the target; `usage_not_checked` means the usage
+ * reads failed, so no downgrade decision could be made honestly.
+ */
+export const billingPlanChangeRefusalSchema = z.object({
+    code: z.enum(['below_current_usage', 'usage_not_checked']),
+    exceeding: z.array(billingPlanChangeExceedingSchema),
+})
+export type BillingPlanChangeRefusal = z.output<
+    typeof billingPlanChangeRefusalSchema
+>
+
+/** A plan as the self-serve preview prices it: from the stored price row. */
+export const billingSelfServePlanSchema = z.object({
+    planId: z.string(),
+    name: z.string(),
+    /** Stored per-seat interval price in minor units; null = not sold. */
+    priceAmountMinor: z.int().nonnegative().nullable(),
+    currency: billingCurrencySchema,
+    interval: billingPlanIntervalSchema.nullable(),
+})
+export type BillingSelfServePlan = z.output<typeof billingSelfServePlanSchema>
+
+/** One explaining line of a proration: signed minor units of the delta. */
+export const billingPlanChangePreviewLineSchema = z.object({
+    kind: z.enum([
+        'plan_price_difference',
+        'seat_difference',
+        'remaining_period',
+    ]),
+    description: z.string(),
+    amountMinor: z.int(),
+    currency: billingCurrencySchema,
+})
+export type BillingPlanChangePreviewLine = z.output<
+    typeof billingPlanChangePreviewLineSchema
+>
+
+/** Measured usage a downgrade is checked against; null when unchecked. */
+export const billingCurrentUsageSchema = z.object({
+    seats: z.int().nonnegative(),
+    services: z.int().nonnegative(),
+    storageBytes: z.int().nonnegative(),
+})
+export type BillingCurrentUsage = z.output<typeof billingCurrentUsageSchema>
+
+/**
+ * The preview a self-serve change confirms against. `proratedChargeMinor`
+ * is signed: positive is a charge for the remainder of the period,
+ * negative is a credit. `refusal` is present (not an error) so the screen
+ * can show exactly what exceeds the target plan before confirming.
+ */
+export const billingPlanChangePreviewSchema = z.object({
+    targetPlanId: z.string(),
+    seats: z.int().positive(),
+    currency: billingCurrencySchema,
+    effectiveAt: z.string(),
+    currentPlan: billingSelfServePlanSchema.nullable(),
+    targetPlan: billingSelfServePlanSchema,
+    currentSeats: z.int().nonnegative(),
+    targetSeats: z.int().positive(),
+    seatDelta: z.int(),
+    proratedChargeMinor: z.int(),
+    periodStart: z.string(),
+    periodEnd: z.string(),
+    /** Remainder of the period the proration covers, in basis points. */
+    remainingFractionBps: z.int().min(0).max(10000),
+    lines: z.array(billingPlanChangePreviewLineSchema),
+    currentUsage: billingCurrentUsageSchema.nullable(),
+    refusal: billingPlanChangeRefusalSchema.nullable(),
+})
+export type BillingPlanChangePreview = z.output<
+    typeof billingPlanChangePreviewSchema
+>
+
+/** An applied self-serve change: the history/evidence record. */
+export const billingPlanChangeSchema = z.object({
+    id: z.uuid(),
+    billingAccountId: z.uuid(),
+    fromPlanId: z.string().nullable(),
+    toPlanId: z.string(),
+    fromSeats: z.int().nonnegative(),
+    toSeats: z.int().positive(),
+    proratedChargeMinor: z.int(),
+    currency: billingCurrencySchema,
+    effectiveAt: z.string(),
+    provider: billingProviderSchema,
+    /** Platform-audit event id; null only if that append failed. */
+    auditRef: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type BillingPlanChange = z.output<typeof billingPlanChangeSchema>
+
+export const billingPlanChangeListSchema = z.object({
+    changes: z.array(billingPlanChangeSchema),
+    total: z.int().nonnegative(),
+})
+export type BillingPlanChangeList = z.output<typeof billingPlanChangeListSchema>
+
+/**
+ * A rendered invoice PDF. The oRPC transport is JSON, so the bytes travel
+ * base64-encoded in `contentBase64` with an explicit `mediaType`; decoding
+ * yields the exact stored PDF bytes (`byteLength`/`sha256` verify them).
+ */
+export const billingInvoicePdfSchema = z.object({
+    invoiceId: z.uuid(),
+    number: z.string(),
+    filename: z.string(),
+    mediaType: z.literal('application/pdf'),
+    byteLength: z.int().positive(),
+    sha256: z.string(),
+    contentBase64: z.string(),
+    generatedAt: z.string(),
+})
+export type BillingInvoicePdf = z.output<typeof billingInvoicePdfSchema>
+
+/** Stored-artifact metadata, addressable by invoice id (no bytes). */
+export const billingInvoiceArtifactSchema = z.object({
+    id: z.uuid(),
+    invoiceId: z.uuid(),
+    number: z.string(),
+    filename: z.string(),
+    mediaType: z.literal('application/pdf'),
+    byteLength: z.int().positive(),
+    sha256: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type BillingInvoiceArtifact = z.output<
+    typeof billingInvoiceArtifactSchema
+>
+
+/**
+ * One invoice line reconciled against stored metering facts. A line is
+ * `explained` only when the metered quantity, the applied rate and the
+ * arithmetic all replay to the line amount; anything else is
+ * `unexplained` with a machine-readable `reason`. `meteredQuantity` is
+ * null for lines that have no metered dimension (tax/subscription).
+ */
+export const billingReconciliationLineSchema = z.object({
+    invoiceLineId: z.uuid(),
+    description: z.string(),
+    kind: billingInvoiceLineKindSchema,
+    meteredQuantity: z.number().nullable(),
+    unit: z.string().nullable(),
+    /** Applied price of one `unitSize` of the metric, in minor units. */
+    rateMinorPerUnit: z.int().nonnegative().nullable(),
+    unitSize: z.int().positive().nullable(),
+    /** Price-sheet citation the rate came from (`price_sheet:…/rate:…`). */
+    priceSheetRef: z.string().nullable(),
+    window: z.object({ from: z.string(), to: z.string() }),
+    arithmetic: z.string().nullable(),
+    amountMinor: z.int().nonnegative(),
+    computedAmountMinor: z.int().nonnegative().nullable(),
+    status: z.enum(['explained', 'unexplained']),
+    reason: z.string().nullable(),
+})
+export type BillingReconciliationLine = z.output<
+    typeof billingReconciliationLineSchema
+>
+
+/**
+ * Usage-to-invoice reconciliation for one invoice. `fullyReconciled` is
+ * true only when every line is explained; it is never presented as
+ * reconciled while a line cannot be replayed from metering facts.
+ */
+export const billingInvoiceReconciliationSchema = z.object({
+    invoiceId: z.uuid(),
+    number: z.string(),
+    currency: billingCurrencySchema,
+    periodStart: z.string(),
+    periodEnd: z.string(),
+    lines: z.array(billingReconciliationLineSchema),
+    fullyReconciled: z.boolean(),
+    generatedAt: z.string(),
+})
+export type BillingInvoiceReconciliation = z.output<
+    typeof billingInvoiceReconciliationSchema
+>
+
 // ─── Inputs ─────────────────────────────────────────────────────────────────
 
 export const billingPriceSheetListQuerySchema = z.object({
@@ -844,6 +1068,22 @@ export type BillingInvoiceExportInput = z.output<
     typeof billingInvoiceExportInputSchema
 >
 
+export const billingPlanChangeInputSchema = z.object({
+    targetPlanId: z.string().min(1),
+    seats: z.int().positive(),
+})
+export type BillingPlanChangeInput = z.output<
+    typeof billingPlanChangeInputSchema
+>
+
+export const billingPlanChangeHistoryQuerySchema = z.object({
+    offset: z.coerce.number().int().min(0).default(0),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+})
+export type BillingPlanChangeHistoryQuery = z.output<
+    typeof billingPlanChangeHistoryQuerySchema
+>
+
 /** Result of a delete/unassign: the row is gone, the response says so. */
 export const billingDeletedSchema = z.object({
     deleted: z.boolean(),
@@ -909,6 +1149,67 @@ const invoicePreviewOps = standard.zod(
     'billingInvoicePreview'
 )
 const deletedOps = standard.zod(billingDeletedSchema, 'billingDeleted')
+const planChangePreviewOps = standard.zod(
+    billingPlanChangePreviewSchema,
+    'billingPlanChangePreview'
+)
+const planChangeOps = standard.zod(billingPlanChangeSchema, 'billingPlanChange')
+const planChangeListOps = standard.zod(
+    billingPlanChangeListSchema,
+    'billingPlanChangeList'
+)
+const invoicePdfOps = standard.zod(billingInvoicePdfSchema, 'billingInvoicePdf')
+const invoiceArtifactOps = standard.zod(
+    billingInvoiceArtifactSchema,
+    'billingInvoiceArtifact'
+)
+const reconciliationOps = standard.zod(
+    billingInvoiceReconciliationSchema,
+    'billingInvoiceReconciliation'
+)
+
+// ─── Self-serve refusals (D07) ──────────────────────────────────────────────
+
+type BillingDomainErrorBuilder = Parameters<
+    typeof standardDomainErrorContracts
+>[0]
+
+/**
+ * The downgrade refusal on apply: the standard `CONFLICT` code, with the
+ * refusal code and the exceeding dimensions carried beside the message.
+ * Declared after the standard spread, so it is the definition the typed
+ * client merges for `CONFLICT` on this procedure.
+ */
+function billingPlanChangeRefused(e: BillingDomainErrorBuilder) {
+    return e('CONFLICT')
+        .message('This plan change falls below current usage')
+        .status(409)
+        .data(
+            standardDomainErrorPayloadSchema.extend({
+                refusalCode: z
+                    .enum(['below_current_usage', 'usage_not_checked'])
+                    .optional(),
+                exceeding: z.array(billingPlanChangeExceedingSchema).optional(),
+            })
+        )
+}
+
+/**
+ * The missing-tax-identity refusal on PDF rendering: standard
+ * `FAILED_DEPENDENCY` (424), naming the exact setting key to fill in. The
+ * key travels in the message and in `missingSetting` when the transport
+ * carries the extended payload.
+ */
+function billingMissingTaxIdentity(e: BillingDomainErrorBuilder) {
+    return e('FAILED_DEPENDENCY')
+        .message('Invoice tax identity is not configured')
+        .status(424)
+        .data(
+            standardDomainErrorPayloadSchema.extend({
+                missingSetting: z.string().optional(),
+            })
+        )
+}
 
 // ─── Discovery ──────────────────────────────────────────────────────────────
 
@@ -1264,6 +1565,78 @@ export const billingInvoiceExportContract = fileOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Self-serve plan changes (D07) ──────────────────────────────────────────
+
+/** Preview only: reads stored prices/limits and usage; writes nothing. */
+export const billingPlanChangePreviewContract = planChangePreviewOps
+    .list()
+    .path('/plans/preview-change')
+    .input((input) => input.query(billingPlanChangeInputSchema))
+    .output(billingPlanChangePreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Apply through the existing billing account/Stripe path. A downgrade
+ * below current usage is the typed `CONFLICT` refusal above; a preview
+ * that already carries `refusal` therefore predicts this error exactly.
+ */
+export const billingPlanChangeApplyContract = planChangeOps
+    .create()
+    .path('/plans/apply-change')
+    .input((input) => input.body(billingPlanChangeInputSchema))
+    .output(billingPlanChangeSchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        billingPlanChangeRefused(e),
+    ])
+    .build()
+
+/** The applied-change history (newest first), the billing history view. */
+export const billingPlanChangeHistoryContract = planChangeListOps
+    .list()
+    .path('/plans/change-history')
+    .input((input) => input.query(billingPlanChangeHistoryQuerySchema))
+    .output(billingPlanChangeListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Invoice PDF and reconciliation (D07) ───────────────────────────────────
+
+/**
+ * Render (and store) the invoice PDF. Missing seller/buyer tax identity is
+ * the typed `FAILED_DEPENDENCY` refusal naming the exact setting key; no
+ * PDF with blank identity fields is ever produced.
+ */
+export const billingInvoicePdfContract = invoicePdfOps
+    .create()
+    .path('/invoices/pdf')
+    .input((input) => input.body(billingInvoiceIdInputSchema))
+    .output(billingInvoicePdfSchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        billingMissingTaxIdentity(e),
+    ])
+    .build()
+
+/** Stored-artifact metadata by invoice id; permission-checked like the invoice. */
+export const billingInvoicePdfArtifactContract = invoiceArtifactOps
+    .list()
+    .path('/invoices/pdf-artifact')
+    .input((input) => input.query(billingInvoiceIdInputSchema))
+    .output(billingInvoiceArtifactSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Per-line usage-to-invoice reconciliation; never over-claims. */
+export const billingInvoiceReconciliationContract = reconciliationOps
+    .list()
+    .path('/invoices/reconciliation')
+    .input((input) => input.query(billingInvoiceIdInputSchema))
+    .output(billingInvoiceReconciliationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Router ─────────────────────────────────────────────────────────────────
 
 export const billingContract = oc
@@ -1302,6 +1675,9 @@ export const billingContract = oc
         },
         plans: {
             setPrice: billingPlanPriceSetContract,
+            previewChange: billingPlanChangePreviewContract,
+            applyChange: billingPlanChangeApplyContract,
+            changeHistory: billingPlanChangeHistoryContract,
         },
         accounts: {
             get: billingAccountGetContract,
@@ -1330,6 +1706,9 @@ export const billingContract = oc
             markUncollectible: billingInvoiceMarkUncollectibleContract,
             retry: billingInvoiceRetryContract,
             exportCsv: billingInvoiceExportContract,
+            pdf: billingInvoicePdfContract,
+            pdfArtifact: billingInvoicePdfArtifactContract,
+            reconciliation: billingInvoiceReconciliationContract,
         },
     })
 

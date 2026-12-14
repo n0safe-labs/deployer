@@ -270,7 +270,7 @@
         "test:watch": "turbo test:watch",
         "test:ui": "bun --bun vitest --ui",
         "test:coverage": "bun --bun vitest run --coverage",
-        "coverage:report": "mkdir -p coverage && nyc report --temp-dir coverage --report-dir coverage/report --reporter=html --reporter=text --reporter=lcov && echo \"\\n📊 Merged coverage report generated at: coverage/report/index.html\"",
+        "coverage:report": "mkdir -p coverage && nyc report --temp-dir coverage --report-dir coverage/report --reporter=html --reporter=text --reporter=lcov && echo \"\\n\ud83d\udcca Merged coverage report generated at: coverage/report/index.html\"",
         "type-check": "turbo type-check",
         "lint": "turbo lint",
         "lint:fix": "turbo lint:fix",
@@ -336,6 +336,8 @@
         "check:access-requirements": "bun --bun scripts/check-access-requirements.ts",
         "check:design-tokens": "bun --bun scripts/check-design-tokens.ts",
         "check:design-tokens:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/check-design-tokens.spec.ts",
+        "check:a11y-audit": "bun --bun scripts/check-a11y-audit.ts",
+        "check:a11y-audit:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/check-a11y-audit.spec.ts",
         "check:package-subpath-imports": "bun --bun scripts/check-package-subpath-imports.ts",
         "check:contract-errors": "bun --bun scripts/check-contract-errors.ts",
         "check:contract-implementations": "bun --bun scripts/check-contract-implementations.ts",
@@ -347,7 +349,8 @@
         "check:self-contained": "check-product",
         "check:test-ratchet": "bun --bun scripts/check-test-ratchet.ts",
         "check:test-ratchet:write": "bun --bun scripts/check-test-ratchet.ts --write",
-        "docs:api:check": "bun run --cwd packages/sdk docs:api:check"
+        "docs:api:check": "bun run --cwd packages/sdk docs:api:check",
+        "sdk:check": "bun --bun packages/sdk/scripts/generate-sdk.ts --allow-refusals --check"
     },
     "devDependencies": {
         "@deployer/env": "*",
@@ -381,5 +384,12 @@
     "dependencies": {
         "detect-libc": "^2.1.2",
         "systeminformation": "^5.33.32"
+    },
+    "overrides": {
+        "minimatch": "^9.0.7",
+        "unzipper": "^0.12.5",
+        "eslint-plugin-jsx-a11y": {
+            "minimatch": "^3.1.2"
+        }
     }
 }

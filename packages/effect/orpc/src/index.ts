@@ -1,5 +1,8 @@
 export { handle, type DefectLogger, type HandleOptions } from './handle/handle'
-export { catchDomainErrors, mapDomainError } from './map-domain-error/map-domain-error'
+export {
+    catchDomainErrors,
+    mapDomainError,
+} from './map-domain-error/map-domain-error'
 export {
     actorFromContext,
     correlationFromContext,

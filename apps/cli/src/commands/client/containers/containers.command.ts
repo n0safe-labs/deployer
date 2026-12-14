@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common'
 import { Effect } from 'effect'
 import z from 'zod/v4'
 
-import { Command, Option, SubCommand } from '../../../runtime/command/effect-command'
+import {
+    Command,
+    Option,
+    SubCommand,
+} from '../../../runtime/command/effect-command'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 

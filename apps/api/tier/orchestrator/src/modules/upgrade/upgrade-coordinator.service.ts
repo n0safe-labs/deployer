@@ -44,7 +44,6 @@ import {
     type ServiceTarget,
 } from '../service-release/deployed-release'
 
-
 import {
     UpgradeConflict,
     UpgradeInternal,
@@ -67,8 +66,7 @@ type OrchestratorUpgradeStatus = z.output<
 >
 
 type Verdict =
-    | { readonly ok: true }
-    | { readonly ok: false; readonly reason: string }
+    { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
 type ScheduledServiceName = Exclude<PlatformServiceName, 'orchestrator'>
 
@@ -169,10 +167,25 @@ const deployedOf = (state: DeployedReleaseState): DeployedService[] => [
     ...state.services,
 ]
 
+/**
+ * What the coordinator writes into `services_json`: the schema's shared record
+ * plus the plan's split selection.
+ *
+ * `upgrade_run` types the column as `UpgradeServiceRecord`, so the flag travels
+ * as an intersection and is read back through `splitFlagOf` — a row written by an
+ * older orchestrator simply has no flag.
+ */
+export type PersistedServiceRecord = UpgradeServiceRecord & { split?: boolean }
+
+const splitFlagOf = (record: UpgradeServiceRecord): boolean | undefined =>
+    'split' in record && typeof record.split === 'boolean'
+        ? record.split
+        : undefined
+
 const serviceRecord = (
     service: ServiceTarget,
     split: boolean
-): UpgradeServiceRecord => ({
+): PersistedServiceRecord => ({
     name: service.name,
     version: service.targetVersion,
     image: service.image,
@@ -195,18 +208,15 @@ const splitOf = (
  * The split selection the plan recorded, or null when the row predates the
  * field: only then does the coordinator consult the ambient environment.
  */
-const persistedSplitOf = (
-    row: UpgradeRunRow
-): ReadonlySet<string> | null => {
+const persistedSplitOf = (row: UpgradeRunRow): ReadonlySet<string> | null => {
     if (row.servicesJson === null) return null
-    if (row.servicesJson.some((record) => record.split === undefined)) {
-        return null
+    const split = new Set<string>()
+    for (const record of row.servicesJson) {
+        const flag = splitFlagOf(record)
+        if (flag === undefined) return null
+        if (flag) split.add(record.name)
     }
-    return new Set(
-        row.servicesJson
-            .filter((record) => record.split === true)
-            .map((record) => record.name)
-    )
+    return split
 }
 
 const deployedServiceOf = (target: ServiceTarget): DeployedService => ({
@@ -255,9 +265,7 @@ const imagesWithVersions = (
         const entry = PLATFORM_SERVICE_CATALOG.find(
             (service) => service.imageKey === image.key
         )
-        const target = services.find(
-            (service) => service.name === entry?.name
-        )
+        const target = services.find((service) => service.name === entry?.name)
         return target === undefined
             ? { ...image }
             : { ...image, version: target.targetVersion }
@@ -330,9 +338,8 @@ const servicesOf = (
             row.previousServicesJson?.find(
                 (service) => service.name === record.name
             )?.version ??
-            deployed?.services.find(
-                (service) => service.name === record.name
-            )?.version ??
+            deployed?.services.find((service) => service.name === record.name)
+                ?.version ??
             null,
         targetVersion: record.version,
         image: record.image,
@@ -460,10 +467,7 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                     targets.services
                 ),
                 servicesJson: targets.services.map((service) =>
-                    serviceRecord(
-                        service,
-                        splitOf(service.name, splitServices)
-                    )
+                    serviceRecord(service, splitOf(service.name, splitServices))
                 ),
                 previousServicesJson: targets.previous.map((service) => ({
                     name: service.name,
@@ -604,10 +608,7 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
                     // A split service owns its database: create it and apply the
                     // declared migration before the new image is scheduled.
-                    if (
-                        isDbService(target.name) &&
-                        selected.has(target.name)
-                    ) {
+                    if (isDbService(target.name) && selected.has(target.name)) {
                         const ensured = yield* this.databaseStep(
                             target.name,
                             'ensure'
@@ -926,10 +927,7 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
                     // Never reverse a migration: only make sure the service's
                     // own database exists before the previous image returns.
-                    if (
-                        isDbService(target.name) &&
-                        selected.has(target.name)
-                    ) {
+                    if (isDbService(target.name) && selected.has(target.name)) {
                         const ensured = yield* this.databaseStep(
                             target.name,
                             'ensure'
@@ -1110,16 +1108,13 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
     /** Cross-service reads: converge `postgres_fdw` for every split service. */
     private foreignTablesStep(): Effect.Effect<Verdict, UpgradeFailure> {
         return Effect.gen({ self: this }, function* () {
-            return yield* Effect.match(
-                this.serviceDatabase.foreignTables(),
-                {
-                    onFailure: (error) => ({
-                        ok: false as const,
-                        reason: upgradeReason(error),
-                    }),
-                    onSuccess: () => ({ ok: true as const }),
-                }
-            )
+            return yield* Effect.match(this.serviceDatabase.foreignTables(), {
+                onFailure: (error) => ({
+                    ok: false as const,
+                    reason: upgradeReason(error),
+                }),
+                onSuccess: () => ({ ok: true as const }),
+            })
         })
     }
 
@@ -1129,10 +1124,7 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
     ): DeployedReleaseState {
         let snapshot = deployed
         for (const target of targets) {
-            snapshot = mergeDeployedService(
-                snapshot,
-                deployedServiceOf(target)
-            )
+            snapshot = mergeDeployedService(snapshot, deployedServiceOf(target))
         }
         return snapshot
     }
@@ -1320,10 +1312,7 @@ function withoutId(row: NodeConfigRow): Omit<NodeConfigRow, 'id'> {
     return rest
 }
 
-function serviceVerdict(
-    services: OrchestratorServices,
-    name: string
-): Verdict {
+function serviceVerdict(services: OrchestratorServices, name: string): Verdict {
     if (services.notChecked.length > 0) {
         return {
             ok: false,

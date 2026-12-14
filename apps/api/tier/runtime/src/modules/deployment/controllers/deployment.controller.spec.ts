@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
-import { DeploymentService } from '../services/deployment.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
 
 import { DeploymentController } from './deployment.controller'
 
@@ -51,11 +51,14 @@ vi.mock('@orpc/server', async (importOriginal) => ({
     implement: vi.fn(() => createImplementMock()),
 }))
 
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares', () => ({
-    requireAuth: vi.fn(() => ({})),
-    requirePlatformRole: vi.fn(() => ({})),
-    requireSystemActor: vi.fn(() => ({})),
-}))
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    () => ({
+        requireAuth: vi.fn(() => ({})),
+        requirePlatformRole: vi.fn(() => ({})),
+        requireSystemActor: vi.fn(() => ({})),
+    })
+)
 
 /** Drive an Effect handler with the deployment service (and the orchestrator) faked in the context. */
 function runHandler(

@@ -49,6 +49,23 @@ export const roleEffectiveDecisionSchema = z.object({
 
 export type RoleEffectiveDecision = z.infer<typeof roleEffectiveDecisionSchema>
 
+/**
+ * Access the platform can see but cannot honestly fold into catalog permissions:
+ * group grants (resolved by the project service's group ladder), permission
+ * strings no catalog declares, and grants naming a role row that no longer
+ * exists. These are reported, never dropped — omitting them would make the
+ * explanation claim a completeness it does not have.
+ */
+export const roleUnattributedSchema = z.object({
+    source: z.enum(['group', 'undeclared', 'unresolved-role']),
+    detail: z.string(),
+    permissions: z.array(z.string()),
+})
+
+export type RoleUnattributed = z.infer<typeof roleUnattributedSchema>
+
+export type RoleUnattributedSource = RoleUnattributed['source']
+
 export const roleEffectiveExplainSchema = z.object({
     subjectId: z.string(),
     scope: roleScopeSchema,
@@ -64,6 +81,8 @@ export const roleEffectiveExplainSchema = z.object({
     sources: z.array(z.string()),
     grants: z.array(roleGrantExplanationSchema),
     decisions: z.array(roleEffectiveDecisionSchema),
+    /** Access seen but not attributable to catalog permissions; never omitted (see `roleUnattributedSchema`). */
+    unattributed: z.array(roleUnattributedSchema),
 })
 
 export type RoleEffectiveExplain = z.infer<typeof roleEffectiveExplainSchema>

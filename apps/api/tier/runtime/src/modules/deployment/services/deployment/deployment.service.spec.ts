@@ -768,6 +768,7 @@ describe('DeploymentService', () => {
                     name: reference,
                     type: reference === 'preview' ? 'preview' : 'production',
                     kind: reference === 'preview' ? 'preview' : 'stable',
+                    isActive: true,
                     requireApproval: false,
                 })
         )
@@ -1046,6 +1047,7 @@ describe('DeploymentService', () => {
                 name: 'qa',
                 type: 'development',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockRepository.create.mockResolvedValue({
@@ -3092,6 +3094,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: true,
             })
             mockRepository.createApproval.mockResolvedValue({
@@ -3149,6 +3152,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: true,
             })
             mockRepository.countEligibleApprovers.mockResolvedValue(3)
@@ -3193,6 +3197,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             // A deployer is not the owner, so it holds no break-glass capability.
@@ -3249,6 +3254,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
@@ -3512,6 +3518,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
 
@@ -3565,6 +3572,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
 
@@ -3595,6 +3603,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockProjectAccessService.findProjectById.mockReturnValue(
@@ -5846,6 +5855,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockRepository.create.mockResolvedValue({
@@ -6099,6 +6109,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: true,
             })
             mockRepository.create.mockResolvedValue({
@@ -6289,6 +6300,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
@@ -6313,6 +6325,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
@@ -6364,6 +6377,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
@@ -6463,6 +6477,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
             mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
@@ -6514,6 +6529,7 @@ describe('DeploymentService', () => {
                 name: 'staging',
                 type: 'staging',
                 kind: 'stable',
+                isActive: true,
                 requireApproval: false,
             })
 

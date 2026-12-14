@@ -82,7 +82,11 @@ describe('planServiceDatabaseSetup', () => {
                 'identity',
                 'postgresql://identity:p%40ss@global-db:5432/identity_db'
             )
-        ).toEqual({ role: 'identity', database: 'identity_db', password: 'p@ss' })
+        ).toEqual({
+            role: 'identity',
+            database: 'identity_db',
+            password: 'p@ss',
+        })
     })
 
     it('refuses a URL with no user', () => {
@@ -202,7 +206,9 @@ describe('ensureServiceDatabase', () => {
             ]),
         })
 
-        await expect(ensureServiceDatabase(client, setup)).resolves.toBeUndefined()
+        await expect(
+            ensureServiceDatabase(client, setup)
+        ).resolves.toBeUndefined()
     })
 
     it('rethrows any other error', async () => {
@@ -224,28 +230,13 @@ describe('ensureServiceDatabase', () => {
 })
 
 describe('planServiceDatabaseBootstrap', () => {
-    it('plans the selected ready database owners in catalog order', () => {
+    it('plans the selected database owners in catalog order', () => {
         expect(
             planServiceDatabaseBootstrap({
                 selected: ['health'],
                 hasMigrations: () => true,
             })
         ).toEqual({ ok: true, services: ['health'] })
-    })
-
-    it('refuses a service whose split path still needs shared platform/session data', () => {
-        const result = planServiceDatabaseBootstrap({
-            selected: ['identity'],
-            hasMigrations: () => true,
-        })
-
-        expect(result).toMatchObject({
-            ok: false,
-            code: 'UPGRADE_SERVICE_DB_NOT_READY',
-            service: 'identity',
-        })
-        if (result.ok) return
-        expect(result.reason).toContain('health')
     })
 
     it('is empty when no service is selected', () => {

@@ -6,7 +6,10 @@
  * public functions and the two result types, not internals.
  */
 
-export { injectJobTraceContext, withJobTraceContext } from './job-context/job-context'
+export {
+    injectJobTraceContext,
+    withJobTraceContext,
+} from './job-context/job-context'
 
 export {
     activeTraceparent,

@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest'
 import type { AttentionItem } from '@deployer/bff-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
+
 import { IncidentRepository } from '../../../inbox/repositories/incident.repository'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import { AttentionClientsPort } from '../../attention.clients.port'
 import {
     AttentionItemRepository,
@@ -54,8 +57,17 @@ const userRow = (overrides: Partial<AttentionRow> = {}): AttentionRow => ({
     lastSeenAt: '2026-12-13T09:00:00.000Z',
     seenAt: null,
     snoozedUntil: null,
+    ownerUserId: null,
+    snoozedByUserId: null,
+    snoozeReason: null,
     dismissedAt: null,
     resolvedAt: null,
+    ...overrides,
+})
+
+const sharedRow = (overrides: Partial<AttentionRow> = {}): AttentionRow => ({
+    ...userRow({ userId: null }),
+    userId: null,
     ...overrides,
 })
 
@@ -91,6 +103,9 @@ function makeRepository(input: {
             userId: null,
             seenAt: null,
             snoozedUntil: null,
+            ownerUserId: write.ownerUserId ?? existing?.ownerUserId ?? null,
+            snoozedByUserId: null,
+            snoozeReason: null,
             dismissedAt: null,
             lastSeenAt:
                 existing !== undefined &&
@@ -117,6 +132,15 @@ function makeRepository(input: {
         listUserRows: () => Effect.succeed(userRows),
         findShared: (fingerprint) =>
             Effect.succeed(shared.get(fingerprint) ?? null),
+        findOwnRow: (userId, fingerprint) =>
+            Effect.succeed(
+                userRows.find(
+                    (row) =>
+                        row.userId === userId && row.fingerprint === fingerprint
+                ) ?? null
+            ),
+        assignOwner: () => Effect.succeed('missing' as const),
+        setSnooze: () => Effect.succeed('missing' as const),
         upsertShared: (writes, options) =>
             Effect.sync(() => {
                 for (const write of writes) apply(write, options.reopen)
@@ -187,8 +211,12 @@ function run<A, E>(
     input: {
         items?: readonly AttentionItem[]
         repository: AttentionItemRepositoryShape
+        users?: readonly { id: string; name: string }[]
     }
 ): Promise<A> {
+    const screen = {
+        listUsers: () => Effect.succeed({ data: [...(input.users ?? [])] }),
+    } as unknown as ScreenReadService['Service']
     return Effect.runPromise(
         effect.pipe(
             Effect.provideService(
@@ -198,6 +226,8 @@ function run<A, E>(
             Effect.provideService(AttentionClientsPort, {} as never),
             Effect.provideService(IncidentRepository, incidentRepository()),
             Effect.provideService(AttentionItemRepository, input.repository),
+            Effect.provideService(ScreenReadService, screen),
+            Effect.provideService(IdentityReadsPort, {} as never),
             Effect.provideService(DatabasePort, {} as never)
         ) as Effect.Effect<A>
     )
@@ -263,6 +293,46 @@ describe('AttentionInboxService', () => {
             repository,
         })
         expect(quiet.items.map((item) => item.fingerprint)).toContain(
+            'deployment:svc-1:failed:run-1'
+        )
+    })
+
+    it('enriches owner names for the page and filters by owner before paging', async () => {
+        const { repository } = makeRepository({
+            shared: [sharedRow({ ownerUserId: 'user-2' })],
+        })
+        const service = new AttentionInboxService.live()
+        const users = [
+            { id: 'user-2', name: 'Bee' },
+            { id: 'user-1', name: 'Ay' },
+        ]
+
+        const mine = await run(
+            service.list('user-2', { state: 'open', owner: 'mine' }),
+            { repository, users }
+        )
+        const deploymentMine = mine.items.find(
+            (item) => item.kind === 'deployment'
+        )
+        expect(deploymentMine?.ownerUserId).toBe('user-2')
+        expect(deploymentMine?.ownerName).toBe('Bee')
+        expect(deploymentMine?.snoozedByName).toBeNull()
+        // Enrichment never invents a notChecked source.
+        expect(mine.notChecked).toEqual([])
+
+        const notMine = await run(
+            service.list('user-1', { state: 'open', owner: 'mine' }),
+            { repository, users }
+        )
+        expect(notMine.items.map((item) => item.fingerprint)).not.toContain(
+            'deployment:svc-1:failed:run-1'
+        )
+
+        const unassigned = await run(
+            service.list('user-1', { state: 'open', owner: 'unassigned' }),
+            { repository, users }
+        )
+        expect(unassigned.items.map((item) => item.fingerprint)).not.toContain(
             'deployment:svc-1:failed:run-1'
         )
     })

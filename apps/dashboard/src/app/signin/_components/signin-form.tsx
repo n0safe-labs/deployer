@@ -3,7 +3,12 @@
 import { Fingerprint, KeyRound } from 'lucide-react'
 import type { Route } from 'next'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, type SyntheticEvent } from 'react'
+import {
+    useEffect,
+    useState,
+    useSyncExternalStore,
+    type SyntheticEvent,
+} from 'react'
 
 import {
     Button,
@@ -14,38 +19,46 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { PasswordInput } from '@/components/forms/password-input'
+import {
+    AUTH_RATE_LIMIT_WINDOW_SECONDS,
+    authFailureCode,
+    authFailureCopy,
+    type AuthFailureCode,
+} from '@/domains/identity-security/auth-errors'
+import { passkeySupport } from '@/domains/identity-security/passkey'
 import { usePublicSsoProviders } from '@/domains/identity-sso/hooks'
+import { useT } from '@/i18n/provider'
 import { authClient, useSession } from '@/lib/auth'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password'
 
-interface AuthFailure {
-    status?: number | undefined
-    message?: string | undefined
-}
+const subscribeToPasskeySupport = () => () => undefined
 
-/** The status is the fact; the message is only a fallback for an unknown code. */
-function signInFailure(error: AuthFailure | undefined): string {
-    if (error?.status === 429) {
-        return 'Too many sign-in attempts. Wait a minute and try again.'
-    }
-    if (error?.status === 403) {
-        return 'Sign-in was refused for this account. Ask an administrator if you expect access.'
-    }
-    if (error?.status === 400 || error?.status === 401) {
-        return 'That email and password don’t match an account here.'
-    }
-    if (error?.status === undefined) {
-        return 'Could not reach the server. Check your connection and try again.'
-    }
-    return error.message ?? 'Sign-in failed. Try again.'
-}
-
-function socialFailure(error: AuthFailure | undefined): string {
-    if (error?.status === undefined) {
-        return 'Could not reach the server to start the sign-in. Check your connection and try again.'
+/**
+ * The one rendering for an auth failure: title, explanation and next step all
+ * come from the shared failure table (`@/domains/identity-security/auth-errors`).
+ * A provider string is never shown — the code is the fact, the message is not.
+ */
+function FailureAlert({
+    failure,
+    tone = 'danger',
+}: {
+    failure: AuthFailureCode
+    tone?: 'danger' | 'info' | 'warn'
+}) {
+    const t = useT()
+    const copy = authFailureCopy(failure)
+    const params = {
+        seconds: AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        min: PASSWORD_MIN,
+        max: PASSWORD_MAX,
     }
     return (
-        error.message ??
-        'The identity provider could not start the sign-in. Try again or use a password.'
+        <InlineAlert tone={tone} title={t(copy.titleKey)}>
+            <>
+                <p>{t(copy.explanationKey, params)}</p>
+                <p className="font-medium">{t(copy.nextStepKey, params)}</p>
+            </>
+        </InlineAlert>
     )
 }
 
@@ -60,26 +73,30 @@ function CodeForm({
     destination: Route
     onBack: () => void
 }) {
+    const t = useT()
     const router = useRouter()
     const [backup, setBackup] = useState(false)
     const [code, setCode] = useState('')
     const [trust, setTrust] = useState(false)
-    const [error, setError] = useState<string | null>(null)
+    const [localError, setLocalError] = useState<string | null>(null)
+    const [failure, setFailure] = useState<AuthFailureCode | null>(null)
     const [busy, setBusy] = useState(false)
 
     async function onSubmit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         const value = backup ? code.trim() : code.replace(/[\s-]/g, '')
         if (value === '') {
-            setError(
+            setLocalError(
                 backup
-                    ? 'Enter one of your backup codes.'
-                    : 'Enter the 6 digits from your authenticator app.'
+                    ? t('signin.errorEnterBackupCode')
+                    : t('signin.errorEnterCode')
             )
+            setFailure(null)
             return
         }
         setBusy(true)
-        setError(null)
+        setLocalError(null)
+        setFailure(null)
         try {
             const result = backup
                 ? await authClient.twoFactor.verifyBackupCode({ code: value })
@@ -88,18 +105,12 @@ function CodeForm({
                       trustDevice: trust,
                   })
             if (result.error) {
-                setError(
-                    backup
-                        ? 'That backup code was not accepted. Each code works once: try another.'
-                        : 'That code was not accepted. Enter the code the app shows now, or use a backup code.'
-                )
+                setFailure(authFailureCode(result.error))
                 return
             }
             router.replace(destination)
         } catch {
-            setError(
-                'Could not reach the server. Check your connection and try again.'
-            )
+            setFailure('provider-unavailable')
         } finally {
             setBusy(false)
         }
@@ -114,12 +125,17 @@ function CodeForm({
             onSubmit={(event) => void onSubmit(event)}
             className="space-y-5"
         >
+            <FailureAlert failure="two-factor-required" tone="info" />
             <Field
-                label={backup ? 'Backup code' : 'Authenticator code'}
+                label={
+                    backup
+                        ? t('signin.backupCodeLabel')
+                        : t('signin.authenticatorCodeLabel')
+                }
                 hint={
                     backup
-                        ? 'One of the codes you saved when you turned on two-factor.'
-                        : 'The 6 digits your authenticator app shows now.'
+                        ? t('signin.backupCodeHint')
+                        : t('signin.authenticatorCodeHint')
                 }
                 required
             >
@@ -140,15 +156,14 @@ function CodeForm({
                 <Checkbox
                     checked={trust}
                     onCheckedChange={setTrust}
-                    label="Trust this device for 30 days"
-                    description="It will not ask for a code again on this browser."
+                    label={t('signin.trustDeviceLabel')}
+                    description={t('signin.trustDeviceDescription')}
                 />
             )}
-            {error ? (
-                <InlineAlert tone="danger" title="Couldn’t sign in">
-                    {error}
-                </InlineAlert>
+            {localError ? (
+                <InlineAlert tone="danger" title={localError} />
             ) : null}
+            {failure ? <FailureAlert failure={failure} /> : null}
             <Button
                 type="submit"
                 variant="primary"
@@ -156,7 +171,7 @@ function CodeForm({
                 className="w-full"
                 loading={busy}
             >
-                {busy ? 'Checking…' : 'Verify and sign in'}
+                {busy ? t('signin.checking') : t('signin.verifyAndSignIn')}
             </Button>
             <div className="flex flex-wrap justify-between gap-3">
                 <Button
@@ -165,13 +180,16 @@ function CodeForm({
                     onClick={() => {
                         setBackup((current) => !current)
                         setCode('')
-                        setError(null)
+                        setLocalError(null)
+                        setFailure(null)
                     }}
                 >
-                    {backup ? 'Use the authenticator app' : 'Use a backup code'}
+                    {backup
+                        ? t('signin.useAuthenticatorApp')
+                        : t('signin.useBackupCode')}
                 </Button>
                 <Button variant="quiet" size="sm" onClick={onBack}>
-                    Use a different account
+                    {t('signin.useDifferentAccount')}
                 </Button>
             </div>
         </form>
@@ -190,8 +208,9 @@ function SsoButtons({
     onError,
 }: {
     destination: string
-    onError: (message: string) => void
+    onError: (failure: AuthFailureCode) => void
 }) {
+    const t = useT()
     const providers = usePublicSsoProviders()
     const [pending, setPending] = useState<string | null>(null)
 
@@ -204,7 +223,7 @@ function SsoButtons({
             <div className="flex items-center gap-3">
                 <span className="bg-border h-px flex-1" />
                 <span className="text-muted-foreground text-xs uppercase">
-                    or
+                    {t('signin.or')}
                 </span>
                 <span className="bg-border h-px flex-1" />
             </div>
@@ -224,33 +243,50 @@ function SsoButtons({
                             })
                             .then((result) => {
                                 if (result.error) {
-                                    onError(socialFailure(result.error))
+                                    onError(authFailureCode(result.error))
                                 }
                             })
                             .catch(() => {
-                                onError(
-                                    'Could not reach the server to start the sign-in. Check your connection and try again.'
-                                )
+                                onError('provider-unavailable')
                             })
                             .finally(() => {
                                 setPending(null)
                             })
                     }}
                 >
-                    Continue with {provider.name}
+                    {t('signin.continueWith', { provider: provider.name })}
                 </Button>
             ))}
         </div>
     )
 }
 
-export function SignInForm({ next }: { next: Route }) {
+export function SignInForm({
+    next,
+    initialFailure = null,
+}: {
+    next: Route
+    initialFailure?: AuthFailureCode | null
+}) {
+    const t = useT()
     const router = useRouter()
     const { data: session } = useSession()
-    const [error, setError] = useState<string | null>(null)
+    const [failure, setFailure] = useState<AuthFailureCode | null>(
+        initialFailure
+    )
+    const [credentialsError, setCredentialsError] = useState(false)
+    const [remember, setRemember] = useState(true)
     const [busy, setBusy] = useState(false)
     const [passkeyBusy, setPasskeyBusy] = useState(false)
     const [needsCode, setNeedsCode] = useState(false)
+    // 'unknown' until hydration: the password form must render identically on
+    // the server and before hydration, so support is only read after mount.
+    const support = useSyncExternalStore(
+        subscribeToPasskeySupport,
+        () =>
+            passkeySupport(typeof window === 'undefined' ? undefined : window),
+        () => 'unknown' as const
+    )
 
     // A session already exists: this page must not mint a second one.
     useEffect(() => {
@@ -267,15 +303,21 @@ export function SignInForm({ next }: { next: Route }) {
         const email = typeof emailEntry === 'string' ? emailEntry.trim() : ''
         const password = typeof passwordEntry === 'string' ? passwordEntry : ''
         if (!email || !password) {
-            setError('Enter your email and password.')
+            setCredentialsError(true)
+            setFailure(null)
             return
         }
         setBusy(true)
-        setError(null)
+        setCredentialsError(false)
+        setFailure(null)
         try {
-            const result = await authClient.signIn.email({ email, password })
+            const result = await authClient.signIn.email({
+                email,
+                password,
+                rememberMe: remember,
+            })
             if (result.error) {
-                setError(signInFailure(result.error))
+                setFailure(authFailureCode(result.error))
                 return
             }
             if (
@@ -287,9 +329,7 @@ export function SignInForm({ next }: { next: Route }) {
             }
             router.replace(next)
         } catch {
-            setError(
-                'Could not reach the server. Check your connection and try again.'
-            )
+            setFailure('provider-unavailable')
         } finally {
             setBusy(false)
         }
@@ -297,20 +337,17 @@ export function SignInForm({ next }: { next: Route }) {
 
     async function withPasskey() {
         setPasskeyBusy(true)
-        setError(null)
+        setCredentialsError(false)
+        setFailure(null)
         try {
             const result = await authClient.signIn.passkey()
             if (result.error) {
-                setError(
-                    'The passkey was not accepted. Try again, or sign in with your password.'
-                )
+                setFailure(authFailureCode(result.error))
                 return
             }
             router.replace(next)
         } catch {
-            setError(
-                'The passkey check did not finish. Try again, or sign in with your password.'
-            )
+            setFailure('provider-unavailable')
         } finally {
             setPasskeyBusy(false)
         }
@@ -319,7 +356,7 @@ export function SignInForm({ next }: { next: Route }) {
     if (session) {
         return (
             <p className="text-muted-foreground">
-                You are already signed in. Taking you to the page you asked for…
+                {t('signin.alreadySignedIn')}
             </p>
         )
     }
@@ -337,12 +374,45 @@ export function SignInForm({ next }: { next: Route }) {
 
     return (
         <div className="space-y-5">
+            {failure ? <FailureAlert failure={failure} /> : null}
+            {support === 'available' ? (
+                <>
+                    <div className="space-y-3">
+                        <Button
+                            type="button"
+                            variant="primary"
+                            size="lg"
+                            className="w-full"
+                            iconStart={
+                                <Fingerprint aria-hidden className="size-4" />
+                            }
+                            loading={passkeyBusy}
+                            disabled={busy}
+                            onClick={() => void withPasskey()}
+                        >
+                            {t('signin.signInWithPasskey')}
+                        </Button>
+                        <p className="text-muted-foreground text-sm">
+                            {t('signin.passkeyDescription')}
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <span className="bg-border h-px flex-1" />
+                        <span className="text-muted-foreground text-xs uppercase">
+                            {t('signin.passwordFallback')}
+                        </span>
+                        <span className="bg-border h-px flex-1" />
+                    </div>
+                </>
+            ) : support === 'unsupported' ? (
+                <FailureAlert failure="passkey-unsupported" />
+            ) : null}
             <form
                 method="post"
                 onSubmit={(event) => void onSubmit(event)}
                 className="space-y-5"
             >
-                <Field label="Email">
+                <Field label={t('signin.emailLabel')}>
                     <TextInput
                         name="email"
                         type="email"
@@ -350,40 +420,44 @@ export function SignInForm({ next }: { next: Route }) {
                         required
                     />
                 </Field>
-                <Field label="Password">
+                <Field label={t('signin.passwordLabel')}>
                     <PasswordInput
                         name="password"
                         autoComplete="current-password webauthn"
                         required
                     />
                 </Field>
-                {error ? (
-                    <InlineAlert tone="danger" title="Couldn’t sign in">
-                        {error}
-                    </InlineAlert>
+                <Checkbox
+                    checked={remember}
+                    onCheckedChange={setRemember}
+                    label={t('signin.rememberDevice')}
+                    description={t('signin.rememberDeviceDescription')}
+                />
+                {credentialsError ? (
+                    <InlineAlert
+                        tone="danger"
+                        title={t('signin.errorEnterCredentials')}
+                    />
                 ) : null}
                 <Button
                     type="submit"
-                    variant="primary"
+                    // One primary per screen: the passkey CTA is above when this browser supports it.
+                    variant={support === 'available' ? 'secondary' : 'primary'}
                     size="lg"
                     className="w-full"
                     loading={busy}
                     disabled={passkeyBusy}
                 >
-                    {busy ? 'Signing in…' : 'Sign in'}
+                    {busy ? t('signin.signingIn') : t('signin.signIn')}
                 </Button>
             </form>
-            <Button
-                size="lg"
-                className="w-full"
-                iconStart={<Fingerprint aria-hidden className="size-4" />}
-                loading={passkeyBusy}
-                disabled={busy}
-                onClick={() => void withPasskey()}
-            >
-                Sign in with a passkey
-            </Button>
-            <SsoButtons destination={next} onError={setError} />
+            <SsoButtons
+                destination={next}
+                onError={(code) => {
+                    setCredentialsError(false)
+                    setFailure(code)
+                }}
+            />
         </div>
     )
 }

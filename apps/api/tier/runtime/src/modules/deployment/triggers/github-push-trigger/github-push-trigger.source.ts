@@ -14,7 +14,10 @@ import {
 } from '../../services/environment-trigger/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
-import { evaluatePushPolicy, evaluateTagPolicy } from '../release-policy/release-policy.gate'
+import {
+    evaluatePushPolicy,
+    evaluateTagPolicy,
+} from '../release-policy/release-policy.gate'
 
 import type {
     DeploymentTriggerEvent,

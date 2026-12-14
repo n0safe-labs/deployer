@@ -60,6 +60,7 @@ const SCHEMA = {
             'discord',
             'webhook',
             'push',
+            'email',
             'ntfy',
             'gotify',
             'pushover',

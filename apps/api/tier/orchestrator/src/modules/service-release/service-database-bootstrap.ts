@@ -3,7 +3,6 @@ import { Effect, Result } from 'effect'
 
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-
 import { deployedEnvSeed } from './deployed-release'
 
 import type { ServiceDatabaseProvisioner } from './service-database'
@@ -27,9 +26,7 @@ import type { UpgradeRepository } from '../upgrade/upgrade.repository'
  */
 
 export type ServiceDatabaseBootstrapCode =
-    | 'NODE_NOT_CONFIGURED'
-    | 'NO_SERVICE_DB_SPLIT'
-    | 'ADMIN_DATABASE_URL_MISSING'
+    'NODE_NOT_CONFIGURED' | 'NO_SERVICE_DB_SPLIT' | 'ADMIN_DATABASE_URL_MISSING'
 
 export type ServiceDatabaseBootstrapDecision =
     | { readonly run: true }

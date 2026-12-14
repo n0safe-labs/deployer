@@ -27,7 +27,11 @@ const existingRelease = {
     key: 'current',
     releaseVersion: '1.0.0',
     servicesJson: [
-        { name: 'health', version: '1.0.0', image: 'registry.example/health:1.0.0' },
+        {
+            name: 'health',
+            version: '1.0.0',
+            image: 'registry.example/health:1.0.0',
+        },
     ],
     updatedAt: '2026-01-01T00:00:00.000Z',
 }
@@ -97,11 +101,11 @@ const fakeRepository = (input: FakeInput) => {
             return Effect.succeed(
                 input.saveFails === true
                     ? null
-                    : ({
+                    : {
                           ...existingRelease,
                           releaseVersion: value.releaseVersion,
                           servicesJson: [...value.services],
-                      })
+                      }
             )
         },
     } as unknown as UpgradeRepository['Service']
@@ -299,9 +303,7 @@ describe('ServiceDatabaseBootstrap', () => {
             await service.onApplicationBootstrap()
 
             expect(calls.bootstrap).toBe(1)
-            expect(log).toHaveBeenCalledWith(
-                'Service databases ready: health'
-            )
+            expect(log).toHaveBeenCalledWith('Service databases ready: health')
         })
     })
 

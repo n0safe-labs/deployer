@@ -12,8 +12,8 @@ import type {
 import {
     AuthUtilsEmpty,
     type UserSession,
-} from '@/core/modules/auth/orpc/auth-utils/auth-utils'
-import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver/session-resolver'
+} from '@deployer/shared/core/modules/auth/utils/auth-utils'
+import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { UpgradeService } from '../services/upgrade.service'
 

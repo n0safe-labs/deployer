@@ -18,8 +18,9 @@ function harness(options: {
 }) {
     const chunks: BuildLogChunkPayload[] = []
     const lines: BuildLogLine[] = []
-    const write = vi.fn(async (chunk: BuildLogChunkPayload) => {
+    const write = vi.fn((chunk: BuildLogChunkPayload) => {
         chunks.push(chunk)
+        return Promise.resolve()
     })
     const onTruncated = vi.fn()
     const pipeline = new BuildLogPipeline({
@@ -98,9 +99,7 @@ describe('build log pipeline', () => {
 
     it('never fails the caller when the chunk write throws', async () => {
         const { pipeline } = harness({})
-        const write = vi.fn(async () => {
-            throw new Error('database is gone')
-        })
+        const write = vi.fn(() => Promise.reject(new Error('database is gone')))
         const failing = new BuildLogPipeline({
             attemptId: null,
             writeChunk: write,
@@ -114,12 +113,13 @@ describe('build log pipeline', () => {
     it('keeps flushing and closing after a failed chunk write (no rejected tail)', async () => {
         const written: string[] = []
         let failuresLeft = 1
-        const write = vi.fn(async (chunk: BuildLogChunkPayload) => {
+        const write = vi.fn((chunk: BuildLogChunkPayload) => {
             if (failuresLeft > 0) {
                 failuresLeft -= 1
-                throw new Error('database is gone')
+                return Promise.reject(new Error('database is gone'))
             }
             written.push(...chunk.lines.map((line) => line.text))
+            return Promise.resolve()
         })
         const pipeline = new BuildLogPipeline({
             attemptId: '11111111-1111-4111-8111-111111111111',

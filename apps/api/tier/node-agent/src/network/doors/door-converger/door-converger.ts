@@ -13,7 +13,11 @@ import {
     DockerEngine,
     type DockerEngineShape,
 } from '../docker-engine/docker-engine'
-import { type DoorPlan, doorContainerSpec, planDoors } from '../door-config/door-config'
+import {
+    type DoorPlan,
+    doorContainerSpec,
+    planDoors,
+} from '../door-config/door-config'
 import {
     DOOR_HASH_LABEL,
     DOOR_LABEL,

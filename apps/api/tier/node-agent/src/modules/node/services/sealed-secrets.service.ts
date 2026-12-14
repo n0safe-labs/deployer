@@ -14,7 +14,10 @@ import {
     type SealedRecipient,
 } from '@deployer/shared/core/modules/secrets/sealed-box'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store/agent-store'
 import {
     WIREGUARD_PRIVATE_KEY_SECRET,
     WIREGUARD_PUBLIC_KEY_SECRET,

@@ -1,8 +1,4 @@
-import {
-    MalformedResponseError,
-    ORPCError,
-    ResponseError,
-} from '@orpc/client'
+import { MalformedResponseError, ORPCError, ResponseError } from '@orpc/client'
 import { describe, expect, it } from 'vitest'
 
 import {

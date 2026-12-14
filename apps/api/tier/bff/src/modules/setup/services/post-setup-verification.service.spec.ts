@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import type { EnvService } from '@/config/env/env.module'
-import type { HostnameService } from '@/core/modules/platform-ingress/services/hostname/hostname.service'
-import type { PlatformConfigServiceShape } from '@/core/modules/platform-ingress/services/platform-config.service'
+import type { EnvService } from '@deployer/shared/config/env/env.module'
+import type { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
+import type { PlatformConfigServiceShape } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
 
 import { ManagedWebFlagUnreadable } from '../setup.errors'
 import {

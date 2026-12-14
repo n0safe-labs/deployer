@@ -54,6 +54,17 @@ const projectListQuery = createFilterConfig(projectOps)
             // accept filters the database silently ignores.
             operators: ['eq'] as const,
         },
+        /**
+         * Archive filter (E02): `archived` is not a column — it reads
+         * `metadata->>'archivedAt'` (migration 0214 indexes that
+         * expression).
+         *
+         * The service MUST default to `archived = false` when this filter
+         * is absent, so a bare list never shows archived projects;
+         * `archived: true` is the explicit opt-in (e.g. an "archived"
+         * view), and `archived: false` asks for live projects only.
+         */
+        archived: { schema: z.boolean(), operators: ['eq'] as const },
     })
 
 // Reusable query configuration schemas

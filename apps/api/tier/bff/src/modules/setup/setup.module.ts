@@ -1,11 +1,11 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
-import { EnvModule, EnvService } from '@/config/env/env.module'
-import { CorePlatformIngressModule } from '@/core/modules/platform-ingress/platform-ingress.module'
-import { HostnameService } from '@/core/modules/platform-ingress/services/hostname/hostname.service'
-import { PlatformConfigService } from '@/core/modules/platform-ingress/services/platform-config.service'
-import { CoreReachabilityModule } from '@/core/modules/reachability/core-reachability.module'
-import { CoreInitializationModule } from '@/core/modules/setup/initialization.module'
+import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
+import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
+import { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
+import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
+import { CoreInitializationModule } from '@deployer/shared/core/modules/setup/initialization.module'
 
 import { SetupDoneController } from './controllers/setup-done.controller'
 import { SetupController } from './controllers/setup.controller'

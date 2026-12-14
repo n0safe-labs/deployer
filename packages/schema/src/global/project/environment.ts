@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     pgTable,
     text,
@@ -9,6 +10,7 @@ import {
     integer,
     index,
     uniqueIndex,
+    check,
 } from 'drizzle-orm/pg-core'
 
 import {
@@ -202,6 +204,17 @@ export const environments = pgTable(
             requireApproval?: boolean
         }>(),
         isActive: boolean('is_active').default(true).notNull(),
+        /**
+         * E03 pause stamp. `isActive` stays the authority (every existing
+         * deploy gate reads it); these columns only say WHEN/WHY it went
+         * false and what `status` to restore on resume. Null on every row
+         * that predates the pause feature and on legacy isActive toggles.
+         */
+        pausedAt: timestamp('paused_at', { withTimezone: true }),
+        pausedBy: text('paused_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        pausedStatus: environmentStatusEnum('paused_status'),
         createdBy: text('created_by')
             .notNull()
             .references(() => user.id, { onDelete: 'cascade' }),
@@ -224,6 +237,12 @@ export const environments = pgTable(
         uniqueIndex('environments_project_slug_uniq').on(
             table.projectId,
             table.slug
+        ),
+        // E03 (migration 0215): an active environment carries no pause
+        // stamp. Identical name/expression to the migration's CHECK.
+        check(
+            'environments_active_paused_at_check',
+            sql`NOT ${table.isActive} OR ${table.pausedAt} IS NULL`
         ),
     ]
 )

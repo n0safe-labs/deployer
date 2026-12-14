@@ -7,7 +7,7 @@ import { AccessPolicy } from '@deployer/nest-effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { AuthzOptions } from '@deployer/nest-effect/authz'
 
-import { SessionResolver } from '@/core/modules/auth/orpc/session-resolver/session-resolver'
+import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { PlatformMetricsController } from '../controllers/platform-metrics.controller'
 import { authorizePlatformMetrics } from './platform-metrics.access-check'

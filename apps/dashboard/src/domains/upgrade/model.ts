@@ -1,5 +1,6 @@
 import type {
     UpgradeChannel,
+    UpgradeImage,
     UpgradePlan,
     UpgradePreflight,
     UpgradePreflightCheck,
@@ -144,6 +145,46 @@ export function statusVersionLabel(status: UpgradeStatus): string {
 
 // ─── Deployed release ───────────────────────────────────────────────────────
 
+/**
+ * One service the coordinator reports as deployed. The BFF status read carries
+ * these facts on top of the screen DTO; absent on an orchestrator that predates
+ * the release journal, so the fields below stay optional here.
+ */
+export interface UpgradeDeployedService {
+    name: string
+    version: string
+    image: string
+}
+
+/** One service in the coordinator's resolved upgrade plan. */
+export interface UpgradePlanService {
+    name: string
+    currentVersion: string | null
+    targetVersion: string
+    image: string
+    migration: string | null
+}
+
+export type UpgradeStatusRead = UpgradeStatus & {
+    deployedReleaseVersion?: string | null
+    deployedServices?: readonly UpgradeDeployedService[]
+}
+
+export type UpgradePlanRead = Omit<UpgradePlan, 'images'> & {
+    images: readonly (UpgradeImage & { version?: string | null })[]
+    services?: readonly UpgradePlanService[]
+}
+
+/**
+ * The BFF status read, with the deployed-release facts it adds. Identity at
+ * runtime: the fields ride on the response, not on the screen DTO.
+ */
+export function upgradeStatusRead(
+    status: UpgradeStatus | null | undefined
+): UpgradeStatusRead | null {
+    return status ?? null
+}
+
 export interface ServiceUpgradeRow {
     name: string
     deployedVersion: string | null
@@ -164,8 +205,8 @@ export interface ServiceUpgradeRow {
  * sorted or invented; a missing batch of services produces an empty list.
  */
 export function serviceUpgradeRows(
-    status: UpgradeStatus | null,
-    plan: UpgradePlan | null
+    status: UpgradeStatusRead | null,
+    plan: UpgradePlanRead | null
 ): ServiceUpgradeRow[] {
     const deployed = new Map(
         (status?.deployedServices ?? []).map((service) => [
@@ -177,10 +218,10 @@ export function serviceUpgradeRows(
         (plan?.services ?? []).map((service) => [service.name, service])
     )
     const names = [
-        ...(plan?.services.map((service) => service.name) ?? []),
-        ...(status?.deployedServices
+        ...(plan?.services ?? []).map((service) => service.name),
+        ...(status?.deployedServices ?? [])
             .map((service) => service.name)
-            .filter((name) => !planned.has(name)) ?? []),
+            .filter((name) => !planned.has(name)),
     ]
 
     return names.map((name) => {
@@ -217,14 +258,15 @@ export interface ReleaseStanding {
  * with no service report is idle/unknown — the console says what it does not
  * know instead of assuming every service was upgraded.
  */
-export function releaseStanding(status: UpgradeStatus | null): ReleaseStanding {
+export function releaseStanding(
+    status: UpgradeStatusRead | null
+): ReleaseStanding {
     if (status?.deployedReleaseVersion == null) {
         return {
             kind: 'unknown',
             tone: 'idle',
             word: 'No deployed release',
-            detail:
-                'The orchestrator recorded no deployed release, so the per-service versions are unknown.',
+            detail: 'The orchestrator recorded no deployed release, so the per-service versions are unknown.',
         }
     }
 
@@ -514,8 +556,8 @@ export function mutationBody(intent: UpgradeIntent) {
  * cancel work that is still running.
  */
 export function upgradeActions(
-    plan: UpgradePlan | null,
-    status: UpgradeStatus | null
+    plan: UpgradePlanRead | null,
+    status: UpgradeStatusRead | null
 ): UpgradeIntent[] {
     if (status === null) return []
 

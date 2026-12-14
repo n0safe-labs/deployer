@@ -8,7 +8,7 @@ import {
 
 import type { NotificationPreferenceUpdate } from '@deployer/bff-contracts/modules/notifications'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { notificationOrpc } from './client'
 

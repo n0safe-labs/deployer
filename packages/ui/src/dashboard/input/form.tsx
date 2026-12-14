@@ -27,7 +27,7 @@ export function Form({
 }
 
 /**
- * The button row at the end of a form: right-aligned from `sm`, stacked with the primary action
+ * The button row at the end of a form: end-aligned from `sm`, stacked with the primary action
  * on top at phone width. Order the children Cancel then the primary action.
  */
 export function FormActions({

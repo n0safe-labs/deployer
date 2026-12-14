@@ -1,15 +1,16 @@
 'use client'
 
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { serviceRuntimeEndpoints } from './endpoints'
 import { serviceRuntimeInvalidations } from './invalidations'
 import {
+    formatEnvImportLine,
     type EnvImportItem,
     type ServiceVariable,
     type VariableDraft,
@@ -66,6 +67,9 @@ export function useServiceVariables(serviceId: string, environmentId: string) {
             rotatedAt: variable.rotatedAt,
             scanFindings: variable.scanFindings,
             valueRedacted: variable.valueRedacted,
+            // E07 feature 1: pass the secret-reference pointer through so the
+            // value cell can badge it. The plaintext is never in this shape.
+            secretReference: variable.secretReference,
         }))
     }, [query.data, serviceId, environmentId])
     return { ...query, data }
@@ -212,7 +216,33 @@ export function useDeleteVariable(serviceId: string) {
     })
 }
 
-export function useImportVariables(serviceId: string, environmentId: string) {
+/**
+ * Dry-run a pasted `.env` blob against the stored rows. Writes nothing; the
+ * server compares decrypted rows and echoes no value back. No toast: the
+ * dialog renders the preview (and any refusal) inline.
+ */
+export function usePreviewVariablesImport(
+    serviceId: string,
+    environmentId: string
+) {
+    return useMutation({
+        mutationFn: (text: string) =>
+            serviceRuntimeEndpoints.previewVariablesImport.call({
+                params: { serviceId, environmentId },
+                body: { text },
+            }),
+    })
+}
+
+/**
+ * Apply ONLY the confirmed keys of a pasted `.env` blob, in one server
+ * transaction. The text is sent again so the server re-parses exactly what
+ * was previewed; a confirmed key missing from it refuses the whole request.
+ */
+export function useApplyVariablesImport(
+    serviceId: string,
+    environmentId: string
+) {
     const qc = useQueryClient()
     const enhanced = wrapWithInvalidations(
         serviceRuntimeEndpoints,
@@ -223,46 +253,85 @@ export function useImportVariables(serviceId: string, environmentId: string) {
         label: 'Import variables',
         success: (data) =>
             `${String(data.added)} added, ${String(data.updated)} updated`,
-        mutationFn: async (items: EnvImportItem[]) => {
-            let added = 0
-            let updated = 0
-            for (const item of items) {
-                const existing = item.exists
-                    ? (
-                          await serviceRuntimeEndpoints.variables.call({
-                              params: { serviceId, environmentId },
-                          })
-                      ).variables.find((variable) => variable.key === item.key)
-                    : undefined
-                if (existing === undefined) {
-                    await serviceRuntimeEndpoints.createVariable.call({
-                        params: { serviceId, environmentId },
-                        body: {
-                            key: item.key,
-                            value: item.value,
-                            isSecret: item.secret,
-                            // A `.env` line is a literal; importing it must never
-                            // start resolving anything.
-                            isDynamic: false,
-                        },
-                    })
-                    added += 1
-                } else {
-                    await serviceRuntimeEndpoints.updateVariable.call({
-                        params: {
-                            serviceId,
-                            environmentId,
-                            variableId: existing.id,
-                        },
-                        body: { value: item.value, isSecret: item.secret },
-                    })
-                    updated += 1
-                }
-            }
-            return { added, updated }
-        },
-        // The import writes through create/update, whose invalidations are
-        // identical; the old manual duplicate invalidation is dropped.
-        onSuccess: enhanced.createVariable.withInvalidationOnSuccess(),
+        mutationFn: (input: { text: string; keys: readonly string[] }) =>
+            serviceRuntimeEndpoints.applyVariablesImport.call({
+                params: { serviceId, environmentId },
+                body: { text: input.text, keys: [...input.keys] },
+            }),
+        onSuccess: enhanced.applyVariablesImport.withInvalidationOnSuccess(),
     })
+}
+
+/** Preview a bulk delete: what would go, and who still references it. */
+export function usePreviewVariableDelete(
+    serviceId: string,
+    environmentId: string
+) {
+    return useMutation({
+        mutationFn: (variableIds: readonly string[]) =>
+            serviceRuntimeEndpoints.previewVariableDelete.call({
+                params: { serviceId, environmentId },
+                body: { variableIds: [...variableIds] },
+            }),
+    })
+}
+
+/**
+ * Bulk-delete the selected variables in one server transaction. When any
+ * selected key is still referenced the server refuses the WHOLE request
+ * (`VARIABLE_REFERENCED`, naming every referrer) — no partial deletion.
+ */
+export function useDeleteVariables(serviceId: string, environmentId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        serviceRuntimeEndpoints,
+        serviceRuntimeInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Delete variables',
+        success: (data) =>
+            `${String(data.deleted)} ${data.deleted === 1 ? 'variable' : 'variables'} deleted`,
+        mutationFn: (variableIds: readonly string[]) =>
+            serviceRuntimeEndpoints.deleteVariables.call({
+                params: { serviceId, environmentId },
+                body: { variableIds: [...variableIds] },
+            }),
+        onSuccess: enhanced.deleteVariables.withInvalidationOnSuccess(),
+    })
+}
+
+/**
+ * Back-compat wrapper kept for existing callers: hands parsed items to the
+ * apply endpoint as a re-escaped blob (one transaction, confirmed keys
+ * only), instead of the old per-row create/update loop.
+ */
+export function useImportVariables(serviceId: string, environmentId: string) {
+    const apply = useApplyVariablesImport(serviceId, environmentId)
+    return {
+        ...apply,
+        mutate: (
+            items: EnvImportItem[],
+            options?: Parameters<typeof apply.mutate>[1]
+        ) => {
+            apply.mutate(
+                {
+                    text: items
+                        .map((item) =>
+                            formatEnvImportLine(item.key, item.value)
+                        )
+                        .join('\n'),
+                    keys: items.map((item) => item.key),
+                },
+                options
+            )
+        },
+        mutateAsync: (items: EnvImportItem[]) =>
+            apply.mutateAsync({
+                text: items
+                    .map((item) => formatEnvImportLine(item.key, item.value))
+                    .join('\n'),
+                keys: items.map((item) => item.key),
+            }),
+    }
 }

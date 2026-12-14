@@ -27,7 +27,10 @@ import {
     type RegionLabelServiceShape,
 } from '@/modules/cluster/services/region-label/region-label.service'
 
-import { readCloudNodeConfig, type CloudNodeConfig } from '../../cloud-node.config'
+import {
+    readCloudNodeConfig,
+    type CloudNodeConfig,
+} from '../../cloud-node.config'
 import { CloudJoinPort } from '../../cloud.ports'
 import {
     CLOUD_MANAGED_LABEL,

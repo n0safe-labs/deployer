@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentQueueJobType } from '@deployer/contracts-entities'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 
 import { PROJECT_CONCURRENCY_ENV } from '../deployment-queue-concurrency/deployment-queue-concurrency'
 import { DeploymentJobConflict } from '../deployment-job-ledger/deployment-job-ledger'

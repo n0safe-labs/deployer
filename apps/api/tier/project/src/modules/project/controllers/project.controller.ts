@@ -4,7 +4,9 @@ import { Implement } from '@orpc/nest'
 import {
     accessDeferred,
     accessDelegated,
+    accessPublic,
     accessRequired,
+    accessSelf,
     procedure,
 } from '@deployer/nest-effect'
 import { projectContract } from '@deployer/project-contracts'
@@ -260,15 +262,215 @@ export class ProjectController {
                 accessRequired(({ input }) =>
                     // Membership writes need the admin capability; the service
                     // narrows this to the OWNER, which is a project-row fact.
+                    // Delegates to the offer use case: ownership moves only
+                    // when the target accepts.
                     Member.can('role:write').on(input.params.id)
                 )
             )
             .effect(function* ({ input, context }) {
                 const projects = yield* ProjectService
-                return yield* projects.transferOwnership(
+                return yield* projects.offerTransfer(
                     input.params.id,
                     actorFromContext(context).userId,
-                    input.body.userId
+                    input.body.userId,
+                    input.body.note
+                )
+            })
+    }
+
+    @Implement(projectContract.listInvitations)
+    listInvitations() {
+        return procedure(projectContract.listInvitations)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('invite').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.listInvitations(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.revokeInvitation)
+    revokeInvitation() {
+        return procedure(projectContract.revokeInvitation)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Member.can('invite').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.revokeInvitation(
+                    input.params.id,
+                    input.params.invitationId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.previewInvitation)
+    previewInvitation() {
+        return procedure(projectContract.previewInvitation)
+            .use(
+                accessPublic(
+                    'the invitation token is the credential; the preview reveals only project name, role and expiry'
+                )
+            )
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectService
+                return yield* projects.previewInvitation(input.params.token)
+            })
+    }
+
+    @Implement(projectContract.acceptInvitation)
+    acceptInvitation() {
+        return procedure(projectContract.acceptInvitation)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    'accepting your own invitation',
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.acceptInvitation(
+                    input.params.token,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.transferPreview)
+    transferPreview() {
+        return procedure(projectContract.transferPreview)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.previewTransfer(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.query.userId
+                )
+            })
+    }
+
+    @Implement(projectContract.getTransferOffer)
+    getTransferOffer() {
+        return procedure(projectContract.getTransferOffer)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.getTransferOffer(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.acceptTransfer)
+    acceptTransfer() {
+        return procedure(projectContract.acceptTransfer)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    "the service proves the caller is the offer's target after loading it"
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.acceptTransfer(
+                    input.params.transferId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.declineTransfer)
+    declineTransfer() {
+        return procedure(projectContract.declineTransfer)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    "the service proves the caller is the offer's target after loading it"
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.declineTransfer(
+                    input.params.transferId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.cancelTransfer)
+    cancelTransfer() {
+        return procedure(projectContract.cancelTransfer)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.cancelTransfer(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.archiveProject)
+    archiveProject() {
+        return procedure(projectContract.archiveProject)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.archiveProject(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.restoreProject)
+    restoreProject() {
+        return procedure(projectContract.restoreProject)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Project.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.restoreProject(
+                    input.params.id,
+                    actorFromContext(context).userId
                 )
             })
     }

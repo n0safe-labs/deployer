@@ -6,7 +6,10 @@ import { Context, Effect } from 'effect'
 
 import { CliError } from '../../runtime/output-errors/errors'
 
-import { needsLoopbackOverride, type ComposeSettings } from '../state/project-paths'
+import {
+    needsLoopbackOverride,
+    type ComposeSettings,
+} from '../state/project-paths'
 
 /** The subset of `docker compose ps --format json` this CLI reads. */
 export type ComposeServiceStatus = {

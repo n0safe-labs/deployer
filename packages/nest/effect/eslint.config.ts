@@ -23,7 +23,10 @@ export default defineConfig([
     {
         // Type-level machinery: `any` is load-bearing in variance checks and recursive router maps, and the
         // inference variables exist only to test a shape (`ProcedureContract<infer _A, ...>`).
-        files: ['src/requirements.ts', 'src/create-module-context.ts'],
+        files: [
+            'src/requirements.ts',
+            'src/create-module-context/create-module-context.ts',
+        ],
         rules: {
             '@typescript-eslint/no-explicit-any': 'off',
             '@typescript-eslint/no-unused-vars': [

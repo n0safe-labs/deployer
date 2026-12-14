@@ -7,7 +7,10 @@ import {
     validateMiddleware,
 } from '../middleware/middleware'
 
-import type { MiddlewareIssue, MiddlewareKindId } from '../middleware/middleware'
+import type {
+    MiddlewareIssue,
+    MiddlewareKindId,
+} from '../middleware/middleware'
 
 /**
  * Routes + chains + definitions → one Traefik dynamic document (`22c` §4).

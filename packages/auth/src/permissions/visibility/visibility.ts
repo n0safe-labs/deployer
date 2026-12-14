@@ -1,6 +1,9 @@
 import { sql, type SQL } from 'drizzle-orm'
 
-import { compileDFilter, type ColumnResolver } from '../../rules/filter-compiler/filter-compiler'
+import {
+    compileDFilter,
+    type ColumnResolver,
+} from '../../rules/filter-compiler/filter-compiler'
 
 import type { DFilter } from '../../rules/types'
 

@@ -15,7 +15,6 @@
         "start": "bun --bun src/main.ts",
         "dev": "bun --bun --watch src/main.ts",
         "build": "bun build src/main.ts --target=bun --outdir=dist --packages=external",
-        "build:types": "bun --bun pkg-build --types",
         "prod": "bun --bun dist/main.js",
         "lint:fix": "bun lint --no-script --fix --type-aware",
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"

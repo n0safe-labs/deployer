@@ -1,7 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import { revokeSessions, signOut } from '../../../client/auth-http'
-import { CredentialStore, normaliseOrigin } from '../../../client/credential-store'
+import {
+    CredentialStore,
+    normaliseOrigin,
+} from '../../../client/credential-store'
 import { CliError } from '../../../runtime/output-errors/errors'
 
 import type { CommandResult } from '../../../runtime/output-errors/cli-output'

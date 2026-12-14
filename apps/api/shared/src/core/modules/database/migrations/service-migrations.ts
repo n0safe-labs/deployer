@@ -6,7 +6,6 @@ import {
     serviceMigrationsDir,
 } from '@deployer/schema'
 
-
 import {
     applyGlobalMigrations,
     type GlobalMigrationOutcome,
@@ -57,7 +56,9 @@ export async function withMigrationLock<T>(
     const client = await pool.connect()
     try {
         await client.query('BEGIN')
-        await client.query(`SET LOCAL lock_timeout = '${String(LOCK_WAIT_MS)}ms'`)
+        await client.query(
+            `SET LOCAL lock_timeout = '${String(LOCK_WAIT_MS)}ms'`
+        )
         await client.query('SELECT pg_advisory_xact_lock($1, $2)', [
             LOCK_CLASS,
             LOCK_OBJECT,

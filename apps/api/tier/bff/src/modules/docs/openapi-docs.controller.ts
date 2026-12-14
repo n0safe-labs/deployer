@@ -1,6 +1,6 @@
 import { Controller, Get, Header } from '@nestjs/common'
 
-import { generateOpenApiSpec } from '@/orpc/openapi'
+import { generateOpenApiSpec, type OpenApiDocumentV1 } from '@/orpc/openapi'
 
 /**
  * Publishes this API's OpenAPI document and a browser for it.
@@ -42,9 +42,9 @@ export class OpenApiDocsController {
      * platform. The contract is static for the lifetime of the process, so one
      * build is exactly right.
      */
-    private specPromise: Promise<unknown> | null = null
+    private specPromise: Promise<OpenApiDocumentV1> | null = null
 
-    private spec(): Promise<unknown> {
+    private spec(): Promise<OpenApiDocumentV1> {
         this.specPromise ??= generateOpenApiSpec()
         return this.specPromise
     }
@@ -52,7 +52,26 @@ export class OpenApiDocsController {
     /** The machine-readable document. */
     @Get('openapi.json')
     @Header('content-type', 'application/json; charset=utf-8')
-    async document(): Promise<unknown> {
+    async document(): Promise<OpenApiDocumentV1> {
+        return this.spec()
+    }
+
+    /**
+     * The versioned document (`v1`): the pinned publication clients and
+     * tooling should reference. Same generated document as `/openapi.json`
+     * today — the versioned path is the stability promise: when a future
+     * `v2` is published, `/openapi/v1.json` keeps serving this document
+     * shape instead of drifting under existing consumers.
+     *
+     * This is a raw Nest route, not an oRPC `procedure()`, so no access
+     * middleware applies to it (there is no procedure to declare one on).
+     * It is public for the same reason `/openapi.json` is: the document
+     * exposes only shape, and the procedures it describes still enforce
+     * their own auth when called.
+     */
+    @Get('openapi/v1.json')
+    @Header('content-type', 'application/json; charset=utf-8')
+    async documentV1(): Promise<OpenApiDocumentV1> {
         return this.spec()
     }
 
@@ -72,7 +91,7 @@ export class OpenApiDocsController {
     @Get('reference')
     @Header('content-type', 'text/html; charset=utf-8')
     async reference(): Promise<string> {
-        const spec = (await this.spec()) as {
+        const spec = (await this.spec()) as unknown as {
             paths?: Record<
                 string,
                 Record<string, { summary?: string; tags?: string[] }>
@@ -115,7 +134,8 @@ export class OpenApiDocsController {
   <h1>Deployer API</h1>
   <p class="sub">
     ${String(rows.length)} operations &middot;
-    <a href="/openapi.json">openapi.json</a>
+    <a href="/openapi.json">openapi.json</a> &middot;
+    <a href="/openapi/v1.json">openapi/v1.json</a>
   </p>
   <table>
     <thead><tr><th>Method</th><th>Path</th><th>Summary</th><th>Tag</th></tr></thead>

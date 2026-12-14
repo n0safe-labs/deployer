@@ -1,6 +1,6 @@
 'use client'
 
-import { Download } from 'lucide-react'
+import { Download, FileDown } from 'lucide-react'
 
 import type { BillingInvoiceDetail } from '@deployer/bff-contracts/modules/billing'
 import {
@@ -22,7 +22,14 @@ import {
     INVOICE_STATUS_LABELS,
     PROVIDER_LABELS,
 } from '@/domains/usage/billing/labels'
-import { formatMinor, invoiceStatusTone } from '@/domains/usage/billing/model'
+import {
+    formatMinor,
+    invoiceStatusTone,
+    type MissingTaxIdentityView,
+} from '@/domains/usage/billing/model'
+
+import { PdfRefusalAlert } from './pdf-refusal'
+import { InvoiceReconciliation } from './reconciliation'
 
 function taxRateLabel(bps: number): string {
     const percent = bps / 100
@@ -40,6 +47,8 @@ export function InvoiceSheet({
     failed,
     pending,
     exporting,
+    downloadingPdf,
+    pdfRefusal,
     onRetryRead,
     onClose,
     onIssue,
@@ -48,12 +57,15 @@ export function InvoiceSheet({
     onVoid,
     onMarkUncollectible,
     onExport,
+    onDownloadPdf,
 }: {
     invoice: BillingInvoiceDetail | undefined
     loading: boolean
     failed: boolean
     pending: boolean
     exporting: boolean
+    downloadingPdf: boolean
+    pdfRefusal: MissingTaxIdentityView | null
     onRetryRead: () => void
     onClose: () => void
     onIssue: () => void
@@ -62,6 +74,7 @@ export function InvoiceSheet({
     onVoid: () => void
     onMarkUncollectible: () => void
     onExport: () => void
+    onDownloadPdf: () => void
 }) {
     const manual = invoice?.provider === 'manual'
     const settled =
@@ -209,6 +222,9 @@ export function InvoiceSheet({
                                 records a new collection attempt.
                             </InlineAlert>
                         ) : null}
+                        {pdfRefusal === null ? null : (
+                            <PdfRefusalAlert refusal={pdfRefusal} />
+                        )}
 
                         <div className="flex flex-wrap gap-2">
                             {invoice.status === 'draft' ? (
@@ -265,6 +281,14 @@ export function InvoiceSheet({
                                     Mark uncollectible
                                 </Button>
                             ) : null}
+                            <Button
+                                variant="secondary"
+                                iconStart={<FileDown aria-hidden />}
+                                loading={downloadingPdf}
+                                onClick={onDownloadPdf}
+                            >
+                                Download PDF
+                            </Button>
                             <Button
                                 variant="secondary"
                                 iconStart={<Download aria-hidden />}
@@ -332,6 +356,8 @@ export function InvoiceSheet({
                                 }
                             />
                         </section>
+
+                        <InvoiceReconciliation invoiceId={invoice.id} />
 
                         <section className="space-y-2">
                             <h3 className="font-display text-lg font-semibold">

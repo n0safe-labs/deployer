@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ProjectForbidden, ResourceNotFound } from '../../domain/project/project.errors'
+import {
+    ProjectForbidden,
+    ResourceNotFound,
+} from '../../domain/project/project.errors'
 import { ProjectStore } from '../../repositories/project.repository'
 import { WebhookStore } from '../../repositories/webhook.repository'
 

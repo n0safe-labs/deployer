@@ -13,6 +13,11 @@ import {
     clusterNodeEvacuationStatusSchema,
     clusterNodeEvacuationSweepSchema,
     clusterTriggerNodeEvacuationInputSchema,
+    fleetNodeCapacityResultSchema,
+    fleetNodeHardwareSchema,
+    fleetNodeLifecycleActionSchema,
+    fleetNodeLifecycleApplyResultSchema,
+    fleetNodeLifecyclePreviewSchema,
     nodeScopeUnsupportedError,
     planRegionFailoverInputSchema,
     regionFailoverDecisionSchema,
@@ -29,6 +34,22 @@ export type {
     ClusterNodeEvacuationStatus,
     ClusterNodeEvacuationSweep,
     ClusterTriggerNodeEvacuationInput,
+} from '@deployer/fleet-contracts'
+export {
+    fleetNodeLifecycleActionSchema,
+    fleetNodeLifecycleAffectedServiceSchema,
+    fleetNodeLifecycleApplyResultSchema,
+    fleetNodeLifecyclePreviewSchema,
+    fleetNodeLifecycleReplacementCapacitySchema,
+    fleetNodeLifecycleStateSchema,
+} from '@deployer/fleet-contracts'
+export type {
+    FleetNodeLifecycleAction,
+    FleetNodeLifecycleAffectedService,
+    FleetNodeLifecycleApplyResult,
+    FleetNodeLifecyclePreview,
+    FleetNodeLifecycleReplacementCapacity,
+    FleetNodeLifecycleState,
 } from '@deployer/fleet-contracts'
 
 /**
@@ -187,6 +208,8 @@ export const fleetNodeDetailSourceSchema = z.enum([
     'tasks',
     'allocation',
     'metrics',
+    'hardware',
+    'capacity',
 ])
 
 export const fleetNodeDetailSchema = z.object({
@@ -199,6 +222,10 @@ export const fleetNodeDetailSchema = z.object({
     /** Null with `allocation` not in `notChecked` means no budget is set. */
     allocation: fleetAllocationSchema.nullable(),
     metrics: z.array(fleetMetricPointSchema),
+    /** Hardware facts for the node; null when the read failed and is named in notChecked. */
+    hardware: fleetNodeHardwareSchema.nullable(),
+    /** Static forecast from stored ceilings/reservations; a typed refusal is carried in the body. */
+    capacity: fleetNodeCapacityResultSchema.nullable(),
     metricsWindowMinutes: z.number(),
     notChecked: z.array(fleetNodeDetailSourceSchema),
     generatedAt: z.string(),
@@ -762,6 +789,25 @@ export const fleetChangeNodeResultSchema = z.object({
 })
 export type FleetChangeNodeResult = z.output<typeof fleetChangeNodeResultSchema>
 
+/**
+ * Node lifecycle (drain/pause/activate) with consequence preview. The preview
+ * is computed by the fleet service from the registry, allocations and engine
+ * placement; the apply call carries the preview's single-use confirm token.
+ * `nodeId` is the node's route id (registry id, or engine id when unregistered)
+ * — the same id the node page holds.
+ */
+export const fleetPreviewNodeLifecycleInputSchema = z.object({
+    nodeId: z.string().min(1),
+    action: fleetNodeLifecycleActionSchema,
+})
+
+export const fleetApplyNodeLifecycleInputSchema = z.object({
+    nodeId: z.string().min(1),
+    action: fleetNodeLifecycleActionSchema,
+    /** The token the preview returned; never invented client-side. */
+    confirmToken: z.string().min(1),
+})
+
 export const fleetUpdateNodeInputSchema = z.object({
     nodeId: z.string().min(1),
     platformRole: z.enum(['both', 'control', 'worker']).optional(),
@@ -1149,6 +1195,24 @@ export const fleetChangeNodeContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const bffFleetPreviewNodeLifecycleContract = standard
+    .zod(fleetNodeLifecyclePreviewSchema, 'fleetPreviewNodeLifecycle')
+    .create()
+    .path('/fleet/nodes/lifecycle/preview')
+    .input((b) => b.body(fleetPreviewNodeLifecycleInputSchema))
+    .output(fleetNodeLifecyclePreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffFleetApplyNodeLifecycleContract = standard
+    .zod(fleetNodeLifecycleApplyResultSchema, 'fleetApplyNodeLifecycle')
+    .create()
+    .path('/fleet/nodes/lifecycle/apply')
+    .input((b) => b.body(fleetApplyNodeLifecycleInputSchema))
+    .output(fleetNodeLifecycleApplyResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const fleetUpdateNodeContract = standard
     .zod(fleetOkSchema, 'fleetUpdateNode')
     .create()
@@ -1499,6 +1563,8 @@ export const fleetContract = oc.router({
     activity: fleetActivityContract,
     activityStream: fleetActivityStreamContract,
     changeNode: fleetChangeNodeContract,
+    previewNodeLifecycle: bffFleetPreviewNodeLifecycleContract,
+    applyNodeLifecycle: bffFleetApplyNodeLifecycleContract,
     nodeEvacuation: fleetNodeEvacuationContract,
     triggerNodeEvacuation: fleetTriggerNodeEvacuationContract,
     planRegionFailover: fleetPlanRegionFailoverContract,

@@ -553,9 +553,9 @@ describe('ServicesTierProvisioner', () => {
                 'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
             )
             const runtime = created.find((s) => s.Name === 'svc-runtime')
-            expect(
-                runtime?.TaskTemplate.ContainerSpec.Mounts
-            ).toContainEqual(adminMount)
+            expect(runtime?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                adminMount
+            )
 
             for (const name of [
                 'svc-health',
@@ -602,9 +602,9 @@ describe('ServicesTierProvisioner', () => {
                 'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
             )
             const runtime = created.find((s) => s.Name === 'svc-runtime-acme')
-            expect(
-                runtime?.TaskTemplate.ContainerSpec.Mounts
-            ).toContainEqual(adminMount)
+            expect(runtime?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                adminMount
+            )
         })
     })
 
@@ -692,8 +692,7 @@ describe('ServicesTierProvisioner', () => {
                     DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0',
                     DEPLOYER_BFF_VERSION: 'bff@2.5.0',
                 },
-                () =>
-                    schedule({}, null, null, {}, { health: 'health@3.0.0' })
+                () => schedule({}, null, null, {}, { health: 'health@3.0.0' })
             )
 
             expect(versionEntries(envOf('svc-health'))).toEqual([
@@ -703,9 +702,9 @@ describe('ServicesTierProvisioner', () => {
             expect(versionEntries(envOf('svc-bff'))).toEqual([
                 'DEPLOYER_VERSION=bff@2.5.0',
             ])
-            expect(
-                apps.find((app) => app.name === 'svc-health')?.version
-            ).toBe('health@3.0.0')
+            expect(apps.find((app) => app.name === 'svc-health')?.version).toBe(
+                'health@3.0.0'
+            )
         })
 
         it('treats a blank override version as absent, so the ambient version wins', async () => {

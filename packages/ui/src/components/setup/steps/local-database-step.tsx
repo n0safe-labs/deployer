@@ -375,7 +375,7 @@ function DashboardOption({
                 role="radio"
                 aria-checked={selected}
                 className={cn(
-                    'flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors',
+                    'flex items-start gap-3 rounded-lg border p-3.5 text-start transition-colors',
                     'hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
                     selected
                         ? 'border-primary bg-primary/4'

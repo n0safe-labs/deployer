@@ -29,7 +29,10 @@ import {
     planServiceDatabaseSetup,
     ServiceReleaseError,
 } from './service-database'
-import { createScratchServiceDatabase, type ScratchServiceDatabase } from './testing/scratch-database'
+import {
+    createScratchServiceDatabase,
+    type ScratchServiceDatabase,
+} from './testing/scratch-database'
 
 const adminUrl = process.env.DEPLOYER_TEST_DATABASE_URL
 
@@ -60,7 +63,9 @@ const HEALTH_READS: readonly SharedTable[] = [
  * the scratch owner database: the scratch helper generates random names, and the
  * planner's `<owner>_db` naming is covered by the pure spec.
  */
-const plansFor = (owner: ScratchServiceDatabase): readonly ForeignTablePlan[] => {
+const plansFor = (
+    owner: ScratchServiceDatabase
+): readonly ForeignTablePlan[] => {
     if (adminUrl === undefined) throw new Error('missing admin URL')
     const planned = planForeignTables(
         'health',
@@ -127,7 +132,9 @@ describe.skipIf(adminUrl === undefined)(
     () => {
         it('imports read-only foreign tables and re-runs as a no-op', async () => {
             if (adminUrl === undefined) {
-                throw new Error('DEPLOYER_TEST_DATABASE_URL disappeared mid-run')
+                throw new Error(
+                    'DEPLOYER_TEST_DATABASE_URL disappeared mid-run'
+                )
             }
             const owner = await createScratchServiceDatabase(adminUrl)
             const reader = await createScratchServiceDatabase(adminUrl)
@@ -177,7 +184,9 @@ describe.skipIf(adminUrl === undefined)(
 
         it('refuses to import over a real local table', async () => {
             if (adminUrl === undefined) {
-                throw new Error('DEPLOYER_TEST_DATABASE_URL disappeared mid-run')
+                throw new Error(
+                    'DEPLOYER_TEST_DATABASE_URL disappeared mid-run'
+                )
             }
             const owner = await createScratchServiceDatabase(adminUrl)
             const reader = await createScratchServiceDatabase(adminUrl)

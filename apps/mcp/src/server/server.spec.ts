@@ -97,7 +97,7 @@ async function callTool(
 
 describe('MCP handshake and tool listing', () => {
     it('negotiates the protocol, advertises tools and answers ping', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         const init = resultOf(
             await request(server, 'initialize', {
                 protocolVersion: '2025-11-25',
@@ -171,7 +171,7 @@ describe('MCP handshake and tool listing', () => {
     })
 
     it('answers an unsupported version with the latest supported one', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         const init = resultOf(
             await request(server, 'initialize', {
                 protocolVersion: '2099-01-01',
@@ -181,7 +181,7 @@ describe('MCP handshake and tool listing', () => {
     })
 
     it('rejects tools before initialize and unknown methods safely', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         const early = await request(server, 'tools/list')
         expect('error' in early && early.error.code).toBe(-32600)
 
@@ -194,7 +194,7 @@ describe('MCP handshake and tool listing', () => {
     })
 
     it('reports parse errors and invalid JSON-RPC requests', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         const parsed = JSON.parse((await server.handleLine('{')) ?? '{}') as {
             error: { code: number }
         }
@@ -465,11 +465,33 @@ describe('read tools over a fake BFF', () => {
             projectId: null,
         })
     })
+
+    it('falls back to the public status when the authenticated roll-up is rejected', async () => {
+        const publicStatus = {
+            status: 'healthy',
+            version: '1.2.3',
+            commit: 'abc123',
+            checkedAt: '2026-12-14T00:00:00.000Z',
+        }
+        const { fetchImpl, calls } = recordingFetch((url) =>
+            url.pathname === '/health/platform'
+                ? jsonResponse({ message: 'unauthorized' }, 401)
+                : jsonResponse(publicStatus)
+        )
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const health = await callTool(server, 'deployer.health')
+        expect(health.isError).toBe(false)
+        expect(calls[0]?.url.pathname).toBe('/health/platform')
+        expect(calls[1]?.url.pathname).toBe('/health/status')
+        expect(health.structuredContent).toEqual(publicStatus)
+    })
 })
 
 describe('resources and prompts', () => {
     it('advertises resources, templates and prompts', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         await initialize(server)
 
         const listed = resultOf(await request(server, 'resources/list')) as {
@@ -551,7 +573,7 @@ describe('resources and prompts', () => {
     })
 
     it('declares an object schema for every tool', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         await initialize(server)
         const listed = resultOf(await request(server, 'tools/list')) as {
             tools: {

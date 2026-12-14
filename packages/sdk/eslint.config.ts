@@ -2,6 +2,10 @@ import libraryConfig from '@deployer/config-eslint/library'
 import { defineConfig } from '@deployer/config-eslint'
 
 export default defineConfig([
+    // Generated sources are reproduced byte-for-byte by `bun run sdk:generate`
+    // and are never hand-edited, so linting them would only ratchet the
+    // generator's output format.
+    { ignores: ['src/generated/**'] },
     {
         extends: [libraryConfig.configs.base()],
         files: ['src/**/*.ts'],

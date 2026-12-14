@@ -40,6 +40,13 @@ import {
     deploymentReconcileOrphansContract,
     deploymentScaleContract,
 } from './crud'
+import {
+    deploymentCompareContract,
+    deploymentRedeployContract,
+    deploymentRedeployPlanContract,
+    deploymentTimelineContract,
+} from './depth'
+import { deploymentScalePreviewContract } from './scale'
 import { deploymentDeployHookContract } from './deploy-hook'
 import { deploymentDryRunContract } from './dry-run'
 import {
@@ -48,13 +55,17 @@ import {
     deploymentGetExecutionCheckpointContract,
     deploymentResumeExecutionContract,
 } from './execution'
-import { deploymentCheckImageAutoUpdateContract } from './image-auto-update'
+import {
+    deploymentCheckImageAutoUpdateContract,
+    deploymentCompareImageUpdateContract,
+} from './image-auto-update'
 import {
     deploymentEmitNodeLifecycleEventContract,
     deploymentListNodeLifecycleEventsContract,
     deploymentNodeLifecycleEventsStreamContract,
 } from './lifecycle-events'
 import { deploymentListContract } from './list'
+import { deploymentWindowContract } from './window'
 import {
     deploymentCreateCompiledPlanSnapshotContract,
     deploymentGetCompiledPlanSnapshotByRunContract,
@@ -130,6 +141,9 @@ export const deploymentContract = oc
     .meta(openapi({ tags: ['Deployment'], prefix: '/deployments' }))
     .router({
         list: deploymentListContract,
+        // `/window-summary` is a literal sibling of `GET /deployments/:id`; the
+        // controller that declares it is registered before `DeploymentController`.
+        windowSummary: deploymentWindowContract,
         redeployStatus: deploymentRedeployStatusContract,
         findById: deploymentFindByIdContract,
         listServicePreviews: listServicePreviewsContract,
@@ -141,11 +155,17 @@ export const deploymentContract = oc
         // the controller declares it BEFORE `trigger` so the param route cannot capture it.
         reconcileOrphans: deploymentReconcileOrphansContract,
         scale: deploymentScaleContract,
+        scalePreview: deploymentScalePreviewContract,
         deployHook: deploymentDeployHookContract,
         // `/dry-run` is a literal peer of `POST /deployments/:serviceId`;
         // declared here so the param route cannot capture it.
         dryRun: deploymentDryRunContract,
         checkImageAutoUpdate: deploymentCheckImageAutoUpdateContract,
+        compareImageUpdate: deploymentCompareImageUpdateContract,
+        timeline: deploymentTimelineContract,
+        compare: deploymentCompareContract,
+        redeployPlan: deploymentRedeployPlanContract,
+        redeploy: deploymentRedeployContract,
         trigger: deploymentTriggerContract,
         triggerFromEvent: deploymentTriggerFromEventContract,
         uploadBundle: deploymentUploadBundleContract,
@@ -224,6 +244,9 @@ export * from './image-auto-update'
 export * from './approval'
 export * from './canary'
 export * from './crud'
+export * from './scale'
+export * from './depth'
+export * from './window'
 export * from './dry-run'
 export * from './settings-impact'
 export * from './previews'

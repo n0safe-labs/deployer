@@ -2,7 +2,7 @@
 
 import { keepPreviousData } from '@tanstack/react-query'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { boardEndpoints } from './endpoints'
 

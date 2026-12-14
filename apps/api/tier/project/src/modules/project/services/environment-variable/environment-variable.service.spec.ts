@@ -6,7 +6,10 @@ import { defaultServiceDependencyTargetConfig } from '@deployer/project-contract
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { ProjectConflict, ProjectInvalid } from '../../domain/project/project.errors'
+import {
+    ProjectConflict,
+    ProjectInvalid,
+} from '../../domain/project/project.errors'
 import { EnvironmentVariableStore } from '../../repositories/environment-variable.repository'
 import { ProjectStore } from '../../repositories/project.repository'
 import { VariableGroupStore } from '../../repositories/variable-group.repository'

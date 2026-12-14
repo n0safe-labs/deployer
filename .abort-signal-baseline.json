@@ -24,7 +24,7 @@
         {
             "file": "apps/api/shared/src/core/modules/database/services/control-plane-leader.service.ts",
             "hash": "b30b7d38298ceabf59f88a9257e7b860e04b7fe21bc72c31483ecc1dc027e1e8",
-            "line": 386
+            "line": 389
         },
         {
             "file": "apps/api/shared/src/core/modules/database/services/database-startup-guard.service.ts",
@@ -284,7 +284,7 @@
         {
             "file": "apps/api/tier/identity/src/modules/analytics/repositories/analytics.repository.ts",
             "hash": "aeb9116e27b9f1572d27980f93fa4f22048be4bee2ce831de2146d4c86d6d318",
-            "line": 757
+            "line": 754
         },
         {
             "file": "apps/api/tier/identity/src/modules/api-key/api-key.repository.ts",
@@ -879,7 +879,7 @@
         {
             "file": "packages/nest/effect/src/authz.ts",
             "hash": "db6bbe1991542929bd513dd5049b3d2d5cb06612c68ab4456aa70c5806963e6d",
-            "line": 248
+            "line": 249
         },
         {
             "file": "packages/release/src/resolver/resolver.ts",

@@ -6,7 +6,10 @@ import { domainError } from '@n0safe-labs/effect-core'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import { alertRuleChannelIds, alertSignalLabels } from '../alert-rules/alert-rules'
+import {
+    alertRuleChannelIds,
+    alertSignalLabels,
+} from '../alert-rules/alert-rules'
 import { channelAcceptsEvent, parseChannelSecrets } from '../channel-config'
 import {
     CHANNEL_TEST_BUDGET_MS,
@@ -20,6 +23,10 @@ import {
     normalizeNotificationEvent,
 } from '../event-normalization/event-normalization'
 import {
+    isMaintenanceSuppressible,
+    maintenanceSuppressionCategoryOf,
+} from '../maintenance-rules/maintenance-rules'
+import {
     isRecoveryEvent,
     type ChannelTarget,
     type DeliveryOutcome,
@@ -27,6 +34,7 @@ import {
 } from '../types'
 
 import type { AlertRuleRepositoryShape } from '../alert-control.repository'
+import type { MaintenanceWindowDefinition } from '../maintenance-rules/maintenance-rules'
 import type { ChannelAdapterRegistryShape } from '../channels/registry'
 import type { NotificationControlRepositoryShape } from '../control.repository'
 import type {
@@ -280,6 +288,48 @@ export class NotificationDispatcher extends Context.Service<
             })
         }
 
+        /**
+         * One fault/suppression ledger row per dispatch decision, written at the
+         * maintenance point (never per channel). A ledger write failure must not
+         * block delivery: log-and-continue, the delivery ledger stays authoritative.
+         */
+        private recordMaintenanceLedger(input: {
+            readonly window: MaintenanceWindowDefinition | null
+            readonly eventId: string
+            readonly eventType: string
+            readonly projectId: string | null
+            readonly serviceId: string | null
+            readonly nodeId: string | null
+            readonly suppressed: boolean
+            readonly reason: string
+        }): Effect.Effect<void> {
+            const control = this.control
+            if (control === null) return Effect.void
+            const windowName = input.window?.name ?? 'unknown'
+            return Effect.try(() =>
+                control.recordMaintenanceSuppression({
+                    windowId: input.window?.id ?? null,
+                    windowName,
+                    eventId: input.eventId,
+                    eventType: input.eventType,
+                    category: maintenanceSuppressionCategoryOf(input.eventType),
+                    scope: input.window?.scope ?? 'platform',
+                    projectId: input.projectId,
+                    serviceId: input.serviceId,
+                    nodeId: input.nodeId,
+                    reason: input.reason,
+                    suppressed: input.suppressed,
+                })
+            ).pipe(
+                Effect.flatten,
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `maintenance suppression ledger write failed for '${input.eventType}' during window '${windowName}': ${String(cause)}`
+                    )
+                )
+            )
+        }
+
         private deliverChannel(
             channel: NotificationChannelRow,
             message: NotificationMessage,
@@ -478,9 +528,12 @@ export class NotificationDispatcher extends Context.Service<
                           )
 
                 // A maintenance window silences every channel, including personal
-                // digests: the operator asked for the window, not for one transport to
-                // keep ringing. The suppression is a ledger row per channel, so the
-                // screen can explain the silence afterwards.
+                // digests — but only fault-shaped events (see
+                // `maintenance-rules.ts`): the operator asked for the window, not for
+                // one transport to keep ringing, and a hard failure is never noise
+                // the window accounts for. The suppression is a ledger row per
+                // channel, so the screen can explain the silence afterwards; the
+                // fault/suppression ledger gets exactly one row per decision.
                 const maintenance =
                     control === null
                         ? null
@@ -492,25 +545,49 @@ export class NotificationDispatcher extends Context.Service<
                               at: new Date(now()),
                           })
                 if (maintenance?.notificationsSuppressed === true) {
-                    const window = maintenance.active.find(
-                        (entry) => entry.suppressNotifications
-                    )
-                    const reason = `maintenance window '${window?.name ?? 'unknown'}' suppresses notifications`
-                    yield* Effect.forEach(
-                        channels,
-                        (channel) =>
-                            repository.recordDelivery({
-                                eventId: delivered.eventId,
-                                channelId: channel.id,
-                                incidentId: null,
-                                ruleId: options.ruleId ?? null,
-                                status: 'suppressed',
-                                error: reason,
-                                attempts: 0,
-                            }),
-                        { concurrency: 4, discard: true }
-                    )
-                    return
+                    const window =
+                        maintenance.active.find(
+                            (entry) => entry.suppressNotifications
+                        ) ?? null
+                    const windowName = window?.name ?? 'unknown'
+                    const ledgerScope = {
+                        window,
+                        eventId: delivered.eventId,
+                        eventType: delivered.eventType,
+                        projectId: options.projectId ?? delivered.projectId,
+                        serviceId: options.serviceId ?? null,
+                        nodeId: options.nodeId ?? null,
+                    }
+                    if (isMaintenanceSuppressible(delivered.eventType)) {
+                        const reason = `maintenance window '${windowName}' suppresses notifications`
+                        yield* this.recordMaintenanceLedger({
+                            ...ledgerScope,
+                            suppressed: true,
+                            reason,
+                        })
+                        yield* Effect.forEach(
+                            channels,
+                            (channel) =>
+                                repository.recordDelivery({
+                                    eventId: delivered.eventId,
+                                    channelId: channel.id,
+                                    incidentId: null,
+                                    ruleId: options.ruleId ?? null,
+                                    status: 'suppressed',
+                                    error: reason,
+                                    attempts: 0,
+                                }),
+                            { concurrency: 4, discard: true }
+                        )
+                        return
+                    }
+                    // Not suppressible: record the refusal and deliver normally
+                    // below — never return early for a hard/unknown failure.
+                    yield* this.recordMaintenanceLedger({
+                        ...ledgerScope,
+                        suppressed: false,
+                        reason: `${maintenanceSuppressionCategoryOf(delivered.eventType)} failure '${delivered.eventType}' is not suppressible during maintenance window '${windowName}'`,
+                    })
                 }
 
                 // An ad-hoc silence is evaluated immediately before delivery and after
@@ -729,19 +806,44 @@ export class NotificationDispatcher extends Context.Service<
                         }
                     )
                     if (maintenance.notificationsSuppressed) {
-                        const window = maintenance.active.find(
-                            (entry) => entry.suppressNotifications
-                        )
-                        const error = `maintenance window '${window?.name ?? 'unknown'}' suppresses notifications`
-                        yield* repository.recordDelivery({
+                        const window =
+                            maintenance.active.find(
+                                (entry) => entry.suppressNotifications
+                            ) ?? null
+                        const windowName = window?.name ?? 'unknown'
+                        const ledgerScope = {
+                            window,
                             eventId: input.eventId,
-                            channelId: channel.id,
-                            incidentId: input.incidentId,
-                            status: 'suppressed',
-                            error,
-                            attempts: 0,
+                            eventType: message.eventType,
+                            projectId: message.projectId,
+                            serviceId: scope.serviceId,
+                            nodeId: scope.nodeId,
+                        }
+                        if (isMaintenanceSuppressible(message.eventType)) {
+                            const error = `maintenance window '${windowName}' suppresses notifications`
+                            yield* this.recordMaintenanceLedger({
+                                ...ledgerScope,
+                                suppressed: true,
+                                reason: error,
+                            })
+                            yield* repository.recordDelivery({
+                                eventId: input.eventId,
+                                channelId: channel.id,
+                                incidentId: input.incidentId,
+                                status: 'suppressed',
+                                error,
+                                attempts: 0,
+                            })
+                            return { delivered: false, error }
+                        }
+                        // Not suppressible: record the refusal and fall through
+                        // to the send below — an escalation of a hard failure
+                        // must page even inside a maintenance window.
+                        yield* this.recordMaintenanceLedger({
+                            ...ledgerScope,
+                            suppressed: false,
+                            reason: `${maintenanceSuppressionCategoryOf(message.eventType)} failure '${message.eventType}' is not suppressible during maintenance window '${windowName}'`,
                         })
-                        return { delivered: false, error }
                     }
                 }
                 // A silence is a page-level stop, not a channel preference: an

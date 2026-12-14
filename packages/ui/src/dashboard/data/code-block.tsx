@@ -75,7 +75,7 @@ export function CodeBlock({
                 aria-label={label}
                 style={{ maxHeight }}
                 className={cn(
-                    'overflow-auto p-4 pr-12 font-mono text-sm leading-5',
+                    'overflow-auto p-4 pe-12 font-mono text-sm leading-5',
                     wrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'
                 )}
             >
@@ -95,7 +95,7 @@ export function CodeBlock({
                 </code>
             </pre>
             {copy ? (
-                <div className="absolute top-2 right-2">
+                <div className="absolute top-2 end-2">
                     <CopyButton value={code} label={label.toLowerCase()} />
                 </div>
             ) : null}

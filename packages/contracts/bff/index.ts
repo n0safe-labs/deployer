@@ -5,8 +5,18 @@ import { aiContract } from './modules/ai/ai'
 import { alertsContract } from './modules/alerts/alerts'
 import { authContract } from './modules/auth/auth'
 import { backupsContract } from './modules/backups/backups'
+import { bffActivityContract } from './modules/activity'
+import { bffCommentsContract } from './modules/comments'
+import { devSessionsBffContract } from './modules/dev-sessions'
+import { diagnosticsContract } from './modules/diagnostics'
+import { environmentsCloneContract } from './modules/environments-clone'
+import { environmentsDiffContract } from './modules/environments-diff'
+import { bffEnvironmentsMatrixContract } from './modules/environments-matrix'
+import { environmentsPauseContract } from './modules/environments-pause'
 import { billingContract } from './modules/billing/billing'
 import { boardContract } from './modules/releases/board'
+import { maintenanceContract } from './modules/attention/attention'
+import { briefContract } from './modules/brief'
 import { buildServersContract } from './modules/builds/build-servers'
 import { bffBuildsContract } from './modules/builds/builds'
 import { cdnContract } from './modules/cdn/cdn'
@@ -34,9 +44,11 @@ import { bffMeshContract } from './modules/fleet/mesh'
 import { bffMeteringContract } from './modules/usage/metering'
 import { networkContract } from './modules/edge/network'
 import { notificationsContract } from './modules/notifications/notifications'
+import { onboardingContract } from './modules/onboarding'
 import { onCallContract } from './modules/notifications/on-call'
 import { organizationsContract } from './modules/identity/organizations'
 import { platformAuditContract } from './modules/platform/platform-audit'
+import { bffHealthContract } from './modules/health'
 import { bffPlatformContract } from './modules/platform/platform-health'
 import { metricsContract } from './modules/platform/platform-metrics'
 import { projectsContract } from './modules/projects/projects'
@@ -45,6 +57,8 @@ import { provisioningContract } from './modules/fleet/provisioning'
 import { registriesContract } from './modules/fleet/registries'
 import { releasesContract } from './modules/releases/releases'
 import { bffRequestsContract } from './modules/requests/requests'
+import { savedViewsContract } from './modules/saved-views'
+import { searchContract } from './modules/search'
 import { secretsProvidersContract } from './modules/secrets/secrets-providers'
 import { serviceBuildContract } from './modules/builds/service-build'
 import { serviceHealthContract } from './modules/services/service-health'
@@ -102,9 +116,18 @@ type BffContractShape = {
     ai: typeof aiContract
     identitySso: typeof identitySsoContract
     notifications: typeof notificationsContract
+    onboarding: typeof onboardingContract
     alerts: typeof alertsContract
     audit: typeof platformAuditContract
     backups: typeof backupsContract
+    diagnostics: typeof diagnosticsContract
+    devSessions: typeof devSessionsBffContract
+    environmentsPause: typeof environmentsPauseContract
+    environmentsClone: typeof environmentsCloneContract
+    environmentsDiff: typeof environmentsDiffContract
+    environmentsMatrix: typeof bffEnvironmentsMatrixContract
+    comments: typeof bffCommentsContract
+    activity: typeof bffActivityContract
     billing: typeof billingContract
     flags: typeof flagsContract
     edge: typeof edgeContract
@@ -114,6 +137,8 @@ type BffContractShape = {
     i18n: typeof i18nContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
+    brief: typeof briefContract
+    maintenance: typeof maintenanceContract
     organizations: typeof organizationsContract
     integrations: typeof integrationsContract
     onCall: typeof onCallContract
@@ -123,6 +148,8 @@ type BffContractShape = {
     requests: typeof bffRequestsContract
     webhooks: typeof webhooksContract
     secretsProviders: typeof secretsProvidersContract
+    savedViews: typeof savedViewsContract
+    search: typeof searchContract
     uploads: typeof uploadsContract
     usage: typeof usageContract
     metering: typeof bffMeteringContract
@@ -145,6 +172,7 @@ type BffContractShape = {
     template: typeof bffTemplateContract
     upgrade: typeof upgradeContract
     platform: typeof bffPlatformContract
+    health: typeof bffHealthContract
     config: typeof configContract
     auth: typeof authContract
     system: typeof systemContract
@@ -167,9 +195,18 @@ export const bffContract: BffContractShape = oc.router({
     ai: aiContract,
     identitySso: identitySsoContract,
     notifications: notificationsContract,
+    onboarding: onboardingContract,
     alerts: alertsContract,
     audit: platformAuditContract,
     backups: backupsContract,
+    diagnostics: diagnosticsContract,
+    devSessions: devSessionsBffContract,
+    environmentsPause: environmentsPauseContract,
+    environmentsClone: environmentsCloneContract,
+    environmentsDiff: environmentsDiffContract,
+    environmentsMatrix: bffEnvironmentsMatrixContract,
+    comments: bffCommentsContract,
+    activity: bffActivityContract,
     billing: billingContract,
     flags: flagsContract,
     edge: edgeContract,
@@ -179,6 +216,8 @@ export const bffContract: BffContractShape = oc.router({
     i18n: i18nContract,
     settings: settingsContract,
     inbox: inboxContract,
+    brief: briefContract,
+    maintenance: maintenanceContract,
     organizations: organizationsContract,
     integrations: integrationsContract,
     onCall: onCallContract,
@@ -188,6 +227,8 @@ export const bffContract: BffContractShape = oc.router({
     requests: bffRequestsContract,
     webhooks: webhooksContract,
     secretsProviders: secretsProvidersContract,
+    savedViews: savedViewsContract,
+    search: searchContract,
     uploads: uploadsContract,
     usage: usageContract,
     metering: bffMeteringContract,
@@ -210,6 +251,7 @@ export const bffContract: BffContractShape = oc.router({
     template: bffTemplateContract,
     upgrade: upgradeContract,
     platform: bffPlatformContract,
+    health: bffHealthContract,
     config: configContract,
     auth: authContract,
     system: systemContract,
@@ -218,9 +260,14 @@ export const bffContract: BffContractShape = oc.router({
 export type BffContract = typeof bffContract
 
 export * from './modules/attention/attention'
+export * from './modules/environments-clone'
+export * from './modules/environments-diff'
+export * from './modules/environments-matrix'
+export * from './modules/environments-pause'
 export * from './modules/builds/builds'
 export * from './modules/previews/previews'
 export * from './modules/releases/board'
+export * from './modules/brief'
 export * from './modules/groups/groups'
 export * from './modules/groups/group-access'
 export * from './modules/services/services'
@@ -239,8 +286,13 @@ export * from './modules/access/access'
 export * from './modules/ai/ai'
 export * from './modules/identity/identity-sso'
 export * from './modules/notifications/notifications'
+export * from './modules/onboarding'
 export * from './modules/alerts/alerts'
 export * from './modules/backups/backups'
+export * from './modules/dev-sessions'
+export * from './modules/comments'
+export * from './modules/activity'
+export * from './modules/diagnostics'
 export * from './modules/billing/billing'
 export * from './modules/config/flags'
 export * from './modules/edge/edge'
@@ -257,6 +309,8 @@ export * from './modules/projects/projects'
 export * from './modules/requests/requests'
 export * from './modules/webhooks/webhooks'
 export * from './modules/secrets/secrets-providers'
+export * from './modules/saved-views'
+export * from './modules/search'
 export * from './modules/uploads/uploads'
 export * from './modules/fleet/provisioning'
 // The setup module is the BFF's own (the wizard's client surface and the preflight report it
@@ -282,6 +336,7 @@ export * from './modules/services/service-health'
 export * from './modules/platform/status-page'
 export * from './modules/config/upgrade'
 export * from './modules/platform/platform-health'
+export * from './modules/health'
 export * from './modules/platform/platform-metrics'
 export * from './modules/config/config'
 export * from './modules/auth/auth'

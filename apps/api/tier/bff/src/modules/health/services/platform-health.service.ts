@@ -4,11 +4,46 @@ import type {
     PlatformHealthView,
     PlatformServiceHealth,
 } from '@deployer/bff-contracts'
+import type { PlatformStatus } from '@deployer/bff-contracts/modules/health'
 import {
     API_SERVICE_NAMES,
     apiServiceUrl,
     type ApiServiceName,
 } from '@deployer/env'
+import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
+
+/**
+ * The build commit, when the build stamped one.
+ *
+ * Read per call from `DEPLOYER_BUILD_COMMIT ?? GIT_COMMIT`, trimmed; empty
+ * becomes `null`. Never fabricated: an unstamped dev build answers `null`.
+ */
+export function readBuildCommit(
+    env: Readonly<Record<string, string | undefined>> = process.env
+): string | null {
+    const raw = env.DEPLOYER_BUILD_COMMIT ?? env.GIT_COMMIT ?? null
+    if (raw === null) return null
+    const trimmed = raw.trim()
+    return trimmed === '' ? null : trimmed
+}
+
+/**
+ * The public projection of the roll-up: exactly `status`, `version`,
+ * `commit`, `checkedAt`. Services (with URLs/latency/reasons), ingress,
+ * engine, mode and artifacts never cross this boundary.
+ */
+export function toPlatformStatus(
+    view: PlatformHealthView,
+    version: string = DEPLOYER_VERSION,
+    commit: string | null = readBuildCommit()
+): PlatformStatus {
+    return {
+        status: view.state,
+        version,
+        commit,
+        checkedAt: view.generatedAt,
+    }
+}
 
 /**
  * Services whose absence must not fail the platform verdict.
@@ -136,6 +171,13 @@ export class PlatformHealthServiceImpl {
                 generatedAt: new Date().toISOString(),
             }
         })
+    }
+
+    /** The public projection of {@link getHealth}: four fields, nothing more. */
+    getStatus() {
+        return this.getHealth().pipe(
+            Effect.map((view) => toPlatformStatus(view))
+        )
     }
 }
 

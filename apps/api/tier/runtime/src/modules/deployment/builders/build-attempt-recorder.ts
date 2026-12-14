@@ -21,7 +21,6 @@ import {
     recordBuildSourceRef,
     type BuildArtifactInsert,
     type BuildAttemptTerminalState,
-    type BuildFailureStage,
 } from '../../builds/attempt-ledger/attempt-ledger'
 import { buildLogHub } from '../../builds/build-log-hub/build-log-hub'
 import {
@@ -78,7 +77,9 @@ export class BuildAttemptRecorder {
             onLine:
                 id === null
                     ? undefined
-                    : (line) => buildLogHub.publish(id, line),
+                    : (line) => {
+                          buildLogHub.publish(id, line)
+                      },
             onTruncated:
                 id === null
                     ? undefined
@@ -234,7 +235,7 @@ export class BuildAttemptRecorder {
                 input.failure === null
                     ? null
                     : {
-                          stage: input.failure.stage as BuildFailureStage,
+                          stage: input.failure.stage,
                           exitCode: input.failure.exitCode,
                           reason: input.failure.reason,
                           logTail: input.failure.logTail,

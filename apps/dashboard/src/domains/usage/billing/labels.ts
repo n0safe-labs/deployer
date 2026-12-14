@@ -5,9 +5,12 @@ import type {
     BillingInvoiceLineKind,
     BillingInvoiceStatus,
     BillingMetric,
+    BillingPlanChangeExceedingKind,
+    BillingPlanChangePreviewLine,
     BillingPlanInterval,
     BillingPlanPrice,
     BillingProvider,
+    BillingReconciliationLine,
     BillingShowbackReport,
     BillingSubscriptionStatus,
 } from '@deployer/bff-contracts/modules/billing'
@@ -130,6 +133,43 @@ export const PRICE_SHEET_STATUS_LABELS = {
     active: 'Active',
     archived: 'Archived',
 } as const
+
+/**
+ * What may exceed a smaller target plan. The keys are the backend's
+ * normalized kinds (`seats` / `services` / `storage`); anything else is shown
+ * under its own name rather than dropped.
+ */
+export const PLAN_CHANGE_EXCEEDS_LABELS: Record<
+    BillingPlanChangeExceedingKind,
+    string
+> = {
+    seats: 'Seats',
+    services: 'Services',
+    storage: 'Storage',
+}
+
+export function planChangeExceedsKindLabel(kind: string): string {
+    return Object.hasOwn(PLAN_CHANGE_EXCEEDS_LABELS, kind)
+        ? PLAN_CHANGE_EXCEEDS_LABELS[kind as BillingPlanChangeExceedingKind]
+        : kind
+}
+
+export const PLAN_CHANGE_PREVIEW_LINE_LABELS: Record<
+    BillingPlanChangePreviewLine['kind'],
+    string
+> = {
+    plan_price_difference: 'Plan price difference',
+    seat_difference: 'Seat difference',
+    remaining_period: 'Remaining period',
+}
+
+export const RECONCILIATION_STATUS_LABELS: Record<
+    BillingReconciliationLine['status'],
+    string
+> = {
+    explained: 'Explained',
+    unexplained: 'Unexplained',
+}
 
 /** `$12.00 per month`; the price list a plan carries for one currency. */
 export function planPriceLabel(price: BillingPlanPrice): string {

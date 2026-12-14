@@ -184,8 +184,10 @@ describe('table ownership registry', () => {
         })
 
         it('refuses read access to a service that is not declared', () => {
-            // `health` owns only its own probes; a deployment is not its to read.
-            expect(mayRead('deployments', 'health')).toBe(false)
+            // `health` owns the probe runner and reads deployments to resolve what
+            // it is probing, but it has no business reading another team's rows.
+            expect(mayRead('deployments', 'health')).toBe(true)
+            expect(mayRead('billing_invoice', 'health')).toBe(false)
         })
     })
 })

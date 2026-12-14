@@ -592,4 +592,65 @@ describe('template installation persistence', () => {
         })
         expect(writes[0]?.values.metadata).not.toHaveProperty('DATABASE_URL')
     })
+
+    it('records parameter overrides redacted: secrets are null in the column and absent from metadata', async () => {
+        const writes: Write[] = []
+        const db = {
+            insert: (table: unknown) => ({
+                values: (values: Record<string, unknown>) => {
+                    writes.push({ table, values })
+                    return {
+                        returning: () =>
+                            Promise.resolve([
+                                installationRow('2.0.0', {
+                                    id: installationId,
+                                }),
+                            ]),
+                    }
+                },
+            }),
+        }
+        const projectDb = {
+            use: (
+                fn: (value: unknown, signal: AbortSignal) => Promise<unknown>
+            ) => Effect.tryPromise(() => fn(db, new AbortController().signal)),
+        }
+
+        await run(
+            new TemplateStoreImpl().createInstallation({
+                template: {
+                    ...templateRow('2.0.0'),
+                    config: currentConfig,
+                },
+                install: {
+                    templateId,
+                    version: '2.0.0',
+                    environment: 'production',
+                    deploy: false,
+                    env: { MODE: 'fast' },
+                    parameters: {
+                        API_KEY: 'super-secret-value',
+                        MODE: 'fast',
+                    },
+                },
+                projectId: '33333333-3333-4333-8333-333333333333',
+                environmentId: null,
+                serviceId: null,
+                createdBy: 'user-1',
+                parameterOverrides: { API_KEY: null, MODE: 'fast' },
+            }),
+            projectDb
+        )
+
+        expect(writes[0]?.values.parameterOverrides).toEqual({
+            API_KEY: null,
+            MODE: 'fast',
+        })
+        expect(JSON.stringify(writes[0]?.values.metadata)).not.toContain(
+            'super-secret-value'
+        )
+        expect(
+            JSON.stringify(writes[0]?.values.parameterOverrides)
+        ).not.toContain('super-secret-value')
+    })
 })

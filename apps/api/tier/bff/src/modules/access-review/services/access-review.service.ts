@@ -35,6 +35,7 @@ import {
     AccessReviewLastOwnerError,
     AccessReviewNoOrganizationError,
     AccessReviewNotFoundError,
+    AccessReviewReasonRequiredError,
     AccessReviewSelfRevokeError,
     AccessReviewStateError,
     AccessReviewUndecidedError,
@@ -101,6 +102,7 @@ interface RoleAssignmentRow {
     readonly id: string
     readonly subjectType: 'user' | 'organization'
     readonly subjectId: string
+    readonly roleId?: string | undefined
     readonly roleName: string
     readonly roleLabel: string
     readonly scope: 'global' | 'project' | 'group' | 'environment' | 'node'
@@ -108,6 +110,30 @@ interface RoleAssignmentRow {
     readonly effect: 'allow' | 'deny'
     readonly createdAt: DateLike
 }
+
+/** The catalogue fields a role-scoped snapshot reads (identity, name and display label). */
+interface RoleCatalogueRow {
+    readonly id: string
+    readonly name: string
+    readonly label?: string | undefined
+    readonly isSystem?: boolean | undefined
+    /** Present only on some catalogue shapes; a system role is one that is not `custom`. */
+    readonly source?: string | undefined
+}
+
+/** One account as the identity user list returns it (the fields a snapshot copies). */
+interface PlatformUserRow {
+    readonly id: string
+    readonly name: string
+    readonly email: string
+}
+
+/** Why a platform-role holder cannot be revoked from a review, in the reviewer's words. */
+const PLATFORM_ROLE_REVOKE_BLOCKED =
+    'This holder keeps the role through the platform role on their account; change it on the person screen. The review cannot revoke it.'
+
+/** The most user-list pages a role snapshot will walk before refusing (100 holders a page). */
+const MAX_PLATFORM_ROLE_PAGES = 100
 
 /** A grant candidate before it is written; `grantKey` is computed from the exact ref. */
 type GrantCandidate = NewAccessReviewItem & {
@@ -163,6 +189,7 @@ export type AccessReviewServiceShape = {
         AccessReviewDetail,
         | StorageFailure
         | AccessReviewIdentityUnavailableError
+        | AccessReviewNotFoundError
         | AccessReviewNoOrganizationError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
     >
@@ -176,7 +203,10 @@ export type AccessReviewServiceShape = {
         | AccessReviewNotFoundError
         | AccessReviewStateError
         | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        | AccessReviewRepository
+        | IdentityReadsPort
+        | PlatformAuditRepository
+        | DatabasePort
     >
 
     readonly decide: (
@@ -193,6 +223,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewAppliedError
         | AccessReviewSelfRevokeError
         | AccessReviewLastOwnerError
+        | AccessReviewReasonRequiredError
         | AccessReviewIdentityUnavailableError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
     >
@@ -327,17 +358,23 @@ function activeOrganization(): Effect.Effect<
  * Organization scope is every membership plus every role grant held at platform scope. Project
  * scope is only the role grants whose scope id is that project: project collaborators and group
  * grants are a separate legacy model and are not silently presented as reviewed when this
- * snapshot cannot revoke them (reported as a gap, not a fake item).
+ * snapshot cannot revoke them (reported as a gap, not a fake item). Role scope is every live
+ * assignment of the one role, plus every account whose platform role (`user.role`) it is,
+ * frozen as non-revocable `platform_role` items because there is no grant row to remove.
+ *
+ * Every candidate then gets its holder's most recent platform-audit instant from one grouped
+ * read; a holder with no audit event keeps `lastUsedAt: null` ("no recorded activity").
  */
 function snapshotGrants(
     campaign: AccessReviewCampaignRow
 ): Effect.Effect<
     readonly GrantCandidate[],
-    AccessReviewIdentityUnavailableError,
-    IdentityReadsPort
+    AccessReviewIdentityUnavailableError | StorageFailure,
+    IdentityReadsPort | PlatformAuditRepository | DatabasePort
 > {
     return Effect.gen(function* () {
         const identity = yield* IdentityReadsPort
+        const auditRepository = yield* PlatformAuditRepository
         const organization: { readonly name: string } =
             yield* identity.effect.organization
                 .get({ params: { organizationId: campaign.organizationId } })
@@ -358,7 +395,12 @@ function snapshotGrants(
         const assignmentsAnswer: {
             readonly data: readonly RoleAssignmentRow[]
         } = yield* identity.effect.role
-            .assignments({ query: {} })
+            .assignments({
+                query:
+                    campaign.scope === 'role' && campaign.roleId !== null
+                        ? { roleId: campaign.roleId }
+                        : {},
+            })
             .pipe(
                 Effect.mapError(() =>
                     identityFailure('read the role assignments')
@@ -390,6 +432,9 @@ function snapshotGrants(
                     scopeId: null,
                     effect: 'allow',
                     source: 'membership',
+                    lastUsedAt: null,
+                    revocable: true,
+                    revokeBlockedReason: null,
                 }
                 const grantKey = grantKeyOf('organization_member', grantRef)
                 candidates.push({
@@ -407,8 +452,10 @@ function snapshotGrants(
         const scoped = assignments.filter((assignment) =>
             campaign.scope === 'organization'
                 ? assignment.scope === 'global'
-                : assignment.scope === 'project' &&
-                  assignment.scopeId === campaign.projectId
+                : campaign.scope === 'role'
+                  ? true
+                  : assignment.scope === 'project' &&
+                    assignment.scopeId === campaign.projectId
         )
 
         for (const assignment of scoped) {
@@ -447,6 +494,9 @@ function snapshotGrants(
                 scopeId: assignment.scopeId,
                 effect: assignment.effect,
                 source: 'authz',
+                lastUsedAt: null,
+                revocable: true,
+                revokeBlockedReason: null,
             }
             const grantKey = grantKeyOf('role_grant', grantRef)
             candidates.push({
@@ -460,11 +510,150 @@ function snapshotGrants(
             })
         }
 
+        if (campaign.scope === 'role') {
+            let resolvedRole: RoleCatalogueRow | null = null
+            const listRoles = identity.effect.role.list
+            if (typeof listRoles === 'function') {
+                const catalogue: {
+                    readonly data: readonly RoleCatalogueRow[]
+                } = yield* listRoles({ query: {} }).pipe(
+                    Effect.mapError(() =>
+                        identityFailure('read the role catalogue')
+                    )
+                )
+                const roles = catalogue.data
+                resolvedRole =
+                    roles.find((role) => role.id === campaign.roleId) ??
+                    roles.find((role) => role.name === campaign.roleName) ??
+                    null
+            }
+            const roleName = resolvedRole?.name ?? campaign.roleName
+            // Always enumerate `user.role` holders, whatever the catalogue says about the
+            // role: the column can hold a legacy platform role whose catalogue row is not
+            // `isSystem`, and identity exposes no `source` to gate on instead. A custom
+            // authz role can never appear in `user.role` (identity refuses unknown platform
+            // role names), so the read is empty for custom roles and complete for every
+            // platform role — gating it on the catalogue would silently drop holders.
+            if (roleName !== null) {
+                const listUsers = identity.effect.user.list
+                if (typeof listUsers !== 'function') {
+                    return yield* Effect.fail(
+                        identityFailure('read the platform role holders')
+                    )
+                }
+                const holders: PlatformUserRow[] = []
+                let offset = 0
+                let pages = 0
+                for (;;) {
+                    pages += 1
+                    if (pages > MAX_PLATFORM_ROLE_PAGES) {
+                        return yield* Effect.fail(
+                            identityFailure(
+                                'read every holder of the platform role'
+                            )
+                        )
+                    }
+                    const answer: {
+                        readonly data: readonly PlatformUserRow[]
+                        readonly meta: { readonly hasMore: boolean }
+                    } = yield* listUsers({
+                        query: {
+                            limit: 100,
+                            offset,
+                            filter: {
+                                role: { operator: 'eq', value: roleName },
+                            },
+                        },
+                    }).pipe(
+                        Effect.mapError(() =>
+                            identityFailure('read the platform role holders')
+                        )
+                    )
+                    const page = answer.data
+                    holders.push(...page)
+                    if (!answer.meta.hasMore) break
+                    offset += page.length === 0 ? 100 : page.length
+                }
+                for (const holder of holders) {
+                    const grantRef: AccessReviewGrantRef = {
+                        organizationId: campaign.organizationId,
+                        role: roleName,
+                        scopeType: 'platform',
+                        scopeId: null,
+                        grantId: null,
+                    }
+                    const grantSnapshot: AccessReviewGrantSnapshot = {
+                        kind: 'platform_role',
+                        role: roleName,
+                        roleLabel: resolvedRole?.label ?? roleLabelOf(roleName),
+                        name: holder.name,
+                        email: holder.email,
+                        scope: 'platform',
+                        scopeId: null,
+                        effect: 'allow',
+                        source: 'user.role',
+                        lastUsedAt: null,
+                        revocable: false,
+                        revokeBlockedReason: PLATFORM_ROLE_REVOKE_BLOCKED,
+                    }
+                    const grantKey = grantKeyOf(
+                        'platform_role',
+                        grantRef,
+                        holder.id
+                    )
+                    candidates.push({
+                        subjectUserId: holder.id,
+                        subjectLabel: holder.name,
+                        grantKind: 'platform_role',
+                        grantRef: { ...grantRef },
+                        grantSnapshot: { ...grantSnapshot },
+                        grantKey,
+                        sortKey: { subjectLabel: holder.name, grantKey },
+                    })
+                }
+            }
+        }
+
+        // One grouped usage read for every scope; a holder absent from the map has no
+        // recorded activity, which the snapshot says as `null`, never as a guessed date.
+        // A repository double without the read answers no activity instead of failing a
+        // snapshot the real repository would serve.
+        const latestActivity =
+            typeof auditRepository.latestActivityByActor === 'function'
+                ? yield* auditRepository.latestActivityByActor(
+                      candidates.map((candidate) => candidate.subjectUserId)
+                  )
+                : new Map<string, Date>()
+        const withUsage = candidates.map((candidate) => {
+            const at = latestActivity.get(candidate.subjectUserId)
+            return at === undefined
+                ? candidate
+                : {
+                      ...candidate,
+                      grantSnapshot: {
+                          ...candidate.grantSnapshot,
+                          lastUsedAt: at.toISOString(),
+                      },
+                  }
+        })
+
         // The unique key is the deduplication authority; this also makes the insertion order
-        // deterministic for a later reader (the export sorts again).
-        const byKey = new Map(candidates.map((item) => [item.grantKey, item]))
+        // deterministic for a later reader (the export sorts again). A person holding the
+        // role both ways keeps both rows: the kinds (and grant ids) differ, so keys differ.
+        const byKey = new Map(withUsage.map((item) => [item.grantKey, item]))
         return [...byKey.values()].sort(compareReviewItems)
     })
+}
+
+/**
+ * Why a platform-role holder cannot be revoked here: the snapshot's own words when it froze
+ * one, else the plain fact. Read raw so a legacy snapshot missing the field still answers.
+ */
+function platformRevokeBlockedReason(item: AccessReviewItemRow): string {
+    const reason = item.grantSnapshot.revokeBlockedReason
+    return typeof reason === 'string' && reason.trim() !== ''
+        ? reason
+        : 'the platform role cannot be revoked from a review'
 }
 
 /** Revoke one grant through the identity service. Identity is the only writer. */
@@ -474,6 +663,14 @@ function revokeGrant(
 ): Effect.Effect<void, unknown, IdentityReadsPort> {
     return Effect.gen(function* () {
         const identity = yield* IdentityReadsPort
+        if (item.grantKind === 'platform_role') {
+            // No grant row exists to remove: the role lives on the account (`user.role`).
+            // The apply loop records this on the item itself; this guard keeps any other
+            // caller from ever asking identity to revoke it.
+            return yield* Effect.fail(
+                new Error(platformRevokeBlockedReason(item))
+            )
+        }
         if (item.grantKind === 'organization_member') {
             return yield* identity.effect.organization.members
                 .remove({
@@ -549,6 +746,25 @@ function applyRevokes(
 
         for (const item of pending) {
             const grantRef = accessReviewGrantRefSchema.parse(item.grantRef)
+            if (item.grantKind === 'platform_role') {
+                // Nothing to revoke in identity: this holder keeps the role through the
+                // platform role on their account. Record the block on the item and leave
+                // the campaign active/partial; completing over it would be a false claim.
+                const message = platformRevokeBlockedReason(item)
+                yield* repository.markFailed(item.id, message)
+                yield* repository.insertEvent({
+                    campaignId: campaign.id,
+                    itemId: item.id,
+                    kind: 'apply-failed',
+                    actorUserId: actor.id,
+                    detail: {
+                        subjectUserId: item.subjectUserId,
+                        grantKind: item.grantKind,
+                        error: message,
+                    },
+                })
+                continue
+            }
             // The decision actor can never be the subject of a revoke they apply. A second
             // reviewer may decide it, but then THIS run refuses and records why.
             if (item.subjectUserId === actor.id) {
@@ -703,6 +919,8 @@ function applyRevokes(
                     name: `${campaign.name} — ${nextDue.toISOString().slice(0, 10)}`,
                     scope: campaign.scope,
                     projectId: campaign.projectId,
+                    roleId: campaign.roleId ?? null,
+                    roleName: campaign.roleName ?? null,
                     // A successor opens as a draft: a reviewer starts it when the window
                     // arrives, so its snapshot is taken against the grants of that day.
                     status: 'draft',
@@ -759,6 +977,7 @@ const list = (
             organizationId: organization.id,
             status: filter.status,
             scope: filter.scope,
+            roleId: filter.roleId,
             beforeId: filter.beforeId,
             limit: filter.limit,
         })
@@ -808,12 +1027,47 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
                 : recurrence === 'none'
                   ? null
                   : nextOccurrence(now, recurrence)
+        // A role campaign names its role now, before anything is written: an unknown role
+        // is refused here rather than snapshotted as an empty review later. The slug is
+        // copied onto the campaign so it still reads if the role is deleted afterwards.
+        let roleId: string | null = null
+        let roleName: string | null = null
+        if (input.scope === 'role') {
+            const identity = yield* IdentityReadsPort
+            const catalogue: {
+                readonly data: readonly {
+                    readonly id: string
+                    readonly name: string
+                }[]
+            } = yield* identity.effect.role
+                .list({ query: {} })
+                .pipe(
+                    Effect.mapError(() =>
+                        identityFailure('read the role catalogue')
+                    )
+                )
+            const role =
+                input.roleId == null
+                    ? undefined
+                    : catalogue.data.find((entry) => entry.id === input.roleId)
+            if (role === undefined) {
+                return yield* Effect.fail(
+                    new AccessReviewNotFoundError({
+                        campaignId: input.roleId ?? '',
+                    })
+                )
+            }
+            roleId = role.id
+            roleName = role.name
+        }
         const campaign = yield* repository.insertCampaign({
             organizationId: organization.id,
             name: input.name,
             scope: input.scope,
             projectId:
                 input.scope === 'project' ? (input.projectId ?? null) : null,
+            roleId,
+            roleName,
             status: 'draft',
             recurrence,
             dueAt,
@@ -831,6 +1085,8 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
                 name: campaign.name,
                 scope: campaign.scope,
                 projectId: campaign.projectId,
+                roleId: campaign.roleId,
+                roleName: campaign.roleName,
                 recurrence: campaign.recurrence,
                 dueAt: campaign.dueAt?.toISOString() ?? null,
             },
@@ -916,6 +1172,13 @@ const decide: AccessReviewServiceShape['decide'] = (actor, id, itemId, input) =>
         }
         if (item.appliedAt !== null) {
             return yield* Effect.fail(new AccessReviewAppliedError({}))
+        }
+        if (
+            campaign.scope === 'role' &&
+            input.decision === 'revoke' &&
+            (input.note ?? '').trim() === ''
+        ) {
+            return yield* Effect.fail(new AccessReviewReasonRequiredError({}))
         }
         if (input.decision === 'revoke' && item.subjectUserId === actor.id) {
             return yield* Effect.fail(new AccessReviewSelfRevokeError({}))

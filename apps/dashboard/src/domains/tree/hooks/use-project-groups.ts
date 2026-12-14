@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { treeEndpoints } from '../endpoints'
 import { pathOfGroup } from '../core/path'

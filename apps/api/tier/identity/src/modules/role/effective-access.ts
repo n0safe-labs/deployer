@@ -376,6 +376,32 @@ export function evaluatePermission(input: {
     }
 }
 
+/** Why a piece of access cannot be attributed to a catalog permission. Mirrors the contract enum. */
+export type UnattributedSource = 'group' | 'undeclared' | 'unresolved-role'
+
+/** Access the platform can see but cannot honestly fold into catalog permissions. */
+export type UnattributedEntry = {
+    readonly source: UnattributedSource
+    readonly detail: string
+    /** Mutable to match the contract output array; freshly built per call. */
+    readonly permissions: string[]
+}
+
+/**
+ * One `group_grants` row as the explain read sees it, joined with the group's
+ * name. The group LADDER (viewer < developer < maintainer < owner, resolved
+ * down the tree) belongs to the project service; this record carries only the
+ * raw grant so explain can name it without inventing catalog permissions.
+ */
+export type GroupGrantRecord = {
+    readonly grantId: string
+    readonly groupId: string
+    readonly groupName: string
+    readonly role: string
+    readonly subjectType: 'user' | 'role'
+    readonly subjectId: string
+}
+
 /** The permissions an explicit deny removed; used for the `denied` array of explain/simulate. */
 export function deniedPermissions(
     decisions: readonly PermissionDecision[]
@@ -386,4 +412,79 @@ export function deniedPermissions(
                 !decision.allowed && decision.reason.startsWith('denied by ')
         )
         .map((decision) => decision.permission)
+}
+
+/**
+ * Everything explain can see but cannot attribute to a catalog permission.
+ *
+ * Pure and total: each rule below names ONE way access escapes the catalog
+ * model, and the caller reports the entries instead of dropping them — an
+ * explanation that silently omits visible access claims a completeness it
+ * does not have. Sorted by source, then detail (then permissions, so equal
+ * source/detail pairs — two unresolved grants — still order deterministically).
+ *
+ * - `undeclared`: permission strings in grants that no catalog declares. They
+ *   may be checked in code with no declaration; the evaluator cannot allow
+ *   them, but hiding them would understate what the rows say.
+ * - `unresolved-role`: a grant naming a role id whose row is gone. Its
+ *   permissions are listed as stored on the grant's (missing) role join —
+ *   here, whatever the grant carried.
+ * - `group`: one entry per group grant, with NO permissions. The group ladder
+ *   maps to project-service capabilities, not platform catalog keys; mapping
+ *   it here would invent permissions the platform gate never checks.
+ */
+export function unattributedSources(input: {
+    readonly grants: readonly EvaluatedGrant[]
+    readonly groupGrants: readonly GroupGrantRecord[]
+    readonly isDeclared: (permission: string) => boolean
+}): UnattributedEntry[] {
+    const entries: UnattributedEntry[] = []
+
+    const undeclared = [
+        ...new Set(
+            input.grants.flatMap((grant) =>
+                grant.permissions.filter(
+                    (permission) => !input.isDeclared(permission)
+                )
+            )
+        ),
+    ].sort()
+    if (undeclared.length > 0) {
+        entries.push({
+            source: 'undeclared',
+            detail: 'not in the platform catalog; checked in code with no declaration',
+            permissions: undeclared,
+        })
+    }
+
+    for (const grant of input.grants) {
+        if (grant.roleId !== null && grant.role === null) {
+            entries.push({
+                source: 'unresolved-role',
+                detail: 'the grant names a role that no longer exists',
+                permissions: [...new Set(grant.permissions)].sort(),
+            })
+        }
+    }
+
+    for (const group of input.groupGrants) {
+        const subject =
+            group.subjectType === 'user'
+                ? `user "${group.subjectId}"`
+                : `role "${group.subjectId}"`
+        entries.push({
+            source: 'group',
+            detail: `group "${group.groupName}" grants ${group.role} to ${subject}; the group ladder is resolved by the project service and is not folded into this platform permission set`,
+            permissions: [],
+        })
+    }
+
+    return entries.sort(
+        (left, right) =>
+            left.source.localeCompare(right.source) ||
+            left.detail.localeCompare(right.detail) ||
+            left.permissions
+                .join('\n')
+                .localeCompare(right.permissions.join('\n'))
+    )
 }

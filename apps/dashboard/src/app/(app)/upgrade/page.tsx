@@ -5,10 +5,8 @@ import { useState } from 'react'
 
 import type {
     UpgradeChannel,
-    UpgradePlan,
     UpgradePreflight,
     UpgradeRunRecord,
-    UpgradeStatus,
     UpgradeStep,
 } from '@deployer/bff-contracts'
 import {
@@ -61,7 +59,10 @@ import {
     upgradeChannelDescription,
     upgradeStepMark,
     upgradeStatusMark,
+    upgradeStatusRead,
     type UpgradeIntent,
+    type UpgradePlanRead,
+    type UpgradeStatusRead,
 } from '@/domains/upgrade/model'
 import { useSession } from '@/lib/auth'
 
@@ -90,10 +91,10 @@ export default function UpgradePage() {
     const statusQuery = useUpgradeStatus(canRead)
     const updatesQuery = useUpgradeUpdates(canRead)
     const runsQuery = useUpgradeRuns(10, canRead)
-    const status = statusQuery.data ?? null
+    const status = upgradeStatusRead(statusQuery.data)
     const updates = updatesQuery.data ?? null
     const runs = runsQuery.data?.runs ?? []
-    const [plan, setPlan] = useState<UpgradePlan | null>(null)
+    const [plan, setPlan] = useState<UpgradePlanRead | null>(null)
     const [plannedChannel, setPlannedChannel] =
         useState<UpgradeChannel>('stable')
     const [pending, setPending] = useState<UpgradeIntent | null>(null)
@@ -1104,8 +1105,8 @@ export default function UpgradePage() {
 }
 
 function findCurrentRun(
-    status: UpgradeStatus | null,
-    plan: UpgradePlan | null,
+    status: UpgradeStatusRead | null,
+    plan: UpgradePlanRead | null,
     runs: readonly UpgradeRunRecord[]
 ): UpgradeRunRecord | null {
     if (status === null || status.status === 'idle') return null

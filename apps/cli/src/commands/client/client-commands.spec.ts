@@ -25,6 +25,8 @@ import { DeploymentsCommandService } from './deployments/deployments.service'
 import { EnvCommandService } from './env/env.service'
 import { parseSince } from './events/events.service'
 import { MeshCommandService } from './mesh/mesh.service'
+import { HealthCommand } from './ops/ops.commands'
+import { CliUnavailableError } from '../../runtime/output-errors/errors'
 
 const emptyStore = {} as CredentialStoreShape
 
@@ -293,5 +295,101 @@ describe('client command helpers', () => {
         expect(parsed).toBeLessThanOrEqual(before - 14 * 60_000)
         expect(parsed).toBeGreaterThanOrEqual(before - 16 * 60_000)
         expect(parseSince('not-a-duration')).toBeUndefined()
+    })
+})
+
+describe('health command without a credential', () => {
+    const authenticatedClient = {
+        platform: {
+            health: () =>
+                Effect.die(
+                    new Error('must not call the authenticated roll-up')
+                ),
+        },
+    }
+
+    it('reads the public status and maps exit codes by status', async () => {
+        const originalFetch = globalThis.fetch
+        const calls: {
+            readonly input: unknown
+            readonly init?: RequestInit
+        }[] = []
+        let status: 'healthy' | 'degraded' | 'unreachable' = 'healthy'
+        globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+            calls.push({ input, init })
+            return Promise.resolve(
+                new Response(
+                    JSON.stringify({
+                        status,
+                        version: '1.2.3',
+                        commit: 'abc123',
+                        checkedAt: '2026-12-14T00:00:00.000Z',
+                    }),
+                    { headers: { 'content-type': 'application/json' } }
+                )
+            )
+        }) as typeof fetch
+        try {
+            const command = new HealthCommand()
+
+            const healthy = await run(
+                command.execute([], {}),
+                authenticatedClient
+            )
+            expect(calls[0]?.input).toBe('http://bff.test/health/status')
+            expect(calls[0]?.init?.method).toBe('GET')
+            expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal)
+            expect(healthy.data).toEqual({
+                status: 'healthy',
+                version: '1.2.3',
+                commit: 'abc123',
+                checkedAt: '2026-12-14T00:00:00.000Z',
+            })
+            expect(healthy.human).toBe('Platform healthy.')
+            expect(healthy.exitCode).toBeUndefined()
+
+            status = 'degraded'
+            const degraded = await run(
+                command.execute([], {}),
+                authenticatedClient
+            )
+            expect(degraded.human).toBe('Platform degraded.')
+            expect(degraded.exitCode).toBe(4)
+
+            status = 'unreachable'
+            const unreachable = await run(
+                command.execute([], {}),
+                authenticatedClient
+            )
+            expect(unreachable.human).toBe('Platform unreachable.')
+            expect(unreachable.exitCode).toBe(5)
+        } finally {
+            globalThis.fetch = originalFetch
+        }
+    })
+
+    it('fails unavailable naming the endpoint when the public status cannot be read', async () => {
+        const originalFetch = globalThis.fetch
+        globalThis.fetch = (() =>
+            Promise.resolve(
+                new Response('nope', { status: 503 })
+            )) as unknown as typeof fetch
+        try {
+            const command = new HealthCommand()
+            const error: unknown = await run(
+                command.execute([], {}),
+                authenticatedClient
+            ).catch((cause: unknown) => cause)
+            expect(error).toBeInstanceOf(CliUnavailableError)
+            expect(error).toMatchObject({
+                code: 'UNAVAILABLE',
+                exitCode: 5,
+            })
+            expect((error as CliUnavailableError).reason).toContain(
+                'http://bff.test/health/status'
+            )
+        } finally {
+            globalThis.fetch = originalFetch
+        }
     })
 })

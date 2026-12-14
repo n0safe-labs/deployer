@@ -7,7 +7,10 @@ import {
     AUDIT_COUNTERS,
 } from '../../../observability/agent-metrics.service'
 
-import { type AuditEntryInput, AuditTrail } from './audit-trail/audit-trail.service'
+import {
+    type AuditEntryInput,
+    AuditTrail,
+} from './audit-trail/audit-trail.service'
 
 /**
  * Appends one audit entry, best effort: the change itself already happened, and a

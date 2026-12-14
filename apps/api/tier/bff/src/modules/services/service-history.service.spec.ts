@@ -16,7 +16,8 @@ import {
 import {
     ServiceManifestInvalidError,
     ServiceManifestStaleError,
-} from './services.errors'
+    ServiceRevisionMissingError,
+} from '@/modules/services/services.errors'
 
 import { ServiceHistoryService } from './service-history.service'
 
@@ -114,17 +115,50 @@ const REDEPLOY_STATUS = {
     reason: 'The saved configuration matches the deployment in force',
 }
 
+const REVISION_ID = '55555555-5555-4555-8555-555555555555'
+const CURRENT_REVISION_ID = '66666666-6666-4666-8666-666666666666'
+
 /** The live deployment row the image row is enriched from. */
 const DEPLOYMENT = {
     containerImage: 'registry.example/app:nginx-1.27',
     imageDigest: 'sha256:aaaa',
+    releaseManifest: {
+        environmentVariables: {
+            MATCHED: { ref: 'env:MATCHED', hash: 'hash-matched' },
+        },
+    },
+}
+
+const RESTORE_PREVIEW = {
+    targetRevisionId: REVISION_ID,
+    currentRevisionId: CURRENT_REVISION_ID,
+    resourceType: 'service',
+    resourceId: SERVICE_ID,
+    changes: [
+        {
+            path: 'port',
+            kind: 'changed',
+            redacted: false,
+            before: 3000,
+            after: 8080,
+        },
+    ],
+    keys: [{ key: 'port', kind: 'changed' }],
+    skippedSecrets: ['environmentVariables.TOKEN'],
 }
 
 type MakeServiceOptions = {
-    status?: typeof REDEPLOY_STATUS
-    deployment?: typeof DEPLOYMENT | null
+    status?: Omit<typeof REDEPLOY_STATUS, 'needed'> & {
+        needed: boolean | null
+    }
+    deployment?: {
+        containerImage: string | null
+        imageDigest: string | null
+        releaseManifest?: unknown
+    } | null
     runtimeFails?: boolean
     configPlan?: typeof NO_DRIFT_PLAN | typeof REPOSITORY_DRIFT_PLAN
+    environmentVariables?: Record<string, string>
 }
 
 function makeService(options: MakeServiceOptions = {}) {
@@ -147,9 +181,41 @@ function makeService(options: MakeServiceOptions = {}) {
             options.deployment === undefined ? DEPLOYMENT : options.deployment
         )
     )
+    const revisions = vi.fn((): Effect.Effect<unknown, unknown> =>
+        Effect.succeed({
+            revisions: [
+                {
+                    id: REVISION_ID,
+                    resourceType: 'service',
+                    resourceId: SERVICE_ID,
+                    operation: 'apply',
+                    rollbackOf: null,
+                    parentRevisionId: null,
+                    snapshotHash: 'hash-1',
+                    appliedAt: '2026-12-01T00:00:00.000Z',
+                    appliedBy: 'user-1',
+                },
+            ],
+        })
+    )
+    const restorePreview = vi.fn((): Effect.Effect<unknown, unknown> =>
+        Effect.succeed(RESTORE_PREVIEW)
+    )
+    const restore = vi.fn((): Effect.Effect<unknown, unknown> =>
+        Effect.succeed({
+            revisionId: CURRENT_REVISION_ID,
+            restoredRevisionId: REVISION_ID,
+            resourceType: 'service',
+            resourceId: SERVICE_ID,
+            skippedSecrets: ['environmentVariables.TOKEN'],
+            appliedAt: '2026-12-08T00:00:00.000Z',
+            changes: RESTORE_PREVIEW.changes,
+            keys: RESTORE_PREVIEW.keys,
+        })
+    )
     const effect = {
         manifest: { plan, apply },
-        configRepo: { plan: configPlan },
+        configRepo: { plan: configPlan, revisions, restorePreview, restore },
         deployment: { redeployStatus, findById },
     }
     const port = { effect } as unknown as ProjectReadsPort['Service']
@@ -160,6 +226,9 @@ function makeService(options: MakeServiceOptions = {}) {
             projectId: PROJECT_ID,
             name: 'api',
             providerConfig: { image: 'nginx:1.27' },
+            environmentVariables: options.environmentVariables ?? {
+                MATCHED: 'saved-value',
+            },
         })
     )
     const screen = { findService } as unknown as ScreenReadServiceShape
@@ -178,6 +247,9 @@ function makeService(options: MakeServiceOptions = {}) {
         redeployStatus,
         findById,
         findService,
+        revisions,
+        restorePreview,
+        restore,
     }
 }
 
@@ -344,10 +416,15 @@ describe('ServiceHistoryService.drift', () => {
             needed: false,
             truncated: false,
             reason: 'The saved configuration matches the deployment in force',
+            keys: [{ key: 'MATCHED', state: 'unchanged', reason: null }],
+            unknownReason: null,
         })
         expect(drift.notChecked).toEqual([])
         expect(drift.denied).toEqual([])
-        expect(findById).not.toHaveBeenCalled()
+        // E07: the sealed key map is read even when nothing changed.
+        expect(findById).toHaveBeenCalledWith({
+            params: { id: DEPLOYMENT_ID },
+        })
     })
 
     it('maps an environment change to one runtime row', async () => {
@@ -456,6 +533,15 @@ describe('ServiceHistoryService.drift', () => {
             needed: null,
             truncated: false,
             reason: null,
+            keys: [
+                {
+                    key: 'MATCHED',
+                    state: 'unknown',
+                    reason: 'The running release could not be read, so saved environment keys are unknown.',
+                },
+            ],
+            unknownReason:
+                'The running release could not be read, so saved environment keys are unknown.',
         })
         expect(drift.notChecked).toContain('runtime')
         expect(drift.repository).toHaveLength(1)
@@ -471,6 +557,16 @@ describe('ServiceHistoryService.drift', () => {
         expect(drift.runtime.items).toEqual([])
         expect(drift.runtime.needed).toBeNull()
         expect(drift.runtime.reason).toBe(
+            'Select an environment to compare the running release.'
+        )
+        expect(drift.runtime.keys).toEqual([
+            {
+                key: 'MATCHED',
+                state: 'unknown',
+                reason: 'Select an environment to compare the running release.',
+            },
+        ])
+        expect(drift.runtime.unknownReason).toBe(
             'Select an environment to compare the running release.'
         )
         expect(drift.notChecked).toEqual([])
@@ -493,5 +589,209 @@ describe('ServiceHistoryService.drift', () => {
         })
         expect(drift.repository[0]?.detectedAt).toEqual(expect.any(String))
         expect(drift.runtime.items).toEqual([])
+    })
+
+    // ── E07 key classification ─────────────────────────────────────────────
+
+    it('classifies saved keys against the sealed release by state, excluding environment-layer keys', async () => {
+        const { service } = makeService({
+            environmentVariables: {
+                SAME: '1',
+                CHANGED: '2',
+                ADDED: '3',
+                GHOST: '4',
+            },
+            status: {
+                ...REDEPLOY_STATUS,
+                needed: true,
+                reason: 'Saved configuration differs from the deployment in force (3 changes)',
+                changes: [
+                    { kind: 'environment', key: 'CHANGED' },
+                    { kind: 'environment', key: 'ADDED' },
+                    { kind: 'environment', key: 'REMOVED' },
+                ],
+            },
+            deployment: {
+                containerImage: 'registry.example/app:nginx-1.27',
+                imageDigest: 'sha256:aaaa',
+                releaseManifest: {
+                    environmentVariables: {
+                        SAME: { ref: 'env:SAME', hash: 'hash-same-secret' },
+                        CHANGED: {
+                            ref: 'env:CHANGED',
+                            hash: 'hash-changed-secret',
+                        },
+                        REMOVED: {
+                            ref: 'env:REMOVED',
+                            hash: 'hash-removed-secret',
+                        },
+                        INHERITED: {
+                            ref: 'env:INHERITED',
+                            hash: 'hash-inherited-secret',
+                        },
+                    },
+                },
+            },
+        })
+
+        const drift = await Effect.runPromise(
+            service.drift(SERVICE_ID, ENVIRONMENT_ID)
+        )
+
+        expect(drift.runtime.keys).toEqual([
+            { key: 'ADDED', state: 'added', reason: null },
+            { key: 'CHANGED', state: 'changed', reason: null },
+            {
+                key: 'GHOST',
+                state: 'unknown',
+                reason: 'The sealed release does not report this saved key and the runtime does not report it changed, so its state is unknown.',
+            },
+            { key: 'REMOVED', state: 'removed', reason: null },
+            { key: 'SAME', state: 'unchanged', reason: null },
+        ])
+        // INHERITED is sealed-only and not reported changed: excluded, noted.
+        expect(drift.runtime.reason).toContain(
+            'they belong to the environment layer and are excluded'
+        )
+        expect(drift.runtime.unknownReason).not.toBeNull()
+        // States only: no sealed hash and no saved value ever leaves.
+        const serialized = JSON.stringify(drift.runtime.keys)
+        expect(serialized).not.toContain('hash-same-secret')
+        expect(serialized).not.toContain('hash-changed-secret')
+        expect(serialized).not.toContain('saved-value')
+    })
+
+    it('marks every saved key unknown when there is no sealed manifest', async () => {
+        const { service } = makeService({
+            environmentVariables: { TOKEN: 'saved-value' },
+            status: {
+                ...REDEPLOY_STATUS,
+                needed: true,
+                changes: [{ kind: 'environment', key: 'TOKEN' }],
+            },
+            deployment: {
+                containerImage: 'registry.example/app:nginx-1.27',
+                imageDigest: 'sha256:aaaa',
+                releaseManifest: null,
+            },
+        })
+
+        const drift = await Effect.runPromise(
+            service.drift(SERVICE_ID, ENVIRONMENT_ID)
+        )
+
+        expect(drift.runtime.keys).toEqual([
+            {
+                key: 'TOKEN',
+                state: 'unknown',
+                reason: 'The deployment in force has no sealed environment manifest, so saved environment keys are unknown.',
+            },
+        ])
+        expect(drift.runtime.unknownReason).toContain('no sealed')
+    })
+
+    it('marks every saved key unknown when needed is null', async () => {
+        const { service } = makeService({
+            environmentVariables: { TOKEN: 'saved-value' },
+            status: {
+                ...REDEPLOY_STATUS,
+                needed: null,
+                changes: [],
+                reason: 'The deployment in force has no sealed config to compare',
+            },
+        })
+
+        const drift = await Effect.runPromise(
+            service.drift(SERVICE_ID, ENVIRONMENT_ID)
+        )
+
+        expect(drift.runtime.keys).toEqual([
+            {
+                key: 'TOKEN',
+                state: 'unknown',
+                reason: 'The deployment in force has no sealed config to compare',
+            },
+        ])
+        expect(drift.runtime.unknownReason).toBe(
+            'The deployment in force has no sealed config to compare'
+        )
+    })
+
+    it('does not draw unreported keys as unchanged when the change list is truncated', async () => {
+        const { service } = makeService({
+            environmentVariables: { CHANGED: '1', SAME: '2' },
+            status: {
+                ...REDEPLOY_STATUS,
+                needed: true,
+                truncated: true,
+                changes: [{ kind: 'environment', key: 'CHANGED' }],
+                reason: 'Saved configuration differs (50+ changes)',
+            },
+            deployment: {
+                containerImage: 'registry.example/app:nginx-1.27',
+                imageDigest: 'sha256:aaaa',
+                releaseManifest: {
+                    environmentVariables: {
+                        CHANGED: { ref: 'env:CHANGED', hash: 'hash-changed' },
+                        SAME: { ref: 'env:SAME', hash: 'hash-same' },
+                    },
+                },
+            },
+        })
+
+        const drift = await Effect.runPromise(
+            service.drift(SERVICE_ID, ENVIRONMENT_ID)
+        )
+
+        expect(drift.runtime.keys).toEqual([
+            { key: 'CHANGED', state: 'changed', reason: null },
+            {
+                key: 'SAME',
+                state: 'unknown',
+                reason: 'The runtime change list is truncated, so keys it does not report are unknown rather than unchanged.',
+            },
+        ])
+        expect(drift.runtime.unknownReason).toContain('truncated')
+    })
+})
+
+describe('ServiceHistoryService.restorePreview / restoreRevision (E07)', () => {
+    it('passes the project restore preview through, guarded to this service', async () => {
+        const { service, restorePreview } = makeService()
+
+        const preview = await Effect.runPromise(
+            service.restorePreview(SERVICE_ID, REVISION_ID)
+        )
+
+        expect(restorePreview).toHaveBeenCalledWith({
+            revisionId: REVISION_ID,
+        })
+        expect(preview).toEqual(RESTORE_PREVIEW)
+    })
+
+    it('refuses a revision that does not belong to this service', async () => {
+        const { service, restorePreview } = makeService()
+        const missing = '99999999-9999-4999-8999-999999999999'
+
+        const error = await Effect.runPromise(
+            service
+                .restorePreview(SERVICE_ID, missing)
+                .pipe(Effect.catch((cause) => Effect.succeed(cause)))
+        )
+
+        expect(error).toBeInstanceOf(ServiceRevisionMissingError)
+        expect(restorePreview).not.toHaveBeenCalled()
+    })
+
+    it('extends the restore result with the changes and keys it made', async () => {
+        const { service } = makeService()
+
+        const restored = await Effect.runPromise(
+            service.restoreRevision(SERVICE_ID, REVISION_ID)
+        )
+
+        expect(restored.changes).toEqual(RESTORE_PREVIEW.changes)
+        expect(restored.keys).toEqual(RESTORE_PREVIEW.keys)
+        expect(restored.skippedSecrets).toEqual(['environmentVariables.TOKEN'])
     })
 })

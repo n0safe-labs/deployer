@@ -567,7 +567,7 @@ function SetupWizardContent({ api, showHeader = true }: SetupWizardProps) {
                     <div className="flex items-center gap-3">
                         <div className="bg-foreground text-background relative flex size-9 items-center justify-center rounded-lg">
                             <Boxes className="h-4 w-4" aria-hidden="true" />
-                            <span className="bg-primary ring-background absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2" />
+                            <span className="bg-primary ring-background absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2" />
                         </div>
                         <div className="flex flex-col gap-0.5">
                             <span className="text-muted-foreground font-mono text-[10px] tracking-[0.18em] uppercase">

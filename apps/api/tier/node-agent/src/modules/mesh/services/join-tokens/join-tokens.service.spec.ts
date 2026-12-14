@@ -6,7 +6,10 @@ import type {
     JoinAdmissionResult,
 } from '@deployer/node-agent-contracts'
 
-import { signJoinToken, type JoinTokenClaims } from '../../../../local/join-token/join-token'
+import {
+    signJoinToken,
+    type JoinTokenClaims,
+} from '../../../../local/join-token/join-token'
 import { SwarmCredential } from '../../../../local/swarm-credential/swarm-credential'
 import { meshFixture } from '../../testing/mesh.fixtures'
 

@@ -38,7 +38,10 @@ import {
     ConfigGetCommand,
     ConfigSetCommand,
 } from './config/config.command'
-import { ContainersCommand, ContainersExecCommand } from './containers/containers.command'
+import {
+    ContainersCommand,
+    ContainersExecCommand,
+} from './containers/containers.command'
 import {
     DatabasesBackupsCommand,
     DatabasesCommand,

@@ -496,7 +496,9 @@ export class TurboRunner {
 
     /** Remove `path` only when it is a directory; a file is replaced by `rename`. */
     private removeIfDirectory(path: string): void {
-        if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true) {
+        if (
+            lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true
+        ) {
             rmSync(path, { recursive: true, force: true })
         }
     }

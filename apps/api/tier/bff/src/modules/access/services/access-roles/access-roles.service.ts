@@ -47,6 +47,8 @@ export interface RoleDraft {
     scope: 'global' | 'project' | 'group' | 'environment' | 'node'
     resourceId: string | null
     permissions: string[]
+    /** The template the editor started from; provenance forwarded on create only. */
+    template?: string | null | undefined
 }
 
 /** The fields of a role that may change; the name never does. */
@@ -266,6 +268,7 @@ class AccessRolesServiceImpl {
                 label: draft.label,
                 description: draft.description,
                 permissions: draft.permissions,
+                template: draft.template ?? null,
             })
             return toRoleBase(created)
         })

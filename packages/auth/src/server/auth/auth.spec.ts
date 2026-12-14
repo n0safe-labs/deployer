@@ -3,8 +3,12 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { betterAuthFactory } from './auth'
-import { usePasskey } from '../plugins'
-import { loginAsPlugin, masterTokenPlugin } from '../plugins'
+import {
+    loginAsPlugin,
+    masterTokenPlugin,
+    usePasskey,
+    useTwoFactor,
+} from '../plugins'
 
 // Mock better-auth
 vi.mock('better-auth', () => ({
@@ -34,6 +38,10 @@ vi.mock('better-auth/plugins', () => ({
     admin: vi.fn(() => ({ id: 'admin' })),
     multiSession: vi.fn(() => ({ id: 'multi-session' })),
     bearer: vi.fn(() => ({ id: 'bearer' })),
+    // The security plugin set the auth config composes.
+    twoFactor: vi.fn(() => ({ id: 'two-factor' })),
+    deviceAuthorization: vi.fn(() => ({ id: 'device-authorization' })),
+    lastLoginMethod: vi.fn(() => ({ id: 'last-login-method' })),
 }))
 
 // Mock plugins - all server plugins are now exported from ./plugins
@@ -59,6 +67,20 @@ vi.mock('../plugins', () => ({
     loginAsPlugin: vi.fn(() => ({ id: 'loginAs' })),
     pushNotificationsPlugin: vi.fn(() => ({ id: 'pushNotifications' })),
 }))
+
+// The security plugin set lives in its own module; keep the real coordinate
+// helper under test and stub only the plugin factories the assertions spy on.
+vi.mock('../plugins/securityPlugins', async (importOriginal) => {
+    const actual =
+        await importOriginal<typeof import('../plugins/securityPlugins')>()
+    return {
+        ...actual,
+        usePasskey: vi.fn(() => ({ id: 'passkey' })),
+        useTwoFactor: vi.fn(() => ({ id: 'two-factor' })),
+        useDeviceAuthorization: vi.fn(() => ({ id: 'device-authorization' })),
+        useLastLoginMethod: vi.fn(() => ({ id: 'last-login-method' })),
+    }
+})
 
 describe('betterAuthFactory', () => {
     let mockDb: ReturnType<typeof drizzle.mock>
@@ -340,6 +362,22 @@ describe('betterAuthFactory', () => {
 
             expect(result.auth.config.emailAndPassword.disableSignUp).toBe(true)
             expect(result.auth.config.emailAndPassword.enabled).toBe(true)
+        })
+
+        it('pins the password policy and the 30-day trust-device window the sign-in copy names', () => {
+            const result = betterAuthFactory(mockDb, mockEnv)
+
+            expect(result.auth.config.emailAndPassword.minPasswordLength).toBe(
+                8
+            )
+            expect(result.auth.config.emailAndPassword.maxPasswordLength).toBe(
+                128
+            )
+            expect(vi.mocked(useTwoFactor)).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    trustDeviceMaxAge: 60 * 60 * 24 * 30,
+                })
+            )
         })
 
         it('does not accept `role` from a sign-up payload', () => {

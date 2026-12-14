@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import type { ComposeSnapshot, ComposeSource } from './compose-source'
 import {

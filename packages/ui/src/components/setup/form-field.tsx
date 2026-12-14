@@ -58,7 +58,7 @@ export function FormField({
                     <Label htmlFor={id} className="text-sm font-medium">
                         {label}
                         {optional ? (
-                            <span className="text-muted-foreground ml-1.5 text-xs font-normal">
+                            <span className="text-muted-foreground ms-1.5 text-xs font-normal">
                                 optional
                             </span>
                         ) : null}
@@ -111,7 +111,7 @@ export function IconInput({
         <div className="relative">
             <Icon
                 aria-hidden="true"
-                className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                className="text-muted-foreground pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2"
             />
             <Input
                 id={id}
@@ -119,11 +119,11 @@ export function IconInput({
                 aria-describedby={
                     invalid ? ids.error : hasHint ? ids.hint : undefined
                 }
-                className={cn('pl-9', trailing ? 'pr-11' : null, className)}
+                className={cn('ps-9', trailing ? 'pe-11' : null, className)}
                 {...props}
             />
             {trailing ? (
-                <div className="absolute top-1/2 right-1.5 -translate-y-1/2">
+                <div className="absolute top-1/2 end-1.5 -translate-y-1/2">
                     {trailing}
                 </div>
             ) : null}

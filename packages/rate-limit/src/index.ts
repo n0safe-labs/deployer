@@ -6,7 +6,10 @@
 export { clientKey, readHeader, UNKNOWN_CLIENT } from './client-key'
 export { LocalSlidingWindowStore } from './local-sliding-window-store'
 export { rateLimit } from './orpc-middleware/orpc-middleware'
-export type { RateLimitOptions, RequestContext } from './orpc-middleware/orpc-middleware'
+export type {
+    RateLimitOptions,
+    RequestContext,
+} from './orpc-middleware/orpc-middleware'
 export {
     REDIS_SLIDING_WINDOW_SCRIPT,
     RedisSlidingWindowStore,

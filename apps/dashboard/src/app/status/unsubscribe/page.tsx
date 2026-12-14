@@ -20,7 +20,7 @@ export function generateMetadata(): Metadata {
 }
 
 interface UnsubscribePageProps {
-    searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+    searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 function tokenOf(value: string | string[] | undefined): string | null {

@@ -45,6 +45,8 @@ export type RegistryServer = {
         cpuMillicores: number
         memoryMb: number
     }
+    /** The registry copy of the node's labels (engine inventory is preferred at the call site). */
+    labels?: Record<string, string>
 }
 
 export type EngineNode = {
@@ -360,7 +362,7 @@ export function buildFleetNodes(input: BuildNodesInput): FleetNode[] {
                 (node.isMaster || node.nodeId === input.masterNodeId),
             isIngress: node?.isIngress ?? false,
             platformRole: node?.platformRole ?? null,
-            labels: node?.labels ?? {},
+            labels: node?.labels ?? server?.labels ?? {},
             revoked,
             engineState: node?.state ?? null,
             lastSeenAt,

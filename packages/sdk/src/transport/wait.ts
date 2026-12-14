@@ -2,7 +2,11 @@ import { combineSignals } from '@deployer/orpc-utils/client/fetch-with-timeout'
 
 import { DeployerAbortError, DeployerTimeoutError } from './errors'
 
-import type { ReleaseDetail, ReleaseHandle, ReleaseStatus } from '../types/types'
+import type {
+    ReleaseDetail,
+    ReleaseHandle,
+    ReleaseStatus,
+} from '../types/types'
 
 /**
  * The statuses that end a release wait.

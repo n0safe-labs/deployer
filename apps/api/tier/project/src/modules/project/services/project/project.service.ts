@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from 'crypto'
+
 import { Context, Effect, Stream } from 'effect'
 
 import {
@@ -21,12 +23,16 @@ import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.g
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 import { maskTarget } from '@deployer/shared/core/modules/notifications/channels-service/channels-service'
 
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { recordConfigRevision } from '@/modules/config-history/record'
 
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
-import { type Actor, isPlatformAdmin } from '@deployer/shared/core/utils/actor.utils'
+import {
+    type Actor,
+    isPlatformAdmin,
+} from '@deployer/shared/core/utils/actor.utils'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import { readManifestLockFromMetadata } from '../../domain/managed'
@@ -35,18 +41,28 @@ import {
     checkSeatAllocation,
     collaboratorSeatLimit,
 } from '../../domain/plan/plan.policy'
-import { projectRules } from '../../domain/project/project.entity'
 import {
+    projectRules,
+    type ProjectRole,
+} from '../../domain/project/project.entity'
+import {
+    InvitationConflict,
+    InvitationForbidden,
+    ProjectArchived,
+    ResourceMissing,
     ResourceNotFound,
     ProjectConflict,
     ProjectEntitlementExceeded,
     ProjectForbidden,
     ProjectInvalid,
+    TransferConflict,
+    TransferForbidden,
 } from '../../domain/project/project.errors'
 import { configurationRule, rule } from '../../project-effects'
 import {
     environmentSlug,
     ProjectStore,
+    type ProjectStoreShape,
 } from '../../repositories/project.repository'
 
 import {
@@ -57,6 +73,7 @@ import {
 import {
     assertProjectAccess,
     assertProjectAccessWithRole,
+    isProjectArchived,
 } from '../project-access'
 import {
     streamProjectEvents,
@@ -71,6 +88,10 @@ import type {
     TemplateCreateInput,
     TemplateUpdateInput,
 } from '../../repositories/project.repository.types'
+import type {
+    ProjectTransferPreview,
+    ProjectTransferRefusalCode,
+} from '@deployer/project-contracts/modules/project/collaborators/transfer.schema'
 
 // ---------------------------------------------------------------------------
 // Typed settings stored in project.settings JSONB
@@ -173,6 +194,248 @@ function isTemplateOwnedBy(
     projectId: string
 ): boolean {
     return template.projectId === projectId
+}
+
+// ---------------------------------------------------------------------------
+// Archive / copy-link invitations / transfer offers (E02)
+// ---------------------------------------------------------------------------
+
+/** Copy-link invitation lifetime: 7 days from mint. */
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Transfer-offer lifetime: 7 days from proposal. */
+export const TRANSFER_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * What an archive stops — honest about its limits: archiving refuses new
+ * work and hides the project, but running workloads are NOT stopped.
+ */
+export const ARCHIVE_STOPS: readonly string[] = [
+    'The project is hidden from default lists',
+    'Project settings, invitations and ownership transfers are refused',
+    'Running workloads are not stopped automatically',
+]
+
+/** The SHA-256 (hex) stored for a raw invitation token; the token itself is never stored. */
+export function invitationTokenHash(token: string): string {
+    return createHash('sha256').update(token).digest('hex')
+}
+
+/**
+ * Record a feed entry as a consequence of a write that already succeeded:
+ * a missing/broken recorder degrades to a warning, never a failed write
+ * (the `member_added` precedent from the old immediate invite).
+ */
+function recordActivityQuiet(input: {
+    kind: string
+    projectId: string
+    actorId: string
+    detail: string
+    metadata: Record<string, unknown>
+}) {
+    return Effect.gen(function* () {
+        const recorder = yield* ActivityRecorder
+        yield* recorder.record({
+            kind: input.kind,
+            resourceKind: 'project',
+            resourceId: input.projectId,
+            href: `/projects/${input.projectId}`,
+            projectId: input.projectId,
+            actorKind: 'user',
+            actorId: input.actorId,
+            detail: input.detail,
+            metadata: input.metadata,
+        })
+    }).pipe(
+        Effect.catchCause((cause) =>
+            Effect.logWarning(
+                `${input.kind} activity for project ${input.projectId} could not be recorded: ${String(cause)}`
+            )
+        )
+    )
+}
+
+/** Capability names per role, for the transfer preview's gains/loses diff. */
+const ROLE_CAPABILITIES: Readonly<Record<ProjectRole, readonly string[]>> = {
+    owner: [
+        'read the project',
+        'update the project',
+        'manage collaborators',
+        'deploy services',
+        'delete the project',
+        'transfer ownership',
+    ],
+    maintainer: [
+        'read the project',
+        'update the project',
+        'manage collaborators',
+        'deploy services',
+    ],
+    deployer: ['read the project', 'deploy services'],
+    member: ['read the project'],
+}
+
+function capabilityChange(
+    from: ProjectRole | null,
+    to: ProjectRole
+): { gains: string[]; loses: string[] } {
+    const fromCaps = from ? ROLE_CAPABILITIES[from] : []
+    const toCaps = ROLE_CAPABILITIES[to]
+    return {
+        gains: toCaps.filter((cap) => !fromCaps.includes(cap)),
+        loses: fromCaps.filter((cap) => !toCaps.includes(cap)),
+    }
+}
+
+/**
+ * The refusal sentences, keyed by the preview's refusal code and carrying
+ * the stable machine-readable prefix the thrown errors also use.
+ */
+export const TRANSFER_REFUSAL_MESSAGES: Readonly<
+    Record<ProjectTransferRefusalCode, string>
+> = {
+    NOT_OWNER:
+        'TRANSFER_NOT_OWNER: only the project owner can transfer ownership.',
+    TARGET_NOT_MEMBER:
+        'TRANSFER_TARGET_NOT_MEMBER: the target must already be a project member.',
+    TARGET_ROLE_TOO_LOW:
+        'TRANSFER_TARGET_ROLE_TOO_LOW: the target must be at least a maintainer to take ownership.',
+    PROJECT_ARCHIVED:
+        'PROJECT_ARCHIVED: this project is archived. Restore it before changing it.',
+    TRANSFER_PENDING:
+        'TRANSFER_PENDING: an ownership transfer is already pending for this project.',
+}
+
+/** The typed error a preview refusal becomes when an offer is proposed. */
+function transferRefusalError(
+    projectId: string,
+    refusal: NonNullable<ProjectTransferPreview['refusal']>
+): TransferForbidden | TransferConflict | ProjectArchived {
+    const message = TRANSFER_REFUSAL_MESSAGES[refusal.code]
+    switch (refusal.code) {
+        case 'NOT_OWNER':
+            return new TransferForbidden({ reason: message })
+        case 'PROJECT_ARCHIVED':
+            return new ProjectArchived({ projectId })
+        default:
+            return new TransferConflict({ reason: message })
+    }
+}
+
+/**
+ * The exact transfer preview, pure: role/capability changes for both
+ * parties, the plan quota, the billing attribution note, and — when the
+ * hand-over cannot proceed — `canTransfer: false` with the refusal code.
+ * Precedence: not-owner, archived, pending, target membership, target rank.
+ */
+export function buildTransferPreview(input: {
+    project: {
+        id: string
+        name: string
+        ownerId: string
+        planId: string
+        archivedAt?: string | null
+        metadata?: { archivedAt?: string } | null
+    }
+    requesterId: string
+    targetUserId: string
+    targetRole: ProjectRole | null
+    pendingOffer: boolean
+    collaboratorCount: number
+    seatsLimit: number
+}): ProjectTransferPreview {
+    const { project, targetRole } = input
+    const archived = isProjectArchived(project)
+    let refusal: ProjectTransferPreview['refusal'] = null
+    if (input.requesterId !== project.ownerId) {
+        refusal = {
+            code: 'NOT_OWNER',
+            message: TRANSFER_REFUSAL_MESSAGES.NOT_OWNER,
+        }
+    } else if (archived) {
+        refusal = {
+            code: 'PROJECT_ARCHIVED',
+            message: TRANSFER_REFUSAL_MESSAGES.PROJECT_ARCHIVED,
+        }
+    } else if (input.pendingOffer) {
+        refusal = {
+            code: 'TRANSFER_PENDING',
+            message: TRANSFER_REFUSAL_MESSAGES.TRANSFER_PENDING,
+        }
+    } else if (targetRole === null) {
+        refusal = {
+            code: 'TARGET_NOT_MEMBER',
+            message: TRANSFER_REFUSAL_MESSAGES.TARGET_NOT_MEMBER,
+        }
+    } else if (input.targetUserId === project.ownerId) {
+        refusal = {
+            code: 'TARGET_NOT_MEMBER',
+            message:
+                'TRANSFER_TARGET_NOT_MEMBER: the target is already the project owner.',
+        }
+    } else if (
+        projectRules.roleRank(targetRole) < projectRules.roleRank('maintainer')
+    ) {
+        refusal = {
+            code: 'TARGET_ROLE_TOO_LOW',
+            message: TRANSFER_REFUSAL_MESSAGES.TARGET_ROLE_TOO_LOW,
+        }
+    }
+    return {
+        projectId: project.id,
+        projectName: project.name,
+        archived,
+        from: {
+            userId: project.ownerId,
+            role: 'owner',
+            becomes: 'maintainer',
+            capabilities: capabilityChange('owner', 'maintainer'),
+        },
+        to: {
+            userId: input.targetUserId,
+            role: targetRole,
+            becomes: 'owner',
+            requiredRole: 'maintainer',
+            capabilities: capabilityChange(targetRole, 'owner'),
+        },
+        quota: {
+            planId: project.planId,
+            seatsUsed: input.collaboratorCount + 1,
+            seatsLimit: input.seatsLimit,
+            note: `Seats are counted against the ${project.planId} plan, which stays with the project; a transfer does not change the seat count.`,
+        },
+        billing: {
+            attributionFrom: project.ownerId,
+            attributionTo: input.targetUserId,
+            note: 'Metering and quota attribution follow ownerId: attribution moves from the current owner to the target user, while the project keeps its current plan.',
+        },
+        canTransfer: refusal === null,
+        refusal,
+        warnings: [
+            'The target will be able to delete the project.',
+            'The current owner becomes a maintainer and keeps access to the project.',
+        ],
+    }
+}
+
+/**
+ * The project's live pending offer, lazily expiring a stale pending row
+ * (status `expired`, resolved now) before answering.
+ */
+function livePendingTransferOffer(
+    projects: ProjectStoreShape,
+    projectId: string,
+    resolvedBy: string
+) {
+    return Effect.gen(function* () {
+        const raw = yield* projects.findPendingTransferOfferByProject(projectId)
+        if (!raw) return null
+        if (new Date(raw.expiresAt).getTime() <= Date.now()) {
+            yield* projects.resolveTransferOffer(raw.id, 'expired', resolvedBy)
+            return null
+        }
+        return raw
+    })
 }
 
 /**
@@ -338,10 +601,16 @@ export class ProjectServiceImpl {
         origin: ManifestWriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
+            // An update that IS an archive/restore request must reach an
+            // archived project (to restore it, or to refuse re-archiving):
+            // the dedicated checks below owner-gate it before anything writes.
             yield* assertProjectAccess(
                 id,
                 requesterId,
-                origin === 'manifest' ? 'manage' : 'admin'
+                origin === 'manifest' ? 'manage' : 'admin',
+                data.archivedAt !== undefined
+                    ? { allowArchived: true }
+                    : undefined
             )
 
             const projects = yield* ProjectStore
@@ -374,6 +643,27 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // Archive/restore through the generic update stays contract
+            // compatible but routes through the same owner-only guard as the
+            // dedicated endpoints: a maintainer may not archive via PATCH.
+            if (data.archivedAt !== undefined) {
+                yield* rule(() => {
+                    projectRules.assertCanArchive(existing, requesterId)
+                })
+                if (data.archivedAt !== null && isProjectArchived(existing)) {
+                    return yield* Effect.fail(
+                        new ProjectArchived({ projectId: id })
+                    )
+                }
+                if (data.archivedAt === null && !isProjectArchived(existing)) {
+                    return yield* Effect.fail(
+                        new ProjectConflict({
+                            reason: 'PROJECT_NOT_ARCHIVED: this project is not archived.',
+                        })
+                    )
+                }
+            }
+
             // The client says WHETHER to archive; the server says WHEN.
             const archivedAt =
                 data.archivedAt === undefined
@@ -398,7 +688,11 @@ export class ProjectServiceImpl {
 
             const changedFields = Object.keys(data).filter((key) => {
                 const value = (data as Record<string, unknown>)[key]
-                return value !== undefined && value !== null
+                // `archivedAt: null` (a restore) is a change too.
+                return (
+                    value !== undefined &&
+                    (key === 'archivedAt' || value !== null)
+                )
             })
             yield* events.emitEffect(
                 'projectUpdated',
@@ -529,6 +823,113 @@ export class ProjectServiceImpl {
     }
 
     // ========================================
+    // ARCHIVE / RESTORE
+    // ========================================
+
+    /**
+     * Archive the project (owner-only): stamp `metadata.archivedAt` server
+     * side. The project disappears from default lists and refuses writes,
+     * deploys, scale operations, invitations and ownership transfers until
+     * restored; running workloads are NOT stopped (see `ARCHIVE_STOPS`).
+     */
+    archiveProject(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const { project } = yield* assertProjectAccessWithRole(
+                projectId,
+                requesterId,
+                'admin',
+                { allowArchived: true }
+            )
+            yield* rule(() => {
+                projectRules.assertCanArchive(project, requesterId)
+            })
+            if (isProjectArchived(project)) {
+                return yield* Effect.fail(new ProjectArchived({ projectId }))
+            }
+
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+            const updated = yield* projects.update(projectId, {
+                archivedAt: new Date().toISOString(),
+            })
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            yield* events.emitEffect(
+                'projectUpdated',
+                { projectId },
+                {
+                    projectId,
+                    ownerId: updated.ownerId,
+                    changedFields: ['archivedAt'],
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordActivityQuiet({
+                kind: 'project_archived',
+                projectId,
+                actorId: requesterId,
+                detail: 'Project archived',
+                metadata: {},
+            })
+            return { project: updated, stops: [...ARCHIVE_STOPS] }
+        })
+    }
+
+    /** Restore an archived project (owner-only): clear the archive stamp. */
+    restoreProject(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const { project } = yield* assertProjectAccessWithRole(
+                projectId,
+                requesterId,
+                'admin',
+                { allowArchived: true }
+            )
+            yield* rule(() => {
+                projectRules.assertCanArchive(project, requesterId)
+            })
+            if (!isProjectArchived(project)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'PROJECT_NOT_ARCHIVED: this project is not archived.',
+                    })
+                )
+            }
+
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+            const updated = yield* projects.update(projectId, {
+                archivedAt: null,
+            })
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            yield* events.emitEffect(
+                'projectUpdated',
+                { projectId },
+                {
+                    projectId,
+                    ownerId: updated.ownerId,
+                    changedFields: ['archivedAt'],
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordActivityQuiet({
+                kind: 'project_restored',
+                projectId,
+                actorId: requesterId,
+                detail: 'Project restored',
+                metadata: {},
+            })
+            return updated
+        })
+    }
+
+    // ========================================
     // COLLABORATORS
     // ========================================
 
@@ -540,6 +941,12 @@ export class ProjectServiceImpl {
         })
     }
 
+    /**
+     * Mint a copy-link invitation (NO collaborator row, NO event, NO mail):
+     * the raw token is returned once in `acceptPath`, only its SHA-256 hash
+     * is stored. Membership — and the `projectCollaboratorInvited` event —
+     * happen only when the target accepts ({@link acceptInvitation}).
+     */
     inviteCollaborator(
         projectId: string,
         requesterId: string,
@@ -564,7 +971,6 @@ export class ProjectServiceImpl {
             )
 
             const projects = yield* ProjectStore
-            const events = yield* ProjectEventService
 
             const targetUser = yield* projects.findUserByEmail(data.email)
             if (!targetUser) {
@@ -596,42 +1002,312 @@ export class ProjectServiceImpl {
                 )
             }
 
-            // Seats come from the project's plan, not a platform constant. The
-            // owner occupies one, so the collaborator cap is `seats - 1`.
-            const plan =
-                (yield* projects.findPlanForProject(projectId)) ??
-                projectPlanById(DEFAULT_PROJECT_PLAN_ID)
-            const seatLimit = collaboratorSeatLimit(plan.entitlements)
-            const usedSeats = yield* projects.countCollaborators(projectId)
-            const seatViolation = checkSeatAllocation({
-                planId: plan.id,
-                entitlements: plan.entitlements,
-                usedCollaborators: usedSeats,
-            })
-            if (seatViolation !== null) {
+            const email = targetUser.email
+            const pending = yield* projects.findPendingInvitationByEmail(
+                projectId,
+                email
+            )
+            if (pending) {
                 return yield* Effect.fail(
-                    new ProjectEntitlementExceeded(seatViolation)
+                    new ProjectConflict({
+                        reason: 'INVITATION_ALREADY_PENDING: an invitation for this email is already pending for this project.',
+                    })
                 )
             }
 
-            const outcome = yield* projects.createCollaborator(
-                {
-                    projectId,
-                    userId: targetUser.id,
-                    role,
-                    permissions: data.permissions,
-                    invitedBy: requesterId,
+            // Seats come from the project's plan, not a platform constant. The
+            // owner occupies one, so the collaborator cap is `seats - 1`, and
+            // every live pending invitation already holds one of those seats.
+            const plan =
+                (yield* projects.findPlanForProject(projectId)) ??
+                projectPlanById(DEFAULT_PROJECT_PLAN_ID)
+            const usedCollaborators =
+                yield* projects.countCollaborators(projectId)
+            const usedPending =
+                yield* projects.countPendingInvitations(projectId)
+            const seatViolation = checkSeatAllocation({
+                planId: plan.id,
+                entitlements: plan.entitlements,
+                usedCollaborators: usedCollaborators + usedPending,
+            })
+            if (seatViolation !== null) {
+                return yield* Effect.fail(
+                    new ProjectEntitlementExceeded({
+                        ...seatViolation,
+                        reason: `INVITATION_SEAT_LIMIT: ${seatViolation.reason}`,
+                    })
+                )
+            }
+
+            const token = randomBytes(32).toString('base64url')
+            const expiresAt = new Date(Date.now() + INVITATION_TTL_MS)
+            const invitation = yield* projects.createInvitation({
+                projectId,
+                email,
+                role,
+                permissions: data.permissions ?? null,
+                tokenHash: invitationTokenHash(token),
+                invitedBy: requesterId,
+                expiresAt,
+            })
+
+            return {
+                invitation,
+                token,
+                acceptPath: `/projects/invitations/${token}`,
+                delivery: {
+                    method: 'link' as const,
+                    mailSent: false as const,
+                    note: `No email is sent. Copy the link and share it; it is single-use and expires ${expiresAt.toISOString()}.`,
                 },
-                seatLimit
+            }
+        })
+    }
+
+    /** Pending, unexpired invitations of a project (admin access; never carries a token). */
+    listInvitations(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const projects = yield* ProjectStore
+            const invitations =
+                yield* projects.findInvitationsByProject(projectId)
+            return {
+                invitations: invitations.filter(
+                    (invitation) => invitation.status === 'pending'
+                ),
+            }
+        })
+    }
+
+    /** Revoke a pending invitation (admin access); its token stops resolving at once. */
+    revokeInvitation(
+        projectId: string,
+        invitationId: string,
+        requesterId: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const projects = yield* ProjectStore
+            const invitation = yield* projects.findInvitationById(
+                projectId,
+                invitationId
             )
-            // The insert decides atomically: the reads above can be stale when two
-            // invites of the same person (or of the last open seat) race.
+            if (!invitation) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Invitation',
+                        id: invitationId,
+                    })
+                )
+            }
+            if (invitation.status === 'accepted') {
+                return yield* Effect.fail(
+                    new InvitationConflict({
+                        reason: 'INVITATION_ALREADY_USED: this invitation has already been accepted.',
+                    })
+                )
+            }
+            if (invitation.status === 'revoked') {
+                return yield* Effect.fail(
+                    new InvitationConflict({
+                        reason: 'INVITATION_ALREADY_USED: this invitation has already been revoked.',
+                    })
+                )
+            }
+            const revoked = yield* projects.revokeInvitation(
+                invitationId,
+                requesterId
+            )
+            if (!revoked) {
+                return yield* Effect.fail(
+                    new InvitationConflict({
+                        reason: 'INVITATION_ALREADY_USED: this invitation has already been accepted or revoked.',
+                    })
+                )
+            }
+            return { success: true as const, message: 'Invitation revoked.' }
+        })
+    }
+
+    /**
+     * What a token points at, for the accept screen. Public: the token is
+     * the credential. Unknown/expired/revoked/accepted tokens answer
+     * `valid: false` with a reason, never a 404.
+     */
+    previewInvitation(token: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectStore
+            const invitation = yield* projects.findInvitationByTokenHash(
+                invitationTokenHash(token)
+            )
+            if (!invitation) {
+                // Never invent a project, address or role for an unknown
+                // token: the link is either real or it is not. The 404 body
+                // says only that, and does not echo the token.
+                return yield* Effect.fail(
+                    new ResourceMissing({
+                        reason: 'INVITATION_UNKNOWN: this invitation link is not valid.',
+                    })
+                )
+            }
+            const project = yield* projects.findById(invitation.projectId)
+            const valid = invitation.status === 'pending'
+            const reason =
+                invitation.status === 'expired'
+                    ? 'This invitation has expired.'
+                    : invitation.status === 'revoked'
+                      ? 'This invitation has been revoked.'
+                      : invitation.status === 'accepted'
+                        ? 'This invitation has already been accepted.'
+                        : null
+            return {
+                projectId: invitation.projectId,
+                projectName: project?.name ?? '',
+                email: invitation.email,
+                role: invitation.role,
+                expiresAt: invitation.expiresAt,
+                valid,
+                reason,
+            }
+        })
+    }
+
+    /**
+     * Redeem a copy-link invitation: the signed-in holder joins the project.
+     * The caller's email must match the invitation's, the project must not be
+     * archived, and the seat re-check + membership insert + acceptance stamp
+     * commit in one store transaction. The grant moment — only here — emits
+     * `projectCollaboratorInvited` and records `member_added`.
+     */
+    acceptInvitation(token: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+
+            const invitation = yield* projects.findInvitationByTokenHash(
+                invitationTokenHash(token)
+            )
+            if (!invitation) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Invitation',
+                        id: 'the provided token',
+                    })
+                )
+            }
+            if (invitation.status === 'accepted') {
+                return yield* Effect.fail(
+                    new InvitationConflict({
+                        reason: 'INVITATION_ALREADY_USED: this invitation has already been accepted.',
+                    })
+                )
+            }
+            if (invitation.status === 'revoked') {
+                return yield* Effect.fail(
+                    new InvitationConflict({
+                        reason: 'INVITATION_ALREADY_USED: this invitation has already been revoked.',
+                    })
+                )
+            }
+            if (invitation.status === 'expired') {
+                return yield* Effect.fail(
+                    new InvitationConflict({
+                        reason: 'INVITATION_EXPIRED: this invitation has expired.',
+                    })
+                )
+            }
+
+            const project = yield* projects.findById(invitation.projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Project',
+                        id: invitation.projectId,
+                    })
+                )
+            }
+            if (isProjectArchived(project)) {
+                return yield* Effect.fail(
+                    new ProjectArchived({ projectId: project.id })
+                )
+            }
+
+            const caller = yield* projects.findUserById(requesterId)
+            if (!caller) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'User', id: requesterId })
+                )
+            }
+            if (caller.email.toLowerCase() !== invitation.email.toLowerCase()) {
+                return yield* Effect.fail(
+                    new InvitationForbidden({
+                        reason: `INVITATION_EMAIL_MISMATCH: this invitation was issued to ${invitation.email}.`,
+                    })
+                )
+            }
+
+            const plan =
+                (yield* projects.findPlanForProject(invitation.projectId)) ??
+                projectPlanById(DEFAULT_PROJECT_PLAN_ID)
+            const seatLimit = collaboratorSeatLimit(plan.entitlements)
+
+            // The owner is already a member by definition of the row: stamp
+            // the acceptance and answer, without writing a membership row.
+            if (requesterId === project.ownerId) {
+                const stamped = yield* projects.markInvitationAccepted(
+                    invitation.id,
+                    requesterId
+                )
+                if (!stamped) {
+                    return yield* Effect.fail(
+                        new InvitationConflict({
+                            reason: 'INVITATION_ALREADY_USED: this invitation has already been accepted or revoked.',
+                        })
+                    )
+                }
+                return {
+                    projectId: project.id,
+                    projectName: project.name,
+                    role: invitation.role,
+                }
+            }
+
+            // Already a collaborator: accepting again just stamps the token.
+            const existing = yield* projects.findCollaboratorByUserAndProject(
+                requesterId,
+                invitation.projectId
+            )
+            if (existing) {
+                const outcome = yield* projects.acceptInvitation({
+                    invitationId: invitation.id,
+                    userId: requesterId,
+                    seatLimit,
+                })
+                if (!outcome.ok) {
+                    return yield* Effect.fail(
+                        new InvitationConflict({
+                            reason: 'INVITATION_ALREADY_USED: this invitation has already been accepted or revoked.',
+                        })
+                    )
+                }
+                return {
+                    projectId: project.id,
+                    projectName: project.name,
+                    role: invitation.role,
+                }
+            }
+
+            const outcome = yield* projects.acceptInvitation({
+                invitationId: invitation.id,
+                userId: requesterId,
+                seatLimit,
+            })
             if (!outcome.ok) {
                 if (outcome.reason === 'missing') {
                     return yield* Effect.fail(
                         new ResourceNotFound({
-                            entity: 'Project',
-                            id: projectId,
+                            entity: 'Invitation',
+                            id: invitation.id,
                         })
                     )
                 }
@@ -643,36 +1319,51 @@ export class ProjectServiceImpl {
                             limit: seatLimit,
                             used: seatLimit,
                             requested: 1,
-                            reason:
-                                `The ${plan.id} plan has ${String(plan.entitlements.seats)} ` +
-                                `seats including the owner, and all ${String(seatLimit)} ` +
-                                'collaborator seats are taken. Remove a collaborator or ' +
-                                'ask an administrator to move the project to a larger plan.',
+                            reason: `INVITATION_SEAT_LIMIT: The ${plan.id} plan has ${String(plan.entitlements.seats)} seats including the owner, and all collaborator seats are taken. Remove a collaborator or ask an administrator to move the project to a larger plan.`,
+                        })
+                    )
+                }
+                if (outcome.reason === 'archived') {
+                    return yield* Effect.fail(
+                        new ProjectArchived({ projectId: project.id })
+                    )
+                }
+                if (outcome.reason === 'expired') {
+                    return yield* Effect.fail(
+                        new InvitationConflict({
+                            reason: 'INVITATION_EXPIRED: this invitation has expired.',
                         })
                     )
                 }
                 return yield* Effect.fail(
-                    new ProjectConflict({
-                        reason: 'User is already a collaborator on this project',
+                    new InvitationConflict({
+                        reason: 'INVITATION_ALREADY_USED: this invitation has already been accepted or revoked.',
                     })
                 )
             }
-            const collaborator = outcome.collaborator
 
             yield* events.emitEffect(
                 'projectCollaboratorInvited',
-                { projectId },
+                { projectId: invitation.projectId },
                 {
-                    projectId,
-                    userId: targetUser.id,
-                    role,
+                    projectId: invitation.projectId,
+                    userId: requesterId,
+                    role: invitation.role,
                     timestamp: new Date().toISOString(),
                 }
             )
+            yield* recordActivityQuiet({
+                kind: 'member_added',
+                projectId: invitation.projectId,
+                actorId: requesterId,
+                detail: `${invitation.email} joined as ${invitation.role}`,
+                metadata: { userId: requesterId, role: invitation.role },
+            })
 
             return {
-                inviteId: collaborator.id,
-                message: `${targetUser.email} has been invited as ${role}`,
+                projectId: project.id,
+                projectName: project.name,
+                role: invitation.role,
             }
         })
     }
@@ -820,16 +1511,12 @@ export class ProjectServiceImpl {
     }
 
     /**
-     * Hand the project to another member.
-     *
-     * Owner-only, not `admin`: ownership is the `ownerId` column, and
-     * `maintainer` administers membership without owning the project. The target
-     * must already be a collaborator — a transfer is not an invitation. The store
-     * moves `ownerId` and the membership rows in one transaction, so there is no
-     * state with two owners or none, and the previous owner keeps a `maintainer`
-     * role instead of being dropped from the team.
+     * What a hand-over to this member would do, without creating anything.
+     * Read access suffices to VIEW the preview: a non-owner member gets
+     * `canTransfer: false` with `NOT_OWNER` instead of a thrown refusal,
+     * while a non-member is refused by the access guard (403).
      */
-    transferOwnership(
+    previewTransfer(
         projectId: string,
         requesterId: string,
         targetUserId: string
@@ -838,58 +1525,290 @@ export class ProjectServiceImpl {
             const project = yield* assertProjectAccess(
                 projectId,
                 requesterId,
-                'admin'
+                'read'
             )
-            yield* rule(() => {
-                projectRules.assertCanTransfer(project, requesterId)
-            })
-
-            if (targetUserId === requesterId) {
-                return yield* Effect.fail(
-                    new ProjectInvalid({
-                        reason: 'The project is already yours',
-                    })
-                )
-            }
-
             const projects = yield* ProjectStore
-            const events = yield* ProjectEventService
-
             const target = yield* projects.findCollaboratorByUserAndProject(
                 targetUserId,
                 projectId
             )
-            if (!target) {
-                return yield* Effect.fail(
-                    new ProjectConflict({
-                        reason: 'Ownership can only be transferred to an existing member',
-                    })
-                )
-            }
+            const targetRole: ProjectRole | null =
+                target?.role ??
+                (targetUserId === project.ownerId ? 'owner' : null)
+            const pending = yield* livePendingTransferOffer(
+                projects,
+                projectId,
+                requesterId
+            )
+            const plan = yield* projects.findPlanForProject(projectId)
+            const collaboratorCount =
+                yield* projects.countCollaborators(projectId)
+            return buildTransferPreview({
+                project,
+                requesterId,
+                targetUserId,
+                targetRole,
+                pendingOffer: pending !== null,
+                collaboratorCount,
+                seatsLimit:
+                    plan?.entitlements.seats ??
+                    projectPlanById(DEFAULT_PROJECT_PLAN_ID).entitlements.seats,
+            })
+        })
+    }
 
-            const updated = yield* projects.transferOwnership(
+    /**
+     * Propose a hand-over (owner-only): recompute the preview and throw its
+     * typed refusal when it cannot proceed, else persist ONE pending offer
+     * with the preview frozen on it for 7 days. Ownership does not move
+     * here — it moves when the target accepts. The optional `note` is
+     * accepted for contract compatibility; the offer row has no note column
+     * and the frozen preview is exactly what `previewTransfer` computed.
+     */
+    offerTransfer(
+        projectId: string,
+        requesterId: string,
+        targetUserId: string,
+        _note?: string
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const preview = yield* this.previewTransfer(
                 projectId,
                 requesterId,
                 targetUserId
             )
-            if (!updated) {
+            if (!preview.canTransfer && preview.refusal) {
                 return yield* Effect.fail(
-                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                    transferRefusalError(projectId, preview.refusal)
+                )
+            }
+            const projects = yield* ProjectStore
+            return yield* projects.createTransferOffer({
+                projectId,
+                fromUserId: requesterId,
+                toUserId: targetUserId,
+                preview,
+                expiresAt: new Date(Date.now() + TRANSFER_TTL_MS),
+            })
+        })
+    }
+
+    /**
+     * Back-compat alias for the old immediate hand-over name: it now
+     * proposes an offer (and returns it) instead of moving ownership.
+     */
+    transferOwnership(
+        projectId: string,
+        requesterId: string,
+        targetUserId: string
+    ) {
+        return this.offerTransfer(projectId, requesterId, targetUserId)
+    }
+
+    /** The project's live pending offer, if any (read access; lazily expires a stale row). */
+    getTransferOffer(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            const projects = yield* ProjectStore
+            const offer = yield* livePendingTransferOffer(
+                projects,
+                projectId,
+                requesterId
+            )
+            return { offer }
+        })
+    }
+
+    /**
+     * The TARGET accepts: the store re-proves every preview condition under
+     * lock and moves `ownerId` + both membership rows in the same
+     * transaction as the offer stamp and the `project.ownerTransferred`
+     * outbox row. The previous owner keeps a `maintainer` membership.
+     */
+    acceptTransfer(transferId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+            const outcome = yield* projects.acceptTransferOffer(
+                transferId,
+                requesterId
+            )
+            if (!outcome.ok) {
+                if (outcome.reason === 'missing') {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'TransferOffer',
+                            id: transferId,
+                        })
+                    )
+                }
+                if (outcome.reason === 'not_target') {
+                    return yield* Effect.fail(
+                        new TransferForbidden({
+                            reason: 'TRANSFER_FORBIDDEN: only the offer target can accept this transfer.',
+                        })
+                    )
+                }
+                if (outcome.reason === 'not_pending') {
+                    return yield* Effect.fail(
+                        new TransferConflict({
+                            reason: 'TRANSFER_OFFER_NOT_PENDING: this transfer offer is no longer pending.',
+                        })
+                    )
+                }
+                if (outcome.reason === 'expired') {
+                    return yield* Effect.fail(
+                        new TransferConflict({
+                            reason: 'TRANSFER_EXPIRED: this transfer offer has expired.',
+                        })
+                    )
+                }
+                if (outcome.reason === 'owner_changed') {
+                    return yield* Effect.fail(
+                        new TransferConflict({
+                            reason: 'TRANSFER_OWNER_CHANGED: the project owner has changed since this offer was made.',
+                        })
+                    )
+                }
+                if (outcome.reason === 'archived') {
+                    return yield* Effect.fail(
+                        new ProjectArchived({
+                            projectId: outcome.projectId,
+                        })
+                    )
+                }
+                return yield* Effect.fail(
+                    new TransferConflict({
+                        reason: 'TRANSFER_TARGET_ROLE_TOO_LOW: the target must still be at least a maintainer to take ownership.',
+                    })
                 )
             }
 
             yield* events.emitEffect(
                 'projectOwnershipTransferred',
-                { projectId },
+                { projectId: outcome.projectId },
                 {
-                    projectId,
-                    previousOwnerId: requesterId,
-                    ownerId: targetUserId,
+                    projectId: outcome.projectId,
+                    previousOwnerId: outcome.previousOwnerId,
+                    ownerId: outcome.ownerId,
                     timestamp: new Date().toISOString(),
                 }
             )
+            yield* recordActivityQuiet({
+                kind: 'ownership_transferred',
+                projectId: outcome.projectId,
+                actorId: requesterId,
+                detail: 'Project ownership transferred',
+                metadata: {
+                    previousOwnerId: outcome.previousOwnerId,
+                    ownerId: outcome.ownerId,
+                },
+            })
+            return {
+                projectId: outcome.projectId,
+                previousOwnerId: outcome.previousOwnerId,
+                ownerId: outcome.ownerId,
+            }
+        })
+    }
 
-            return updated
+    /** The TARGET declines a pending offer; ownership stays put. */
+    declineTransfer(transferId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectStore
+            const offer = yield* projects.findTransferOfferById(transferId)
+            if (!offer) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TransferOffer',
+                        id: transferId,
+                    })
+                )
+            }
+            if (requesterId !== offer.toUserId) {
+                return yield* Effect.fail(
+                    new TransferForbidden({
+                        reason: 'TRANSFER_FORBIDDEN: only the offer target can decline this transfer.',
+                    })
+                )
+            }
+            if (offer.status !== 'pending') {
+                return yield* Effect.fail(
+                    new TransferConflict({
+                        reason: 'TRANSFER_OFFER_NOT_PENDING: this transfer offer is no longer pending.',
+                    })
+                )
+            }
+            if (new Date(offer.expiresAt).getTime() <= Date.now()) {
+                yield* projects.resolveTransferOffer(
+                    transferId,
+                    'expired',
+                    requesterId
+                )
+                return yield* Effect.fail(
+                    new TransferConflict({
+                        reason: 'TRANSFER_EXPIRED: this transfer offer has expired.',
+                    })
+                )
+            }
+            const resolved = yield* projects.resolveTransferOffer(
+                transferId,
+                'declined',
+                requesterId
+            )
+            if (!resolved) {
+                return yield* Effect.fail(
+                    new TransferConflict({
+                        reason: 'TRANSFER_OFFER_NOT_PENDING: this transfer offer is no longer pending.',
+                    })
+                )
+            }
+            return { success: true as const, message: 'Transfer declined.' }
+        })
+    }
+
+    /** The OWNER cancels the project's pending offer (404 when none is live). */
+    cancelTransfer(projectId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const project = yield* assertProjectAccess(
+                projectId,
+                requesterId,
+                'admin'
+            )
+            if (project.ownerId !== requesterId) {
+                return yield* Effect.fail(
+                    new TransferForbidden({
+                        reason: TRANSFER_REFUSAL_MESSAGES.NOT_OWNER,
+                    })
+                )
+            }
+            const projects = yield* ProjectStore
+            const offer = yield* livePendingTransferOffer(
+                projects,
+                projectId,
+                requesterId
+            )
+            if (!offer) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TransferOffer',
+                        id: projectId,
+                    })
+                )
+            }
+            const resolved = yield* projects.resolveTransferOffer(
+                offer.id,
+                'cancelled',
+                requesterId
+            )
+            if (!resolved) {
+                return yield* Effect.fail(
+                    new TransferConflict({
+                        reason: 'TRANSFER_OFFER_NOT_PENDING: this transfer offer is no longer pending.',
+                    })
+                )
+            }
+            return { success: true as const, message: 'Transfer cancelled.' }
         })
     }
 

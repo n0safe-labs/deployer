@@ -131,7 +131,7 @@ export function CreateBucketSheet({
                 maintainer role.
             </InlineAlert>
 
-            {create.error !== null && create.error !== undefined ? (
+            {create.error !== null ? (
                 <InlineAlert
                     tone="danger"
                     title={

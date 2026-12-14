@@ -16,6 +16,7 @@ import {
     deploymentSettingsImpactContract,
 } from '@deployer/runtime-contracts'
 import type { DeploymentDeployHookInput } from '@deployer/runtime-contracts/modules/deployment/deploy-hook'
+import { deploymentImageUpdateRouter } from '@deployer/runtime-contracts/modules/deployment/image-auto-update'
 import {
     requireAuth,
     requirePlatformRole,
@@ -23,18 +24,19 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
-import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
-import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update.service'
+import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from '../services/deployment-preview.service'
-import { DeploymentProbeService } from '../services/deployment-probe.service'
-import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
-import { DeploymentScaleService } from '../services/deployment-scale.service'
+import { DeploymentProbeService } from '../services/deployment-probe/deployment-probe.service'
+import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status/deployment-redeploy-status.service'
+import { DeploymentScalePreviewService } from '../services/deployment-scale/deployment-scale-preview.service'
+import { DeploymentScaleService } from '../services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
-import { DeploymentService } from '../services/deployment.service'
-import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
-import { PreviewTeardownService } from '../services/preview-teardown.service'
-import { DeployHookService } from '../triggers/deploy-hook.service'
-import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
+import { OrphanReconciliationService } from '../services/orphan-reconciliation/orphan-reconciliation.service'
+import { PreviewTeardownService } from '../services/preview-teardown/preview-teardown.service'
+import { DeployHookService } from '../triggers/deploy-hook/deploy-hook.service'
+import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger/deployment-event-trigger.service'
 
 import { callerId, platformRoleOf } from './requester'
 
@@ -378,6 +380,24 @@ export class DeploymentController {
             })
     }
 
+    /** D01: what the apply path would do at this count — no engine write, no row. */
+    @Implement(deploymentContract.scalePreview)
+    scalePreview() {
+        return procedure(deploymentContract.scalePreview)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const preview = yield* DeploymentScalePreviewService
+                return yield* preview.preview({
+                    serviceId: input.params.serviceId,
+                    replicas: input.body.replicas,
+                    requesterId: callerId(context),
+                    requesterPlatformRole:
+                        DeploymentController.resolvePlatformRole(context),
+                })
+            })
+    }
+
     /**
      * Resolve what a release WOULD do without writing anything. Declared before
      * `trigger`, whose `POST /deployments/:serviceId` would otherwise capture it.
@@ -525,6 +545,30 @@ export class DeploymentController {
             .effect(function* ({ input, context }) {
                 const updates = yield* DeploymentImageAutoUpdate
                 return yield* updates.checkNow(
+                    input.params.serviceId,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    /**
+     * E10: compare the configured image tag with the deployment in force,
+     * read-only. The service proves the same deploy access as the manual
+     * check, resolves the registry digest, and queues/writes nothing.
+     */
+    // The ROUTER child carries the `/deployments` OpenAPI prefix; the bare
+    // procedure contract does not, so implementing it directly would register
+    // `/{serviceId}/image-update` while the BFF calls
+    // `/deployments/{serviceId}/image-update`.
+    @Implement(deploymentImageUpdateRouter.compareImageUpdate)
+    compareImageUpdate() {
+        return procedure(deploymentImageUpdateRouter.compareImageUpdate)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const updates = yield* DeploymentImageAutoUpdate
+                return yield* updates.compare(
                     input.params.serviceId,
                     callerId(context),
                     DeploymentController.resolvePlatformRole(context)
@@ -769,6 +813,89 @@ export class DeploymentController {
                     DeploymentController.resolvePlatformRole(context)
                 )
                 return yield* deployments.getDeploymentPassport(input.params.id)
+            })
+    }
+
+    /**
+     * E04: the node-step timeline of one attempt — recorded stages carry their
+     * evidence, the rest say why nothing was recorded.
+     */
+    @Implement(deploymentContract.timeline)
+    getDeploymentTimeline() {
+        return procedure(deploymentContract.timeline)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.getDeploymentTimeline(input.params.id)
+            })
+    }
+
+    /** E04: two attempts of one service compared stage by stage; both ids are scoped. */
+    @Implement(deploymentContract.compare)
+    compareDeploymentTimelines() {
+        return procedure(deploymentContract.compare)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.otherId },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.compareDeploymentTimelines(
+                    input.params.id,
+                    input.params.otherId
+                )
+            })
+    }
+
+    /** E04: what a redeploy from the recorded source would reuse/rebuild — or why it refuses. */
+    @Implement(deploymentContract.redeployPlan)
+    getRedeploySourcePlan() {
+        return procedure(deploymentContract.redeployPlan)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.getRedeploySourcePlan(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    /** E04: queue a fresh attempt from the recorded source (pinned commit or stored upload). */
+    @Implement(deploymentContract.redeploy)
+    redeployFromSource() {
+        return procedure(deploymentContract.redeploy)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.redeployFromSource(
+                    input.params.id,
+                    callerId(context),
+                    input.body?.reason,
+                    DeploymentController.resolvePlatformRole(context)
+                )
             })
     }
 

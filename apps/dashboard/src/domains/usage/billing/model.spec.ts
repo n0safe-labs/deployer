@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest'
 
+import type { BillingReconciliationLine } from '@deployer/bff-contracts/modules/billing'
+
 import {
     budgetState,
     budgetUtilizationBps,
     csvDownloadName,
     currencyExponent,
+    decodePdfFileText,
     formatMinor,
     invoiceStatusTone,
     majorInputFromMinor,
     manualInstructions,
+    missingTaxIdentityFromUnknown,
     parseMajorAmount,
+    pdfDownloadName,
+    planChangeExceedsFromUnknown,
+    planChangeRefusalCodeFromUnknown,
     providerConfiguredLabel,
+    reconciliationRateLabel,
+    reconciliationWindowLabel,
     showbackRowLabel,
     subscriptionStatusTone,
 } from './model'
@@ -254,5 +263,132 @@ describe('csvDownloadName', () => {
     it('falls back when there is no name at all', () => {
         expect(csvDownloadName(null)).toBe('billing-export.csv')
         expect(csvDownloadName('', 'showback')).toBe('showback.csv')
+    })
+})
+
+describe('pdfDownloadName and decodePdfFileText', () => {
+    it('forces the .pdf extension and strips directories', () => {
+        expect(pdfDownloadName('invoice INV-1')).toBe('invoice-INV-1.pdf')
+        expect(pdfDownloadName('../../etc/passwd.pdf')).toBe('passwd.pdf')
+        expect(pdfDownloadName(null)).toBe('invoice.pdf')
+    })
+
+    it('decodes a base64 payload and leaves a raw %PDF payload intact', () => {
+        const fromBase64 = decodePdfFileText('JVBERi0xLjc=')
+        expect(new TextDecoder().decode(fromBase64)).toBe('%PDF-1.7')
+        const raw = decodePdfFileText('%PDF-1.7\nbody')
+        expect(new TextDecoder().decode(raw)).toBe('%PDF-1.7\nbody')
+    })
+})
+
+describe('planChangeExceedsFromUnknown', () => {
+    it('names seats/services/storage current vs limit from the CONFLICT payload', () => {
+        const exceeds = planChangeExceedsFromUnknown({
+            data: {
+                refusalCode: 'below_current_usage',
+                exceeding: [
+                    { kind: 'seats', current: 25, limit: 10 },
+                    { kind: 'storage', current: 500, limit: 100 },
+                ],
+            },
+        })
+        expect(exceeds).toHaveLength(2)
+        expect(exceeds[0]).toMatchObject({
+            kind: 'seats',
+            current: 25,
+            limit: 10,
+        })
+        expect(exceeds[1]).toMatchObject({
+            kind: 'storage',
+            current: 500,
+            limit: 100,
+        })
+    })
+
+    it('is empty when the reply names no blocker with both figures', () => {
+        expect(planChangeExceedsFromUnknown({ message: 'no' })).toEqual([])
+        expect(planChangeExceedsFromUnknown(null)).toEqual([])
+        expect(
+            planChangeExceedsFromUnknown({ code: 'usage_not_checked' })
+        ).toEqual([])
+    })
+
+    it('reads the refusal code beside the exceeding list', () => {
+        expect(
+            planChangeRefusalCodeFromUnknown({
+                data: { refusalCode: 'usage_not_checked' },
+            })
+        ).toBe('usage_not_checked')
+        expect(
+            planChangeRefusalCodeFromUnknown({ data: { code: 'CONFLICT' } })
+        ).toBeNull()
+    })
+})
+
+describe('missingTaxIdentityFromUnknown', () => {
+    it('returns the exact setting the backend named in the payload', () => {
+        expect(
+            missingTaxIdentityFromUnknown({
+                data: {
+                    code: 'FAILED_DEPENDENCY',
+                    missingSetting: 'billing_account.tax_id',
+                    message: 'Invoice tax identity is not configured',
+                },
+            })
+        ).toEqual({
+            code: 'FAILED_DEPENDENCY',
+            missingSetting: 'billing_account.tax_id',
+            message: 'Invoice tax identity is not configured',
+        })
+    })
+
+    it('falls back to the seller key named in the message', () => {
+        expect(
+            missingTaxIdentityFromUnknown({
+                message:
+                    'Invoice tax identity is not configured: billing.seller.taxId is missing',
+            })?.missingSetting
+        ).toBe('billing.seller.taxId')
+    })
+
+    it('is null when no missing setting is named', () => {
+        expect(missingTaxIdentityFromUnknown({ code: 'OTHER' })).toBeNull()
+        expect(missingTaxIdentityFromUnknown(null)).toBeNull()
+    })
+})
+
+describe('reconciliation labels', () => {
+    const line: BillingReconciliationLine = {
+        invoiceLineId: '8f2c6f04-0000-4000-8000-000000000001',
+        description: 'CPU core-seconds',
+        kind: 'usage',
+        meteredQuantity: 3600,
+        unit: 'core-seconds',
+        rateMinorPerUnit: 12,
+        unitSize: 3600,
+        priceSheetRef: 'price_sheet:sheet-1/rate:cpu',
+        window: {
+            from: '2026-12-01T00:00:00.000Z',
+            to: '2026-12-31T00:00:00.000Z',
+        },
+        arithmetic: '3600 core-seconds / 3600 × $0.12',
+        amountMinor: 12,
+        computedAmountMinor: 12,
+        status: 'explained',
+        reason: null,
+    }
+
+    it('formats the applied rate and the window without inventing either', () => {
+        expect(reconciliationRateLabel(line, 'usd')).toBe('$0.12 per 3600')
+        expect(reconciliationWindowLabel(line)).toBe('2026-12-01 → 2026-12-31')
+    })
+
+    it('keeps a null rate null for a line with no metered dimension', () => {
+        expect(
+            reconciliationRateLabel(
+                { ...line, rateMinorPerUnit: null, unitSize: null },
+                'usd'
+            )
+        ).toBeNull()
     })
 })

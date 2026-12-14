@@ -64,11 +64,17 @@ import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/se
 import type { DnsProviderRegistryServices } from '@/shared/dns/dns-provider-registry.service'
 
 import { attempt } from '@deployer/shared/core/utils/effects'
-import { FleetInvalid, FleetUpstreamFailed } from '../../../../core/fleet.errors'
+import {
+    FleetInvalid,
+    FleetUpstreamFailed,
+} from '../../../../core/fleet.errors'
 import { NodeAgentUnsupported } from '../../reachability.errors'
 import { HostnamesPort, NodeAgentPort } from '../../reachability.ports'
 
-import { EdgeDnsService, type LaneDnsResult } from '../edge-dns/edge-dns.service'
+import {
+    EdgeDnsService,
+    type LaneDnsResult,
+} from '../edge-dns/edge-dns.service'
 import { isPubliclyResolvable, planLaneDnsRecords } from '../lane-dns-plan'
 import { deriveMeshLink } from '../mesh-link/mesh-link'
 

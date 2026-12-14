@@ -4,7 +4,7 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 
-import { requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { PlatformAnalytics } from '../domain/platform-metrics.access'
 import { PlatformMetricsService } from '../services/platform-metrics/platform-metrics.service'

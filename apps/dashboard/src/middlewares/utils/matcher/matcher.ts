@@ -37,7 +37,6 @@ export type Matcher =
 function isCondition(value: Matcher): value is MatcherCondition {
     return (
         typeof value === 'object' &&
-        value !== null &&
         !(value instanceof RegExp) &&
         !Array.isArray(value)
     )

@@ -2,6 +2,7 @@
 
 import type { ReleaseInsights } from '@deployer/bff-contracts'
 import {
+    Button,
     DataTable,
     Duration,
     EmptyState,
@@ -12,16 +13,27 @@ import {
     Panel,
     ReadError,
     SegmentedControl,
+    Select,
     SkeletonCard,
-    Sparkline,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { ReleaseWindowChart } from '@/domains/releases/components/release-window-chart'
 import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
-import { useReleaseInsights } from '@/domains/releases/hooks'
+import {
+    useExportReleaseInsights,
+    useReleaseInsights,
+} from '@/domains/releases/hooks'
 import {
     changeSentence,
+    eventKindWords,
+    foldBreakdown,
+    GROUPING_OPTIONS,
+    GROUPING_VALUES,
+    groupingLabel,
+    groupingWords,
+    outcomeWords,
     percentLabel,
     RANGE_OPTIONS,
     RANGE_VALUES,
@@ -34,10 +46,12 @@ import type { ReactNode } from 'react'
 
 const VIEW = {
     range: param.oneOf(RANGE_VALUES, '7d'),
+    groupBy: param.oneOf(GROUPING_VALUES, 'service'),
 }
 
 type Bucket = ReleaseInsights['series'][number]
-type Service = ReleaseInsights['byService'][number]
+type Breakdown = ReleaseInsights['breakdown'][number]
+type Event = ReleaseInsights['events'][number]
 type Reason = ReleaseInsights['failureReasons'][number]
 
 function Stat({
@@ -60,7 +74,11 @@ function Stat({
 
 export default function InsightsPage() {
     const { state, set } = useUrlState(VIEW)
-    const query = useReleaseInsights(state.range)
+    const query = useReleaseInsights({
+        range: state.range,
+        groupBy: state.groupBy,
+    })
+    const exportCsv = useExportReleaseInsights()
     const data = query.data
     const retry = () => void query.refetch()
 
@@ -70,16 +88,37 @@ export default function InsightsPage() {
                 title="Insights"
                 description="How often deployments ran, how many held, and why the others did not."
                 actions={
-                    <SegmentedControl
-                        aria-label="Time range"
-                        value={state.range}
-                        onValueChange={(range) => {
-                            set({
-                                range: range as (typeof RANGE_VALUES)[number],
-                            })
-                        }}
-                        options={RANGE_OPTIONS}
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Select
+                            aria-label="Group by"
+                            value={state.groupBy}
+                            onValueChange={(groupBy) => {
+                                set({
+                                    groupBy:
+                                        groupBy as (typeof GROUPING_VALUES)[number],
+                                })
+                            }}
+                            options={GROUPING_OPTIONS}
+                        />
+                        <SegmentedControl
+                            aria-label="Time range"
+                            value={state.range}
+                            onValueChange={(range) => {
+                                set({
+                                    range: range as (typeof RANGE_VALUES)[number],
+                                })
+                            }}
+                            options={RANGE_OPTIONS}
+                        />
+                        <Button
+                            loading={exportCsv.pending}
+                            onClick={() => {
+                                exportCsv.mutate({ range: state.range })
+                            }}
+                        >
+                            Export CSV
+                        </Button>
+                    </div>
                 }
             />
             <ReleasesTabs />
@@ -152,10 +191,10 @@ export default function InsightsPage() {
         },
     ]
 
-    const serviceColumns: DataTableColumn<Service>[] = [
+    const breakdownColumns: DataTableColumn<Breakdown>[] = [
         {
             id: 'label',
-            header: 'Service',
+            header: groupingLabel(data.grouping),
             primary: true,
             cell: (row) => row.label,
         },
@@ -170,6 +209,32 @@ export default function InsightsPage() {
             header: 'Rollbacks',
             align: 'end',
             cell: (row) => <Num value={row.rollbacks} />,
+        },
+    ]
+
+    const eventColumns: DataTableColumn<Event>[] = [
+        {
+            id: 'at',
+            header: 'Time',
+            primary: true,
+            cell: (row) => <Time value={row.at} mode="absolute" />,
+        },
+        {
+            id: 'kind',
+            header: 'Kind',
+            cell: (row) => eventKindWords(row.kind),
+        },
+        {
+            id: 'service',
+            header: 'Service',
+            hideBelow: 'sm',
+            cell: (row) => row.label,
+        },
+        {
+            id: 'outcome',
+            header: 'Outcome',
+            align: 'end',
+            cell: (row) => outcomeWords(row.outcome),
         },
     ]
 
@@ -188,7 +253,7 @@ export default function InsightsPage() {
         },
     ]
 
-    const sparkValues = data.series.map((bucket) => bucket.releases)
+    const eventsChecked = !data.notChecked.includes('events')
 
     return (
         <PageFrame>
@@ -226,16 +291,14 @@ export default function InsightsPage() {
                 />
             </Grid>
 
-            <Panel title="Deployments over time" padded>
+            <Panel title="Deployments and rollbacks over time" padded>
                 <div className="space-y-3">
-                    <Sparkline
-                        values={sparkValues}
-                        label={`Deployments per ${data.granularity} over ${rangeWords(data.range)}, from ${String(Math.min(...sparkValues, 0))} to ${String(Math.max(...sparkValues, 0))}`}
-                        width={640}
-                        height={64}
-                        tone="idle"
-                        area
-                        className="w-full"
+                    <ReleaseWindowChart
+                        title={`Deployments and rollbacks per ${data.granularity}`}
+                        buckets={data.series}
+                        events={data.events}
+                        eventsChecked={eventsChecked}
+                        eventsTruncated={data.eventsTruncated}
                     />
                     <p className="text-muted-foreground text-sm">
                         {totals.averageDurationMs === null ? (
@@ -249,23 +312,51 @@ export default function InsightsPage() {
                         )}
                     </p>
                     <p className="text-muted-foreground text-sm">
-                        Per-day success is not shown: the analytics source
-                        reports one window-wide rate, not per-day counts.
+                        Per-bucket success is not shown: the analytics source
+                        reports one window-wide rate, not per-bucket counts.
                     </p>
                 </div>
             </Panel>
 
+            <DataTable
+                caption="Deployments and rollbacks"
+                rows={data.events.slice(0, 20)}
+                getRowId={(row) => row.id}
+                columns={eventColumns}
+                maxHeight="420px"
+                empty={
+                    <EmptyState
+                        title={
+                            eventsChecked
+                                ? 'No deployments or rollbacks'
+                                : 'Events are not checked'
+                        }
+                        hint={
+                            eventsChecked
+                                ? 'Nothing deployed or rolled back in this range.'
+                                : 'The runtime did not answer, so there are no events to list — unknown, not none.'
+                        }
+                    />
+                }
+            />
+            {data.events.length > 20 ? (
+                <p className="text-muted-foreground text-sm">
+                    Showing the newest 20 of {String(data.events.length)}{' '}
+                    events; the lane above places every event it was given.
+                </p>
+            ) : null}
+
             <div className="grid items-start gap-6 xl:grid-cols-2">
                 <DataTable
-                    caption="Deployments by service"
-                    rows={data.byService}
-                    getRowId={(row) => row.label}
-                    columns={serviceColumns}
+                    caption={`Deployments by ${groupingWords(data.grouping)}`}
+                    rows={foldBreakdown(data.breakdown)}
+                    getRowId={(row) => row.key}
+                    columns={breakdownColumns}
                     maxHeight="none"
                     empty={
                         <EmptyState
                             title="No deployments in this window"
-                            hint="Widen the time range to see which services deployed."
+                            hint="Widen the time range to see the breakdown."
                         />
                     }
                 />

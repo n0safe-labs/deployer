@@ -11,7 +11,10 @@ import type { CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modu
 
 import { DockerEntityDomainService } from './docker-entity-domain.service'
 import { entityDebug } from './docker-entity-orchestrator.service'
-import { coerceStreamChunk, type EntityChunkLog } from './entity-chunks/entity-chunks'
+import {
+    coerceStreamChunk,
+    type EntityChunkLog,
+} from './entity-chunks/entity-chunks'
 import {
     buildStreamFilter,
     eventMatchesFilter,

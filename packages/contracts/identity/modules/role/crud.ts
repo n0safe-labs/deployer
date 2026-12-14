@@ -43,6 +43,13 @@ export const roleBodySchema = z.object({
     description: roleFields.description.default(null),
     color: roleFields.color.default(null),
     permissions: roleFields.permissions,
+    /**
+     * The template slug this role is cloned from, recorded as provenance. The
+     * `permissions` above remain the resolved set the editor submitted (the
+     * template's permissions as possibly edited); the slug is never re-expanded.
+     * Null when the role is built by hand. Create-time only — not patchable.
+     */
+    template: z.string().min(1).max(64).nullable().default(null),
 })
 
 /**

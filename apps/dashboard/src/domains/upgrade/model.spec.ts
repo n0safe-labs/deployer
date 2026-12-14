@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type {
-    UpgradePlan,
     UpgradePreflight,
     UpgradeRunRecord,
-    UpgradeStatus,
 } from '@deployer/bff-contracts'
 
 import {
@@ -37,9 +35,11 @@ import {
     upgradeChannelLabel,
     upgradeStepMark,
     upgradeStatusMark,
+    type UpgradePlanRead,
+    type UpgradeStatusRead,
 } from './model'
 
-const plan: UpgradePlan = {
+const plan: UpgradePlanRead = {
     planId: 'upgrade-plan-1',
     currentVersion: '1.0.0',
     targetVersion: '2.0.0',
@@ -115,7 +115,9 @@ const run: UpgradeRunRecord = {
     backupVerifiedAt: null,
 }
 
-const status = (overrides: Partial<UpgradeStatus> = {}): UpgradeStatus => ({
+const status = (
+    overrides: Partial<UpgradeStatusRead> = {}
+): UpgradeStatusRead => ({
     status: 'planned',
     currentVersion: '1.0.0',
     targetVersion: '2.0.0',
@@ -218,9 +220,9 @@ describe('live status, without a poll', () => {
 describe('the deployed release standing', () => {
     const deployed = (
         release: string | null,
-        services: UpgradeStatus['deployedServices'],
+        services: UpgradeStatusRead['deployedServices'],
         targetVersion: string | null
-    ): UpgradeStatus =>
+    ): UpgradeStatusRead =>
         status({
             deployedReleaseVersion: release,
             deployedServices: services,
@@ -367,7 +369,7 @@ describe('the deployed release standing', () => {
 })
 
 describe('the service upgrade rows', () => {
-    const planWithServices: UpgradePlan = {
+    const planWithServices: UpgradePlanRead = {
         ...plan,
         services: [
             {

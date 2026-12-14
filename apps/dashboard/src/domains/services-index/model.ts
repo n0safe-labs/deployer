@@ -1,38 +1,15 @@
 /**
- * The cross-project services list, as pure functions: flatten every project's services into one
- * list, filter, sort and group it. The screen fans out the real project reads and hands the
- * results here, so everything below is testable without a network.
+ * The cross-project services list, as pure functions.
+ *
+ * The server owns the list: `services.list` filters, sorts, counts and pages with the project
+ * service's own grammar. The screen keeps its query in the URL and maps it to that grammar in
+ * `servicesListQuery`; nothing here filters a whole catalog in the browser.
  */
-
-export interface ProjectRef {
-    id: string
-    name: string
-    archived: boolean
-}
 
 export interface ServiceReleaseRef {
     id: string
     status: string
     createdAt: string
-}
-
-/** The fields of a project service row this list needs (a subset of `ProjectServiceRow`). */
-export interface ServiceSource {
-    id: string
-    name: string
-    description: string | null
-    type: string
-    providerId: string
-    active: boolean
-    port: number | null
-    updatedAt: string
-    latestRelease: ServiceReleaseRef | null
-    /** The nearest `ownership.owner` on its group chain, when the catalog read it. */
-    owner?: string | null
-    /** The newest stored probe, when the catalog read it. Null = never probed. */
-    health?: ServiceHealthRef | null
-    /** Declared `service_dependencies` edges, when the catalog read them. */
-    dependencies?: ServiceDependencyCount | null
 }
 
 export interface ServiceHealthRef {
@@ -45,87 +22,44 @@ export interface ServiceDependencyCount {
     required: number
 }
 
+/**
+ * One service the table renders: a `services.list` row plus what the tree knows about it.
+ *
+ * The archived flag of the project behind a service is NOT in that row, so it is not on the
+ * entry: the list cannot draw an Archived badge or stop a bulk resume/redeploy for it.
+ */
 export interface ServiceEntry {
-    /** `projectId/serviceId`: unique across projects, used as the table row id. */
+    /** `<project id>/<service id>`: unique across projects, used as the table row id. */
     key: string
     id: string
     name: string
     description: string | null
+    /** The platform project behind the service's group; '' when the tree does not know it. */
     projectId: string
+    /** The name of the top group of its chain; '' when the tree does not know it. */
     projectName: string
-    projectArchived: boolean
     type: string
     providerId: string
     active: boolean
     port: number | null
     updatedAt: string
     latestRelease: ServiceReleaseRef | null
-    owner: string | null
-    health: ServiceHealthRef | null
-    dependencies: ServiceDependencyCount | null
 }
 
 export function serviceKey(projectId: string, serviceId: string): string {
     return `${projectId}/${serviceId}`
 }
 
-/** Split a row key back into its ids; `null` for anything that is not a key. */
-export function parseServiceKey(
-    key: string
-): { projectId: string; serviceId: string } | null {
-    const at = key.indexOf('/')
-    if (at <= 0 || at === key.length - 1) return null
-    return { projectId: key.slice(0, at), serviceId: key.slice(at + 1) }
-}
+// ── filter vocabulary ───────────────────────────────────────────────────────
 
-export interface ProjectServices {
-    project: ProjectRef
-    services: readonly ServiceSource[]
-}
-
-/** One entry per service of every project, in project then service order of the input. */
-export function flattenServices(
-    projects: readonly ProjectServices[]
-): ServiceEntry[] {
-    const out: ServiceEntry[] = []
-    for (const { project, services } of projects) {
-        for (const service of services) {
-            out.push({
-                key: serviceKey(project.id, service.id),
-                id: service.id,
-                name: service.name,
-                description: service.description,
-                projectId: project.id,
-                projectName: project.name,
-                projectArchived: project.archived,
-                type: service.type,
-                providerId: service.providerId,
-                active: service.active,
-                port: service.port,
-                updatedAt: service.updatedAt,
-                latestRelease: service.latestRelease,
-                owner: service.owner ?? null,
-                health: service.health ?? null,
-                dependencies: service.dependencies ?? null,
-            })
-        }
-    }
-    return out
-}
-
-// ── filter ───────────────────────────────────────────────────────────────────
-
-export const STATUS_FILTERS = ['all', 'active', 'paused', 'failed'] as const
+/**
+ * The state filter. `failed` is gone on purpose: a failed latest release is a RELEASE fact,
+ * and the project service's list cannot filter on it. Keeping the option would have filtered
+ * the rows of one page while `meta.total` counted another. A saved view holding `failed`
+ * still parses (the value simply falls back to `all`).
+ */
+export const STATUS_FILTERS = ['all', 'active', 'paused'] as const
 export type StatusFilter = (typeof STATUS_FILTERS)[number]
-
-export interface ServiceFilter {
-    q: string
-    /** Project id; empty for every project. */
-    project: string
-    /** Service type as stored; empty for every kind. */
-    kind: string
-    status: StatusFilter
-}
 
 /** The release states that mean "work is in flight". */
 const IN_FLIGHT = new Set(['pending', 'queued', 'building', 'deploying'])
@@ -134,200 +68,151 @@ export function isInFlight(status: string | undefined): boolean {
     return status !== undefined && IN_FLIGHT.has(status)
 }
 
-export function matchesFilter(
-    entry: ServiceEntry,
-    filter: ServiceFilter
-): boolean {
-    if (filter.project !== '' && entry.projectId !== filter.project)
-        return false
-    if (filter.kind !== '' && entry.type !== filter.kind) return false
-    switch (filter.status) {
-        case 'active':
-            if (!entry.active) return false
-            break
-        case 'paused':
-            if (entry.active) return false
-            break
-        case 'failed':
-            if (entry.latestRelease?.status !== 'failed') return false
-            break
-        case 'all':
-            break
-    }
-    const needle = filter.q.trim().toLowerCase()
-    if (needle !== '') {
-        const hay =
-            `${entry.name} ${entry.projectName} ${entry.type}`.toLowerCase()
-        if (!hay.includes(needle)) return false
-    }
-    return true
-}
-
-export function filterServices(
-    entries: readonly ServiceEntry[],
-    filter: ServiceFilter
-): ServiceEntry[] {
-    return entries.filter((entry) => matchesFilter(entry, filter))
-}
-
-/** The distinct service types present, sorted, for the kind filter. */
-export function distinctKinds(entries: readonly ServiceEntry[]): string[] {
-    return [...new Set(entries.map((entry) => entry.type))].sort((a, b) =>
-        a.localeCompare(b)
-    )
+/** The distinct service types present, sorted; `ensure` is kept even when absent, so a
+ *  selected kind that is not on the current page stays clearable. */
+export function distinctKinds(
+    entries: readonly { type: string }[],
+    ensure = ''
+): string[] {
+    const kinds = new Set(entries.map((entry) => entry.type))
+    if (ensure !== '') kinds.add(ensure)
+    return [...kinds].sort((a, b) => a.localeCompare(b))
 }
 
 // ── sort ─────────────────────────────────────────────────────────────────────
-
-/** `project` is the old id of the Where column (it sorted by project name); it is still read, as `where`. */
-export const SORT_COLUMNS = [
-    'name',
-    'where',
-    'project',
-    'kind',
-    'status',
-    'release',
-    'deployed',
-] as const
-export type SortColumn = (typeof SORT_COLUMNS)[number]
 
 export interface ServiceSort {
     id: string
     direction: 'asc' | 'desc'
 }
 
-function text(a: string, b: string): number {
-    return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
-}
-
-/** Order in which release states read, most urgent first: moving, then failed, then settled. */
-const RELEASE_RANK: Record<string, number> = {
-    building: 0,
-    deploying: 0,
-    queued: 1,
-    pending: 1,
-    awaiting_approval: 2,
-    failed: 3,
-    success: 4,
-    cancelled: 5,
-}
-
-function releaseRank(entry: ServiceEntry): number {
-    if (entry.latestRelease === null) return 9
-    return RELEASE_RANK[entry.latestRelease.status] ?? 8
-}
-
-function deployedAt(entry: ServiceEntry): number {
-    if (entry.latestRelease === null) return Number.NEGATIVE_INFINITY
-    const time = Date.parse(entry.latestRelease.createdAt)
-    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time
-}
-
-/** Maps the old `project` sort id to `where`, so saved views and links made before keep their order. */
+/** Maps the old `project` sort id to `where`, so saved views and links made before keep their id. */
 export function normalizeSort(sort: ServiceSort | null): ServiceSort | null {
     return sort !== null && sort.id === 'project'
         ? { ...sort, id: 'where' }
         : sort
 }
 
-/** The group path of a service, or '' when it is not known. */
-export type WhereOf = (entry: ServiceEntry) => string
+/**
+ * The columns the server can sort by, mapped to the field the list contract sorts by. `deployed`
+ * sorts by the service row's `updatedAt`; the latest release's time is not sortable server-side.
+ */
+const SERVER_SORT = {
+    name: 'name',
+    kind: 'type',
+    deployed: 'updatedAt',
+} as const
 
-function whereKey(entry: ServiceEntry, whereOf: WhereOf | undefined): string {
-    const path = whereOf?.(entry) ?? ''
-    return path === '' ? entry.projectName : path
+export type ServerSortId = keyof typeof SERVER_SORT
+
+/** True for a column the server can sort by; the table only marks those sortable. */
+export function isServerSortColumn(id: string): id is ServerSortId {
+    return id === 'name' || id === 'kind' || id === 'deployed'
 }
 
-function compareBy(
-    id: string,
-    a: ServiceEntry,
-    b: ServiceEntry,
-    whereOf: WhereOf | undefined
-): number {
-    switch (id) {
-        case 'where':
-        case 'project':
-            return text(whereKey(a, whereOf), whereKey(b, whereOf))
-        case 'kind':
-            return text(a.type, b.type)
-        case 'status':
-            return Number(b.active) - Number(a.active)
-        case 'release':
-            return releaseRank(a) - releaseRank(b)
-        case 'deployed': {
-            const left = deployedAt(a)
-            const right = deployedAt(b)
-            if (left === right) return 0
-            return left < right ? -1 : 1
-        }
-        case 'name':
-        default:
-            return text(a.name, b.name)
-    }
-}
+// ── the server list query ───────────────────────────────────────────────────
 
 /**
- * A sorted copy. Ties fall back to project then service name, so the order is stable and a
- * refetch never shuffles equal rows. A service that never deployed sorts as the oldest.
- * `whereOf` gives the group path for the `where` column; without it, or for a service it does not
- * know (''), the project name stands in.
+ * The slice of the `services.list` query this screen sends (the project service's own
+ * filter/sort/page grammar; the contract derives it from schemas that widen to `unknown`,
+ * so it is spelled out here and checked at the call site in `hooks.ts`).
  */
-export function sortServices(
-    entries: readonly ServiceEntry[],
-    sort: ServiceSort | null,
-    whereOf?: WhereOf
-): ServiceEntry[] {
-    const id = sort?.id ?? 'name'
-    const sign = sort?.direction === 'desc' ? -1 : 1
-    return [...entries].sort((a, b) => {
-        const primary = compareBy(id, a, b, whereOf) * sign
-        if (primary !== 0) return primary
-        return text(a.projectName, b.projectName) || text(a.name, b.name)
-    })
-}
-
-// ── group ────────────────────────────────────────────────────────────────────
-
-export interface ServiceGroup {
-    projectId: string
-    projectName: string
-    projectArchived: boolean
-    entries: ServiceEntry[]
-}
-
-/** Entries grouped by project; groups ordered by project name, entries keep their order. */
-export function groupByProject(
-    entries: readonly ServiceEntry[]
-): ServiceGroup[] {
-    const groups = new Map<string, ServiceGroup>()
-    for (const entry of entries) {
-        const group = groups.get(entry.projectId)
-        if (group) group.entries.push(entry)
-        else {
-            groups.set(entry.projectId, {
-                projectId: entry.projectId,
-                projectName: entry.projectName,
-                projectArchived: entry.projectArchived,
-                entries: [entry],
-            })
-        }
-    }
-    return [...groups.values()].sort((a, b) =>
-        text(a.projectName, b.projectName)
-    )
-}
-
-// ── pages ────────────────────────────────────────────────────────────────────
-
-export function pageOf<T>(
-    items: readonly T[],
-    offset: number,
+export interface ServicesListQuery {
     limit: number
-): T[] {
-    return items.slice(
-        Math.max(0, offset),
-        Math.max(0, offset) + Math.max(0, limit)
-    )
+    offset: number
+    sortBy: 'createdAt' | 'name' | 'type' | 'updatedAt'
+    sortDirection: 'asc' | 'desc'
+    filter?: {
+        id?: { operator: 'in'; value: string[] }
+        name?: { operator: 'ilike'; value: string }
+        type?: { operator: 'eq'; value: FilterableKind }
+        isActive?: { operator: 'eq'; value: boolean }
+    }
+}
+
+/** The service types the list's `type` filter accepts (the project service's enum). */
+const FILTERABLE_KINDS = [
+    'application',
+    'compose',
+    'sub-services',
+    'database',
+    'static',
+    'worker',
+    'kubernetes',
+    'nomad',
+] as const
+
+type FilterableKind = (typeof FILTERABLE_KINDS)[number]
+
+/**
+ * The most ids one `in` filter may carry. Above it the screen shows a notice and asks to
+ * narrow the group instead of filtering part of the subtree, which would make the total lie.
+ */
+export const MAX_UNDER_IDS = 500
+
+export type ServicesListPage =
+    | { kind: 'query'; query: ServicesListQuery }
+    /** The selected group resolves and holds no service: the screen says so, the server is not called. */
+    | { kind: 'empty-group' }
+    /** The group subtree is wider than one `in` filter: ask to narrow instead of sending a partial list. */
+    | { kind: 'group-too-large'; count: number }
+
+/**
+ * The list's URL state → the server list query.
+ *
+ * SEARCH IS NAME-ONLY: the old browser filter matched a service's name, its project's name and
+ * its type. `services.list` filters the service's own `name`; the type filter already exists as
+ * `kind`, and a project name is no longer searched.
+ *
+ * STATUS: `active`/`paused` map to `isActive`. `failed` is not offered (see `STATUS_FILTERS`).
+ *
+ * GROUP: `underIds` is the group subtree the caller resolved from the tree (services in the
+ * group or below). `null` means "no group filter": no group selected, or the tree is not ready —
+ * today's behaviour, with no invented ids. An empty subtree is its own result: the server has
+ * nothing to answer and must not be asked.
+ *
+ * SORT: the URL wire stays `<id>:<direction>`. Only `name`/`kind`/`deployed` are server-sortable;
+ * any other id (`where`, `project`, `status`, `release`) maps to the default `name asc`, and the
+ * table no longer marks those columns sortable.
+ */
+export function servicesListQuery(input: {
+    q: string
+    kind: string
+    status: StatusFilter
+    underIds: readonly string[] | null
+    sort: ServiceSort | null
+    offset: number
+    limit: number
+}): ServicesListPage {
+    if (input.underIds !== null) {
+        if (input.underIds.length === 0) return { kind: 'empty-group' }
+        if (input.underIds.length > MAX_UNDER_IDS)
+            return { kind: 'group-too-large', count: input.underIds.length }
+    }
+
+    const filter: NonNullable<ServicesListQuery['filter']> = {}
+    const q = input.q.trim()
+    if (q !== '') filter.name = { operator: 'ilike', value: `%${q}%` }
+    // A kind the contract does not accept is not sent: the server would reject the whole page.
+    const kind = FILTERABLE_KINDS.find((value) => value === input.kind)
+    if (kind !== undefined) filter.type = { operator: 'eq', value: kind }
+    if (input.status !== 'all')
+        filter.isActive = { operator: 'eq', value: input.status === 'active' }
+    if (input.underIds !== null)
+        filter.id = { operator: 'in', value: [...input.underIds] }
+
+    const sort = input.sort
+    const sortableId =
+        sort !== null && isServerSortColumn(sort.id) ? sort.id : null
+    const query: ServicesListQuery = {
+        limit: input.limit,
+        offset: input.offset,
+        sortBy:
+            sortableId === null ? SERVER_SORT.name : SERVER_SORT[sortableId],
+        sortDirection: sortableId === null ? 'asc' : (sort?.direction ?? 'asc'),
+        ...(Object.keys(filter).length === 0 ? {} : { filter }),
+    }
+    return { kind: 'query', query }
 }
 
 // ── bulk ─────────────────────────────────────────────────────────────────────
@@ -364,8 +249,9 @@ export function resolveRedeployEnvironment(
 
 /**
  * Which of the selected entries an action applies to: pause the active ones, resume the paused
- * ones, redeploy the active ones that are not archived and not already rolling out. The rest are
- * returned as `skipped` so the confirm dialog can say how many it leaves alone.
+ * ones, redeploy the active ones that are not already rolling out. The rest are returned as
+ * `skipped` so the confirm dialog can say how many it leaves alone. The archived flag of the
+ * project behind a service is not in the list row, so it cannot skip a service here.
  */
 export function bulkTargets(
     action: BulkAction,
@@ -376,13 +262,9 @@ export function bulkTargets(
             case 'pause':
                 return entry.active
             case 'resume':
-                return !entry.active && !entry.projectArchived
+                return !entry.active
             case 'redeploy':
-                return (
-                    entry.active &&
-                    !entry.projectArchived &&
-                    !isInFlight(entry.latestRelease?.status)
-                )
+                return entry.active && !isInFlight(entry.latestRelease?.status)
         }
     }
     const targets: ServiceEntry[] = []

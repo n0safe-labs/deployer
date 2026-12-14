@@ -8,6 +8,7 @@
 
 import type {
     ServiceRuntimeDriftItem,
+    ServiceRuntimeDriftKey,
     ServiceRuntimeDriftKind,
 } from '@deployer/bff-contracts'
 
@@ -1216,6 +1217,63 @@ export function runtimeEnvironmentKeys(
     return items
         .filter((item) => item.kind === 'environment')
         .map((item) => item.setting)
+}
+
+// ── E07 saved-vs-running key states ──────────────────────────────────────────
+
+export type RuntimeDriftKeyState = ServiceRuntimeDriftKey['state']
+
+/** Display order and labels for the saved-vs-running key groups. */
+export const RUNTIME_DRIFT_KEY_GROUPS: readonly {
+    state: RuntimeDriftKeyState
+    label: string
+    hint: string
+}[] = [
+    {
+        state: 'added',
+        label: 'Added',
+        hint: 'Saved on this service, absent from the running release.',
+    },
+    {
+        state: 'removed',
+        label: 'Removed',
+        hint: 'In the running release, absent from the saved keys.',
+    },
+    {
+        state: 'changed',
+        label: 'Changed',
+        hint: 'In both; the saved value differs from the running release.',
+    },
+    {
+        state: 'unchanged',
+        label: 'Unchanged',
+        hint: 'In both; the running release has the saved value.',
+    },
+    {
+        state: 'unknown',
+        label: 'Unknown',
+        hint: 'The runtime does not report this key — never assumed equal.',
+    },
+]
+
+export interface RuntimeDriftKeyGroup {
+    state: RuntimeDriftKeyState
+    label: string
+    hint: string
+    keys: ServiceRuntimeDriftKey[]
+}
+
+/** Group per-key states in display order, dropping empty groups. */
+export function groupRuntimeDriftKeys(
+    keys: readonly ServiceRuntimeDriftKey[] | undefined
+): RuntimeDriftKeyGroup[] {
+    if (!keys || keys.length === 0) return []
+    return RUNTIME_DRIFT_KEY_GROUPS.flatMap((group) => {
+        const grouped = keys
+            .filter((row) => row.state === group.state)
+            .sort((a, b) => a.key.localeCompare(b.key))
+        return grouped.length === 0 ? [] : [{ ...group, keys: grouped }]
+    })
 }
 
 /** Total drift rows across both legs, for a tab badge. */

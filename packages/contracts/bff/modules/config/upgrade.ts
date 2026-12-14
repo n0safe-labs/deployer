@@ -148,10 +148,37 @@ export const upgradePreflightSchema = z.object({
 })
 export type UpgradePreflight = z.output<typeof upgradePreflightSchema>
 
+/** One service of the release the platform currently runs. */
+export const upgradeDeployedServiceSchema = z.object({
+    name: z.string(),
+    version: z.string(),
+    image: z.string(),
+})
+export type UpgradeDeployedService = z.output<
+    typeof upgradeDeployedServiceSchema
+>
+
+/** One service the orchestrator resolved in an upgrade plan. */
+export const upgradePlanServiceSchema = z.object({
+    name: z.string(),
+    currentVersion: z.string().nullable(),
+    targetVersion: z.string(),
+    image: z.string(),
+    migration: z.string().nullable(),
+})
+export type UpgradePlanService = z.output<typeof upgradePlanServiceSchema>
+
 export const upgradeStatusSchema = z.object({
     status: upgradeRunStatusSchema,
     currentVersion: z.string().nullable(),
     targetVersion: z.string().nullable(),
+    /**
+     * The release the platform currently runs, from the orchestrator's release
+     * journal; null when the orchestrator has no journal.
+     */
+    deployedReleaseVersion: z.string().nullable(),
+    /** Services of that release; empty when the orchestrator has no journal. */
+    deployedServices: z.array(upgradeDeployedServiceSchema),
     operationId: z.string().nullable(),
     detail: z.string().nullable(),
     steps: z.array(upgradeStepSchema),
@@ -179,6 +206,8 @@ export const upgradePlanSchema = z.object({
     imageSource: z.enum(['registry', 'local-build']),
     /** The map the orchestrator resolved. Empty is a real answer, not an error. */
     images: z.array(upgradeImageSchema),
+    /** Per-service targets of the plan; empty is a real answer, not an error. */
+    services: z.array(upgradePlanServiceSchema),
     steps: z.array(upgradeStepSchema),
     /** The preflight persisted with this plan, or null when it could not be computed. */
     preflight: upgradePreflightSchema.nullable(),

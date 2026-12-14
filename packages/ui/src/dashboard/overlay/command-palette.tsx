@@ -57,6 +57,7 @@ export function CommandPalette({
                     aria-describedby={undefined}
                     className={cn(
                         SURFACE_CLASS,
+                        /* Centred (see DialogContent): physical centering is direction-symmetric. */
                         'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 fixed top-[12dvh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-lg duration-150'
                     )}
                 >

@@ -8,6 +8,7 @@ import {
     Fingerprint,
     Flag,
     Gauge,
+    Activity,
     Globe,
     Hammer,
     KeyRound,
@@ -36,6 +37,7 @@ import {
     SettingsKubernetes,
     SettingsLogDrains,
     SettingsMetering,
+    SettingsDiagnostics,
     SettingsNode,
     SettingsNotifications,
     SettingsOnCall,
@@ -248,6 +250,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         description:
             'The metered CPU, memory, storage and egress behind cost, and the quotas that limit them.',
         icon: Gauge,
+        group: 'platform',
+    },
+    {
+        href: SettingsDiagnostics(),
+        title: 'Diagnostics',
+        description:
+            'Redacted support bundles: collect the platform state under one reference, download or send it, and triage what the bundle reports.',
+        icon: Activity,
         group: 'platform',
     },
     {

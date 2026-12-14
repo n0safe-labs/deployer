@@ -37,8 +37,14 @@ import { RegistryCredentials } from '../../../runners/registry-credentials.servi
 import { deploymentTimeout } from '../../deployment-timeout.error'
 
 import { BuildAttemptRecorder } from '../build-attempt-recorder'
-import { BUILD_FAILURE_TAIL_LINES, classifyBuildFailure } from '../build-failure/build-failure'
-import { buildCacheRefs, createCommitImageTag } from '../build-cache/build-cache'
+import {
+    BUILD_FAILURE_TAIL_LINES,
+    classifyBuildFailure,
+} from '../build-failure/build-failure'
+import {
+    buildCacheRefs,
+    createCommitImageTag,
+} from '../build-cache/build-cache'
 import { scanBuildInputs } from '../build-output/build-output.log'
 import { BuilderRegistry } from '../builder-registry/builder-registry.service'
 import {
@@ -1103,7 +1109,7 @@ function sourceRefOf(
     if ('commitSha' in checkout && checkout.commitSha?.trim()) {
         return checkout.commitSha.trim()
     }
-    if ('branch' in checkout && checkout.branch?.trim()) {
+    if ('branch' in checkout && checkout.branch.trim()) {
         return checkout.branch.trim()
     }
     return null
@@ -1140,7 +1146,10 @@ function persistBuildArtifact(args: {
     buildArgKeys: readonly string[]
 }): Effect.Effect<void, RuntimeInvalid> {
     const recorder = args.state.recorder
-    if (recorder === null || recorder.attemptId === null) {
+    if (recorder === null) {
+        return Effect.void
+    }
+    if (recorder.attemptId === null) {
         return Effect.void
     }
     const decision = buildArtifactDigestDecision({

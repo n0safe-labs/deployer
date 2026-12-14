@@ -66,6 +66,19 @@ function sourceLabel(row: {
     return row.role === null ? row.source : `${row.source} · ${row.role}`
 }
 
+function unattributedSourceLabel(source: string): string {
+    switch (source) {
+        case 'group':
+            return 'Group grant'
+        case 'undeclared':
+            return 'Undeclared capability'
+        case 'unresolved-role':
+            return 'Missing role'
+        default:
+            return source
+    }
+}
+
 function decisionMark(row: { allowed: boolean }) {
     return row.allowed ? (
         <StatusMark tone="live" word="Allowed" />
@@ -372,6 +385,32 @@ export function AccessPreviewPanel({
                     )
                 }
             />
+
+            {data === undefined ? null : data.unattributed.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    Every visible permission is attributed to a grant.
+                </p>
+            ) : (
+                <InlineAlert tone="warn" title="Not attributed">
+                    <ul className="list-disc space-y-1 pl-5">
+                        {data.unattributed.map((entry, index) => (
+                            <li
+                                key={`${entry.source}-${entry.detail}-${String(index)}`}
+                            >
+                                <span className="font-medium">
+                                    {unattributedSourceLabel(entry.source)}
+                                </span>
+                                {`: ${entry.detail}`}
+                                {entry.permissions.length === 0 ? null : (
+                                    <span className="block font-mono text-xs">
+                                        {entry.permissions.join(', ')}
+                                    </span>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </InlineAlert>
+            )}
 
             <Panel
                 title="Simulate a change"

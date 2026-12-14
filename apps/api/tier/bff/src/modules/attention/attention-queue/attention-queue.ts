@@ -1,5 +1,6 @@
 import type {
     InboxAttentionKind,
+    InboxAttentionOwner,
     InboxAttentionSource,
     InboxFilter,
 } from '@deployer/bff-contracts'
@@ -18,6 +19,9 @@ export type AttentionQueueFilter = {
     readonly kind?: InboxAttentionKind | undefined
     readonly source?: InboxAttentionSource | undefined
     readonly severity?: AttentionSeverity | undefined
+    /** Assignment lens; `mine` compares against `callerUserId`. */
+    readonly owner?: InboxAttentionOwner | undefined
+    readonly callerUserId?: string | undefined
 }
 
 const SEVERITY_RANK: Record<AttentionSeverity, number> = {
@@ -51,6 +55,16 @@ function matchesFilter(
     if (filter.severity !== undefined && item.severity !== filter.severity) {
         return false
     }
+    if (filter.owner === 'mine') {
+        if (
+            filter.callerUserId === undefined ||
+            item.ownerUserId !== filter.callerUserId
+        ) {
+            return false
+        }
+    } else if (filter.owner === 'unassigned') {
+        if (item.ownerUserId !== null) return false
+    }
     return true
 }
 
@@ -70,6 +84,7 @@ export function toQueueItem(
     now: Date
 ): AttentionQueueItem {
     const snoozedUntil = override?.snoozedUntil ?? null
+    const snoozeActive = isActiveSnooze(snoozedUntil, now)
     const approvalId = approvalIdOf({
         kind: row.kind,
         id: row.conditionId,
@@ -85,7 +100,18 @@ export function toQueueItem(
         owner: { capability: row.ownerCapability },
         createdAt: row.firstSeenAt,
         seenAt: override?.seenAt ?? null,
-        snoozedUntil: isActiveSnooze(snoozedUntil, now) ? snoozedUntil : null,
+        snoozedUntil: snoozeActive ? snoozedUntil : null,
+        // Owner comes from the primary row: the shared row's assignment is
+        // authoritative; a personal row is its own primary row here. An
+        // override's copied owner is a snapshot and never wins. Names stay
+        // null here — the inbox service resolves them for the page.
+        ownerUserId: row.ownerUserId,
+        ownerName: null,
+        snoozedByUserId: snoozeActive
+            ? (override?.snoozedByUserId ?? null)
+            : null,
+        snoozedByName: null,
+        snoozeReason: snoozeActive ? (override?.snoozeReason ?? null) : null,
         source: attentionSourceOfKind(row.kind),
         firstSeenAt: row.firstSeenAt,
         lastSeenAt: row.lastSeenAt,
@@ -144,6 +170,22 @@ export function selectAttentionRows(
             if (override.dismissedAt === null) continue
             if (sharedFingerprints.has(override.fingerprint)) continue
             const item = toQueueItem(override, override, now)
+            if (matchesFilter(item, filter)) items.push(item)
+        }
+    }
+
+    // Per-user rows that no shared condition owns — today the watch deliveries.
+    // They are written with the user's own fingerprint and never as shared rows
+    // (a personal watch must not leak to every operator), so the shared loop can
+    // never see them; render them with themselves as their own override.
+    if (filter.state === 'open' || filter.state === 'snoozed') {
+        for (const row of input.userRows) {
+            if (sharedFingerprints.has(row.fingerprint)) continue
+            // The same server-clock state rule as the shared loop: a past
+            // `snoozedUntil` is inactive (row is open again), an active one
+            // hides it from open and shows it under snoozed.
+            if (!matchesState(row, filter.state, now)) continue
+            const item = toQueueItem(row, row, now)
             if (matchesFilter(item, filter)) items.push(item)
         }
     }

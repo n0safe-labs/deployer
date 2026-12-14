@@ -1,6 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 
 /** Where the node's own labels live: one JSON object in the store's secrets, so one write is one row. */
 export const NODE_LABELS_SECRET = 'node.labels'

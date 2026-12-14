@@ -40,6 +40,34 @@ export interface IncidentListQuery {
     readonly since: string
 }
 
+/** The `sort` param's shape (`<id>:<direction>`), as `param.sort` parses it. */
+export interface IncidentSort {
+    readonly id: string
+    readonly direction: 'asc' | 'desc'
+}
+
+/** The columns the server can sort by, in the URL's own ids. */
+export const INCIDENT_SORT_IDS = ['openedAt', 'severity', 'state'] as const
+export type IncidentSortId = (typeof INCIDENT_SORT_IDS)[number]
+
+export interface IncidentSortQuery {
+    readonly sortBy: IncidentSortId
+    readonly sortDirection: 'asc' | 'desc'
+}
+
+/**
+ * The URL sort mapped to the server's keys. Only `openedAt`, `severity` and `state` are
+ * server-sortable; any other id (or no sort) reads the ledger's default order.
+ */
+export function incidentSortQuery(
+    sort: IncidentSort | null
+): IncidentSortQuery {
+    const sortBy = INCIDENT_SORT_IDS.find((id) => id === sort?.id)
+    return sortBy === undefined || sort === null
+        ? { sortBy: 'openedAt', sortDirection: 'desc' }
+        : { sortBy, sortDirection: sort.direction }
+}
+
 /**
  * The filters the server understands. `all` means "omit this dimension"; the service
  * picker is a real service id, and the window is always explicit so the server cannot

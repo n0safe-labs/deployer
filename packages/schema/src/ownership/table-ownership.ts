@@ -159,6 +159,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     notification_digest_queue: 'identity',
     maintenance_windows: 'identity',
 
+    // E05: the fault/suppression ledger the notification dispatcher writes at
+    // the maintenance point, and the inbox/service maintenance read counts.
+    maintenance_window_suppressions: 'bff',
+
     // ── project: the aggregate an operator creates first ─────────────────────
     projects: 'project',
     services: 'project',
@@ -168,6 +172,16 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_compose_reviews: 'project',
     secret_scan_findings: 'project',
     project_collaborators: 'project',
+    project_invitation: 'project',
+    project_transfer_offer: 'project',
+
+    // D05: comments, the project activity ledger and watch subscriptions. The
+    // project tier owns all five; the BFF only reads them for its panels.
+    resource_comments: 'project',
+    resource_comment_mentions: 'project',
+    resource_comment_revisions: 'project',
+    project_activity_events: 'project',
+    watch_subscriptions: 'project',
     project_domains: 'project',
     domain_certificates: 'project',
     service_domain_mappings: 'project',
@@ -198,12 +212,21 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     deployment_templates: 'project',
     template_catalogue_state: 'project',
     template_installations: 'project',
+    // D03: the install-shape verification runs, one row per exact version.
+    template_verifications: 'project',
 
     // ── fleet: the node's network and ingress reality ──────────────────────
     ingress_lane_publications: 'fleet',
     traffic_policy_reports: 'fleet',
 
     // ── runtime: what is running, and where it came from ────────────────────
+    // D04: development sessions. Runtime is the single writer: it allocates the
+    // isolated workload, owns the heartbeat lease and reaps expired sessions; the
+    // capability row is the project's per-environment permission, the event row an
+    // append-only ledger.
+    dev_sessions: 'runtime',
+    service_environment_capabilities: 'runtime',
+    dev_session_events: 'runtime',
     deployments: 'runtime',
     deployment_logs: 'runtime',
     deployment_trigger_events: 'runtime',
@@ -313,6 +336,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',
+
+    // D01: the persisted drain/pause/activate state of a node, with why and by whom.
+    node_drain_states: 'fleet',
     cluster_node_metrics: 'fleet',
     cluster_join_grants: 'fleet',
     cluster_signing_keys: 'fleet',
@@ -351,9 +377,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // Service health probes and their history. The probe writer lives in fleet — the
     // health app has no schema/drizzle dependency, and fleet already hosts the
     // lease/scheduler/egress stack the probe runner needs.
-    health_checks: 'fleet',
-    health_check_jobs: 'fleet',
-    service_health_configs: 'fleet',
+    health_checks: 'health',
+    health_check_jobs: 'health',
+    service_health_configs: 'health',
 
     // ── platform: app-wide facts and schema bookkeeping ─────────────────────
     app_config: 'platform',
@@ -412,6 +438,11 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     status_page_deliveries: 'bff',
     chatops_connections: 'bff',
     chatops_invocations: 'bff',
+
+    // D09: first-run onboarding progress and the post-setup health sweeps. The
+    // BFF owns both; the checklist itself is derived, never stored.
+    onboarding_progress: 'bff',
+    health_sweep_runs: 'bff',
     // C09: OIDC workload-identity federations. The BFF module is the writer
     // (registrations, exchange bookkeeping, revocations); subject/claim
     // mapping can never exceed the granting role.
@@ -422,7 +453,17 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     platform_backup_schedules: 'bff',
     platform_backup_runs: 'bff',
     upgrade_runs: 'bff',
+
+    // D08: support diagnostic bundles and their upload-attempt ledger. The
+    // BFF collects, stores and uploads them; no domain service owns them.
+    diagnostic_bundles: 'bff',
+    // D02: the served OpenAPI documents, pinned by version and content hash.
+    openapi_snapshots: 'bff',
+    diagnostic_bundle_uploads: 'bff',
     attention_items: 'bff',
+
+    // E05: one last-seen mark per operator, written only by the brief's ack.
+    operator_brief_marks: 'bff',
     notification_route_acks: 'bff',
     notification_route_alert_rules: 'bff',
     notification_route_digests: 'bff',
@@ -449,12 +490,23 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     billing_invoice_line: 'bff',
     billing_invoice_event: 'bff',
     billing_dunning_attempt: 'bff',
+
+    // D07: self-serve plan changes and the stored invoice PDF artifacts. The
+    // BFF writes both from the same billing service that owns the account.
+    billing_plan_change: 'bff',
+    billing_invoice_artifact: 'bff',
     // B09: incident postmortems (the RCA document + its follow-ups) and the
     // generated SLO/incident reports. The BFF is the editor and renderer; the
     // incident ledger and the SLO evidence stay with their owners.
     incident_postmortems: 'bff',
     incident_postmortem_actions: 'bff',
     operational_reports: 'bff',
+
+    // D06: saved views and the caller's recent/favourite resource shortcuts.
+    // The BFF module is the sole writer of all three.
+    saved_views: 'bff',
+    recent_resources: 'bff',
+    favourite_resources: 'bff',
 
     // ── runtime-local bookkeeping (SQLite side of the runtime) ──────────────
     local_runtime_processes: 'runtime',
@@ -577,7 +629,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'deployments',
         writer: 'runtime',
-        readers: ['project', 'fleet', 'identity'],
+        readers: ['project', 'fleet', 'identity', 'health'],
         reason: "a project's screen shows its latest deployment and a node's shows what it hosts, so both READ it — but only runtime decides what a deployment IS. Letting project write one would give two services an opinion about a deployment's status. identity reads them to aggregate analytics reports (counts by status over a date range); that is a read-only projection, and routing it through an event pipeline would mean reports cannot cover history that predates the pipeline.",
     },
     {
@@ -589,7 +641,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'services',
         writer: 'project',
-        readers: ['runtime', 'fleet', 'identity'],
+        readers: ['runtime', 'fleet', 'identity', 'health'],
         reason: 'runtime must resolve which project a deployment belongs to and fleet must know what it is scheduling, but the service record itself is part of the project aggregate. identity reads them only to group analytics reports by service.',
     },
     {
@@ -627,6 +679,12 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'project',
         readers: ['runtime', 'identity'],
         reason: 'runtime injects the declared environment and build variables into a deployment; it reads the rows to build the container spec. project owns the declaration and the edit path.',
+    },
+    {
+        table: 'secret_references',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime resolves a whole-value ${{secrets.NAME}} reference to the sealed variable it binds at deploy dispatch, in memory, after the build split; the stored service row keeps only the reference and project is still the only writer.',
     },
     {
         table: 'service_environments',
@@ -697,7 +755,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'environments',
         writer: 'project',
-        readers: ['runtime', 'identity'],
+        readers: ['runtime', 'identity', 'health'],
         reason: 'a deployment targets an environment, so runtime cannot describe a deployment without resolving which environment it ran against. Same shape as the `services` entry: project owns the record, runtime only reads it to label the deployment.',
     },
     {
@@ -708,13 +766,13 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     },
     {
         table: 'health_checks',
-        writer: 'fleet',
+        writer: 'health',
         readers: ['identity', 'bff'],
         reason: 'fleet is the sole writer of every probe row: it owns the declared health probe scheduler and the history its runner appends. identity reads the latest row and the 24h probe ratio for analytics only; the BFF reads bounded history and uptime to compose the service Health tab and never writes.',
     },
     {
         table: 'service_health_configs',
-        writer: 'fleet',
+        writer: 'health',
         readers: ['identity', 'bff'],
         reason: 'the fleet probe runner owns probe cadence, timeouts, retries and the alert switches, so it is the only writer. The BFF reads the alert state to render the service Health tab. The identity process hosts the shared notification dispatcher, whose syncAlertRules reads alertOnFailure and alertWebhookUrl from this row when a service.down or service.up event is handled; it never writes.',
     },

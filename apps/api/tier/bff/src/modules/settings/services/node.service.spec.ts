@@ -214,3 +214,81 @@ describe('the node settings write surface', () => {
         expect(mesh.updateNodeConfig).not.toHaveBeenCalled()
     })
 })
+
+describe('the node overview managed-web read', () => {
+    const PUBLIC_STATE = {
+        enabled: true,
+        external: false,
+        supervisorState: 'idle',
+        healthy: true,
+    }
+    const ACCESS = {
+        webHostname: 'web.example.com',
+        customOrigin: 'https://custom.example.com',
+        tunnel: {
+            tunnelId: 't1',
+            hostname: 'web.example.com',
+            providerId: 'cf-1',
+        },
+        detail: null,
+    }
+
+    function overviewMesh(access: () => Effect.Effect<unknown, unknown>) {
+        return {
+            getManagedWebState: vi.fn(() => Effect.succeed(PUBLIC_STATE)),
+            getManagedWebAccess: vi.fn(access),
+            membershipSnapshot: vi.fn(() =>
+                Effect.succeed({
+                    nodes: [
+                        {
+                            nodeId: 'node-a',
+                            address: 'http://mesh-a:3000',
+                            local: true,
+                        },
+                    ],
+                    replicas: [],
+                })
+            ),
+            listAppInstances: vi.fn(() => Effect.succeed({ instances: [] })),
+            getNodeConfig: vi.fn(() => Effect.succeed(CONFIG)),
+        }
+    }
+
+    it('merges the public state with the admin access read when both succeed', async () => {
+        const mesh = overviewMesh(() => Effect.succeed(ACCESS))
+        const { service } = makeService(mesh)
+
+        const node = await Effect.runPromise(service.overview())
+
+        expect(mesh.getManagedWebState).toHaveBeenCalledWith({})
+        expect(mesh.getManagedWebAccess).toHaveBeenCalledWith({})
+        expect(node.managedWeb).toEqual({
+            enabled: true,
+            external: false,
+            webHostname: 'web.example.com',
+            customOrigin: 'https://custom.example.com',
+            tunnel: {
+                tunnelId: 't1',
+                hostname: 'web.example.com',
+                providerId: 'cf-1',
+            },
+            supervisorState: 'idle',
+            healthy: true,
+            detail: null,
+        })
+    })
+
+    it('shows no managed web block when the access read is refused', async () => {
+        const mesh = overviewMesh(() =>
+            Effect.fail({ code: 'FORBIDDEN', status: 403 })
+        )
+        const { service } = makeService(mesh)
+
+        const node = await Effect.runPromise(service.overview())
+
+        expect(mesh.getManagedWebState).toHaveBeenCalledWith({})
+        expect(mesh.getManagedWebAccess).toHaveBeenCalledWith({})
+        expect(node.managedWeb).toBeNull()
+        expect(node.denied).toContain('managedWeb')
+    })
+})

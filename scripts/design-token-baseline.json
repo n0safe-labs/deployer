@@ -76,21 +76,6 @@
                 "leading-[26px]": 1
             }
         },
-        "apps/dashboard/src/domains/network/provider/provider-card.tsx": {
-            "arbitrary-px": {
-                "leading-[26px]": 1
-            }
-        },
-        "apps/dashboard/src/domains/network/tunnels.tsx": {
-            "arbitrary-px": {
-                "leading-[26px]": 1
-            }
-        },
-        "apps/dashboard/src/domains/network/tunnels/tunnel-card.tsx": {
-            "arbitrary-px": {
-                "leading-[26px]": 1
-            }
-        },
         "apps/dashboard/src/domains/tree/components/settings/value-editor.tsx": {
             "arbitrary-px": {
                 "text-[13px]": 2

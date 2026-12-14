@@ -20,9 +20,12 @@ vi.mock('@deployer/nest-effect', () => {
         DecisionLedger: {},
     }
 })
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
-    requireAuth: () => ({}),
-}))
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    () => ({
+        requireAuth: () => ({}),
+    })
+)
 
 import { ServiceController } from './service.controller'
 
@@ -50,6 +53,10 @@ describe('ServiceController', () => {
         ['networkGet', () => controller.networkGet()],
         ['networkUpdate', () => controller.networkUpdate()],
         ['networkProvisionRecord', () => controller.networkProvisionRecord()],
+        ['previewVariablesImport', () => controller.previewVariablesImport()],
+        ['applyVariablesImport', () => controller.applyVariablesImport()],
+        ['previewVariableDelete', () => controller.previewVariableDelete()],
+        ['deleteVariables', () => controller.deleteVariables()],
     ])('binds %s to a handler', (_name, build) => {
         const procedure = build() as unknown as { handler: unknown }
         expect(typeof procedure.handler).toBe('function')

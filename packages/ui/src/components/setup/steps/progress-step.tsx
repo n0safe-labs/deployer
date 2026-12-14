@@ -184,7 +184,7 @@ export function ProgressStep({
                                   : 'Live setup output'}
                         </span>
                         <span
-                            className="bg-border/60 ml-2 h-px flex-1"
+                            className="bg-border/60 ms-2 h-px flex-1"
                             aria-hidden="true"
                         />
                     </div>
@@ -232,7 +232,7 @@ export function ProgressStep({
             ) : (
                 <div className="flex items-center justify-center py-12">
                     <span className="border-primary/30 border-t-primary inline-block h-6 w-6 animate-spin rounded-full border-2" />
-                    <span className="text-muted-foreground ml-3 text-sm">
+                    <span className="text-muted-foreground ms-3 text-sm">
                         Starting setup…
                     </span>
                 </div>

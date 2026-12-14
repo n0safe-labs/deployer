@@ -21,6 +21,7 @@ export const serviceConfigEndpoints = {
     historyRevisions: orpc.services.historyRevisions,
     revisionDiff: orpc.services.revisionDiff,
     restoreRevision: orpc.services.restoreRevision,
+    restoreRevisionPreview: orpc.services.restoreRevisionPreview,
     manifest: orpc.services.manifest,
     applyManifest: orpc.services.applyManifest,
     historyDrift: orpc.services.historyDrift,
@@ -48,6 +49,7 @@ export const serviceConfigEndpoints = {
     runtimeScale: orpc.serviceRuntime.scale,
     runtimeRestart: orpc.serviceRuntime.restart,
     runtimeCheckImageUpdate: orpc.serviceRuntime.checkImageUpdate,
+    runtimeImageUpdate: orpc.serviceRuntime.imageUpdate,
     runtimeSleepPreview: orpc.serviceRuntime.sleepPreview,
     runtimeWakePreview: orpc.serviceRuntime.wakePreview,
 } as const

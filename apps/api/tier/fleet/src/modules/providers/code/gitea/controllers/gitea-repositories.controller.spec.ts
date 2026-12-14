@@ -13,15 +13,21 @@ import {
     GiteaAppsStore,
     type GiteaAppsStoreShape,
 } from '../repositories/gitea-apps.repository'
-import { GiteaApi, type GiteaApiShape } from '../services/gitea-api/gitea-api.service'
+import {
+    GiteaApi,
+    type GiteaApiShape,
+} from '../services/gitea-api/gitea-api.service'
 
 import { GiteaRepositoriesController } from './gitea-repositories.controller'
 
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', async () => {
-    const { os } = await import('@orpc/server')
-    const passThrough = () => os.$context().middleware(({ next }) => next())
-    return { requireAuth: passThrough, requirePlatformRole: passThrough }
-})
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    async () => {
+        const { os } = await import('@orpc/server')
+        const passThrough = () => os.$context().middleware(({ next }) => next())
+        return { requireAuth: passThrough, requirePlatformRole: passThrough }
+    }
+)
 
 const account = {
     id: 'g1',

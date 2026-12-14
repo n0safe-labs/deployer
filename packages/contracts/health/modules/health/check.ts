@@ -6,39 +6,20 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export const healthCheckInput = z.object({})
 
 /**
- * One indicator's verdict, as reported by `check`.
+ * The output for the check endpoint — the PUBLIC health surface.
  *
- * Deliberately the SAME shape as the detailed endpoint's indicator: a caller that
- * fetched either gets a renderable list, and the two cannot drift into "check
- * says up while detailed says the database is down".
- */
-export const healthCheckIndicatorSchema = z.object({
-    name: z.string(),
-    status: z.enum(['up', 'down']),
-    latencyMs: z.coerce.number(),
-    message: z.string().optional(),
-    reason: z.string().optional(),
-    detail: z.record(z.string(), z.unknown()).optional(),
-})
-
-/**
- * The output for the check endpoint.
- *
- * ── WHY IT CARRIES INDICATORS AND NOT JUST `status` ─────────────────────────
- * A probe answering only `ok`/`degraded` says something is wrong but not WHAT, so
- * diagnosing it needs a second request or a log dive. The indicator list is the
- * difference between "something is off" and "the database is unreachable, the
- * schema is migrated, memory is fine".
- *
- * `indicators` is OPTIONAL so a lighter implementation — and the preflight-only
- * gate — can satisfy this contract without producing a full report.
+ * Exactly liveness plus build identity: `status`, optional `service`,
+ * `version`, `commit` (null when the build did not stamp one — never
+ * fabricated) and `timestamp`. No `indicators`, `detail`, `info`, `error`,
+ * `details` or `supervisors`: those name hosts and dependencies and stay on
+ * the authenticated `detailed` surface.
  */
 export const healthCheckOutput = z.object({
-    status: z.string(),
-    timestamp: z.date(),
+    status: z.enum(['ok', 'degraded']),
     service: z.string().optional(),
-    /** Per-indicator verdicts, in declaration order. */
-    indicators: z.array(healthCheckIndicatorSchema).optional(),
+    version: z.string(),
+    commit: z.string().nullable(),
+    timestamp: z.date(),
 })
 
 const healthCheckOps = standard.zod(healthCheckOutput, 'healthCheck')

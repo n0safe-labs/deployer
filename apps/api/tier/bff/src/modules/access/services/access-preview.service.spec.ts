@@ -74,6 +74,18 @@ const explainAnswer = {
     sources: ['support@project'],
     grants: [grant],
     decisions: [decision],
+    unattributed: [
+        {
+            source: 'group' as const,
+            detail: 'inherited from the owners group',
+            permissions: ['service:deploy'],
+        },
+        {
+            source: 'undeclared' as const,
+            detail: 'no controller declares legacy:act',
+            permissions: ['legacy:act'],
+        },
+    ],
 }
 
 const simulation = {
@@ -109,10 +121,14 @@ const logRow = {
     correlationId: 'c-1',
 }
 
-function makeService() {
+function makeService(
+    explainResult:
+        | typeof explainAnswer
+        | Omit<typeof explainAnswer, 'unattributed'> = explainAnswer
+) {
     const templates = vi.fn(() => Effect.succeed({ templates: [template] }))
     const templateDiff = vi.fn(() => Effect.succeed(diff))
-    const explain = vi.fn(() => Effect.succeed(explainAnswer))
+    const explain = vi.fn(() => Effect.succeed(explainResult))
     const simulate = vi.fn(() => Effect.succeed(simulation))
     const decisions = vi.fn(() =>
         Effect.succeed({ items: [logRow], bounded: 5000 })
@@ -206,6 +222,22 @@ describe('AccessRolesService preview reads', () => {
         })
         expect(answer.grants[0]?.expiresAt).toBe('2027-01-01T00:00:00.000Z')
         expect(answer.decisions[0]?.conditions).toEqual(decision.conditions)
+        expect(answer.unattributed).toEqual(explainAnswer.unattributed)
+    })
+
+    it('answers an empty unattributed list when identity omits the field', async () => {
+        const { unattributed: _omitted, ...withoutUnattributed } = explainAnswer
+        const { service } = makeService(withoutUnattributed)
+
+        const answer = await Effect.runPromise(
+            service.effectiveExplain({
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+            })
+        )
+
+        expect(answer.unattributed).toEqual([])
     })
 
     it('posts the simulation whole, returns applied:false and writes nothing', async () => {

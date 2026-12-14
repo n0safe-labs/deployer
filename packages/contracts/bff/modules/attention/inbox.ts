@@ -69,6 +69,7 @@ export const inboxAttentionKindSchema = z.enum([
     'access_review',
     'delivery_failure',
     'service',
+    'watch',
 ])
 export type InboxAttentionKind = z.output<typeof inboxAttentionKindSchema>
 
@@ -127,7 +128,21 @@ export const inboxAttentionItemSchema = inboxItemSchema.extend({
     lastSeenAt: z.string(),
     /** Set when the source stopped reporting it; null while it is open. */
     resolvedAt: z.string().nullable(),
+    /** The operator assigned to this row; null when unassigned. `owner.capability` is untouched. */
+    ownerUserId: z.string().nullable(),
+    /** Display name for `ownerUserId`; null when identity cannot answer. */
+    ownerName: z.string().nullable(),
+    /** Who snoozed this row for the caller; null when not snoozed by anyone. */
+    snoozedByUserId: z.string().nullable(),
+    /** Display name for `snoozedByUserId`; null when identity cannot answer. */
+    snoozedByName: z.string().nullable(),
+    /** Why the row was snoozed, verbatim; null when not snoozed with a reason. */
+    snoozeReason: z.string().nullable(),
 })
+
+/** Assignment filter for the queue: every row, only the caller's, or unassigned. */
+export const inboxAttentionOwnerSchema = z.enum(['all', 'mine', 'unassigned'])
+export type InboxAttentionOwner = z.output<typeof inboxAttentionOwnerSchema>
 export type InboxAttentionItem = z.output<typeof inboxAttentionItemSchema>
 
 /**
@@ -203,6 +218,7 @@ export const inboxAttentionListContract = inboxAttentionOps
                 kind: inboxAttentionKindSchema.optional(),
                 source: inboxAttentionSourceSchema.optional(),
                 severity: attentionSeveritySchema.optional(),
+                owner: inboxAttentionOwnerSchema.default('all'),
                 limit: z.coerce.number().int().positive().max(100).default(50),
                 offset: z.coerce.number().int().nonnegative().default(0),
             })
@@ -304,6 +320,72 @@ export const inboxRestoreContract = inboxRestoreOps
     .path('/inbox/restore')
     .input((b) => b.body(z.object({ fingerprint: z.string().min(1) })))
     .output(inboxAckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const inboxAttentionAssignSchema = z.object({
+    fingerprint: z.string(),
+    ownerUserId: z.string().nullable(),
+    ownerName: z.string().nullable(),
+})
+export type InboxAttentionAssign = z.output<typeof inboxAttentionAssignSchema>
+
+const inboxAttentionAssignOps = standard.zod(
+    inboxAttentionAssignSchema,
+    'inboxAttentionAssign'
+)
+
+/**
+ * Assign a queue row to an operator (or unassign with `userId: null`).
+ * Any authenticated operator may assign a shared row; a personal row only
+ * its owner may assign — the server refuses `attention_row_not_found`
+ * otherwise, and an assignee id that is not a visible user is a validation
+ * refusal, never an invented name.
+ */
+export const inboxAttentionAssignContract = inboxAttentionAssignOps
+    .create()
+    .path('/inbox/attention/assign')
+    .input((b) =>
+        b.body(
+            z.object({
+                fingerprint: z.string().min(1),
+                userId: z.string().min(1).nullable(),
+            })
+        )
+    )
+    .output(inboxAttentionAssignSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const inboxAttentionSnoozeSchema = z.object({
+    ok: z.literal(true),
+    until: z.string(),
+})
+export type InboxAttentionSnooze = z.output<typeof inboxAttentionSnoozeSchema>
+
+const inboxAttentionSnoozeOps = standard.zod(
+    inboxAttentionSnoozeSchema,
+    'inboxAttentionSnooze'
+)
+
+/**
+ * Snooze a row with who-and-why. The server is the clock: a past `until` is
+ * refused and a far `until` is clamped to one day. This is the owned path;
+ * the legacy reason-less `snooze` above is unchanged.
+ */
+export const inboxAttentionSnoozeContract = inboxAttentionSnoozeOps
+    .create()
+    .path('/inbox/attention/snooze')
+    .input((b) =>
+        b.body(
+            z.object({
+                fingerprint: z.string().min(1),
+                until: z.iso.datetime(),
+                reason: z.string().trim().min(3).max(280),
+            })
+        )
+    )
+    .output(inboxAttentionSnoozeSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -471,6 +553,16 @@ export const inboxIncidentListContract = inboxIncidentOps
                 serviceId: z.uuid().optional(),
                 /** Older generations are history; the default window is the last 30 days. */
                 since: z.iso.datetime().optional(),
+                /**
+                 * The order the server sorts the filtered set by, before it slices the page:
+                 * `openedAt` is the ledger's own order, `severity` is blocking before action,
+                 * `state` is open before resolved.
+                 */
+                sortBy: z
+                    .enum(['openedAt', 'severity', 'state'])
+                    .default('openedAt'),
+                /** Flips the primary key only; ties keep a stable order so pages do not shuffle. */
+                sortDirection: z.enum(['asc', 'desc']).default('desc'),
                 limit: z.coerce.number().int().positive().max(100).default(50),
                 offset: z.coerce.number().int().nonnegative().default(0),
             })
@@ -997,6 +1089,8 @@ export const inboxContract = oc.router({
     snooze: inboxSnoozeContract,
     dismiss: inboxDismissContract,
     restore: inboxRestoreContract,
+    attentionAssign: inboxAttentionAssignContract,
+    attentionSnooze: inboxAttentionSnoozeContract,
     approvalList: inboxApprovalListContract,
     approvalDecide: inboxApprovalDecideContract,
     incidentList: inboxIncidentListContract,

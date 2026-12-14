@@ -232,7 +232,7 @@ describe('BucketCredentialsService', () => {
         ).catch((cause: unknown) => cause)
 
         expect(error).toBeInstanceOf(RuntimeInvalid)
-        expect(String((error as Error).message)).toContain('rotate')
+        expect((error as Error).message).toContain('rotate')
         expect(state.rows.get('LIVEKEY')?.status).toBe('active')
     })
 

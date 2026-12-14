@@ -37,7 +37,10 @@ import {
     toPaymentMethod,
     toSubscription,
 } from '../../billing.mapper'
-import { StripeProvider, type StripeEvent } from '../../providers/stripe.provider'
+import {
+    StripeProvider,
+    type StripeEvent,
+} from '../../providers/stripe.provider'
 import {
     BillingAccountRepository,
     type SubscriptionPatch,

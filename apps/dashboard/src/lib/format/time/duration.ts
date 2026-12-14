@@ -15,23 +15,23 @@ function pad2(value: number): string {
 }
 
 function fromTotalSeconds(totalSeconds: number): string {
-    if (totalSeconds < 60) return `${totalSeconds}s`
+    if (totalSeconds < 60) return `${String(totalSeconds)}s`
 
     const seconds = totalSeconds % 60
     if (totalSeconds < 3_600) {
         const minutes = Math.floor(totalSeconds / 60)
-        return `${minutes}m ${pad2(seconds)}s`
+        return `${String(minutes)}m ${pad2(seconds)}s`
     }
 
     const minutes = Math.floor((totalSeconds % 3_600) / 60)
     if (totalSeconds < 86_400) {
         const hours = Math.floor(totalSeconds / 3_600)
-        return `${hours}h ${pad2(minutes)}m`
+        return `${String(hours)}h ${pad2(minutes)}m`
     }
 
     const hours = Math.floor((totalSeconds % 86_400) / 3_600)
     const days = Math.floor(totalSeconds / 86_400)
-    return `${days}d ${hours}h`
+    return `${String(days)}d ${String(hours)}h`
 }
 
 export function formatDurationMs(value: number | null | undefined): string {

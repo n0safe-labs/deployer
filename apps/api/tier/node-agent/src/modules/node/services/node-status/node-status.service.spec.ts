@@ -3,7 +3,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { AgentStore, agentStoreOver } from '../../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    agentStoreOver,
+} from '../../../../local/agent-store/agent-store'
 import {
     SwarmCredential,
     swarmCredentialFrom,

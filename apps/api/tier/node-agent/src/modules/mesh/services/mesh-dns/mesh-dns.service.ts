@@ -1,7 +1,13 @@
 import { Context, Effect } from 'effect'
 
-import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
-import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../../../network/overlay/overlay'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
+import {
+    OVERLAY_SELF_SECRET,
+    parseOverlaySelf,
+} from '../../../../network/overlay/overlay'
 import { NodeLabels } from '../../../node/services/node-labels/node-labels.service'
 import {
     MESH_DNS_SETTING_KEY,

@@ -141,6 +141,187 @@ describe('IncidentService.list truncation', () => {
     })
 })
 
+describe('IncidentService.list sorting', () => {
+    const A = `service:${SERVICE_A}`
+    const B = `service:${SERVICE_B}`
+    const C = 'service:33333333-3333-4333-8333-333333333333'
+
+    const incidentRow = (input: {
+        readonly key: string
+        readonly openedAt: string
+        readonly eventType?: string
+        readonly state?: 'open' | 'resolved'
+    }): IncidentRowView => ({
+        id: `row-${input.key}`,
+        channelId: 'channel-1',
+        resourceKey: input.key,
+        eventType: input.eventType ?? 'deployment.failed',
+        state: input.state ?? 'open',
+        createdAt: input.openedAt,
+        updatedAt: input.openedAt,
+        notifyCount: 1,
+    })
+
+    it('orders by openedAt, newest first, when no sort is asked for', async () => {
+        const repository = makeRepository({
+            rows: [
+                incidentRow({ key: A, openedAt: '2026-12-01T00:00:00.000Z' }),
+                incidentRow({ key: B, openedAt: '2026-12-03T00:00:00.000Z' }),
+                incidentRow({ key: C, openedAt: '2026-12-02T00:00:00.000Z' }),
+            ],
+        })
+
+        const result = await list(repository, { limit: 10, offset: 0 })
+
+        expect(result.items.map((incident) => incident.key)).toEqual([B, C, A])
+    })
+
+    it('flips openedAt when the direction is ascending', async () => {
+        const repository = makeRepository({
+            rows: [
+                incidentRow({ key: A, openedAt: '2026-12-01T00:00:00.000Z' }),
+                incidentRow({ key: B, openedAt: '2026-12-03T00:00:00.000Z' }),
+                incidentRow({ key: C, openedAt: '2026-12-02T00:00:00.000Z' }),
+            ],
+        })
+
+        const result = await list(repository, {
+            sortBy: 'openedAt',
+            sortDirection: 'asc',
+            limit: 10,
+            offset: 0,
+        })
+
+        expect(result.items.map((incident) => incident.key)).toEqual([A, C, B])
+    })
+
+    it('ranks blocking before action for severity, and flips it', async () => {
+        const repository = makeRepository({
+            rows: [
+                incidentRow({
+                    key: A,
+                    openedAt: '2026-12-01T00:00:00.000Z',
+                    eventType: 'deployment.failed',
+                }),
+                incidentRow({
+                    key: B,
+                    openedAt: '2026-12-03T00:00:00.000Z',
+                    eventType: 'deployment.succeeded',
+                }),
+            ],
+        })
+
+        const ascending = await list(repository, {
+            sortBy: 'severity',
+            sortDirection: 'asc',
+            limit: 10,
+            offset: 0,
+        })
+        expect(ascending.items.map((incident) => incident.key)).toEqual([A, B])
+
+        const descending = await list(repository, {
+            sortBy: 'severity',
+            sortDirection: 'desc',
+            limit: 10,
+            offset: 0,
+        })
+        expect(descending.items.map((incident) => incident.key)).toEqual([B, A])
+    })
+
+    it('ranks open before resolved for state, and flips it', async () => {
+        const repository = makeRepository({
+            rows: [
+                incidentRow({
+                    key: A,
+                    openedAt: '2026-12-01T00:00:00.000Z',
+                    state: 'open',
+                }),
+                incidentRow({
+                    key: B,
+                    openedAt: '2026-12-03T00:00:00.000Z',
+                    state: 'resolved',
+                }),
+            ],
+        })
+
+        const ascending = await list(repository, {
+            sortBy: 'state',
+            sortDirection: 'asc',
+            limit: 10,
+            offset: 0,
+        })
+        expect(ascending.items.map((incident) => incident.key)).toEqual([A, B])
+
+        const descending = await list(repository, {
+            sortBy: 'state',
+            sortDirection: 'desc',
+            limit: 10,
+            offset: 0,
+        })
+        expect(descending.items.map((incident) => incident.key)).toEqual([B, A])
+    })
+
+    it('breaks openedAt ties by severity then key, the same way every read', async () => {
+        const openedAt = '2026-12-02T00:00:00.000Z'
+        const repository = makeRepository({
+            rows: [
+                incidentRow({
+                    key: A,
+                    openedAt,
+                    eventType: 'deployment.succeeded',
+                }),
+                incidentRow({ key: B, openedAt }),
+                incidentRow({ key: C, openedAt }),
+            ],
+        })
+
+        const first = await list(repository, {
+            sortBy: 'openedAt',
+            sortDirection: 'asc',
+            limit: 10,
+            offset: 0,
+        })
+        const second = await list(repository, {
+            sortBy: 'openedAt',
+            sortDirection: 'asc',
+            limit: 10,
+            offset: 0,
+        })
+
+        const order = [B, C, A]
+        expect(first.items.map((incident) => incident.key)).toEqual(order)
+        expect(second.items.map((incident) => incident.key)).toEqual(order)
+    })
+
+    it('slices the page after the sort, not before it', async () => {
+        const repository = makeRepository({
+            rows: [
+                incidentRow({
+                    key: A,
+                    openedAt: '2026-12-03T00:00:00.000Z',
+                    eventType: 'deployment.succeeded',
+                }),
+                incidentRow({ key: B, openedAt: '2026-12-01T00:00:00.000Z' }),
+                incidentRow({ key: C, openedAt: '2026-12-02T00:00:00.000Z' }),
+            ],
+        })
+
+        const result = await list(repository, {
+            sortBy: 'severity',
+            sortDirection: 'asc',
+            limit: 1,
+            offset: 1,
+        })
+
+        expect(result.items.map((incident) => incident.key)).toEqual([B])
+        expect(result.meta).toMatchObject({
+            total: 3,
+            offset: 1,
+            hasMore: true,
+        })
+    })
+})
+
 describe('IncidentService.ack', () => {
     it('refuses to acknowledge a resolved incident', async () => {
         const resolved: IncidentRowView = {

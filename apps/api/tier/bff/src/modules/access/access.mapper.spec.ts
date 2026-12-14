@@ -14,6 +14,7 @@ import {
     toInvitationRow,
     toIso,
     toRoleBase,
+    toRoleEffectiveExplain,
     toUserRow,
     userFilter,
     viewerOf,
@@ -77,6 +78,16 @@ describe('roles', () => {
             resourceId: 'p1',
             assignedCount: 3,
         })
+    })
+
+    it('carries the creating template as provenance, and null when none was recorded', () => {
+        expect(
+            toRoleBase(role('ops', 1, { template: 'administrator' })).template
+        ).toBe('administrator')
+        expect(toRoleBase(role('ops', 1)).template).toBeNull()
+        expect(
+            toRoleBase(role('ops', 1, { template: null })).template
+        ).toBeNull()
     })
 
     it('shapes an assignment with its labels, ISO timestamps and grant terms', () => {
@@ -394,6 +405,61 @@ describe('audit', () => {
         expect(toAuditEntry({ ...base, action: 'new-thing' }).sentence).toBe(
             'github-push did new-thing on 8c2f1a90…'
         )
+    })
+})
+
+describe('toRoleEffectiveExplain unattributed access', () => {
+    const base = {
+        subjectId: 'u1',
+        scope: 'project',
+        scopeId: 'p1',
+        permission: 'service:deploy',
+        allowed: true,
+        builtIn: ['role:read'],
+        custom: ['service:deploy'],
+        permissions: ['role:read', 'service:deploy'],
+        denied: [],
+        sources: ['support@project'],
+        grants: [],
+        decisions: [],
+    }
+
+    it('carries identity unattributed entries through, copying their permissions', () => {
+        const explain = toRoleEffectiveExplain({
+            ...base,
+            unattributed: [
+                {
+                    source: 'group',
+                    detail: 'inherited from the owners group',
+                    permissions: ['service:deploy'],
+                },
+                {
+                    source: 'unresolved-role',
+                    detail: 'role legacy-ops is not in the catalogue',
+                    permissions: ['audit:read'],
+                },
+            ],
+        })
+        expect(explain.unattributed).toEqual([
+            {
+                source: 'group',
+                detail: 'inherited from the owners group',
+                permissions: ['service:deploy'],
+            },
+            {
+                source: 'unresolved-role',
+                detail: 'role legacy-ops is not in the catalogue',
+                permissions: ['audit:read'],
+            },
+        ])
+    })
+
+    it('defaults to an empty list when identity predates the field, inventing nothing', () => {
+        expect(toRoleEffectiveExplain(base).unattributed).toEqual([])
+        expect(
+            toRoleEffectiveExplain({ ...base, unattributed: undefined })
+                .unattributed
+        ).toEqual([])
     })
 })
 

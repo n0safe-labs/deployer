@@ -1,314 +1,70 @@
 'use client'
 
-import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
-import type { ProjectServiceRow, ProjectSummary } from '@deployer/bff-contracts'
+import type { ProjectServiceRow } from '@deployer/bff-contracts'
 
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
-import { useQueries, useQuery } from '@/lib/query'
+import { useQueries, useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { servicesIndexEndpoints } from './endpoints'
 import { servicesIndexInvalidations } from './invalidations'
 
 import {
-    flattenServices,
     resolveRedeployEnvironment,
-    type ProjectServices,
     type ServiceDependencyCount,
-    type ServiceEntry,
     type ServiceHealthRef,
     type ServiceReleaseRef,
-    type ServiceSource,
+    type ServicesListQuery,
 } from './model'
 
 /**
  * Data for the cross-project services list.
  *
- * REAL: no server read returns every row this table needs. `services.list` has no project id and
- * carries a null latest release unless the BFF joins it; `services.catalog` has the project id but
- * no latest release. The list therefore reads every project page (`projects.list`, paginated past
- * 100) and each project's services page (`projects.get`, which carries up to 100 services with
- * their latest release). A project with more services is completed page by page through
- * `services.list` filtered by project id — that read now fills `latestRelease` too.
- *
- * No cap is silent: a page that fails after the first is named in `unread`, and a read that hits
- * the page safety bound is reported as truncated instead of drawing a short list as complete.
- *
- * CONCURRENCY: details are requested in waves; the next wave starts when the current one has
- * settled, so a workspace with 80 projects never fires 80 requests at once.
+ * The list itself is ONE server page: `services.list` filters, sorts, counts and pages with the
+ * project service's own grammar, so the screen never reads every project. Per-row facts the list
+ * row does not carry (branch, image, address, latest release) are read for the current page only;
+ * catalog facts (owner, health, dependencies) are one request for the page's ids.
  */
 
-const PROJECT_PAGE = 100
-const SERVICE_PAGE = 100
-/** Safety bound per paginated read: 100 pages of 100 rows is far past a real workspace. */
-const MAX_PAGES = 100
-const DETAIL_WAVE = 8
 const DETAIL_STALE = 30_000
 
-interface PageRead<T> {
-    items: T[]
+export interface ServicesPage {
+    items: ProjectServiceRow[]
+    /** The FILTERED total, not the size of this page. */
     total: number
-    /** The offset of the page that failed and stopped the read; null when every page answered. */
-    failedAt: number | null
-    /** The safety bound stopped the read before `total`. */
-    truncated: boolean
 }
 
 /**
- * Read a paginated list page by page until `total`, with a safety bound. A first-page failure
- * throws (there is nothing to show); a later failure returns the pages already read and names the
- * offset, so the screen can say which part is unknown instead of showing a complete-looking list.
+ * One filtered page of the cross-project service list.
+ *
+ * `null` input means the screen has nothing to ask (an empty group, a group too wide to filter):
+ * the read stays disabled rather than sending a filter nobody asked for. The key carries the whole
+ * query, so paging back and forth reuses the page that was read.
  */
-async function readAllPages<T>(
-    limit: number,
-    read: (
-        offset: number,
-        limit: number
-    ) => Promise<{ items: T[]; total: number }>
-): Promise<PageRead<T>> {
-    const items: T[] = []
-    let total = 0
-    for (let page = 0; page < MAX_PAGES; page++) {
-        let result: { items: T[]; total: number }
-        try {
-            result = await read(items.length, limit)
-        } catch (cause) {
-            if (items.length === 0) {
-                throw cause instanceof Error ? cause : new Error(String(cause))
+export function useServicesPage(input: ServicesListQuery | null) {
+    // Manual query (exception): the key carries the screen's URL state as its input, and the
+    // list is read as one page of a server-owned grammar rather than a single-procedure builder.
+    return useQuery({
+        queryKey: [...servicesIndexEndpoints.servicesList.key(), input],
+        queryFn: async (): Promise<ServicesPage> => {
+            if (input === null) {
+                throw new Error('the services list page was asked for no query')
             }
+            const page = await servicesIndexEndpoints.servicesList.call({
+                query: input,
+            })
             return {
-                items,
-                total: Math.max(total, items.length),
-                failedAt: items.length,
-                truncated: false,
+                items: page.data,
+                total: page.meta.total,
             }
-        }
-        items.push(...result.items)
-        total = result.total
-        if (items.length >= total) {
-            return { items, total, failedAt: null, truncated: false }
-        }
-        if (result.items.length === 0) {
-            // The server answered an empty page before its own total: say the rest is unread.
-            return { items, total, failedAt: null, truncated: true }
-        }
-    }
-    return { items, total, failedAt: null, truncated: true }
-}
-
-function toServiceSource(row: ProjectServiceRow): ServiceSource {
-    return {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        type: row.type,
-        providerId: row.providerId,
-        active: row.active,
-        port: row.port,
-        updatedAt: row.updatedAt,
-        latestRelease: row.latestRelease,
-    }
-}
-
-interface ProjectRead {
-    services: ServiceSource[]
-    /** The detail's service block did not answer. */
-    servicesUnread: boolean
-    /** The paginated read stopped at this offset after an error; null when it finished. */
-    servicesFailedAt: number | null
-    /** The paginated read hit the safety bound before the project's total. */
-    servicesTruncated: boolean
-}
-
-/** How many services the project summary says it has; the detail page caps at 100. */
-function expectedServices(project: ProjectSummary): number {
-    return project.services
-}
-
-async function readProject(project: ProjectSummary): Promise<ProjectRead> {
-    const detail = await servicesIndexEndpoints.projectsGet.call({
-        params: { projectId: project.id },
-    })
-    const detailServices = detail.services.map(toServiceSource)
-    const servicesUnread = detail.notChecked.includes('services')
-    if (detail.services.length >= expectedServices(project)) {
-        return {
-            services: detailServices,
-            servicesUnread,
-            servicesFailedAt: null,
-            servicesTruncated: false,
-        }
-    }
-
-    // A project above the detail page's 100-service cap: page through the service list, which
-    // the BFF joins with each row's latest release. Read from the start so the pages and the
-    // detail rows cannot disagree about their order.
-    let read: PageRead<ProjectServiceRow>
-    try {
-        read = await readAllPages(SERVICE_PAGE, (offset, limit) =>
-            servicesIndexEndpoints.servicesList
-                .call({
-                    query: {
-                        limit,
-                        offset,
-                        filter: {
-                            projectId: {
-                                operator: 'eq' as const,
-                                value: project.id,
-                            },
-                        },
-                    },
-                })
-                .then((page) => ({ items: page.data, total: page.meta.total }))
-        )
-    } catch {
-        return {
-            services: detailServices,
-            // Some rows are known (the detail page), the rest are not: never complete.
-            servicesUnread: true,
-            servicesFailedAt:
-                detailServices.length > 0 ? detailServices.length : null,
-            servicesTruncated: false,
-        }
-    }
-    return {
-        services: read.items.map(toServiceSource),
-        // The list read is authoritative for the services; the detail block's failure no longer
-        // matters once this read answered. A partial or truncated read is named separately.
-        servicesUnread: false,
-        servicesFailedAt:
-            read.failedAt !== null && read.failedAt > 0 ? read.failedAt : null,
-        servicesTruncated: read.truncated,
-    }
-}
-
-export interface AllServices {
-    entries: ServiceEntry[]
-    /** Sources that could not be read, in the screen's words; never drawn as complete. */
-    unread: string[]
-    /** The projects list itself is loading for the first time. */
-    loading: boolean
-    /** The projects list failed and there is nothing to show. */
-    failed: boolean
-    /** Projects whose services are still being read. */
-    remaining: number
-    totalProjects: number
-    /** The project list hit the page safety bound before its total. */
-    truncatedProjects: boolean
-    /** At least one project's service pages hit the page safety bound. */
-    truncatedServices: boolean
-    refetch: () => void
-}
-
-export function useAllServices(): AllServices {
-    const queryClient = useQueryClient()
-    // Manual query (exception): the list is a paginated composition across
-    // projects, not one procedure read, so it keeps its suffixed key and
-    // hand-rolled `queryFn` over the aliased endpoint calls.
-    const projectsQuery = useQuery({
-        queryKey: [
-            ...servicesIndexEndpoints.projectsList.key(),
-            'services-index',
-        ],
-        queryFn: () =>
-            readAllPages(PROJECT_PAGE, (offset, limit) =>
-                servicesIndexEndpoints.projectsList
-                    .call({ query: { limit, offset } })
-                    .then((page) => ({
-                        items: page.items,
-                        total: page.total,
-                    }))
-            ),
+        },
+        enabled: input !== null,
+        placeholderData: keepPreviousData,
         staleTime: DETAIL_STALE,
     })
-    const projectRead = projectsQuery.data
-    const projects = projectRead?.items ?? []
-    // The high-water mark of detail requests that were ever started. A wave is never closed
-    // again, so a background refetch of an earlier wave cannot abort a later one.
-    const [released, setReleased] = useState(DETAIL_WAVE)
-    const details = useQueries({
-        queries: projects.map((project, index) => ({
-            queryKey: [
-                ...servicesIndexEndpoints.projectsGet.key(),
-                'services-index',
-                project.id,
-            ],
-            queryFn: () => readProject(project),
-            staleTime: DETAIL_STALE,
-            enabled: index < released,
-        })),
-    })
-    const waveBusy = details
-        .slice(0, Math.min(released, details.length))
-        .some((detail) => detail.isPending || detail.isFetching)
-
-    useEffect(() => {
-        if (released >= projects.length || waveBusy) return
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the next wave opens once the current one has settled; the state is the high-water mark, not a value derived from this render
-        setReleased((current) =>
-            Math.min(current + DETAIL_WAVE, projects.length)
-        )
-    }, [projects.length, released, waveBusy])
-
-    const loaded: ProjectServices[] = []
-    const unread: string[] = []
-    let remaining = 0
-    let truncatedServices = false
-    if (projectRead !== undefined && projectRead.failedAt !== null) {
-        unread.push(`the projects after ${String(projectRead.failedAt)}`)
-    }
-    projects.forEach((project, index) => {
-        const detail = details[index]
-        if (detail?.data === undefined) {
-            if (detail?.isError === true) {
-                // The project answered with an error: its services are unknown, not "none".
-                unread.push(`the services of ${project.name}`)
-                return
-            }
-            // Queued or in flight: this is what "still reading" counts.
-            remaining += 1
-            return
-        }
-        const read = detail.data
-        if (read.servicesFailedAt !== null) {
-            unread.push(
-                `the services of ${project.name} after ${String(read.servicesFailedAt)}`
-            )
-        } else if (read.servicesUnread) {
-            unread.push(`the services of ${project.name}`)
-        }
-        if (read.servicesTruncated) truncatedServices = true
-        loaded.push({
-            project: {
-                id: project.id,
-                name: project.name,
-                archived: project.archived,
-            },
-            services: read.services,
-        })
-    })
-
-    return {
-        entries: flattenServices(loaded),
-        unread,
-        loading: projectsQuery.isPending,
-        failed: projectsQuery.isError && projectsQuery.data === undefined,
-        remaining,
-        totalProjects: projects.length,
-        truncatedProjects: projectRead?.truncated === true,
-        truncatedServices,
-        refetch: () => {
-            void queryClient.invalidateQueries({
-                queryKey: orpc.projects.key(),
-            })
-            void queryClient.invalidateQueries({
-                queryKey: orpc.services.key(),
-            })
-        },
-    }
 }
 
 export interface ServiceFacts {
@@ -388,9 +144,9 @@ export interface CatalogFacts {
 /**
  * Ownership, probe health and dependency counts for the rows on screen.
  *
- * The services list fans out project details for the whole catalog; these three facts
- * are not in that payload. They are read for the CURRENT PAGE only (at most 100 ids)
- * in one request, so the table can show the columns without an N-request loop.
+ * The services list page does not carry these three facts. They are read for the CURRENT
+ * PAGE only (at most 100 ids) in one request, so the table can show the columns without an
+ * N-request loop.
  */
 export function useCatalogFacts(refs: readonly { serviceId: string }[]): {
     facts: ReadonlyMap<string, CatalogFacts>
@@ -549,15 +305,13 @@ async function runBounded<T>(
     return failures
 }
 
-// Broad router keys for the manual paths only (bulk success/error above and
-// `useAllServices.refetch` below); every procedure call goes through
+// Broad router keys for the manual bulk path only; every procedure call goes through
 // `servicesIndexEndpoints`.
 const AFTER_BULK = [
     orpc.services.key(),
     orpc.releases.key(),
     orpc.board.key(),
-    // The list rows come from project/service reads, so their group names and archived flags
-    // must refresh alongside the service itself.
+    // Group names and project flags come from the project reads the tree composes over.
     orpc.projects.key(),
 ] as const
 

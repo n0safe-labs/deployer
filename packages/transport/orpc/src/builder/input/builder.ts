@@ -1384,7 +1384,6 @@ export class DetailedInputBuilder<
 
         const variantPaths = items
             .map((item) => {
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator: callers pass untyped schemas, so the type cannot prove these guards redundant
                 if (
                     typeof item === 'object' &&
                     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator

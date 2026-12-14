@@ -206,6 +206,17 @@ export type StandardErrorAction = (
     correlationId?: string
 ) => ORPCError<string, StandardDomainErrorPayload>
 
+/** One code in the shared standard set — the unit {@link StandardDomainErrorContractOptions} removes. */
+export type StandardDomainErrorKind = keyof typeof STANDARD_DOMAIN_ORPC_CODE
+
+export type StandardDomainErrorContractOptions = {
+    /**
+     * Codes the calling procedure can never throw. Only omit one when the
+     * service provably cannot produce it: a pure read has no state conflict.
+     */
+    without?: readonly StandardDomainErrorKind[]
+}
+
 /**
  * Attach the canonical product-domain errors to an ORPC contract.
  *
@@ -219,45 +230,82 @@ export type StandardErrorAction = (
  *   e("NOT_FOUND").message("Project not found").status(404).data(z.object({ id: z.uuid() })),
  * ])
  * ```
+ *
+ * Declaring an error the service cannot raise makes the client's typed catch
+ * path lie, so a procedure that cannot throw a state conflict omits the 409:
+ *
+ * ```ts
+ * .errors((e) => [...standardDomainErrorContracts(e, { without: ['conflict'] })])
+ * ```
  */
 export function standardDomainErrorContracts(
-    e: (code?: string) => ErrorDefinitionBuilder
+    e: (code?: string) => ErrorDefinitionBuilder,
+    options: StandardDomainErrorContractOptions = {}
 ) {
-    return [
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.not_found)
-            .message('Resource not found')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.not_found)
-            .data(standardDomainErrorPayloadSchema),
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.validation)
-            .message('Invalid input')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.validation)
-            .data(standardDomainErrorPayloadSchema),
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.conflict)
-            .message('Conflict')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.conflict)
-            .data(standardDomainErrorPayloadSchema),
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.unauthorized)
-            .message('Unauthorized')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.unauthorized)
-            .data(standardDomainErrorPayloadSchema),
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.forbidden)
-            .message('Forbidden')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.forbidden)
-            .data(standardDomainErrorPayloadSchema),
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.dependency_missing)
-            .message('Dependency missing')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.dependency_missing)
-            .data(standardDomainErrorPayloadSchema),
-        e()
-            .code(STANDARD_DOMAIN_ORPC_CODE.bad_gateway)
-            .message('Upstream failed')
-            .status(STANDARD_DOMAIN_HTTP_STATUS.bad_gateway)
-            .data(standardDomainErrorPayloadSchema),
+    const omitted = new Set(
+        (options.without ?? []).map((kind) => STANDARD_DOMAIN_ORPC_CODE[kind])
+    )
+
+    const definitions = [
+        [
+            STANDARD_DOMAIN_ORPC_CODE.not_found,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.not_found)
+                .message('Resource not found')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.not_found)
+                .data(standardDomainErrorPayloadSchema),
+        ],
+        [
+            STANDARD_DOMAIN_ORPC_CODE.validation,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.validation)
+                .message('Invalid input')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.validation)
+                .data(standardDomainErrorPayloadSchema),
+        ],
+        [
+            STANDARD_DOMAIN_ORPC_CODE.conflict,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.conflict)
+                .message('Conflict')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.conflict)
+                .data(standardDomainErrorPayloadSchema),
+        ],
+        [
+            STANDARD_DOMAIN_ORPC_CODE.unauthorized,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.unauthorized)
+                .message('Unauthorized')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.unauthorized)
+                .data(standardDomainErrorPayloadSchema),
+        ],
+        [
+            STANDARD_DOMAIN_ORPC_CODE.forbidden,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.forbidden)
+                .message('Forbidden')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.forbidden)
+                .data(standardDomainErrorPayloadSchema),
+        ],
+        [
+            STANDARD_DOMAIN_ORPC_CODE.dependency_missing,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.dependency_missing)
+                .message('Dependency missing')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.dependency_missing)
+                .data(standardDomainErrorPayloadSchema),
+        ],
+        [
+            STANDARD_DOMAIN_ORPC_CODE.bad_gateway,
+            e()
+                .code(STANDARD_DOMAIN_ORPC_CODE.bad_gateway)
+                .message('Upstream failed')
+                .status(STANDARD_DOMAIN_HTTP_STATUS.bad_gateway)
+                .data(standardDomainErrorPayloadSchema),
+        ],
     ] as const
+
+    return definitions
+        .filter(([code]) => !omitted.has(code))
+        .map(([, definition]) => definition)
 }

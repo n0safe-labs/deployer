@@ -917,6 +917,64 @@ export const serviceRuntimeCheckImageUpdateContract =
         .errors((e) => [...standardDomainErrorContracts(e)])
         .build()
 
+// ─── Image update comparison (read-only) ────────────────────────────────────
+
+/**
+ * E10: the read-only comparison the runtime page shows — the configured image
+ * tag resolved now against the digest the deployment in force recorded. The
+ * runtime queues nothing and writes no status for this read; `unknown`
+ * carries the honest reason (no prebuilt image, no successful deployment, no
+ * recorded digest, registry failure) instead of a guessed verdict.
+ */
+export const serviceRuntimeImageUpdateVerdictSchema = z.enum([
+    'current',
+    'update_available',
+    'unknown',
+])
+export type ServiceRuntimeImageUpdateVerdict = z.output<
+    typeof serviceRuntimeImageUpdateVerdictSchema
+>
+
+export const serviceRuntimeImageUpdateSourceSchema = z.enum([
+    'registry',
+    'pinned_reference',
+    'none',
+])
+export type ServiceRuntimeImageUpdateSource = z.output<
+    typeof serviceRuntimeImageUpdateSourceSchema
+>
+
+export const serviceRuntimeImageUpdateSchema = z.object({
+    serviceId: z.string(),
+    image: z.string().nullable(),
+    runningDigest: z.string().nullable(),
+    registryDigest: z.string().nullable(),
+    verdict: serviceRuntimeImageUpdateVerdictSchema,
+    source: serviceRuntimeImageUpdateSourceSchema,
+    reason: z.string().nullable(),
+    checkedAt: z.string(),
+})
+export type ServiceRuntimeImageUpdate = z.output<
+    typeof serviceRuntimeImageUpdateSchema
+>
+
+const serviceRuntimeImageUpdateOps = standard.zod(
+    serviceRuntimeImageUpdateSchema,
+    'serviceRuntimeImageUpdate'
+)
+
+export const serviceRuntimeImageUpdateContract = serviceRuntimeImageUpdateOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/runtime/image-update`
+        )
+    )
+    .output(serviceRuntimeImageUpdateSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Persistent volumes and their backups ───────────────────────────────────
 
 /**
@@ -1221,6 +1279,7 @@ export const serviceRuntimeContract = oc.router({
     restart: serviceRuntimeRestartContract,
     applyEnvironmentChanges: serviceRuntimeApplyEnvironmentChangesContract,
     checkImageUpdate: serviceRuntimeCheckImageUpdateContract,
+    imageUpdate: serviceRuntimeImageUpdateContract,
     volumes: serviceRuntimeVolumesContract,
     backups: serviceRuntimeVolumeBackupsContract,
     createBackup: serviceRuntimeCreateVolumeBackupContract,

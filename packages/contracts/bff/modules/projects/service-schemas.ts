@@ -371,8 +371,34 @@ export const projectVariableSchema = z.object({
         })
     ),
     valueRedacted: z.boolean(),
+    // E07: a FIXED row whose whole stored value is `${{secrets.NAME}}` pointing
+    // at the project's declarative secret registry. Additive and optional so
+    // every existing consumer compiles unchanged. `resolvesTo` is the binding
+    // (environment + variable key) the name resolves through, or null when no
+    // binding exists (or the registry leg could not be read). The resolved
+    // PLAINTEXT is never part of this shape — it is substituted only into the
+    // deploy-time runtime map. `readRule` is the platform rule that governs
+    // variable reads (project read access); `canRead` is present only when the
+    // read method knows the caller identity.
+    secretReference: z
+        .object({
+            name: z.string(),
+            resolvesTo: z
+                .object({
+                    environmentId: z.string(),
+                    environmentName: z.string().nullable(),
+                    variableKey: z.string(),
+                })
+                .nullable(),
+            readRule: z.literal('project-read'),
+            canRead: z.boolean().optional(),
+        })
+        .optional(),
 })
 export type ProjectVariable = z.output<typeof projectVariableSchema>
+export type ProjectVariableSecretReference = NonNullable<
+    ProjectVariable['secretReference']
+>
 
 export const projectVariablesViewSchema = z.object({
     project: z.object({ id: z.string(), name: z.string() }),

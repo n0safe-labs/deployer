@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { BillingModule } from './billing.module'
 
 describe('BillingModule', () => {
-    it('declares the four billing controllers and its Effect services', () => {
+    it('declares the five billing controllers and its Effect services', () => {
         const controllers = Reflect.getMetadata(
             'controllers',
             BillingModule
@@ -13,7 +13,7 @@ describe('BillingModule', () => {
             BillingModule
         ) as readonly unknown[]
 
-        expect(controllers).toHaveLength(4)
-        expect(providers).toHaveLength(9)
+        expect(controllers).toHaveLength(5)
+        expect(providers).toHaveLength(11)
     })
 })

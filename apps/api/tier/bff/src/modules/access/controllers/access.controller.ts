@@ -4,7 +4,10 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, accessPublic, procedure } from '@deployer/nest-effect'
 
-import { publicAccess, requireAuth } from '@/core/modules/auth/orpc/middlewares/middlewares'
+import {
+    publicAccess,
+    requireAuth,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { AccessAuditService } from '../services/access-audit/access-audit.service'
 import { AccessCredentialsService } from '../services/access-credentials/access-credentials.service'
@@ -163,8 +166,8 @@ export class AccessController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const roles = yield* AccessRolesService
-                // `input.template` is deliberately not forwarded: it is UI provenance, and
-                // identity derives the role from `permissions` alone.
+                // `input.template` is provenance: identity stores it on create, but still
+                // derives every grant from `permissions` alone.
                 return yield* roles.create({
                     name: input.name,
                     label: input.label,
@@ -173,6 +176,7 @@ export class AccessController {
                     scope: input.scope,
                     resourceId: input.resourceId,
                     permissions: input.permissions,
+                    template: input.template ?? null,
                 })
             })
     }

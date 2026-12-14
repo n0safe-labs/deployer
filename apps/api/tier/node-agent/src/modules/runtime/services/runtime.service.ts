@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import {
     runtimeProtocolVersion,
@@ -83,15 +85,15 @@ const readContainerLogs = (
                       since: String(Math.floor(input.since.getTime() / 1000)),
                   }),
         })
-        const collected = yield* Effect.tryPromise({
-            try: () => drainFrames(frames),
-            catch: (error) =>
+        const collected = yield* fromAbortable(
+            () => drainFrames(frames),
+            (error) =>
                 new DockerEngineError({
                     status: 0,
                     message:
                         error instanceof Error ? error.message : String(error),
-                }),
-        })
+                })
+        )
         return parseRuntimeLogFrames({
             container: {
                 id: container.id,

@@ -53,7 +53,8 @@ describe('legacyTargetFor (pure)', () => {
 })
 
 describe('createLegacyRedirects handler', () => {
-    const terminal = async (): Promise<NextResponse> => NextResponse.next()
+    const terminal = (): Promise<NextResponse> =>
+        Promise.resolve(NextResponse.next())
 
     it('308-redirects exact hits and preserves the original query', async () => {
         const handler = createLegacyRedirects(TABLE)(terminal)

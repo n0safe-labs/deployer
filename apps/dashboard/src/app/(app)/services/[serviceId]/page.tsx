@@ -43,6 +43,8 @@ import {
 import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
 import { GraphLink } from '@/domains/infra/components/graph-link'
 import { nodeIds } from '@/domains/infra/types'
+import { WatchButton } from '@/domains/activity/components/watch-button'
+import { CommentPanel } from '@/domains/comments/components/comment-panel'
 import { useServiceHealth } from '@/domains/service-config/hooks/service-health-hooks'
 import { useRestartService } from '@/domains/service-config/hooks/runtime-hooks'
 import { useApplyEnvironmentChanges } from '@/domains/service-runtime/hooks'
@@ -55,6 +57,7 @@ import {
     useUpdateServiceById,
 } from '@/domains/services/hooks'
 import { ServiceDependenciesPanel } from '@/domains/services-index/dependencies-panel'
+import { ServiceEnvironmentPausePanel } from '@/domains/environments/pause/components/service-environment-pause-panel'
 import {
     overviewStatus,
     probeInScope,
@@ -80,7 +83,7 @@ import { groupById, internalName, pathOfNode } from '@/domains/tree/core/path'
 import { resolveSetting } from '@/domains/tree/settings-previews/settings'
 import { useTree } from '@/domains/tree/core/store'
 import { AppLink } from '@/lib/nav/app-link'
-import { isNotFound } from '@/lib/errors/http-errors'
+import { isNotFound } from '@/lib/orpc'
 import { addressOf, serviceTypeLabel } from '@/domains/services/format'
 import { textValue } from '@/lib/format/text-humanize/text'
 import { Groups, GroupsPath, Releases, ReleasesReleaseId } from '@/routes'
@@ -91,6 +94,7 @@ import { InstanceScope } from './_components/instance-scope'
 import { useServiceRoute } from './_components/params'
 import { ServiceCrumbs } from './_components/service-crumbs'
 import { ServiceSkeleton } from './_components/service-skeleton'
+import { DevSessionPanel } from './_components/dev-session-panel'
 import { ServiceTabs } from './_components/service-tabs'
 
 type ServiceData = ProjectServiceView['service']
@@ -801,6 +805,12 @@ export default function ServicePage() {
                                 Resume service
                             </Button>
                         )}
+                        <WatchButton
+                            projectId={projectId}
+                            resourceKind="service"
+                            resourceId={serviceId}
+                            resourceLabel={service.name}
+                        />
                         <GraphLink
                             nodeId={nodeIds.treeGroup(groupPath)}
                             label="Show group in graph"
@@ -1023,6 +1033,11 @@ export default function ServicePage() {
 
             <DraftNotice serviceId={serviceId} />
 
+            <ServiceEnvironmentPausePanel
+                serviceId={serviceId}
+                projectId={projectId}
+            />
+
             {composeSourceForPanel === undefined ? null : (
                 <div id="compose-source" className="scroll-mt-4">
                     <ComposeSourcePanel
@@ -1050,6 +1065,16 @@ export default function ServicePage() {
                 <ServiceDependenciesPanel
                     serviceId={serviceId}
                     projectId={projectId}
+                />
+            </div>
+
+            <DevSessionPanel serviceId={serviceId} />
+
+            <div id="comments" className="scroll-mt-4">
+                <CommentPanel
+                    projectId={projectId}
+                    resourceKind="service"
+                    resourceId={serviceId}
                 />
             </div>
 

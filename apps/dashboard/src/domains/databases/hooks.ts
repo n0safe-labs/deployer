@@ -273,7 +273,7 @@ export function useDeleteDatabase(onDeleted?: () => void) {
     )
     return useMutationToast({
         label: 'Delete database',
-        success: (result) => result.message ?? 'Database deleted',
+        success: (result) => result.message,
         mutationFn: (input: {
             id: string
             confirmationToken: string

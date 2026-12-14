@@ -7,15 +7,15 @@ import {
 import type { ToolDefinition } from './types'
 
 /**
- * The platform roll-up. The BFF's `/health/platform` is public by design (a
- * readiness probe has no session), but this server still presents its token so
- * one configuration works for every tool.
+ * The platform roll-up. `/health/platform` requires a session now: when this
+ * server's token is accepted it returns the full roll-up; otherwise this tool
+ * falls back to the public `/health/status` answer.
  */
 export const deployerHealthTool: ToolDefinition = {
     name: 'deployer.health',
     title: 'Check platform health',
     description:
-        'Read the platform health roll-up: state, services, ingress, engine and artifacts.',
+        'Read the full platform health roll-up when the configured token is accepted; otherwise fall back to the public platform status.',
     inputSchema: {
         type: 'object',
         properties: {},
@@ -28,7 +28,11 @@ export const deployerHealthTool: ToolDefinition = {
         openWorldHint: true,
     },
     async handler(_args, { bff }) {
-        return bff.getJson('/health/platform')
+        try {
+            return await bff.getJson('/health/platform')
+        } catch {
+            return bff.getJson('/health/status')
+        }
     },
 }
 

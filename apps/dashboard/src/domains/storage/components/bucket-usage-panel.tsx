@@ -136,7 +136,7 @@ export function BucketUsagePanel({ bucketId }: { bucketId: string }) {
                 </div>
             ) : null}
 
-            {measure.error !== null && measure.error !== undefined ? (
+            {measure.error !== null ? (
                 <div className="mt-4">
                     <InlineAlert
                         tone="danger"

@@ -88,16 +88,14 @@ export const planForeignTables = (
 
     const imports = [...byOwner.entries()]
         .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-        .map(
-            ([owner, tables]): ForeignTablePlan => ({
-                owner,
-                database:
-                    isDbService(owner) && split.has(owner)
-                        ? serviceDbName(owner)
-                        : options.globalDatabase,
-                tables: [...tables].sort(),
-            })
-        )
+        .map(([owner, tables]): ForeignTablePlan => ({
+            owner,
+            database:
+                isDbService(owner) && split.has(owner)
+                    ? serviceDbName(owner)
+                    : options.globalDatabase,
+            tables: [...tables].sort(),
+        }))
     return { ok: true, imports }
 }
 
@@ -259,8 +257,7 @@ export const convergeForeignTables = async (
             'SELECT rolsuper FROM pg_roles WHERE rolname = current_user'
         )
         const row = superuser.rows[0] as
-            | { readonly rolsuper?: unknown }
-            | undefined
+            { readonly rolsuper?: unknown } | undefined
         if (row?.rolsuper !== true)
             throw new ServiceReleaseError({
                 code: 'UPGRADE_SERVICE_DB_FDW_NOT_SUPERUSER',
@@ -298,9 +295,7 @@ export const convergeForeignTables = async (
             const missing: string[] = []
             for (const table of plan.tables) {
                 const found = (await reader.query(RELKIND_QUERY, [table]))
-                    .rows[0] as
-                    | { readonly relkind?: unknown }
-                    | undefined
+                    .rows[0] as { readonly relkind?: unknown } | undefined
                 const relkind = found?.relkind
                 if (relkind === 'f') continue
                 if (relkind !== undefined)

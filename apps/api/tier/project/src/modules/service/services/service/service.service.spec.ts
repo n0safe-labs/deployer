@@ -1,4 +1,4 @@
-import { Effect, Stream } from 'effect'
+import { Effect, Logger, Stream } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpRequest } from '@n0safe-labs/effect-core'
@@ -11,15 +11,19 @@ import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/s
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
+import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
+    ProjectArchived,
     ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
 
+import { ActivityRecorder } from '../../../activity/services/activity-recorder.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { ProjectDb } from '@project/core/database/project-db'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
@@ -99,6 +103,8 @@ describe('ServiceService', () => {
     let access: Fakes<ProjectAccessShape>
     let configuration: Fakes<RuntimeConfigurationAccessorShape>
     let topology: Fakes<PreviewTopologyServiceShape>
+    let recorder: { record: Fn }
+    let coreSync: { selectMany: Fn }
 
     type Deps =
         | ProjectDb
@@ -112,8 +118,11 @@ describe('ServiceService', () => {
         | ProjectAccessRepository
         | RuntimeConfigurationAccessor
         | PreviewTopologyService
+        | ActivityStore
         | DatabasePort
         | HttpRequest
+        | ActivityRecorder
+        | CoreEventSync
 
     /** Run a use case against the fakes, as the module's Effect context would. */
     const run = <A, E>(effect: Effect.Effect<A, E, Deps>) =>
@@ -155,7 +164,16 @@ describe('ServiceService', () => {
                 Effect.provideService(
                     ProjectStore,
                     projects as unknown as ProjectStoreShape
-                )
+                ),
+                // D05 §g: the activity writer is a stub here (the comments
+                // spec precedent); a case overrides `recorder.record` to fail.
+                Effect.provideService(ActivityRecorder, recorder as never),
+                // The feed's store is the recorder's collaborator; recording is
+                // asserted through the recorder fake, so the store is inert here.
+                Effect.provideService(ActivityStore, {
+                    append: () => Effect.void,
+                } as never),
+                Effect.provideService(CoreEventSync, coreSync as never)
             )
         )
 
@@ -206,10 +224,18 @@ describe('ServiceService', () => {
 
         access = {
             assertProjectAccess: vi.fn(() =>
-                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+                Effect.succeed({
+                    id: 'proj-1',
+                    ownerId: 'user-1',
+                    archivedAt: null,
+                })
             ),
             findProjectById: vi.fn(() =>
-                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+                Effect.succeed({
+                    id: 'proj-1',
+                    ownerId: 'user-1',
+                    archivedAt: null,
+                })
             ),
             findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),
         }
@@ -239,6 +265,21 @@ describe('ServiceService', () => {
                     contracts: [],
                 })
             ),
+        }
+
+        recorder = {
+            record: vi.fn(() => Effect.succeed({ id: 'activity-1' })),
+        }
+
+        // The live half of the event stream: an empty, chainable query (the
+        // replay half reads the store fake, so `replay: true` still emits).
+        const syncQuery: Record<string, unknown> = {
+            whereEventName: vi.fn(() => syncQuery),
+            wherePayload: vi.fn(() => syncQuery),
+            execute: vi.fn(() => Stream.empty),
+        }
+        coreSync = {
+            selectMany: vi.fn(() => syncQuery),
         }
 
         service = new ServiceServiceImpl()
@@ -401,6 +442,34 @@ describe('ServiceService', () => {
                 expect.objectContaining({ serviceId: 'svc-1' })
             )
             expect(created.id).toBe('svc-1')
+        })
+
+        /** D05 §g: a successful create stamps exactly one feed row. */
+        it('records exactly one service_created activity row with the exact payload', async () => {
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(recorder.record).toHaveBeenCalledTimes(1)
+            expect(recorder.record).toHaveBeenCalledWith({
+                projectId: 'proj-1',
+                actorId: 'user-1',
+                actorKind: 'user',
+                kind: 'service_created',
+                resourceKind: 'service',
+                resourceId: 'svc-1',
+                resourceLabel: 'api',
+                href: '/services/svc-1',
+            })
         })
 
         it('rejects a provider the runtime configuration does not allow', async () => {
@@ -888,6 +957,21 @@ describe('ServiceService', () => {
             store.findById = vi.fn(() => Effect.succeed(mockService()))
         })
 
+        it('refuses a write when the project is archived', async () => {
+            access.assertProjectAccess = vi.fn(() =>
+                Effect.succeed({
+                    id: 'proj-1',
+                    ownerId: 'user-1',
+                    archivedAt: '2026-01-01T00:00:00.000Z',
+                })
+            )
+
+            await expect(
+                run(service.updateService('svc-1', { name: 'api-2' }, 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectArchived)
+            expect(store.update).not.toHaveBeenCalled()
+        })
+
         it('rejects making a service its own parent', async () => {
             await expect(
                 run(
@@ -1099,6 +1183,50 @@ describe('ServiceService', () => {
                 { serviceId: 'svc-1' },
                 expect.objectContaining({ projectId: 'proj-1' })
             )
+        })
+
+        /** D05 §g: one feed row per row the cascade deletes, root included. */
+        it('records exactly one service_deleted activity row per deleted service', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.findWithSubtree = vi.fn(() =>
+                Effect.succeed({
+                    ...mockService(),
+                    children: [
+                        {
+                            ...mockService({
+                                id: 'svc-child',
+                                name: 'worker',
+                                parentId: 'svc-1',
+                            }),
+                            children: [],
+                        },
+                    ],
+                })
+            )
+
+            await run(service.deleteService('svc-1', 'user-1'))
+
+            expect(recorder.record).toHaveBeenCalledTimes(2)
+            expect(recorder.record).toHaveBeenCalledWith({
+                projectId: 'proj-1',
+                actorId: 'user-1',
+                actorKind: 'user',
+                kind: 'service_deleted',
+                resourceKind: 'service',
+                resourceId: 'svc-1',
+                resourceLabel: 'api',
+                href: '/services/svc-1',
+            })
+            expect(recorder.record).toHaveBeenCalledWith({
+                projectId: 'proj-1',
+                actorId: 'user-1',
+                actorKind: 'user',
+                kind: 'service_deleted',
+                resourceKind: 'service',
+                resourceId: 'svc-child',
+                resourceLabel: 'worker',
+                href: '/services/svc-child',
+            })
         })
     })
 
@@ -1392,6 +1520,105 @@ describe('ServiceService', () => {
                 { serviceId: 'svc-child' },
                 expect.objectContaining({ projectId: 'proj-1' })
             )
+        })
+    })
+
+    // ========================================
+    // D05 §g: activity recording is best-effort; replay records nothing
+    // ========================================
+
+    describe('activity recording failures and replay (D05 §g)', () => {
+        const warningLogger = (warnings: string[]) =>
+            Logger.make<unknown, undefined>(({ logLevel, message }) => {
+                if (logLevel !== 'Warn') return
+                const parts = Array.isArray(message) ? message : [message]
+                warnings.push(parts.map(String).join(' '))
+            })
+
+        const runWithWarnings = <A, E, R>(
+            effect: Effect.Effect<A, E, R>,
+            warnings: string[]
+        ) =>
+            run<A, E>(
+                effect.pipe(
+                    Effect.provide(Logger.layer([warningLogger(warnings)]))
+                ) as unknown as Effect.Effect<A, E, Deps>
+            )
+
+        it('still resolves create when the recorder fails, and warns with kind + project', async () => {
+            recorder.record = vi.fn(() =>
+                Effect.fail(new Error('activity store unavailable'))
+            )
+            const warnings: string[] = []
+
+            const created = await runWithWarnings(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                    } as never,
+                    'user-1'
+                ),
+                warnings
+            )
+
+            expect(created.id).toBe('svc-1')
+            expect(recorder.record).toHaveBeenCalledTimes(1)
+            expect(
+                warnings.some(
+                    (w) => w.includes('service_created') && w.includes('proj-1')
+                )
+            ).toBe(true)
+        })
+
+        it('still resolves delete when the recorder fails, and warns with kind + project', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            recorder.record = vi.fn(() =>
+                Effect.fail(new Error('activity store unavailable'))
+            )
+            const warnings: string[] = []
+
+            await runWithWarnings(
+                service.deleteService('svc-1', 'user-1'),
+                warnings
+            )
+
+            expect(store.delete).toHaveBeenCalledWith('svc-1')
+            expect(recorder.record).toHaveBeenCalledTimes(1)
+            expect(
+                warnings.some(
+                    (w) => w.includes('service_deleted') && w.includes('proj-1')
+                )
+            ).toBe(true)
+        })
+
+        it('records nothing on the replay path', async () => {
+            store.list = vi.fn(() =>
+                Effect.succeed({ data: [mockService()], meta: {} })
+            )
+
+            const collected = await run(
+                Effect.gen(function* () {
+                    const stream = yield* service.streamQueryEvents({
+                        replay: true,
+                        replayLimit: 10,
+                    })
+                    return yield* Stream.runCollect(stream)
+                })
+            )
+            const replayed = Array.from(collected) as unknown as {
+                type: string
+                replayed: boolean
+            }[]
+            expect(
+                replayed.some(
+                    (event) => event.type === 'serviceCreated' && event.replayed
+                )
+            ).toBe(true)
+            expect(recorder.record).not.toHaveBeenCalled()
         })
     })
 

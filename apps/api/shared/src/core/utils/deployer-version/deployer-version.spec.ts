@@ -9,7 +9,14 @@ describe('DEPLOYER_VERSION', () => {
     it("is the version of the shared package, not the '0.0.0' fallback", () => {
         const pkg = JSON.parse(
             readFileSync(
-                join(import.meta.dirname, '..', '..', '..', '..', 'package.json'),
+                join(
+                    import.meta.dirname,
+                    '..',
+                    '..',
+                    '..',
+                    '..',
+                    'package.json'
+                ),
                 'utf-8'
             )
         ) as {

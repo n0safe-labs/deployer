@@ -4,8 +4,10 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
-import { EventConsumerRegistry } from '@/core/modules/events/consumers/event-consumer-registry'
-import type { EventConsumerRegistryShape } from '@/core/modules/events/consumers/event-consumer-registry'
+import {
+    EventConsumerRegistry,
+    type EventConsumerRegistryShape,
+} from '@/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@/core/modules/events/events.module'
 
 import { AttentionClientsPort } from '../attention/attention.clients.port'

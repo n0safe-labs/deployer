@@ -7,7 +7,7 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
-} from '@/core/modules/auth/orpc/middlewares/middlewares'
+} from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { IncidentService } from '../services/incident/incident.service'
 
@@ -45,6 +45,8 @@ export class IncidentController {
                     severity: input.query.severity,
                     serviceId: input.query.serviceId,
                     since: input.query.since,
+                    sortBy: input.query.sortBy,
+                    sortDirection: input.query.sortDirection,
                     limit: input.query.limit,
                     offset: input.query.offset,
                 })

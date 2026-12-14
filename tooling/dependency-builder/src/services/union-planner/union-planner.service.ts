@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common'
 
-import { NoEnabledApplicationsError, UnknownWorkspaceError } from '../../core/errors'
+import {
+    NoEnabledApplicationsError,
+    UnknownWorkspaceError,
+} from '../../core/errors'
 import { scopedLogger } from '../../core/logger'
 
 import { WorkspaceScanner } from '../workspace-scanner/workspace-scanner.service'

@@ -183,11 +183,9 @@ describe('approval decision sheet', () => {
             'Break glass',
         ]) {
             expect(
-                (
-                    screen.getByRole('button', {
-                        name,
-                    }) as HTMLButtonElement
-                ).disabled
+                screen.getByRole<HTMLButtonElement>('button', {
+                    name,
+                }).disabled
             ).toBe(true)
         }
     })

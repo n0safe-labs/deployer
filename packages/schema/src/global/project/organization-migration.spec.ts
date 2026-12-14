@@ -12,10 +12,7 @@ import {
     organizationRoleBinding,
 } from '../identity/organization'
 import { apiKeys, projects, services } from './deployment'
-import {
-    environmentVariables,
-    environments,
-} from './environment'
+import { environmentVariables, environments } from './environment'
 import { groups } from './group'
 import { variableGroups } from './variable-group'
 import { deployments } from '../runtime/deployment'

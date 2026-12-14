@@ -4,6 +4,8 @@
 // nothing else, so the contract cannot drift from the implementation. The BFF
 // composes this into its public router.
 
+export * from './modules/activity'
+export * from './modules/comments'
 export * from './modules/config-repo'
 export * from './modules/declarative'
 export * from './modules/domain'
@@ -16,6 +18,8 @@ export * from './modules/template'
 
 import { oc } from '@orpc/contract'
 
+import { activityContract } from './modules/activity'
+import { commentsContract } from './modules/comments'
 import { configRepoContract } from './modules/config-repo'
 import { declarativeContract } from './modules/declarative'
 import { domainContract } from './modules/domain'
@@ -38,6 +42,8 @@ import { serviceContract } from './modules/service'
  * (`project.user.findById`) stays valid and matches the HTTP route.
  */
 type ProjectServiceContractShape = {
+    activity: typeof activityContract
+    comments: typeof commentsContract
     configRepo: typeof configRepoContract
     declarative: typeof declarativeContract
     domain: typeof domainContract
@@ -49,6 +55,8 @@ type ProjectServiceContractShape = {
 }
 
 export const projectServiceContract: ProjectServiceContractShape = oc.router({
+    activity: activityContract,
+    comments: commentsContract,
     configRepo: configRepoContract,
     declarative: declarativeContract,
     domain: domainContract,

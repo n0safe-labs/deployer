@@ -32,7 +32,11 @@ import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhook-auth.middleware'
 
 import { GithubAppsStore } from '../repositories/github-apps.repository'
-import { isTagRef, shortRef, skipMarker } from '../services/deployment-gate/deployment-gate'
+import {
+    isTagRef,
+    shortRef,
+    skipMarker,
+} from '../services/deployment-gate/deployment-gate'
 import { DeploymentTriggerGateway } from '../services/deployment-trigger/deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,

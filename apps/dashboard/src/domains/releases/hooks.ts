@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 
 import type {
     ReleaseCanaryResult,
+    ReleaseInsightGrouping,
     ReleaseListInput,
     ReleaseLogs,
 } from '@deployer/bff-contracts'
@@ -16,9 +17,10 @@ import type {
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { liveOrpc } from '@/lib/query/live-orpc'
 import { orpcClient } from '@/lib/orpc'
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
+import { downloadText } from './download'
 import { releasesEndpoints } from './endpoints'
 import { releasesInvalidations } from './invalidations'
 import { mergeReleaseLogLines, releaseQueueJob } from './models'
@@ -99,12 +101,74 @@ export function useReleaseLogs(
  * comparison against the previous successful release. Read on open, not polled —
  * the seal does not change, so the sheet re-reads only when it is opened again.
  */
+/**
+ * D01 Feature 3: what cancel, retry and rollback would do on this release,
+ * judged server-side from the release's own facts. Read on open and after an
+ * action invalidates the releases scope — never polled: the facts change only
+ * when a write changes them.
+ */
+export function useReleaseActionCentre(id: string) {
+    return useQuery({
+        ...releasesEndpoints.actionCentre.queryOptions({
+            input: { params: { id } },
+        }),
+    })
+}
+
 export function useReleasePassport(id: string, options: { enabled: boolean }) {
     return useQuery({
         ...releasesEndpoints.passport.queryOptions({
             input: { params: { id } },
         }),
         enabled: options.enabled,
+    })
+}
+
+/**
+ * One release's node-step timeline: what the runtime recorded stage by stage.
+ * Read on open like the passport — stages the runtime never recorded stay
+ * `not_recorded`, so there is nothing to poll for (a recorded stage does not
+ * change once the release settles, and an in-flight one's page refreshes on
+ * the release read, not here).
+ */
+export function useReleaseTimeline(
+    id: string,
+    options: { enabled?: boolean } = {}
+) {
+    return useQuery({
+        ...releasesEndpoints.timeline.queryOptions({
+            input: { params: { id } },
+        }),
+        enabled: options.enabled ?? true,
+    })
+}
+
+/**
+ * Two releases of one service, stage by stage. Enabled only when the other
+ * release is chosen (a non-empty id) and the caller asks — the compare sheet
+ * passes its open state, so a closed sheet never reads.
+ */
+export function useTimelineComparison(
+    id: string,
+    otherId: string | null,
+    options: { enabled?: boolean } = {}
+) {
+    const chosen = otherId !== null && otherId !== ''
+    return useQuery({
+        ...releasesEndpoints.compare.queryOptions({
+            input: { params: { id, otherId: otherId ?? '' } },
+        }),
+        enabled: (options.enabled ?? true) && chosen,
+    })
+}
+
+/** What a redeploy from the recorded source would reuse/rebuild, or why it refuses. Read on open. */
+export function useRedeployPlan(id: string, enabled: boolean) {
+    return useQuery({
+        ...releasesEndpoints.redeployPlan.queryOptions({
+            input: { params: { id } },
+        }),
+        enabled,
     })
 }
 
@@ -177,12 +241,55 @@ export function useReleasePreviews(projectId: string | undefined) {
     })
 }
 
-export function useReleaseInsights(range: '1d' | '3d' | '7d' | '30d' | '90d') {
+/**
+ * The insights read, folded on the grouping the screen chose. A new range or grouping
+ * keeps the previous answer on screen while the next one loads. A bare range still asks
+ * for the default `service` fold, for the older callers that never had the control.
+ */
+export function useReleaseInsights(
+    input:
+        | {
+              range: '1d' | '3d' | '7d' | '30d' | '90d'
+              groupBy: ReleaseInsightGrouping
+          }
+        | '1d'
+        | '3d'
+        | '7d'
+        | '30d'
+        | '90d'
+) {
+    const query =
+        typeof input === 'string'
+            ? { range: input, groupBy: 'service' as const }
+            : input
     return useQuery({
         ...releasesEndpoints.insights.queryOptions({
-            input: { query: { range } },
+            input: { query },
         }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * Build the current window's CSV on the server and hand the browser the file it answered.
+ *
+ * The page never re-serialises the rows it holds: the server that answered the chart
+ * answers the export, so the file and the screen cannot disagree.
+ */
+export function useExportReleaseInsights() {
+    return useMutationToast({
+        label: 'Export CSV',
+        success: (file) =>
+            `${String(file.rows)} row${file.rows === 1 ? '' : 's'} exported`,
+        mutationFn: async (input: {
+            range: '1d' | '3d' | '7d' | '30d' | '90d'
+        }) => {
+            const file = await releasesEndpoints.insightsCsv.call({
+                query: { range: input.range },
+            })
+            downloadText(file.filename, file.contentType, file.content)
+            return file
+        },
     })
 }
 
@@ -226,6 +333,48 @@ export function useDryRunRelease() {
         qc
     )
     return useMutation(enhanced.dryRun.mutationOptions())
+}
+
+/**
+ * D01 Feature 2: judge a replica count before applying it. A POST because the
+ * target travels in the body, but a read — the runtime writes nothing and
+ * proves read access — so it invalidates nothing and is never automatic: it
+ * runs only when the operator asks for a preview of the count in the box.
+ */
+export function useScalePreviewRelease() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
+    return useMutation(enhanced.scalePreview.mutationOptions())
+}
+
+/**
+ * D01 Feature 2: scale the service to a count the preview allowed. The
+ * runtime re-judges every guardrail on the write; its refusal reaches the
+ * operator unchanged.
+ */
+export function useScaleApplyRelease(options: { onDone?: () => void } = {}) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Scale replicas',
+        success: (result) => result.message,
+        mutationFn: (input: { serviceId: string; replicas: number }) =>
+            releasesEndpoints.scaleApply.call({
+                params: { serviceId: input.serviceId },
+                body: { replicas: input.replicas },
+            }),
+        onSuccess: enhanced.scaleApply.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
 }
 
 /** Advance or abort the live canary ramp. The runtime accepts both only while it runs. */
@@ -360,6 +509,35 @@ export function useReplayRelease(
             }),
         onSuccess: enhanced.replay.withInvalidationOnSuccess((started) =>
             options.onStarted?.((started as { id: string }).id)
+        ),
+    })
+}
+
+/**
+ * Queue a fresh release from this release's recorded source (the pinned
+ * commit or the stored upload), unlike a replay which reuses the sealed
+ * build. `onStarted` gets the new release's id to open it.
+ */
+export function useRedeployRelease(
+    options: { onStarted?: (id: string) => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Redeploy from source',
+        success: 'Redeploy queued',
+        mutationFn: (input: { id: string; reason?: string }) =>
+            releasesEndpoints.redeploy.call({
+                params: { id: input.id },
+                body:
+                    input.reason === undefined ? {} : { reason: input.reason },
+            }),
+        onSuccess: enhanced.redeploy.withInvalidationOnSuccess((started) =>
+            options.onStarted?.(started.id)
         ),
     })
 }

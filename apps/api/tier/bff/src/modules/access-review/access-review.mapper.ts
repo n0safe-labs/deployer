@@ -48,6 +48,8 @@ export function toCampaign(
         name: row.name,
         scope: row.scope,
         projectId: row.projectId,
+        roleId: row.roleId ?? null,
+        roleName: row.roleName ?? null,
         status: row.status,
         recurrence: row.recurrence,
         dueAt: isoOrNull(row.dueAt),
@@ -72,6 +74,20 @@ export function toCampaign(
  * organization id.
  */
 export function toItem(row: AccessReviewItemRow): AccessReviewItem {
+    // A snapshot frozen before the usage/revocable fields existed has none of the three.
+    // Reading it back fills the honest defaults (no recorded activity, still revocable,
+    // nothing blocking) instead of failing a campaign that was valid when it was taken;
+    // a `platform_role` item can only exist with the fields, so it is never defaulted.
+    const snapshot = row.grantSnapshot
+    const withUsage =
+        'lastUsedAt' in snapshot && 'revocable' in snapshot
+            ? snapshot
+            : {
+                  lastUsedAt: null,
+                  revocable: snapshot.kind !== 'platform_role',
+                  revokeBlockedReason: null,
+                  ...snapshot,
+              }
     return {
         id: row.id,
         campaignId: row.campaignId,
@@ -79,7 +95,7 @@ export function toItem(row: AccessReviewItemRow): AccessReviewItem {
         subjectLabel: row.subjectLabel,
         grantKind: row.grantKind,
         grantRef: accessReviewGrantRefSchema.parse(row.grantRef),
-        grantSnapshot: accessReviewGrantSnapshotSchema.parse(row.grantSnapshot),
+        grantSnapshot: accessReviewGrantSnapshotSchema.parse(withUsage),
         grantKey: row.grantKey,
         decision: row.decision,
         decidedBy: row.decidedBy,

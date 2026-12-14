@@ -17,6 +17,7 @@ import { EventsModule } from '@deployer/shared/core/modules/events/events.module
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
+import { ActivityDomainModule } from '@/modules/activity/activity.module'
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ProjectTransferController } from '@/modules/project-transfer/project-transfer.controller'
@@ -35,6 +36,7 @@ import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ServiceController } from './controllers/service.controller'
+import { EnvImportRepository } from './repositories/env-import.repository'
 import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 import { ServiceStore } from './repositories/service.repository'
 import { PreviewTopologyService } from './services/preview-topology/preview-topology.service'
@@ -46,6 +48,7 @@ import {
     ServiceEventService,
     ServiceEventServiceImpl,
 } from './services/service-event.service'
+import { EnvImportService } from './services/env-import/env-import.service'
 import { ServiceNetworkService } from './services/service-network/service-network.service'
 import { ServiceSettingsService } from './services/service-settings/service-settings.service'
 import { ServiceService } from './services/service/service.service'
@@ -72,6 +75,7 @@ export class ServiceDomainModule extends createModuleContext(
             CoreDomainModule,
             ProjectDomainModule,
             ConfigHistoryModule,
+            ActivityDomainModule,
         ],
         controllers: [ServiceController, ProjectTransferController],
         providers: [
@@ -106,6 +110,11 @@ export class ServiceDomainModule extends createModuleContext(
                     new ServiceEventServiceImpl(pool),
                 inject: [CoreEventStreamPoolService],
             },
+            {
+                provide: EnvImportRepository,
+                useValue: EnvImportRepository.live,
+            },
+            { provide: EnvImportService, useValue: EnvImportService.live },
             { provide: ServiceStore, useValue: ServiceStore.live },
             { provide: ServiceService, useValue: ServiceService.live },
             {

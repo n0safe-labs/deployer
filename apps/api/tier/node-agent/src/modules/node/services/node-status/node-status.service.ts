@@ -8,7 +8,10 @@ import type {
     MeshNodeStatusPeer,
 } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 import { SwarmCredential } from '../../../../local/swarm-credential/swarm-credential'
 import { HostCommands } from '../../../../network/host-commands.port'
 import {

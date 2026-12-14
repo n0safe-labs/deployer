@@ -39,7 +39,7 @@ export function coerceSearchParams(schema: z.ZodType, raw: unknown): unknown {
     return out
 }
 
-type ZodDef = {
+interface ZodDef {
     type?: string
     innerType?: z.ZodType
     element?: z.ZodType

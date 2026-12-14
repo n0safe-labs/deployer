@@ -59,10 +59,7 @@ export function serviceDbName(service: DbService): string {
  * `resolveServiceDbUrl` uses the same selector, so the orchestrator's rollout and the
  * service's own container agree on the database. There is no comma-list variable by design.
  */
-export function serviceDbModeFor(
-    service: DbService,
-    env: Env
-): ServiceDbMode {
+export function serviceDbModeFor(service: DbService, env: Env): ServiceDbMode {
     const perService = env[key(service, 'MODE')]
     if (perService !== undefined) {
         return perService === 'split' ? 'split' : 'shared'
@@ -103,9 +100,9 @@ export function resolveServiceDbUrl(
             `${key(service, 'PASSWORD')} is required to build ${service}'s database URL (or set ${key(service, 'URL')})`
         )
     }
-    const host = global.host ?? 'global-db'
-    const port = global.port ?? 5432
-    return `postgresql://${encodeURIComponent(service)}:${encodeURIComponent(password)}@${host}:${port}/${serviceDbName(service)}`
+    const host = global.host
+    const port = global.port
+    return `postgresql://${encodeURIComponent(service)}:${encodeURIComponent(password)}@${host}:${String(port)}/${serviceDbName(service)}`
 }
 
 /** Read-replica URLs for `service` (boot default; the web-app policy takes over once persisted). */

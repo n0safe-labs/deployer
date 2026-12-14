@@ -227,6 +227,12 @@ export const accessRoleBaseSchema = z.object({
     resourceId: z.string().nullable(),
     isSystem: z.boolean(),
     permissions: z.array(z.string()),
+    /**
+     * The template the role was created from, provenance only; `permissions` are the resolved
+     * set. `null` for a role nobody started from a template (or recorded before provenance was
+     * stored); the editor may show "started from X" but must never re-derive grants from it.
+     */
+    template: z.string().nullable(),
     /** Live custom assignments plus accounts holding a built-in role. */
     assignedCount: z.number().int().nonnegative(),
 })
@@ -431,10 +437,37 @@ export type AccessEffectiveDecision = z.output<
 >
 
 /**
+ * Why identity could not attribute a permission to a named grant.
+ *
+ * `group` is a group-derived permission with no single granting row to show, `undeclared` is a
+ * permission no controller declares, and `unresolved-role` is a role the catalogue could not
+ * resolve. The screen must surface these instead of implying the `grants` list is complete.
+ */
+export const accessUnattributedSourceSchema = z.enum([
+    'group',
+    'undeclared',
+    'unresolved-role',
+])
+export type AccessUnattributedSource = z.output<
+    typeof accessUnattributedSourceSchema
+>
+
+export const accessUnattributedAccessSchema = z.object({
+    source: accessUnattributedSourceSchema,
+    detail: z.string(),
+    permissions: z.array(z.string()),
+})
+export type AccessUnattributedAccess = z.output<
+    typeof accessUnattributedAccessSchema
+>
+
+/**
  * Why a subject's effective permissions are what they are.
  *
  * `allowed` is `null` when the query named no single permission; otherwise it is that
  * permission's verdict. `grants` and `decisions` are the sources and the per-permission reasoning.
+ * `unattributed` carries access identity found but could not pin on a grant; empty when every
+ * permission is attributed.
  */
 export const accessEffectiveExplainSchema = z.object({
     subjectId: z.string(),
@@ -449,6 +482,7 @@ export const accessEffectiveExplainSchema = z.object({
     sources: z.array(z.string()),
     grants: z.array(accessRoleGrantExplanationSchema),
     decisions: z.array(accessEffectiveDecisionSchema),
+    unattributed: z.array(accessUnattributedAccessSchema),
 })
 export type AccessEffectiveExplain = z.output<
     typeof accessEffectiveExplainSchema
@@ -836,8 +870,9 @@ export const accessRoleBodySchema = z.object({
     resourceId: z.string().min(1).nullable().default(null),
     permissions: z.array(z.string().min(3)).max(200),
     /**
-     * The template the editor started from. UI provenance only: the identity service derives
-     * the role from `permissions` and never trusts this field, so a forged slug changes nothing.
+     * The template the editor started from. The BFF forwards it to identity on create only, and
+     * identity stores it as provenance on the role; permissions are still derived from
+     * `permissions` alone, so a forged slug changes no grant, only the recorded origin.
      */
     template: z.string().min(1).max(64).nullable().optional(),
 })
@@ -1241,7 +1276,11 @@ export const accessReviewStatusSchema = z.enum([
 ])
 export type AccessReviewStatus = z.output<typeof accessReviewStatusSchema>
 
-export const accessReviewScopeSchema = z.enum(['organization', 'project'])
+export const accessReviewScopeSchema = z.enum([
+    'organization',
+    'project',
+    'role',
+])
 export type AccessReviewScope = z.output<typeof accessReviewScopeSchema>
 
 export const accessReviewRecurrenceSchema = z.enum([
@@ -1260,6 +1299,8 @@ export type AccessReviewDecision = z.output<typeof accessReviewDecisionSchema>
 export const accessReviewGrantKindSchema = z.enum([
     'organization_member',
     'role_grant',
+    /** A person whose `user.role` is the platform role; it has no revocable grant row. */
+    'platform_role',
 ])
 export type AccessReviewGrantKind = z.output<typeof accessReviewGrantKindSchema>
 
@@ -1309,6 +1350,16 @@ export const accessReviewGrantSnapshotSchema = z
         scopeId: z.string().nullable(),
         effect: z.enum(['allow', 'deny']).nullable(),
         source: z.string().nullable(),
+        /**
+         * ISO instant of the holder's most recent platform-audit event, frozen at snapshot
+         * time. `null` when the audit store has no event for them: the UI must say "no recorded
+         * activity", not "never active".
+         */
+        lastUsedAt: z.string().nullable(),
+        /** Whether this review can revoke the grant through identity. */
+        revocable: z.boolean(),
+        /** Why not, in words for the reviewer; non-null exactly when `revocable` is false. */
+        revokeBlockedReason: z.string().nullable(),
     })
     .strict()
 export type AccessReviewGrantSnapshot = z.output<
@@ -1336,6 +1387,10 @@ export const accessReviewCampaignSchema = z.object({
     name: z.string(),
     scope: accessReviewScopeSchema,
     projectId: z.string().nullable(),
+    /** The role a `role` campaign reviews; `null` for organization/project campaigns. */
+    roleId: z.string().nullable(),
+    /** The role's slug at snapshot-plan time, for display when the catalogue row is later gone. */
+    roleName: z.string().nullable(),
     status: accessReviewStatusSchema,
     recurrence: accessReviewRecurrenceSchema,
     dueAt: z.string().nullable(),
@@ -1391,6 +1446,8 @@ export const accessReviewCreateBodySchema = z
         name: z.string().trim().min(1).max(120),
         scope: accessReviewScopeSchema,
         projectId: z.string().min(1).max(128).nullable().optional(),
+        /** The role a `role` campaign reviews; required there, ignored/null elsewhere. */
+        roleId: z.string().min(1).max(128).nullable().optional(),
         recurrence: accessReviewRecurrenceSchema.default('none'),
         /** The deadline for this cycle. A recurring campaign defaults it from `now`. */
         dueAt: z.iso.datetime().nullable().optional(),
@@ -1399,8 +1456,16 @@ export const accessReviewCreateBodySchema = z
             .max(50)
             .default([]),
     })
-    .refine((body) => body.scope === 'organization' || body.projectId != null, {
+    .refine((body) => body.scope !== 'project' || body.projectId != null, {
         message: 'a project review needs projectId',
+        path: ['projectId'],
+    })
+    .refine((body) => body.scope !== 'role' || body.roleId != null, {
+        message: 'a role review needs roleId',
+        path: ['roleId'],
+    })
+    .refine((body) => body.scope !== 'role' || body.projectId == null, {
+        message: 'a role review cannot also name a projectId',
         path: ['projectId'],
     })
 export type AccessReviewCreateBody = z.input<
@@ -1482,6 +1547,7 @@ const reviewErrors = (
 export const accessReviewListQuerySchema = z.object({
     status: accessReviewStatusSchema.optional(),
     scope: accessReviewScopeSchema.optional(),
+    roleId: z.uuid().optional(),
     beforeId: z.uuid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
 })

@@ -156,7 +156,7 @@ function LifecycleForm({
                     ]}
                 />
 
-                {put.error !== null && put.error !== undefined ? (
+                {put.error !== null ? (
                     <InlineAlert
                         tone="danger"
                         title="Could not save the lifecycle"
@@ -165,7 +165,7 @@ function LifecycleForm({
                     </InlineAlert>
                 ) : null}
 
-                {remove.error !== null && remove.error !== undefined ? (
+                {remove.error !== null ? (
                     <InlineAlert
                         tone="danger"
                         title="Could not clear the lifecycle"
@@ -202,7 +202,7 @@ function LifecycleForm({
                         </h3>
                         <ul className="text-muted-foreground space-y-1 text-sm">
                             {rules.map((rule, index) => (
-                                <li key={rule.id ?? `${String(index)}`}>
+                                <li key={rule.id ?? String(index)}>
                                     Expire after {String(rule.expirationDays)}{' '}
                                     {rule.expirationDays === 1 ? 'day' : 'days'}
                                     {rule.prefix === undefined

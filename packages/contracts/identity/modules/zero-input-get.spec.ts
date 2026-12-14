@@ -31,8 +31,7 @@ interface BuiltContract {
 /** The schema the running handler validates with — not a local copy. */
 function contractInputSchema(contract: BuiltContract): StandardSchemaLike {
     const schema = contract['~orpc'].inputSchemas?.[0] as
-        | StandardSchemaLike
-        | undefined
+        StandardSchemaLike | undefined
     if (schema === undefined) {
         throw new Error('the contract declares no input schema')
     }

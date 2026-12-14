@@ -25,7 +25,10 @@ import { NodeAgents } from './node-agents/node-agents.service'
 import { NodeIdentity } from './node-identity.service'
 import { SettingSigner } from './setting-signer.service'
 
-import type { AgentStoreShape, StoredSetting } from '../../../local/agent-store/agent-store'
+import type {
+    AgentStoreShape,
+    StoredSetting,
+} from '../../../local/agent-store/agent-store'
 
 /** Where this node keeps the newest checkpoint it has verified (its own or a peer's). Never gossiped as a setting. */
 const CHECKPOINT_SECRET = 'roster.checkpoint'

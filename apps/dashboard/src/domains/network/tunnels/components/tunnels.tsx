@@ -192,7 +192,7 @@ function AccountTunnels({
             className="space-y-4"
         >
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-xl leading-[26px] font-semibold">
+                <h2 className="font-display text-xl heading-tight font-semibold">
                     {tunnels.length === 1
                         ? '1 tunnel'
                         : `${String(tunnels.length)} tunnels`}

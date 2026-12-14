@@ -4,7 +4,7 @@ import { keepPreviousData } from '@tanstack/react-query'
 
 import type { ServicePortProtocol } from '@deployer/bff-contracts'
 
-import { useQuery } from '@/lib/query'
+import { useQuery } from '@/lib/query/tanstack'
 
 import { topologyEndpoints } from '../endpoints'
 

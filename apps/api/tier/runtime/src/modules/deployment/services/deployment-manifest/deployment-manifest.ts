@@ -140,14 +140,6 @@ function runnerOptionsOf(
         : null
 }
 
-function sourceOf(
-    manifest: Record<string, unknown>,
-    deployment: DeploymentManifestDeploymentRow
-): Record<string, unknown> | null {
-    if (isRecord(manifest.source)) return manifest.source
-    return isRecord(deployment.sourceConfig) ? deployment.sourceConfig : null
-}
-
 function imageRefOf(
     manifest: Record<string, unknown>,
     deployment: DeploymentManifestDeploymentRow
@@ -389,7 +381,7 @@ export function verifyDeploymentManifest(
     if (
         row.environment !== deployment.environment ||
         row.environmentId !== (deployment.environmentId ?? null) ||
-        row.sourceType !== (deployment.sourceType ?? 'unknown')
+        row.sourceType !== deployment.sourceType
     ) {
         return refusal(
             'manifest_tampered',

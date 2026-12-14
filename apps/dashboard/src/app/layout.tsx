@@ -1,11 +1,11 @@
 import './globals.css'
+import { cn, DirProvider, dirForLocale } from '@deployer/ui/dashboard'
 import { Barlow_Condensed, IBM_Plex_Mono, Public_Sans } from 'next/font/google'
 
 import { Providers } from '@/components/providers/providers'
-import { LocaleProvider } from '@/i18n/core/provider'
-import { getRequestLocale } from '@/i18n/core/server'
+import { LocaleProvider } from '@/i18n/provider'
+import { getRequestLocale } from '@/i18n/server'
 import { siteUrl } from '@/lib/api/site-url'
-import { cn } from '@deployer/ui/dashboard'
 
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
@@ -67,7 +67,7 @@ export default async function RootLayout({
     return (
         <html
             lang={locale}
-            dir="ltr"
+            dir={dirForLocale(locale)}
             suppressHydrationWarning
             className={cn(
                 barlow.variable,
@@ -77,7 +77,9 @@ export default async function RootLayout({
         >
             <body className="bg-background text-foreground min-h-dvh antialiased">
                 <Providers>
-                    <LocaleProvider locale={locale}>{children}</LocaleProvider>
+                    <LocaleProvider locale={locale}>
+                        <DirProvider locale={locale}>{children}</DirProvider>
+                    </LocaleProvider>
                 </Providers>
             </body>
         </html>

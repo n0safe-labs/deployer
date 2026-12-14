@@ -5,7 +5,10 @@ import type {
     DeploymentRuleUpdateInput,
 } from '@deployer/contracts-entities'
 
-import { ProjectInvalid, ResourceNotFound } from '../../domain/project/project.errors'
+import {
+    ProjectInvalid,
+    ResourceNotFound,
+} from '../../domain/project/project.errors'
 import { DeploymentRuleStore } from '../../repositories/deployment-rule.repository'
 
 import { assertProjectAccess } from '../project-access'

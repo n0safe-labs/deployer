@@ -14,6 +14,12 @@ import {
 } from './install'
 import { templateListContract } from './list'
 import {
+    templateBrowseCatalogueContract,
+    templateGetVerificationContract,
+    templateRunVerificationContract,
+    templateValidateParametersContract,
+} from './marketplace'
+import {
     templateApplyVersionMigrationContract,
     templateListVersionMigrationsContract,
     templatePreviewVersionMigrationContract,
@@ -64,6 +70,10 @@ export const templateContract = oc
         applyVersionMigration: templateApplyVersionMigrationContract,
         install: templateInstallContract,
         listInstallations: templateListInstallationsContract,
+        browseCatalogue: templateBrowseCatalogueContract,
+        validateParameters: templateValidateParametersContract,
+        runVerification: templateRunVerificationContract,
+        getVerification: templateGetVerificationContract,
         listRegistryManifests: templateListRegistryManifestsContract,
         importRegistryManifest: templateImportRegistryManifestContract,
     })
@@ -82,3 +92,4 @@ export * from './migration'
 export * from './install'
 export * from './versioning'
 export * from './registry'
+export * from './marketplace'

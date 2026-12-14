@@ -4,7 +4,10 @@ import { Context, Effect } from 'effect'
 
 import type { AgentOverlay } from '@deployer/node-agent-contracts'
 
-import { AgentStore, agentStoreOver } from '../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    agentStoreOver,
+} from '../../../local/agent-store/agent-store'
 import {
     SwarmCredential,
     swarmCredentialFrom,

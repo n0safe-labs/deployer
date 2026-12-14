@@ -250,3 +250,42 @@ those shared files, and they have landed):
 - [ ] `bun scripts/check-design-tokens.ts` passes with no new findings.
 - [ ] Component test added/updated for the interaction, including the text labels.
 - [ ] Checked at 375px and 1440px, and at 200% zoom.
+
+## 14. Accessibility audit gate (D10)
+
+`bun scripts/check-a11y-audit.ts` is the site-level companion to the §1 lint
+ratchet: where §1 freezes which jsx-a11y _rules_ may warn, this guard counts
+the actual violating _sites_ and may only shrink. It audits built HTML when a
+build/export directory is present (`--html-dir <path>`, `$A11Y_AUDIT_HTML_DIR`,
+or a discoverable `.next`/`out` HTML tree) and otherwise falls back to a
+heuristic scan of `apps/dashboard/src` + `apps/setup/src` TSX — the mode CI
+runs, since `checks` executes before any build. The per-file / per-rule /
+snippet-key backlog is `scripts/a11y-audit-backlog.json`; at the time of
+writing it records exactly six known `autoFocus` sites and nothing else, so
+any new violation of any audited rule fails the gate.
+
+| Command                                    | Behaviour                                                                                                                                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun scripts/check-a11y-audit.ts`          | Compare with the backlog; a new finding prints `file:line  rule  match` and exits 1; equal or fewer exits 0 and prints the shrink.                                                                                    |
+| `bun scripts/check-a11y-audit.ts --report` | Print every finding with per-rule counts, exit 0 (inventory). `--source` forces source mode; `--html-dir` forces built-HTML mode.                                                                                     |
+| `bun scripts/check-a11y-audit.ts --update` | Rewrite the backlog after a shrink. **Refuses (exit 1) to grow it**; growth needs `--accept-growth`, a deliberate human-ceiling edit reviewed line by line (the same bar as editing `JSX_A11Y_BACKLOG_FROZEN` in §1). |
+
+Audited rules: `<html lang>`, `<main>` landmark, one `<h1>` per page, heading
+order and empty headings, image `alt`, labelled native form controls, named
+buttons/links, iframe titles, duplicate ids, positive `tabindex`, `autoFocus`,
+and inline handlers that block Tab. Contrast tokens stay delegated to
+`bun scripts/check-design-tokens.ts` (§11) — not duplicated here.
+
+What the source fallback cannot prove: per-route landmarks or heading
+outlines (branches render one at a time), labelling inside component-wrapped
+controls such as `Field`/`Input` (jsx-a11y still owns those), anything client
+JS injects into built HTML, and keyboard traps installed via global listeners
+(the shell's modal focus trap is legitimate and out of scope). Built HTML
+proves the per-page rules exactly for static markup. Promoting a rule out of
+the warn backlog still follows §1 — fix every site, green lint, move the rule
+and the frozen ceiling in one change; this gate then holds it at zero.
+
+CI wiring and the exact shared-file snippets are in
+`docs/feature-wave/D10-integration.md` §3 (root `check:a11y-audit` /
+`check:a11y-audit:test`, the `checks.scripts` lines, and the
+`scripts/vitest.config.mts` include).

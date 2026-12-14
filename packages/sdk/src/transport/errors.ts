@@ -268,7 +268,9 @@ export function httpErrorFromResponse(
     const token = context.token
     const label = procedureLabel(context.procedure)
     const code =
-        isObjectLike(body) && typeof body.code === 'string' ? body.code : undefined
+        isObjectLike(body) && typeof body.code === 'string'
+            ? body.code
+            : undefined
     const upstreamMessage =
         isObjectLike(body) && typeof body.message === 'string'
             ? body.message

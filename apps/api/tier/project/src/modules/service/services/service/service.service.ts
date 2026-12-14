@@ -1,4 +1,4 @@
-import { Context, Effect, Stream } from 'effect'
+import { Context, Effect, Option, Stream } from 'effect'
 
 import type {
     ServiceProviderType,
@@ -35,6 +35,7 @@ import {
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { recordConfigRevision } from '@/modules/config-history/record'
 import {
     FILE_MANAGED_REMOVAL_REFUSAL,
@@ -51,6 +52,7 @@ import {
 } from '@/modules/project/domain/project/project.entity'
 import {
     ResourceNotFound,
+    ProjectArchived,
     ProjectConflict,
     ProjectEntitlementExceeded,
     ProjectInvalid,
@@ -61,7 +63,10 @@ import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
-import { type Actor, isPlatformAdmin } from '@deployer/shared/core/utils/actor.utils'
+import {
+    type Actor,
+    isPlatformAdmin,
+} from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ServiceStore,
@@ -155,11 +160,18 @@ function assertProjectAccess(
 ) {
     return Effect.gen(function* () {
         const accessService = yield* ProjectAccessService
-        return yield* accessService.assertProjectAccess(
+        const project = yield* accessService.assertProjectAccess(
             projectId,
             requesterId,
             projectRules.rolesFor(access)
         )
+        // E02: the service tree writes through its own access wrapper, not the
+        // project module's guard. Refuse a non-read here so service create,
+        // update and delete cannot mutate an archived project either.
+        if (access !== 'read' && project.archivedAt != null) {
+            return yield* Effect.fail(new ProjectArchived({ projectId }))
+        }
+        return project
     })
 }
 
@@ -857,6 +869,63 @@ export function toStreamQueryInput(
     }
 }
 
+/**
+ * Stamp the activity-feed row for a real user create/delete (D05 §g).
+ *
+ * Best-effort, like `comment_posted` in the comments service: the service
+ * row (or its deletion) has already committed when this runs, so a recorder
+ * failure is logged at WARN with kind + project and skipped — never allowed
+ * to fail the operation the user asked for, and never swallowed silently.
+ * The recorder is lifted with `Effect.serviceOption` (the `require-reads.ts`
+ * precedent): `ServiceDomainModule` does not import `ActivityDomainModule`,
+ * so the tag is not in this module's Effect context yet and a plain
+ * `yield* ActivityRecorder` would defect after the row was written. Once
+ * the module imports the activity module this records normally; until then
+ * it warns and writes no row. Replay/sync paths never reach here — only
+ * `createService`/`deleteService` call it, and `replayEvents` is read-only.
+ */
+function recordServiceActivity(input: {
+    readonly kind: 'service_created' | 'service_deleted'
+    readonly projectId: string
+    readonly serviceId: string
+    readonly serviceName: string
+    readonly requesterId: string
+}) {
+    return Effect.gen(function* () {
+        if (!input.projectId || !input.serviceId || !input.requesterId) {
+            yield* Effect.logWarning(
+                `${input.kind} activity skipped for service ${input.serviceId}: missing project, service or actor`
+            )
+            return
+        }
+        const recorder = yield* Effect.serviceOption(ActivityRecorder)
+        if (Option.isNone(recorder)) {
+            yield* Effect.logWarning(
+                `${input.kind} activity for service ${input.serviceId} in project ${input.projectId} could not be recorded: activity recorder not available`
+            )
+            return
+        }
+        yield* recorder.value
+            .record({
+                projectId: input.projectId,
+                actorId: input.requesterId,
+                actorKind: 'user',
+                kind: input.kind,
+                resourceKind: 'service',
+                resourceId: input.serviceId,
+                resourceLabel: input.serviceName,
+                href: `/services/${input.serviceId}`,
+            })
+            .pipe(
+                Effect.catch((cause) =>
+                    Effect.logWarning(
+                        `${input.kind} activity for service ${input.serviceId} in project ${input.projectId} could not be recorded: ${String(cause)}`
+                    )
+                )
+            )
+    })
+}
+
 /** The service use cases, composed as Effects over the store. */
 export class ServiceServiceImpl {
     listServices(
@@ -1095,6 +1164,16 @@ export class ServiceServiceImpl {
                     timestamp: new Date().toISOString(),
                 }
             )
+            // One feed row per successful create call, matching the single
+            // `serviceCreated` emit above (children inserted by the same call
+            // ride the root's emit, so they ride its feed row too).
+            yield* recordServiceActivity({
+                kind: 'service_created',
+                projectId: created.projectId,
+                serviceId: created.id,
+                serviceName: created.name,
+                requesterId,
+            })
             yield* recordConfigRevision('service', created.id, requesterId)
             return created
         })
@@ -1559,20 +1638,31 @@ export class ServiceServiceImpl {
             yield* services.delete(id)
 
             // One event per row the cascade removed, so the runtime teardown
-            // consumer accounts for the descendants too.
+            // consumer accounts for the descendants too. The feed row rides
+            // the same per-row loop: one `service_deleted` per service the
+            // cascade actually deleted, exactly like the emits.
             for (const deleted of [
                 { id: existing.id, name: existing.name },
                 ...descendants,
             ]) {
+                const deletedId = deleted.id
+                const deletedName = deleted.name
                 yield* events.emitEffect(
                     'serviceDeleted',
-                    { serviceId: deleted.id },
+                    { serviceId: deletedId },
                     {
-                        serviceId: deleted.id,
+                        serviceId: deletedId,
                         projectId: existing.projectId,
                         timestamp: new Date().toISOString(),
                     }
                 )
+                yield* recordServiceActivity({
+                    kind: 'service_deleted',
+                    projectId: existing.projectId,
+                    serviceId: deletedId,
+                    serviceName: deletedName,
+                    requesterId,
+                })
             }
         })
     }

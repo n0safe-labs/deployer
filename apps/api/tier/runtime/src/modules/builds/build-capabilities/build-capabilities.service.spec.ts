@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import type { BuildCapabilities } from '@deployer/runtime-contracts/modules/builds'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import {
     BuilderRegistry,
@@ -38,14 +41,16 @@ function harness(input: {
     readonly stored: unknown
 }): Promise<BuildCapabilities> {
     const service = new BuildCapabilitiesService.live(
-        async () =>
-            input.sbomAvailable
-                ? { available: true, tool: 'syft', reason: null }
-                : {
-                      available: false,
-                      tool: 'syft',
-                      reason: 'syft is not installed on this node; install syft to generate SBOMs',
-                  },
+        () =>
+            Promise.resolve(
+                input.sbomAvailable
+                    ? { available: true, tool: 'syft', reason: null }
+                    : {
+                          available: false,
+                          tool: 'syft',
+                          reason: 'syft is not installed on this node; install syft to generate SBOMs',
+                      }
+            ),
         () => new Date('2026-12-13T10:00:00.000Z')
     )
     const effect = service.probe().pipe(
@@ -74,9 +79,7 @@ function harness(input: {
         Effect.provideService(RuntimeDb, {} as never),
         Effect.provideService(RuntimeDatabasePort, {} as never)
     )
-    return Effect.runPromise(
-        effect as unknown as Effect.Effect<BuildCapabilities>
-    )
+    return Effect.runPromise(effect)
 }
 
 const readyServer = {

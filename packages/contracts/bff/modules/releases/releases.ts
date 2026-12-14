@@ -11,7 +11,9 @@ import {
     releasePolicyRecordSchema,
     releasePolicyWriteSchema,
 } from '@deployer/project-contracts'
+import { deploymentScaleOutputSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { deploymentDryRunResultSchema } from '@deployer/runtime-contracts/modules/deployment/dry-run'
+import { deploymentScalePreviewOutputSchema } from '@deployer/runtime-contracts/modules/deployment/scale'
 
 import { releaseStatusSchema } from './board'
 
@@ -47,6 +49,7 @@ export const releaseSourceSchema = z.enum([
     'upload',
     'custom',
 ])
+export type ReleaseSource = z.output<typeof releaseSourceSchema>
 
 export const releaseLogLevelSchema = z.enum(['debug', 'info', 'warn', 'error'])
 
@@ -336,6 +339,23 @@ export const releaseComparisonSchema = z.object({
 })
 export type ReleaseComparison = z.output<typeof releaseComparisonSchema>
 
+/**
+ * What the BFF can honestly say about the commit a release ran.
+ *
+ * The runtime stored the commit sha and the repository, never the author: `authorName`
+ * stays `null` and `authorKnown` stays `false` rather than inventing a person. `url`
+ * is the provider's commit page when the source is a linkable git provider, else `null`
+ * — and `reason` says which of those two facts the screen is looking at.
+ */
+export const releaseCommitMetaSchema = z.object({
+    sha: z.string(),
+    url: z.string().nullable(),
+    authorName: z.string().nullable(),
+    authorKnown: z.boolean(),
+    reason: z.string(),
+})
+export type ReleaseCommitMeta = z.output<typeof releaseCommitMetaSchema>
+
 export const releaseDetailSchema = releaseRowSchema.extend({
     image: z.string().nullable(),
     imageDigest: z.string().nullable(),
@@ -361,6 +381,8 @@ export const releaseDetailSchema = releaseRowSchema.extend({
     autoRollback: releaseAutoRollbackSchema.nullable(),
     /** What changed against the previous successful release, when there is one. */
     comparison: releaseComparisonSchema.nullable(),
+    /** The recorded commit, linked when the provider allows it; `null` when no commit was stored. */
+    commitMeta: releaseCommitMetaSchema.nullable(),
     /** Blocks that could not be read are empty above and named here. */
     notChecked: z.array(
         z.enum([
@@ -725,6 +747,162 @@ export const releaseRollbackContract = releaseRollbackOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Action centre (D01 Feature 3) ───────────────────────────────────────────
+
+/**
+ * What would happen if an operator took one action on this release, in the
+ * screen's words.
+ *
+ * Every field is a statement about the runtime's own semantics, verified
+ * against `cancelDeploymentRun`, `retryDeployment` and `rollbackDeployment`
+ * in the runtime service — not a promise the BFF invents:
+ *
+ * - `stops`: work the action interrupts (cancel only).
+ * - `stays`: what keeps serving untouched while the action runs.
+ * - `reuses`: what the new deployment is built from (retry only).
+ * - `becomesLive`: what serves afterwards (rollback only; names the target).
+ * - `neverRestores`: what a rollback does NOT bring back — data written
+ *   since the target, and configuration/secret values changed since then
+ *   (the rollback resolves both when it runs).
+ *
+ * `consequence` is present only when the action is available. An unavailable
+ * action carries `refusalReason` instead, so the screen shows a sentence,
+ * never an unexplained disabled button.
+ */
+export const releaseActionConsequenceSchema = z.object({
+    summary: z.string(),
+    stops: z.array(z.string()).optional(),
+    stays: z.array(z.string()).optional(),
+    reuses: z.string().optional(),
+    becomesLive: z.string().optional(),
+    neverRestores: z.array(z.string()).optional(),
+})
+export type ReleaseActionConsequence = z.output<
+    typeof releaseActionConsequenceSchema
+>
+
+export const releaseActionAvailabilitySchema = z.object({
+    available: z.boolean(),
+    /** The verbatim-grade sentence shown when the action is not offered; `null` when it is. */
+    refusalReason: z.string().nullable(),
+    /** What the action would do, present only when `available`. */
+    consequence: releaseActionConsequenceSchema.nullable(),
+})
+export type ReleaseActionAvailability = z.output<
+    typeof releaseActionAvailabilitySchema
+>
+
+/**
+ * Per-action availability for one release, computed server-side from the
+ * facts the release read already gathers (status, approval state, rollback
+ * targets) plus the passport's sealed-manifest integrity. A fact that could
+ * not be read makes the action that depends on it unavailable with that
+ * reason stated — the centre never guesses an action is available.
+ *
+ * The actions themselves stay on their existing procedures (`cancel`,
+ * `retry`, `rollback` above); this read adds no second apply path. The
+ * runtime still decides on the write, and its typed refusal reaches the
+ * caller unchanged if it disagrees.
+ */
+export const releaseActionCentreSchema = z.object({
+    releaseId: z.string(),
+    serviceId: z.string(),
+    status: releaseStatusSchema,
+    cancel: releaseActionAvailabilitySchema,
+    retry: releaseActionAvailabilitySchema,
+    rollback: releaseActionAvailabilitySchema,
+    generatedAt: z.string(),
+})
+export type ReleaseActionCentre = z.output<typeof releaseActionCentreSchema>
+
+const releaseActionCentreOps = standard.zod(
+    releaseActionCentreSchema,
+    'releaseActionCentre'
+)
+
+export const bffReleaseActionCentreContract = releaseActionCentreOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params((p) => p`/releases/run/${p('id', z.uuid())}/actions`)
+    )
+    .output(releaseActionCentreSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ── Replica scale (D01 Feature 2, BFF half) ─────────────────────────────────
+
+/**
+ * The runtime's scale-preview answer, forwarded unchanged. The BFF computes
+ * no guardrail of its own: bounds, ceiling, quota, capacity and the
+ * scale-to-zero verdict are the runtime's, judged by the same evaluator the
+ * apply path uses, so preview and apply cannot disagree.
+ */
+export const releaseScalePreviewSchema = deploymentScalePreviewOutputSchema
+export type ReleaseScalePreview = z.output<typeof releaseScalePreviewSchema>
+
+export const releaseScaleInputSchema = z.object({
+    replicas: z.number().int().min(0).max(100),
+})
+export type ReleaseScaleInput = z.input<typeof releaseScaleInputSchema>
+
+const releaseScalePreviewOps = standard.zod(
+    releaseScalePreviewSchema,
+    'releaseScalePreview'
+)
+
+/**
+ * POST (like the runtime's preview) because the target count travels in the
+ * body; the procedure is read-only — it proves read access in the runtime
+ * and writes nothing.
+ */
+export const bffReleaseScalePreviewContract = releaseScalePreviewOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/releases/service/${p('serviceId', z.uuid())}/scale-preview`
+            )
+            .body(releaseScaleInputSchema)
+    )
+    .output(releaseScalePreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * The runtime's scale answer plus whether the manual scale was recorded on
+ * the deployment row (`metadata.manualScaling`, written after the engine
+ * write). `null` until the runtime contract reports it: not recorded and
+ * not reported are different facts and are kept apart.
+ */
+export const releaseScaleApplyResultSchema = deploymentScaleOutputSchema.extend(
+    {
+        auditRecorded: z.boolean().nullable(),
+    }
+)
+export type ReleaseScaleApplyResult = z.output<
+    typeof releaseScaleApplyResultSchema
+>
+
+const releaseScaleApplyOps = standard.zod(
+    releaseScaleApplyResultSchema,
+    'releaseScaleApply'
+)
+
+/** Apply a replica count the preview allowed. The runtime proves write access and re-judges every guardrail. */
+export const bffReleaseScaleApplyContract = releaseScaleApplyOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/releases/service/${p('serviceId', z.uuid())}/scale`
+            )
+            .body(releaseScaleInputSchema)
+    )
+    .output(releaseScaleApplyResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ── Deployment passport (sealed manifest + replay) ──────────────────────────
 
 /**
@@ -917,6 +1095,188 @@ export const releasePromoteContract = releasePromoteOps
             )
     )
     .output(releaseStartedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ── Deployment depth (E04): timeline, comparison, redeploy-from-source ─────
+
+/**
+ * One node-step in a release's timeline.
+ *
+ * The runtime records what its rows prove stage by stage; a stage with no proving
+ * row is `not_recorded` with the reason in `detail`, never interpolated. `skipped`
+ * is for a stage the release's path does not take at all.
+ */
+export const releaseStageKeySchema = z.enum([
+    'queued',
+    'source_pulled',
+    'built',
+    'scheduled',
+    'started',
+    'health_checked',
+    'promoted',
+])
+export type ReleaseStageKey = z.output<typeof releaseStageKeySchema>
+
+export const releaseTimelineStageSchema = z.object({
+    key: releaseStageKeySchema,
+    label: z.string(),
+    state: z.enum(['recorded', 'not_recorded', 'skipped']),
+    startedAt: z.string().nullable(),
+    endedAt: z.string().nullable(),
+    durationMs: z.number().int().nonnegative().nullable(),
+    evidence: z.array(z.string()),
+    detail: z.string().nullable(),
+})
+export type ReleaseTimelineStage = z.output<typeof releaseTimelineStageSchema>
+
+export const releaseTimelineSchema = z.object({
+    releaseId: z.string(),
+    serviceId: z.string(),
+    environment: z.string(),
+    environmentId: z.string().nullable(),
+    status: releaseStatusSchema,
+    commit: z.string().nullable(),
+    createdAt: z.string(),
+    completedAt: z.string().nullable(),
+    wallClockMs: z.number().int().nullable(),
+    stages: z.array(releaseTimelineStageSchema),
+    recordedStages: z.number().int(),
+    unrecordedStages: z.number().int(),
+    generatedAt: z.string(),
+})
+export type ReleaseTimeline = z.output<typeof releaseTimelineSchema>
+
+export const releaseTimelineComparisonStageSchema = z.object({
+    key: releaseStageKeySchema,
+    label: z.string(),
+    leftDurationMs: z.number().int().nonnegative().nullable(),
+    rightDurationMs: z.number().int().nonnegative().nullable(),
+    /** `right − left`; `null` unless both durations were recorded. */
+    deltaMs: z.number().int().nullable(),
+    state: z.enum(['both_recorded', 'one_recorded', 'not_recorded']),
+})
+export type ReleaseTimelineComparisonStage = z.output<
+    typeof releaseTimelineComparisonStageSchema
+>
+
+export const releaseTimelineComparisonSchema = z.object({
+    serviceId: z.string(),
+    left: releaseTimelineSchema,
+    right: releaseTimelineSchema,
+    stages: z.array(releaseTimelineComparisonStageSchema),
+    wallClockDeltaMs: z.number().int().nullable(),
+    generatedAt: z.string(),
+})
+export type ReleaseTimelineComparison = z.output<
+    typeof releaseTimelineComparisonSchema
+>
+
+const releaseTimelineOps = standard.zod(
+    releaseTimelineSchema,
+    'releaseTimeline'
+)
+
+/** The node-step timeline of one release: what the runtime rows prove, stage by stage. */
+export const releaseTimelineContract = releaseTimelineOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params((p) => p`/releases/run/${p('id', z.uuid())}/timeline`)
+    )
+    .output(releaseTimelineSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const releaseTimelineCompareOps = standard.zod(
+    releaseTimelineComparisonSchema,
+    'releaseTimelineCompare'
+)
+
+/** Two releases of one service, stage by stage (`deltaMs` = right − left). */
+export const releaseTimelineCompareContract = releaseTimelineCompareOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/releases/run/${p('id', z.uuid())}/compare/${p('otherId', z.uuid())}`
+        )
+    )
+    .output(releaseTimelineComparisonSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const releaseRedeployBlockedSchema = z.object({
+    code: z.enum([
+        'source_unavailable',
+        'status_running',
+        'environment_paused',
+    ]),
+    reason: z.string(),
+})
+export type ReleaseRedeployBlocked = z.output<
+    typeof releaseRedeployBlockedSchema
+>
+
+/**
+ * What a redeploy from the recorded source would reuse and rebuild — or why it
+ * refuses. A redeploy re-runs the recorded commit, not the branch head, while the
+ * saved service configuration is reused as it stands today.
+ */
+export const releaseRedeployPlanSchema = z.object({
+    releaseId: z.string(),
+    serviceId: z.string(),
+    environment: z.string(),
+    environmentId: z.string().nullable(),
+    commit: releaseCommitMetaSchema.nullable(),
+    blocked: releaseRedeployBlockedSchema.nullable(),
+    reused: z.array(z.string()),
+    rebuilt: z.array(z.string()),
+    generatedAt: z.string(),
+})
+export type ReleaseRedeployPlan = z.output<typeof releaseRedeployPlanSchema>
+
+const releaseRedeployPlanOps = standard.zod(
+    releaseRedeployPlanSchema,
+    'releaseRedeployPlan'
+)
+
+/** Read-only: what a redeploy-from-source of this release would reuse, rebuild, or why it refuses. */
+export const releaseRedeployPlanContract = releaseRedeployPlanOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params((p) => p`/releases/run/${p('id', z.uuid())}/redeploy`)
+    )
+    .output(releaseRedeployPlanSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** A redeploy that was queued: the new release, plus what it reused and rebuilt. */
+export const releaseRedeployResultSchema = releaseStartedSchema.extend({
+    reused: z.array(z.string()),
+    rebuilt: z.array(z.string()),
+})
+export type ReleaseRedeployResult = z.output<typeof releaseRedeployResultSchema>
+
+const releaseRedeployOps = standard.zod(
+    releaseRedeployResultSchema,
+    'releaseRedeploy'
+)
+
+/**
+ * Queue a fresh release from the recorded source (the pinned commit or the stored
+ * upload) into this release's own environment. The runtime decides whether the
+ * source can be replayed; its refusal reaches the caller unchanged.
+ */
+export const releaseRedeployContract = releaseRedeployOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/releases/run/${p('id', z.uuid())}/redeploy`)
+            .body(
+                z.object({ reason: z.string().max(500).optional() }).optional()
+            )
+    )
+    .output(releaseRedeployResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -1174,6 +1534,27 @@ export const releaseInsightsRangeSchema = z.enum([
     '90d',
 ])
 
+/**
+ * The dimensions a release breakdown can fold on.
+ *
+ * `service` and `project` come from identity's deployment metrics, which own the
+ * series. `environment`, `status` and `day` come from the runtime's window summary,
+ * the read that also feeds the marker lane — the event data is the only place those
+ * dimensions exist per deployment. The two sources cover the SAME window, computed
+ * once per request, so a key can never be counted over a different range than the
+ * bars above it.
+ */
+export const releaseInsightGroupingSchema = z.enum([
+    'service',
+    'project',
+    'environment',
+    'status',
+    'day',
+])
+export type ReleaseInsightGrouping = z.infer<
+    typeof releaseInsightGroupingSchema
+>
+
 export const releaseInsightTotalsSchema = z.object({
     releases: z.number(),
     rollbacks: z.number(),
@@ -1184,9 +1565,31 @@ export const releaseInsightTotalsSchema = z.object({
 })
 export type ReleaseInsightTotals = z.output<typeof releaseInsightTotalsSchema>
 
+/**
+ * One deploy or rollback that a marker can sit on.
+ *
+ * `at` is the event's own creation time; `outcome` is the stored status of the
+ * deployment or rollback (never a derived verdict), so a marker can be toned by
+ * what actually happened. `label` is the service name the console shows, resolved
+ * from the event's `serviceId`; it is the id when the name could not be read.
+ */
+export const releaseInsightEventSchema = z.object({
+    id: z.string(),
+    kind: z.enum(['deploy', 'rollback']),
+    at: z.string(),
+    outcome: z.string(),
+    deploymentId: z.string(),
+    serviceId: z.string(),
+    environment: z.string(),
+    label: z.string(),
+})
+export type ReleaseInsightEvent = z.output<typeof releaseInsightEventSchema>
+
 export const releaseInsightsSchema = z.object({
     range: releaseInsightsRangeSchema,
     granularity: z.enum(['hour', 'day']),
+    /** The grouping this answer was folded on; echoed so a stale page cannot mislabel it. */
+    grouping: releaseInsightGroupingSchema,
     totals: releaseInsightTotalsSchema.nullable(),
     /** The equal-length window before this one; `null` when it could not be read. */
     previous: releaseInsightTotalsSchema.nullable(),
@@ -1198,18 +1601,28 @@ export const releaseInsightsSchema = z.object({
             successRate: z.number().nullable(),
         })
     ),
-    byService: z.array(
+    /** Per-key counts for `grouping`. Every key is returned; the page folds the tail. */
+    breakdown: z.array(
         z.object({
+            key: z.string(),
             label: z.string(),
             releases: z.number(),
             rollbacks: z.number(),
         })
     ),
+    /** Every deploy/rollback event in the window, newest first. Empty is a real answer. */
+    events: z.array(releaseInsightEventSchema),
+    /** True when `events` is the newest slice of a longer lane; the page must say so. */
+    eventsTruncated: z.boolean(),
     failureReasons: z.array(
         z.object({ reason: z.string(), count: z.number() })
     ),
-    /** `analytics`: identity did not answer, or has no connected source. */
-    notChecked: z.array(z.enum(['analytics'])),
+    /**
+     * `analytics`: identity did not answer, or has no connected source.
+     * `events`: the runtime window summary did not answer, so the markers and the
+     * environment/status/day breakdown are unknown — not empty.
+     */
+    notChecked: z.array(z.enum(['analytics', 'events'])),
     generatedAt: z.string(),
 })
 export type ReleaseInsights = z.output<typeof releaseInsightsSchema>
@@ -1223,9 +1636,48 @@ export const releaseInsightsContract = releaseInsightsOps
     .list()
     .path('/releases/insights')
     .input((b) =>
-        b.query(z.object({ range: releaseInsightsRangeSchema.default('7d') }))
+        b.query(
+            z.object({
+                range: releaseInsightsRangeSchema.default('7d'),
+                groupBy: releaseInsightGroupingSchema.default('service'),
+            })
+        )
     )
     .output(releaseInsightsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * The current series as CSV, built by the server from the same read the screen shows.
+ *
+ * ── WHY A PROCEDURE AND NOT A CLIENT-SIDE JOIN ──────────────────────────────
+ * The dashboard could serialise the rows it already holds, but then the file and
+ * the chart would be two computations of one fact: a rounding or a filter that
+ * changed on one side would silently produce a different export. The server that
+ * answered the screen answers the export, and the CSV is a formatting of that
+ * answer — no second query, no re-derivation.
+ */
+export const releaseInsightsCsvSchema = z.object({
+    filename: z.string(),
+    contentType: z.literal('text/csv; charset=utf-8'),
+    content: z.string(),
+    /** Data rows, excluding the header: the count a caller can show without parsing. */
+    rows: z.number().int().min(0),
+})
+export type ReleaseInsightsCsv = z.output<typeof releaseInsightsCsvSchema>
+
+const releaseInsightsCsvOps = standard.zod(
+    releaseInsightsCsvSchema,
+    'releaseInsightsCsv'
+)
+
+export const releaseInsightsCsvContract = releaseInsightsCsvOps
+    .list()
+    .path('/releases/insights/csv')
+    .input((b) =>
+        b.query(z.object({ range: releaseInsightsRangeSchema.default('7d') }))
+    )
+    .output(releaseInsightsCsvSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -1798,9 +2250,16 @@ export const releasesContract = oc.router({
     cancel: releaseCancelContract,
     retry: releaseRetryContract,
     rollback: releaseRollbackContract,
+    actionCentre: bffReleaseActionCentreContract,
+    scalePreview: bffReleaseScalePreviewContract,
+    scaleApply: bffReleaseScaleApplyContract,
     replay: releaseReplayContract,
     rollbackFromManifest: releaseRollbackFromManifestContract,
     passport: releasePassportContract,
+    timeline: releaseTimelineContract,
+    timelineCompare: releaseTimelineCompareContract,
+    redeployPlan: releaseRedeployPlanContract,
+    redeploy: releaseRedeployContract,
     promote: releasePromoteContract,
     approve: releaseApproveContract,
     reject: releaseRejectContract,
@@ -1812,6 +2271,7 @@ export const releasesContract = oc.router({
     previewExtend: releasePreviewExtendContract,
     previewDestroy: releasePreviewDestroyContract,
     insights: releaseInsightsContract,
+    insightsCsv: releaseInsightsCsvContract,
     queueSnapshot: releaseQueueSnapshotContract,
     queueDeadLetters: releaseQueueDeadLettersContract,
     queueReplayDeadLetter: releaseQueueReplayDeadLetterContract,

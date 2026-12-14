@@ -257,10 +257,9 @@ describe('Link (archived fork)', () => {
 
     it('requires param props (type level)', () => {
         // @ts-expect-error Link requires the serviceId param prop
-        const badProps: React.ComponentProps<typeof ServicePage.Link> = {
+        const _badProps: React.ComponentProps<typeof ServicePage.Link> = {
             search: { q: 'x' },
         }
-        void badProps
     })
 
     it('is absent on layout-only builders', () => {
@@ -268,7 +267,7 @@ describe('Link (archived fork)', () => {
         expect(AccessLayout.hasPage).toBe(false)
         expect(AccessLayout.isLayoutOnly).toBe(true)
         // @ts-expect-error layout-only builders have no Link
-        void AccessLayout.Link
+        const _missingLink = AccessLayout.Link
     })
 })
 
@@ -279,7 +278,6 @@ type _LooseSearchIsZodObject =
         ? true
         : false
 const _looseSearchCheck: _LooseSearchIsZodObject = true
-void _looseSearchCheck
 
 describe('generated index (CLI)', () => {
     it('wires Root (layout-only), Services and GroupsPath', () => {

@@ -60,6 +60,7 @@ function countByKind(
         lark: { total: 0, enabled: 0 },
         resend: { total: 0, enabled: 0 },
         apprise: { total: 0, enabled: 0 },
+        email: { total: 0, enabled: 0 },
     }
     for (const channel of channels) {
         counts[channel.kind].total += 1

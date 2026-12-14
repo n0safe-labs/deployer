@@ -32,6 +32,12 @@ export const roleSchema = z.object({
     description: z.string().nullable(),
     color: z.string().nullable(),
     isSystem: z.boolean(),
+    /**
+     * The slug of the template this role was cloned from at create time (provenance
+     * only — `permissions` is the resolved set that was submitted), or null when the
+     * role was built by hand. Create-time only: a patch never changes it.
+     */
+    template: z.string().nullable(),
     permissions: z.array(z.string()),
     assignedCount: z.number().int().nonnegative().default(0),
 })

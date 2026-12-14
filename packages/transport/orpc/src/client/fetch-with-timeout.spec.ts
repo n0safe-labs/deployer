@@ -15,9 +15,9 @@ describe('fetchWithTimeout', () => {
 
     it('applies the deadline to an ordinary call', async () => {
         const seen: (AbortSignal | undefined)[] = []
-        const bounded = fetchWithTimeout(async (_input, init) => {
+        const bounded = fetchWithTimeout((_input, init) => {
             seen.push(init?.signal ?? undefined)
-            return new Response('ok')
+            return Promise.resolve(new Response('ok'))
         })
 
         const response = await bounded('https://api.example.test/x', {})
@@ -29,9 +29,9 @@ describe('fetchWithTimeout', () => {
     it('exempts a request carrying its own signal by default', async () => {
         const caller = new AbortController().signal
         const seen: (AbortSignal | undefined)[] = []
-        const bounded = fetchWithTimeout(async (_input, init) => {
+        const bounded = fetchWithTimeout((_input, init) => {
             seen.push(init?.signal ?? undefined)
-            return new Response('ok')
+            return Promise.resolve(new Response('ok'))
         })
 
         await bounded('https://api.example.test/x', { signal: caller })
@@ -41,9 +41,9 @@ describe('fetchWithTimeout', () => {
 
     it('exempts a text/event-stream request by default', async () => {
         const seen: (AbortSignal | undefined)[] = []
-        const bounded = fetchWithTimeout(async (_input, init) => {
+        const bounded = fetchWithTimeout((_input, init) => {
             seen.push(init?.signal ?? undefined)
-            return new Response('ok')
+            return Promise.resolve(new Response('ok'))
         })
 
         await bounded('https://api.example.test/x', {
@@ -56,9 +56,9 @@ describe('fetchWithTimeout', () => {
         const caller = new AbortController().signal
         const seen: (AbortSignal | undefined)[] = []
         const bounded = fetchWithTimeout(
-            async (_input, init) => {
+            (_input, init) => {
                 seen.push(init?.signal ?? undefined)
-                return new Response('ok')
+                return Promise.resolve(new Response('ok'))
             },
             { exempt: () => false }
         )
@@ -72,9 +72,9 @@ describe('fetchWithTimeout', () => {
     it('honours an exempt predicate for streams the default would bound', async () => {
         const seen: (AbortSignal | undefined)[] = []
         const bounded = fetchWithTimeout(
-            async (_input, init) => {
+            (_input, init) => {
                 seen.push(init?.signal ?? undefined)
-                return new Response('ok')
+                return Promise.resolve(new Response('ok'))
             },
             { exempt: () => true }
         )
@@ -85,15 +85,15 @@ describe('fetchWithTimeout', () => {
 
     it('accepts the numeric timeout form and the options form', async () => {
         const numeric = fetchWithTimeout(
-            async () => new Response('ok'),
+            () => Promise.resolve(new Response('ok')),
             5_000
         )
-        await expect(numeric('https://api.example.test/x', {})).resolves.toBeInstanceOf(
-            Response
-        )
+        await expect(
+            numeric('https://api.example.test/x', {})
+        ).resolves.toBeInstanceOf(Response)
 
         const withOptions = fetchWithTimeout(
-            async () => new Response('ok'),
+            () => Promise.resolve(new Response('ok')),
             5_000,
             { exempt: (init) => init?.method === 'GET' }
         )
@@ -109,7 +109,12 @@ describe('fetchWithTimeout', () => {
                     init?.signal?.addEventListener(
                         'abort',
                         () => {
-                            reject(init.signal?.reason)
+                            const reason: unknown = init.signal?.reason
+                            reject(
+                                reason instanceof Error
+                                    ? reason
+                                    : new Error(String(reason))
+                            )
                         },
                         { once: true }
                     )
@@ -160,10 +165,7 @@ describe('combineSignals', () => {
         }
         const original = statics.any
         statics.any = undefined
-        const removeSpy = vi.spyOn(
-            AbortSignal.prototype,
-            'removeEventListener'
-        )
+        const removeSpy = vi.spyOn(AbortSignal.prototype, 'removeEventListener')
         try {
             const left = new AbortController()
             const right = new AbortController()
@@ -246,6 +248,7 @@ describe('timeoutSignal', () => {
 describe('isAsyncIterable', () => {
     it('accepts a real async iterable', () => {
         async function* source(): AsyncGenerator<number> {
+            await Promise.resolve()
             yield 1
         }
         expect(isAsyncIterable(source())).toBe(true)

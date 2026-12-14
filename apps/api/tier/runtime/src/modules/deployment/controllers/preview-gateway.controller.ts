@@ -7,7 +7,7 @@ import {
     previewGatewayWakeContract,
 } from '@deployer/runtime-contracts'
 
-import { PreviewGatewayService } from '../services/preview-gateway.service'
+import { PreviewGatewayService } from '../services/preview-gateway/preview-gateway.service'
 
 /**
  * The PUBLIC preview gateway. No session: a browser on a preview host needs to

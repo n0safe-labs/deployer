@@ -19,7 +19,11 @@ import {
 import { removeSetting, setSetting } from '../../core/state'
 
 import { kindLabel } from './lens'
-import { describeImpact, lockImpact, type LockImpact } from './lock-impact/lock-impact'
+import {
+    describeImpact,
+    lockImpact,
+    type LockImpact,
+} from './lock-impact/lock-impact'
 import { describeValue, short } from './spec-model'
 
 import type { SchemaEditorContext } from './types'

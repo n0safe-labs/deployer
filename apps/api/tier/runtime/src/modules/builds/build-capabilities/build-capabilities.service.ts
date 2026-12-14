@@ -4,10 +4,14 @@ import {
     DockerEngine,
     imageRegistryHost,
     sameRegistryHost,
+    type RegistryCredential,
 } from '@deployer/docker'
 import type { BuildCapabilities } from '@deployer/runtime-contracts/modules/builds'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import { BuilderRegistry } from '../../deployment/builders/builder-registry/builder-registry.service'
 import {
@@ -75,9 +79,10 @@ export class BuildCapabilitiesService extends Context.Service<
                 const builders = yield* registry.supportedBuilders()
                 const sbom = yield* Effect.promise(() => this.probeSbom())
                 const credentials = yield* RegistryCredentials
-                const credentialList = yield* credentials
-                    .list()
-                    .pipe(Effect.catchCause(() => Effect.succeed([] as const)))
+                const credentialList: readonly RegistryCredential[] =
+                    yield* credentials
+                        .list()
+                        .pipe(Effect.catchCause(() => Effect.succeed([])))
                 const store = yield* BuildServerConfigStore
                 const stored = yield* store.readStored()
                 const engine = yield* DockerEngine

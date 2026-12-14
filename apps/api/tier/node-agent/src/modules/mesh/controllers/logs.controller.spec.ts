@@ -7,7 +7,10 @@ import { effectContext } from '@deployer/nest-effect/testing'
 import type { NodeLogEvent, NodeLogInput } from '@deployer/node-agent-contracts'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { NodeLogs, type NodeLogsShape } from '../services/node-logs/node-logs.service'
+import {
+    NodeLogs,
+    type NodeLogsShape,
+} from '../services/node-logs/node-logs.service'
 
 import { LogsController } from './logs.controller'
 
