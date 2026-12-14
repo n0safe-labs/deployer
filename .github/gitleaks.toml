@@ -27,6 +27,21 @@ paths = [
     '''apps/api/tier/bff/src/modules/webhooks/services/webhooks\.service\.spec\.ts''',
     '''apps/api/tier/runtime/src/modules/requests/requests\.capture\.spec\.ts''',
     '''packages/docker/src/engine/images/build\.spec\.ts''',
+    # The refactor pair-folded these specs into directories; match either shape.
+    '''packages/effect/infra/src/crypto/sync-secret-box(/sync-secret-box)?\.spec\.ts''',
+    '''packages/schema/src/codecs(/__tests__)?/codec-registry\.spec\.ts''',
+    '''packages/config/env/src(/__tests__)?/validate\.spec\.ts''',
+    '''packages/transport/orpc/src/client/(normalize-error|redact)\.spec\.ts''',
+    '''apps/api/tier/bff/src/modules/releases/release-diagnosis(/release-diagnosis)?\.spec\.ts''',
+    # D/E-wave fixtures: the sentinel secrets and minted invitation tokens the specs
+    # assert are redacted or single-use, never credentials.
+    '''apps/api/tier/bff/src/modules/diagnostics/services/redaction\.spec\.ts''',
+    '''apps/api/tier/bff/src/modules/projects/services/projects-lifecycle\.service\.spec\.ts''',
+    '''packages/contracts/project/modules/project/lifecycle\.spec\.ts''',
+    # Generated, committed artifacts: the served OpenAPI document and the literal
+    # allowlist contain every auth scheme name and example string in the product.
+    '''apps/api/tier/bff/src/orpc/openapi/snapshot-v1\.json''',
+    '''apps/dashboard/src/i18n/messages/literal-allowlist\.ts''',
     '''packages/schema/src/codecs/__tests__/codec-registry\.spec\.ts''',
     # C-wave fixtures: redaction/vector/evidence specs whose values are fakes the
     # test asserts are masked or refused, never credentials.
