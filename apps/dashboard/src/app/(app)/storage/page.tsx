@@ -418,7 +418,7 @@ export default function StoragePage() {
                 }}
             />
 
-            {remove.error !== null && remove.error !== undefined ? (
+            {remove.error !== null ? (
                 <InlineAlert tone="danger" title="Could not delete the bucket">
                     {remove.error instanceof Error
                         ? remove.error.message

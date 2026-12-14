@@ -220,7 +220,7 @@ export function ownerFilterValue(
     return owner === 'all' ? undefined : owner
 }
 
-export type OwnerRow = {
+export interface OwnerRow {
     readonly ownerUserId: string | null
     readonly ownerName: string | null
 }

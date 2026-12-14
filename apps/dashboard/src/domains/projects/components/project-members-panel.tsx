@@ -1,7 +1,7 @@
 'use client'
 
 import { Check, Copy, UserPlus, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 
 import {
     Badge,
@@ -87,7 +87,7 @@ export function ProjectMembersPanel({
         }
     }
 
-    function submit(event: FormEvent) {
+    function submit(event: SyntheticEvent<HTMLFormElement>) {
         event.preventDefault()
         const trimmed = email.trim()
         if (trimmed === '' || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)) {

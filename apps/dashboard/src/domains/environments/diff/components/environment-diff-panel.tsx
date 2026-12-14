@@ -50,7 +50,9 @@ export function EnvironmentDiffPanel({
                 aria-label={label}
                 className="border-input bg-background min-w-44 rounded-md border px-2 py-1.5"
                 value={value}
-                onChange={(event) => onChange(event.target.value)}
+                onChange={(event) => {
+                    onChange(event.target.value)
+                }}
             >
                 {rows.map((environment) => (
                     <option key={environment.id} value={environment.id}>

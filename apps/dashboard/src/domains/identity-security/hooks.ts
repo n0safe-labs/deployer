@@ -38,7 +38,7 @@ export function useDeviceSessions(): {
                 await authClient.listSessions(),
                 'list-sessions'
             )
-            return (Array.isArray(data) ? data : []) as readonly DeviceSession[]
+            return Array.isArray(data) ? data : []
         },
     })
     const rows = devicesOf(query.data ?? [], currentId)
@@ -105,7 +105,7 @@ export function useChangePassword(): UseMutationResult<
                 await authClient.changePassword(input),
                 'change-password'
             )
-            return (data ?? {}) as { user?: unknown; token?: string | null }
+            return data ?? {}
         },
         onSuccess: () => {
             void queryClient.invalidateQueries({

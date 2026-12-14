@@ -31,7 +31,7 @@ const SigninSearch = z.looseObject({
 })
 
 function parse<S extends z.ZodType>(schema: S, raw: unknown): z.output<S> {
-    return schema.parse(coerceSearchParams(schema, raw)) as z.output<S>
+    return schema.parse(coerceSearchParams(schema, raw))
 }
 
 describe('coerceSearchParams', () => {

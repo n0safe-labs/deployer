@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:652c35a1d462c2e0).
- * Operations generated: 894.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45ff9a627a783411).
+ * Operations generated: 895.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -730,6 +730,7 @@ import type {
     GroupsUpdateEnvironmentResponse,
     GroupsUpdateRequest,
     GroupsUpdateResponse,
+    HealthStatusResponse,
     I18nGetPreferenceResponse,
     I18nSetPreferenceRequest,
     I18nSetPreferenceResponse,
@@ -1816,6 +1817,7 @@ export class GeneratedDeployerClient {
     readonly fleet: FleetNamespace
     readonly groupAccess: GroupAccessNamespace
     readonly groups: GroupsNamespace
+    readonly health: HealthNamespace
     readonly i18n: I18nNamespace
     readonly identitySso: IdentitySsoNamespace
     readonly inbox: InboxNamespace
@@ -7044,6 +7046,19 @@ export class GeneratedDeployerClient {
                         hasBody: false,
                     },
                     input,
+                    options
+                ),
+        }
+        this.health = {
+            status: (options?: GeneratedCallOptions) =>
+                this.request<HealthStatusResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/health/status',
+                        procedure: 'health.status',
+                        hasBody: false,
+                    },
+                    undefined,
                     options
                 ),
         }
@@ -16492,6 +16507,11 @@ export interface GroupsSettingsNamespace {
         input: GroupsSettingsReadRequest,
         options?: GeneratedCallOptions
     ): Promise<GroupsSettingsReadResponse>
+}
+
+export interface HealthNamespace {
+    /** List platformStatuss */
+    status(options?: GeneratedCallOptions): Promise<HealthStatusResponse>
 }
 
 export interface I18nNamespace {

@@ -16,7 +16,6 @@ import {
     Sun,
     SunMoon,
 } from 'lucide-react'
-import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -38,7 +37,6 @@ import { searchResources } from '@/domains/search/hooks'
 import {
     groupSearchResults,
     SEARCH_KIND_LABELS,
-    type SearchKind,
     type SearchResponse,
 } from '@/domains/search/models'
 import { useTreeSearch } from '@/domains/tree/components/search/use-tree-search'
@@ -188,33 +186,25 @@ export function CommandMenu({
     useEffect(() => {
         if (!open) return
         const controller = new AbortController()
-        let live = true
+        const live = { current: true }
         void (async () => {
             try {
                 const [nextFavourites, nextRecents] = await Promise.all([
                     listFavouriteResources({ signal: controller.signal }),
                     listRecentResources({ signal: controller.signal }),
                 ])
-                if (!live) return
-                setFavourites(
-                    Array.isArray(nextFavourites)
-                        ? nextFavourites
-                        : (nextFavourites?.items ?? [])
-                )
-                setRecents(
-                    Array.isArray(nextRecents)
-                        ? nextRecents
-                        : (nextRecents?.items ?? [])
-                )
+                if (!live.current) return
+                setFavourites(nextFavourites.items)
+                setRecents(nextRecents.items)
             } catch {
-                if (live) {
+                if (live.current) {
                     setFavourites([])
                     setRecents([])
                 }
             }
         })()
         return () => {
-            live = false
+            live.current = false
             controller.abort()
         }
     }, [open])
@@ -249,7 +239,7 @@ export function CommandMenu({
      */
     const go = (href: string) => {
         if (href !== pathname) startNavigation()
-        router.push(href as Route)
+        router.push(href)
     }
 
     /** Open a resource and record the opening; the write never blocks the navigation. */
@@ -261,7 +251,7 @@ export function CommandMenu({
     }) => {
         go(resource.path)
         void recordRecentResource({
-            kind: resource.kind as SearchKind,
+            kind: resource.kind,
             resourceId: resource.resourceId,
             name: resource.name,
             path: resource.path,

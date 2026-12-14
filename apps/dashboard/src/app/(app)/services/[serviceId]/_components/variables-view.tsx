@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import {
     availableBuiltinVariables,
@@ -551,17 +551,12 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
         () => rows.filter((row) => selected.has(row.id)),
         [rows, selected]
     )
-
-    // Selection is per environment and per loaded rows: drop ids that the
-    // current environment (or a refetch) no longer has, never act on them.
-    useEffect(() => {
-        setSelected((prev) => {
-            const kept = new Set(
-                rows.filter((row) => prev.has(row.id)).map((row) => row.id)
-            )
-            return kept.size === prev.size ? prev : kept
-        })
-    }, [environmentId, rows])
+    // Selection is per environment and per loaded rows: ids the current
+    // environment (or a refetch) no longer has are never read or acted on.
+    const visibleSelected = useMemo(
+        () => new Set(selectedRows.map((row) => row.id)),
+        [selectedRows]
+    )
 
     // The route needs a real environment id. Firing a read with a placeholder
     // name fails the contract's uuid check, so wait for the list instead.
@@ -944,7 +939,7 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                               ]
                     }
                     selection={{
-                        selected,
+                        selected: visibleSelected,
                         onSelectedChange: setSelected,
                         // Only this service's own rows can be bulk-deleted; a
                         // shared environment row is overridden, never deleted here.

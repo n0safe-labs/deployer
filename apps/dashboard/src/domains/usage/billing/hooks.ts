@@ -222,9 +222,7 @@ export function useCreatePriceSheet() {
         mutationFn: (input: BillingPriceSheetCreateInput) =>
             usageEndpoints.billingPriceSheetsCreate.call(input),
         onSuccess:
-            enhanced.billingPriceSheetsCreate.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingPriceSheetsCreate.withInvalidationOnSuccess(),
     })
 }
 
@@ -241,9 +239,7 @@ export function useUpdatePriceSheet() {
         mutationFn: (input: BillingPriceSheetUpdateInput) =>
             usageEndpoints.billingPriceSheetsUpdate.call(input),
         onSuccess:
-            enhanced.billingPriceSheetsUpdate.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingPriceSheetsUpdate.withInvalidationOnSuccess(),
     })
 }
 
@@ -260,9 +256,7 @@ export function useActivatePriceSheet() {
         mutationFn: (id: string) =>
             usageEndpoints.billingPriceSheetsActivate.call({ id }),
         onSuccess:
-            enhanced.billingPriceSheetsActivate.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingPriceSheetsActivate.withInvalidationOnSuccess(),
     })
 }
 
@@ -279,9 +273,7 @@ export function useArchivePriceSheet() {
         mutationFn: (id: string) =>
             usageEndpoints.billingPriceSheetsArchive.call({ id }),
         onSuccess:
-            enhanced.billingPriceSheetsArchive.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingPriceSheetsArchive.withInvalidationOnSuccess(),
     })
 }
 
@@ -300,9 +292,7 @@ export function useCreateCostCentre() {
         mutationFn: (input: BillingCostCentreCreateInput) =>
             usageEndpoints.billingCostCentresCreate.call(input),
         onSuccess:
-            enhanced.billingCostCentresCreate.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingCostCentresCreate.withInvalidationOnSuccess(),
     })
 }
 
@@ -319,9 +309,7 @@ export function useUpdateCostCentre() {
         mutationFn: (input: BillingCostCentreUpdateInput) =>
             usageEndpoints.billingCostCentresUpdate.call(input),
         onSuccess:
-            enhanced.billingCostCentresUpdate.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingCostCentresUpdate.withInvalidationOnSuccess(),
     })
 }
 
@@ -338,9 +326,7 @@ export function useRemoveCostCentre() {
         mutationFn: (id: string) =>
             usageEndpoints.billingCostCentresRemove.call({ id }),
         onSuccess:
-            enhanced.billingCostCentresRemove.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingCostCentresRemove.withInvalidationOnSuccess(),
     })
 }
 
@@ -357,9 +343,7 @@ export function useAssignCostCentre() {
         mutationFn: (input: BillingCostCentreAssignInput) =>
             usageEndpoints.billingCostCentresAssign.call(input),
         onSuccess:
-            enhanced.billingCostCentresAssign.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingCostCentresAssign.withInvalidationOnSuccess(),
     })
 }
 
@@ -376,9 +360,7 @@ export function useUnassignCostCentre() {
         mutationFn: (assignmentId: string) =>
             usageEndpoints.billingCostCentresUnassign.call({ assignmentId }),
         onSuccess:
-            enhanced.billingCostCentresUnassign.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingCostCentresUnassign.withInvalidationOnSuccess(),
     })
 }
 
@@ -396,9 +378,7 @@ export function useCreateBudget() {
         success: 'Budget created',
         mutationFn: (input: BillingBudgetCreateInput) =>
             usageEndpoints.billingBudgetsCreate.call(input),
-        onSuccess: enhanced.billingBudgetsCreate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingBudgetsCreate.withInvalidationOnSuccess(),
     })
 }
 
@@ -414,9 +394,7 @@ export function useUpdateBudget() {
         success: 'Budget updated',
         mutationFn: (input: BillingBudgetUpdateInput) =>
             usageEndpoints.billingBudgetsUpdate.call(input),
-        onSuccess: enhanced.billingBudgetsUpdate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingBudgetsUpdate.withInvalidationOnSuccess(),
     })
 }
 
@@ -432,9 +410,7 @@ export function useRemoveBudget() {
         success: 'Budget removed',
         mutationFn: (id: string) =>
             usageEndpoints.billingBudgetsRemove.call({ id }),
-        onSuccess: enhanced.billingBudgetsRemove.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingBudgetsRemove.withInvalidationOnSuccess(),
     })
 }
 
@@ -451,9 +427,7 @@ export function useEvaluateBudgets() {
         success: 'Budgets evaluated',
         mutationFn: (range: BillingRange) =>
             usageEndpoints.billingBudgetsEvaluate.call({ range }),
-        onSuccess: enhanced.billingBudgetsEvaluate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingBudgetsEvaluate.withInvalidationOnSuccess(),
     })
 }
 
@@ -471,9 +445,7 @@ export function useCreateBillingAccount() {
         success: 'Billing account created',
         mutationFn: (input: BillingAccountCreateInput) =>
             usageEndpoints.billingAccountsCreate.call(input),
-        onSuccess: enhanced.billingAccountsCreate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingAccountsCreate.withInvalidationOnSuccess(),
     })
 }
 
@@ -489,9 +461,7 @@ export function useUpdateBillingAccount() {
         success: 'Billing account updated',
         mutationFn: (input: BillingAccountUpdateInput) =>
             usageEndpoints.billingAccountsUpdate.call(input),
-        onSuccess: enhanced.billingAccountsUpdate.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingAccountsUpdate.withInvalidationOnSuccess(),
     })
 }
 
@@ -513,9 +483,7 @@ export function useSetPlanPrice() {
         success: 'Plan price saved',
         mutationFn: (input: BillingPlanPriceInput) =>
             usageEndpoints.billingPlansSetPrice.call(input),
-        onSuccess: enhanced.billingPlansSetPrice.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingPlansSetPrice.withInvalidationOnSuccess(),
     })
 }
 
@@ -534,9 +502,9 @@ export function useChangePlan(
         mutationFn: (planId: string) =>
             usageEndpoints.billingSubscriptionsChangePlan.call({ planId }),
         onSuccess:
-            enhanced.billingSubscriptionsChangePlan.withInvalidationOnSuccess?.(
+            enhanced.billingSubscriptionsChangePlan.withInvalidationOnSuccess(
                 (subscription) => {
-                    onChanged?.(subscription as BillingSubscription)
+                    onChanged?.(subscription)
                 }
             ),
     })
@@ -558,9 +526,7 @@ export function useCancelSubscription() {
         mutationFn: (atPeriodEnd: boolean) =>
             usageEndpoints.billingSubscriptionsCancel.call({ atPeriodEnd }),
         onSuccess:
-            enhanced.billingSubscriptionsCancel.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingSubscriptionsCancel.withInvalidationOnSuccess(),
     })
 }
 
@@ -576,9 +542,7 @@ export function useResumeSubscription() {
         success: 'Subscription resumed',
         mutationFn: () => usageEndpoints.billingSubscriptionsResume.call({}),
         onSuccess:
-            enhanced.billingSubscriptionsResume.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingSubscriptionsResume.withInvalidationOnSuccess(),
     })
 }
 
@@ -596,9 +560,9 @@ export function useCreateCheckout(
         success: 'Checkout session created',
         mutationFn: (input: BillingCheckoutCreateInput) =>
             usageEndpoints.billingCheckoutCreate.call(input),
-        onSuccess: enhanced.billingCheckoutCreate.withInvalidationOnSuccess?.(
+        onSuccess: enhanced.billingCheckoutCreate.withInvalidationOnSuccess(
             (session) => {
-                onCreated?.(session as BillingCheckoutSession)
+                onCreated?.(session)
             }
         ),
     })
@@ -623,9 +587,7 @@ export function useCreateInvoiceDraft() {
             notes?: string
         }) => usageEndpoints.billingInvoicesCreateDraft.call(input),
         onSuccess:
-            enhanced.billingInvoicesCreateDraft.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingInvoicesCreateDraft.withInvalidationOnSuccess(),
     })
 }
 
@@ -641,9 +603,7 @@ export function useIssueInvoice() {
         success: 'Invoice issued',
         mutationFn: (id: string) =>
             usageEndpoints.billingInvoicesIssue.call({ id }),
-        onSuccess: enhanced.billingInvoicesIssue.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingInvoicesIssue.withInvalidationOnSuccess(),
     })
 }
 
@@ -659,9 +619,7 @@ export function useMarkInvoicePaid() {
         success: 'Invoice marked paid',
         mutationFn: (input: { id: string; note?: string }) =>
             usageEndpoints.billingInvoicesMarkPaid.call(input),
-        onSuccess: enhanced.billingInvoicesMarkPaid.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingInvoicesMarkPaid.withInvalidationOnSuccess(),
     })
 }
 
@@ -677,9 +635,7 @@ export function useVoidInvoice() {
         success: 'Invoice voided',
         mutationFn: (input: { id: string; reason: string }) =>
             usageEndpoints.billingInvoicesVoid.call(input),
-        onSuccess: enhanced.billingInvoicesVoid.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingInvoicesVoid.withInvalidationOnSuccess(),
     })
 }
 
@@ -696,9 +652,7 @@ export function useMarkInvoiceUncollectible() {
         mutationFn: (input: { id: string; reason: string }) =>
             usageEndpoints.billingInvoicesMarkUncollectible.call(input),
         onSuccess:
-            enhanced.billingInvoicesMarkUncollectible.withInvalidationOnSuccess?.(
-                () => {}
-            ),
+            enhanced.billingInvoicesMarkUncollectible.withInvalidationOnSuccess(),
     })
 }
 
@@ -714,9 +668,7 @@ export function useRetryInvoice() {
         success: 'Retry attempt recorded',
         mutationFn: (id: string) =>
             usageEndpoints.billingInvoicesRetry.call({ id }),
-        onSuccess: enhanced.billingInvoicesRetry.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.billingInvoicesRetry.withInvalidationOnSuccess(),
     })
 }
 

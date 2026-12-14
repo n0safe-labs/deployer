@@ -717,7 +717,7 @@ export default function TemplatePage() {
                     key={`${row.id}-${String(installEpoch)}`}
                     template={row}
                     config={detail.config}
-                    parameters={detail.parameters ?? []}
+                    parameters={detail.parameters}
                     selectedVersion={row.version}
                     validation={validationView}
                     compatibility={installSummary}

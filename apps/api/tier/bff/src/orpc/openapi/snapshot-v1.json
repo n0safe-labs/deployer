@@ -2,8 +2,8 @@
   "version": "v1",
   "openapiVersion": "3.1.0",
   "generatorVersion": "@orpc/openapi@2.0.0-beta.46 (OpenAPIGenerator + ZodToJsonSchemaConverter)",
-  "contentHash": "sha256:926711198d04482d1acab8c37e9402d07153c78f76bc3a229c81274b89f8cbea",
-  "operationCount": 895,
+  "contentHash": "sha256:2c52c4d263f884b7447e172b5dfcfc7cdf2881db76b5c1e7e8a4a244aa9bb20a",
+  "operationCount": 896,
   "excludedProcedures": [
     {
       "procedurePath": "organizations.switch",
@@ -253634,6 +253634,124 @@
                       "notChecked",
                       "denied",
                       "generatedAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid input",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError400"
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "Unauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError401"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Forbidden",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError403"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Resource not found",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError404"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Conflict",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError409"
+                  }
+                }
+              }
+            },
+            "424": {
+              "description": "Dependency missing",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError424"
+                  }
+                }
+              }
+            },
+            "502": {
+              "description": "Upstream failed",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandardError502"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/health/status": {
+        "get": {
+          "operationId": "health.status",
+          "summary": "List platformStatuss",
+          "description": "Retrieve a list of platformStatuss",
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "healthy",
+                          "degraded",
+                          "unreachable"
+                        ]
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "commit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "checkedAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "version",
+                      "commit",
+                      "checkedAt"
                     ],
                     "additionalProperties": false
                   }

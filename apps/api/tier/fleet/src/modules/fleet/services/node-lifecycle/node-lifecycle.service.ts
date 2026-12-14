@@ -219,8 +219,7 @@ export class NodeLifecycleServiceImpl {
                     ? engineNodes.some(
                           (node) =>
                               node.ID !== swarmNodeId &&
-                              (node.Spec?.Availability ?? 'active') ===
-                                  'active' &&
+                              node.Spec.Availability === 'active' &&
                               node.Status.State === 'ready'
                       )
                     : servers.some(
@@ -340,12 +339,12 @@ export class NodeLifecycleServiceImpl {
 
             const displayName = row?.displayName ?? swarmNodeId ?? ledgerKey
             const willEvict = input.action === 'drain'
-            let allowed = true
+            const allowed = { value: true }
             let refusalReason: string | null = null
             let summary = ''
 
             const refuse = (reason: string): void => {
-                allowed = false
+                allowed.value = false
                 refusalReason = reason
                 summary = reason
             }
@@ -412,7 +411,7 @@ export class NodeLifecycleServiceImpl {
                 }
             }
             if (
-                allowed &&
+                allowed.value &&
                 input.action === 'drain' &&
                 affectedServices !== null &&
                 affectedServicesUnavailableReason === null &&
@@ -432,7 +431,7 @@ export class NodeLifecycleServiceImpl {
                 displayName,
                 currentState,
                 currentStateSource,
-                allowed,
+                allowed: allowed.value,
                 refusalReason,
                 summary,
                 willEvict,
@@ -514,7 +513,7 @@ export class NodeLifecycleServiceImpl {
             const row = yield* this.repository.findServerByAnyId(input.nodeId)
             const ledgerKey = row?.nodeId ?? input.nodeId
             const ledger = yield* this.repository.getNodeDrainState(ledgerKey)
-            if (ledger === null || ledger.pendingTokenHash === null) {
+            if (ledger?.pendingTokenHash == null) {
                 return yield* new FleetInvalid({
                     reason: 'No preview is pending for this node. Preview the action first, then confirm it.',
                 })

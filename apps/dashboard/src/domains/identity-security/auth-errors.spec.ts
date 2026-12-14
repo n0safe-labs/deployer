@@ -197,9 +197,17 @@ describe('assertAuthStatus', () => {
     })
 
     it('accepts status true, an empty object, and undefined', () => {
-        expect(() => assertAuthStatus({ status: true }, 'x')).not.toThrow()
-        expect(() => assertAuthStatus({}, 'x')).not.toThrow()
-        expect(() => assertAuthStatus(undefined, 'x')).not.toThrow()
-        expect(() => assertAuthStatus(null, 'x')).not.toThrow()
+        expect(() => {
+            assertAuthStatus({ status: true }, 'x')
+        }).not.toThrow()
+        expect(() => {
+            assertAuthStatus({}, 'x')
+        }).not.toThrow()
+        expect(() => {
+            assertAuthStatus(undefined, 'x')
+        }).not.toThrow()
+        expect(() => {
+            assertAuthStatus(null, 'x')
+        }).not.toThrow()
     })
 })

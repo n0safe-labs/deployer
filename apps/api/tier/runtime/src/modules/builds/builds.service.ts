@@ -103,7 +103,7 @@ export type BuildsServiceShape = {
         readonly afterSeq: number | undefined
         readonly access: BuildsAccess
     }) => Effect.Effect<
-        Stream.Stream<BuildLogLine, never>,
+        Stream.Stream<BuildLogLine>,
         unknown,
         | RuntimeDb
         | RuntimeDatabasePort

@@ -272,7 +272,7 @@ export function releaseStanding(
     }
 
     const release = status.deployedReleaseVersion
-    if ((status.deployedServices ?? []).length === 0) {
+    if (status.deployedServices.length === 0) {
         return {
             kind: 'unknown',
             tone: 'idle',
@@ -281,7 +281,7 @@ export function releaseStanding(
         }
     }
 
-    const versions = (status.deployedServices ?? []).map(
+    const versions = status.deployedServices.map(
         (service) => service.version
     )
     const distinct = [...new Set(versions)]

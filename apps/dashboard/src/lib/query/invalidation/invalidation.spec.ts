@@ -15,17 +15,11 @@ import {
     type QueryClientLike,
 } from './invalidation'
 
-type FakeMutationOptions = {
+interface FakeMutationOptions {
     onSuccess?: MutationOnSuccess | undefined
     context?: unknown
     [key: string]: unknown
 }
-
-type ChainedHandler = (
-    data: unknown,
-    variables: unknown,
-    ...rest: unknown[]
-) => void
 
 function fakeLeaf(name: string) {
     return {
@@ -41,7 +35,7 @@ function fakeLeaf(name: string) {
         mutationOptions(opts: FakeMutationOptions = {}) {
             return { name, ...opts }
         },
-        call: async (input?: unknown) => ({ name, input }),
+        call: (input?: unknown) => Promise.resolve({ name, input }),
     }
 }
 
@@ -49,7 +43,7 @@ function fakeLeaf(name: string) {
 // callable directly on every EnhancedLeaf. If either regresses to
 // optional, `bun check` fails here with TS2722, as at domain call-sites.
 declare const enhancedLeafGuard: EnhancedLeaf<ReturnType<typeof fakeLeaf>>
-const enhancedLeafGuardCheck = () => {
+const _enhancedLeafGuardCheck = () => {
     enhancedLeafGuard.withInvalidationOnSuccess()(null, null)
     enhancedLeafGuard.mutationOptions({})
     const withInvalidation: EnhancedLeaf<
@@ -60,7 +54,6 @@ const enhancedLeafGuardCheck = () => {
     >['mutationOptions'] = enhancedLeafGuard.mutationOptions
     return [withInvalidation, mutationOptions]
 }
-void enhancedLeafGuardCheck
 
 // Type-level regression guard (never executed): a leaf whose
 // `mutationOptions` result carries a typed `onSuccess` must thread its
@@ -146,7 +139,7 @@ describe('defineInvalidations', () => {
         })
         const { client } = fakeQueryClient()
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        enhanced.create.withInvalidationOnSuccess?.()(null, null)
+        enhanced.create.withInvalidationOnSuccess()(null, null)
 
         expect(capturedKeys?.list()).toEqual(['list', null])
         expect(capturedKeys?.detail({ input: { id: 'b1' } })).toEqual([
@@ -161,7 +154,7 @@ describe('defineInvalidations', () => {
         expect(capturedKeys?.list.key()).toEqual(['list'])
         expect(capturedKeys?.detail.key()).toEqual(['detail'])
         expect(
-            capturedKeys?.list.queryOptions?.({ input: { id: 'b3' } })
+            capturedKeys?.list.queryOptions({ input: { id: 'b3' } })
         ).toEqual({ queryKey: ['list', { id: 'b3' }], input: { id: 'b3' } })
         // The dual entry lives on a copy: the original leaf is untouched.
         expect(typeof capturedKeys?.list).toBe('function')
@@ -182,21 +175,25 @@ describe('defineInvalidations', () => {
             only: ({ keys }) => [keys.only()],
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        enhanced.only.withInvalidationOnSuccess?.()(null, null)
+        enhanced.only.withInvalidationOnSuccess()(null, null)
         expect(calls).toEqual([['only']])
     })
 
     it('throws a clear TypeError only when called on an endpoint with neither queryKey nor key', () => {
-        const endpoints = { bare: { call: async () => null } }
+        const endpoints = { bare: { call: () => Promise.resolve(null) } }
         const user = vi.fn()
         const { client, calls } = fakeQueryClient()
         const invalidations = defineInvalidations(endpoints, {
             bare: ({ keys }) => [keys.bare()],
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        const handler = enhanced.bare.withInvalidationOnSuccess?.(user)
-        expect(() => handler?.(null, null)).toThrow(TypeError)
-        expect(() => handler?.(null, null)).toThrow(/neither queryKey nor key/)
+        const handler = enhanced.bare.withInvalidationOnSuccess(user)
+        expect(() => {
+            handler(null, null)
+        }).toThrow(TypeError)
+        expect(() => {
+            handler(null, null)
+        }).toThrow(/neither queryKey nor key/)
         expect(calls).toEqual([])
         expect(user).not.toHaveBeenCalled()
     })
@@ -238,7 +235,7 @@ describe('wrapWithInvalidations', () => {
         const data = { id: 'b1', name: 'Nightly' }
         const variables = { id: 'b1' }
         const context = { mutationKey: ['create'] }
-        enhanced.create.withInvalidationOnSuccess?.(user)(
+        enhanced.create.withInvalidationOnSuccess(user)(
             data,
             variables,
             context,
@@ -262,9 +259,9 @@ describe('wrapWithInvalidations', () => {
             remove: ({ keys }) => [keys.list()],
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        const handler = enhanced.remove.withInvalidationOnSuccess?.()
+        const handler = enhanced.remove.withInvalidationOnSuccess()
         expect(handler).toBeTypeOf('function')
-        handler?.(null, { id: 'b9' })
+        handler(null, { id: 'b9' })
         expect(calls).toEqual([listKey])
     })
 
@@ -277,8 +274,8 @@ describe('wrapWithInvalidations', () => {
             remove: () => null,
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        enhanced.create.withInvalidationOnSuccess?.(user)(null, null)
-        enhanced.remove.withInvalidationOnSuccess?.(user)(null, null)
+        enhanced.create.withInvalidationOnSuccess(user)(null, null)
+        enhanced.remove.withInvalidationOnSuccess(user)(null, null)
         expect(calls).toEqual([])
         expect(user).toHaveBeenCalledTimes(2)
     })
@@ -291,7 +288,7 @@ describe('wrapWithInvalidations', () => {
             create: () => 'oops' as unknown as QueryKey[],
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        enhanced.create.withInvalidationOnSuccess?.(user)(null, null)
+        enhanced.create.withInvalidationOnSuccess(user)(null, null)
         expect(calls).toEqual([])
         expect(user).toHaveBeenCalledTimes(1)
     })
@@ -306,8 +303,10 @@ describe('wrapWithInvalidations', () => {
             },
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        const handler = enhanced.create.withInvalidationOnSuccess?.(user)
-        expect(() => handler?.(null, null)).toThrow('boom')
+        const handler = enhanced.create.withInvalidationOnSuccess(user)
+        expect(() => {
+            handler(null, null)
+        }).toThrow('boom')
         expect(calls).toEqual([])
         expect(user).not.toHaveBeenCalled()
     })
@@ -324,8 +323,10 @@ describe('wrapWithInvalidations', () => {
             create: ({ keys }) => [keys.list()],
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        const handler = enhanced.create.withInvalidationOnSuccess?.(user)
-        expect(() => handler?.(null, null)).not.toThrow()
+        const handler = enhanced.create.withInvalidationOnSuccess(user)
+        expect(() => {
+            handler(null, null)
+        }).not.toThrow()
         expect(user).toHaveBeenCalledTimes(1)
     })
 
@@ -339,13 +340,13 @@ describe('wrapWithInvalidations', () => {
             create: ({ keys }) => [keys.list()],
         })
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
-        const opts = enhanced.create.mutationOptions?.({
+        const opts = enhanced.create.mutationOptions({
             onSuccess: user,
             context: { trace: 't1' },
         })
 
         expect(opts).toMatchObject({ name: 'create', context: { trace: 't1' } })
-        const chained = opts?.onSuccess as ChainedHandler | undefined
+        const chained = opts.onSuccess
         expect(chained).toBeTypeOf('function')
         expect(chained).not.toBe(user)
         chained?.({ id: 'b1' }, { name: 'Nightly' })
@@ -380,12 +381,12 @@ describe('wrapWithInvalidations', () => {
         const enhanced = wrapWithInvalidations(endpoints, invalidations, client)
         expect(enhanced.plain.withInvalidationOnSuccess).toBeTypeOf('function')
 
-        const opts = enhanced.plain.mutationOptions?.({
+        const opts = enhanced.plain.mutationOptions({
             onSuccess: user,
             context: 'ctx',
         })
         expect(opts).toMatchObject({ context: 'ctx' })
-        const chained = opts?.onSuccess as ChainedHandler | undefined
+        const chained = opts.onSuccess
         expect(chained).toBeTypeOf('function')
         expect(chained).not.toBe(user)
         chained?.(null, null)
@@ -412,13 +413,13 @@ describe('wrapWithInvalidations', () => {
         expect(enhanced.list.mutationOptions).toBe(
             endpoints.list.mutationOptions
         )
-        expect(enhanced.list.queryKey?.()).toEqual(['list', null])
+        expect(enhanced.list.queryKey()).toEqual(['list', null])
 
         // The leaf's own mutationOptions runs unwrapped: same result
         // shape, and the returned onSuccess is the user's own function.
         const opts = enhanced.list.mutationOptions({ onSuccess: user })
         expect(opts).toMatchObject({ name: 'list' })
-        const onSuccess = opts.onSuccess as ChainedHandler | undefined
+        const onSuccess = opts.onSuccess
         expect(onSuccess).toBe(user)
         onSuccess?.(null, null)
         expect(user).toHaveBeenCalledTimes(1)
@@ -448,7 +449,9 @@ describe('wrapWithInvalidations', () => {
         // No-arg form returns a callable handler that no-ops safely.
         const noopHandler = enhanced.list.withInvalidationOnSuccess()
         expect(noopHandler).toBeTypeOf('function')
-        expect(() => noopHandler(data, variables, context)).not.toThrow()
+        expect(() => {
+            noopHandler(data, variables, context)
+        }).not.toThrow()
         expect(calls).toEqual([])
     })
 
@@ -476,7 +479,7 @@ describe('wrapWithInvalidations', () => {
             context: 'ctx',
         })
         expect(opts).toMatchObject({ context: 'ctx' })
-        const onSuccess = opts.onSuccess as ChainedHandler | undefined
+        const onSuccess = opts.onSuccess
         expect(onSuccess).toBeTypeOf('function')
         expect(onSuccess).not.toBe(user)
         onSuccess?.(null, null, 'extra-result')
@@ -493,9 +496,9 @@ describe('wrapWithInvalidations', () => {
         expect(passthroughUser).toHaveBeenCalledTimes(1)
         expect(passthroughUser).toHaveBeenCalledWith(null, null, 'extra-result')
         expect(calls).toEqual([])
-        expect(() =>
+        expect(() => {
             enhanced.plain.withInvalidationOnSuccess()(null, null)
-        ).not.toThrow()
+        }).not.toThrow()
         expect(calls).toEqual([])
     })
 })

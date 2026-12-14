@@ -409,10 +409,10 @@ export function buildDeploymentTimeline(input: {
             promotion.targetDeploymentId === null ||
             promotion.targetDeploymentId === deployment.id)
     const promotedStartedAt = promotionLinksHere
-        ? toDate(promotion?.startedAt)
+        ? toDate(promotion.startedAt)
         : null
     const promotedCompletedAt = promotionLinksHere
-        ? toDate(promotion?.completedAt)
+        ? toDate(promotion.completedAt)
         : null
     const promoted: DeploymentTimelineStage = !promotionLinksHere
         ? notRecorded({
@@ -434,7 +434,7 @@ export function buildDeploymentTimeline(input: {
                       : []),
               ],
               // The stage schema has no status field; the ledger status rides in detail.
-              detail: textOf(promotion?.status),
+              detail: textOf(promotion.status),
           })
 
     const stages: DeploymentTimelineStage[] = [

@@ -355,8 +355,8 @@ export class BriefRepository extends Context.Service<
                     return {
                         newItems: newRows.map(toRecord),
                         resolvedItems: resolvedRows.map(toRecord),
-                        newTotal: newTotalRow?.[0]?.value ?? 0,
-                        resolvedTotal: resolvedTotalRow?.[0]?.value ?? 0,
+                        newTotal: newTotalRow[0]?.value ?? 0,
+                        resolvedTotal: resolvedTotalRow[0]?.value ?? 0,
                     }
                 })
             })

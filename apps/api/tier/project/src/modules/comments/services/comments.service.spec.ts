@@ -114,7 +114,7 @@ function world() {
                 editedBy: string
             }) => {
                 const current = rows.get(input.commentId)
-                if (current === undefined || current.deletedAt !== null) {
+                if (current?.deletedAt !== null) {
                     return Effect.succeed(null)
                 }
                 revisions.push({
@@ -134,7 +134,7 @@ function world() {
         ),
         softDelete: vi.fn((commentId: string) => {
             const current = rows.get(commentId)
-            if (current === undefined || current.deletedAt !== null) {
+            if (current?.deletedAt !== null) {
                 return Effect.succeed(null)
             }
             const deleted: ResourceCommentRow = {
@@ -227,10 +227,10 @@ function world() {
         ) as never
 
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        Effect.runPromise(provide(effect) as Effect.Effect<A, E, never>)
+        Effect.runPromise(provide(effect) as Effect.Effect<A, E>)
 
     const runExit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        Effect.runPromiseExit(provide(effect) as Effect.Effect<A, E, never>)
+        Effect.runPromiseExit(provide(effect) as Effect.Effect<A, E>)
 
     const failureOf = async <A, E, R>(effect: Effect.Effect<A, E, R>) => {
         const exit = await runExit(effect)

@@ -24,8 +24,10 @@ function makeAccess(
         readonly assertProjectAccess?: ProjectAccessShape['assertProjectAccess']
     } = {}
 ) {
-    const getServiceProjectId = vi.fn(async () =>
-        options.projectId === undefined ? PROJECT_ID : options.projectId
+    const getServiceProjectId = vi.fn(() =>
+        Promise.resolve(
+            options.projectId === undefined ? PROJECT_ID : options.projectId
+        )
     )
     const assertProjectAccess =
         options.assertProjectAccess ??

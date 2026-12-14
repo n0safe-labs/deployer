@@ -3,7 +3,12 @@
 import { Fingerprint, KeyRound } from 'lucide-react'
 import type { Route } from 'next'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, type SyntheticEvent } from 'react'
+import {
+    useEffect,
+    useState,
+    useSyncExternalStore,
+    type SyntheticEvent,
+} from 'react'
 
 import {
     Button,
@@ -18,7 +23,6 @@ import {
     AUTH_RATE_LIMIT_WINDOW_SECONDS,
     authFailureCode,
     authFailureCopy,
-    type AuthErrorLike,
     type AuthFailureCode,
 } from '@/domains/identity-security/auth-errors'
 import { passkeySupport } from '@/domains/identity-security/passkey'
@@ -26,6 +30,8 @@ import { usePublicSsoProviders } from '@/domains/identity-sso/hooks'
 import { useT } from '@/i18n/provider'
 import { authClient, useSession } from '@/lib/auth'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password'
+
+const subscribeToPasskeySupport = () => () => undefined
 
 /**
  * The one rendering for an auth failure: title, explanation and next step all
@@ -99,7 +105,7 @@ function CodeForm({
                       trustDevice: trust,
                   })
             if (result.error) {
-                setFailure(authFailureCode(result.error as AuthErrorLike))
+                setFailure(authFailureCode(result.error))
                 return
             }
             router.replace(destination)
@@ -239,7 +245,7 @@ function SsoButtons({
                                 if (result.error) {
                                     onError(
                                         authFailureCode(
-                                            result.error as AuthErrorLike
+                                            result.error
                                         )
                                     )
                                 }
@@ -277,17 +283,14 @@ export function SignInForm({
     const [busy, setBusy] = useState(false)
     const [passkeyBusy, setPasskeyBusy] = useState(false)
     const [needsCode, setNeedsCode] = useState(false)
-    // 'unknown' until mount: the password form must render identically on the
-    // server and before hydration, so support is only read after mount.
-    const [support, setSupport] = useState<
-        'unknown' | 'available' | 'unsupported'
-    >('unknown')
-
-    useEffect(() => {
-        setSupport(
-            passkeySupport(typeof window === 'undefined' ? undefined : window)
-        )
-    }, [])
+    // 'unknown' until hydration: the password form must render identically on
+    // the server and before hydration, so support is only read after mount.
+    const support = useSyncExternalStore(
+        subscribeToPasskeySupport,
+        () =>
+            passkeySupport(typeof window === 'undefined' ? undefined : window),
+        () => 'unknown' as const
+    )
 
     // A session already exists: this page must not mint a second one.
     useEffect(() => {
@@ -318,7 +321,7 @@ export function SignInForm({
                 rememberMe: remember,
             })
             if (result.error) {
-                setFailure(authFailureCode(result.error as AuthErrorLike))
+                setFailure(authFailureCode(result.error))
                 return
             }
             if (
@@ -343,7 +346,7 @@ export function SignInForm({
         try {
             const result = await authClient.signIn.passkey()
             if (result.error) {
-                setFailure(authFailureCode(result.error as AuthErrorLike))
+                setFailure(authFailureCode(result.error))
                 return
             }
             router.replace(next)

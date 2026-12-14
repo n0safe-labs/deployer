@@ -318,7 +318,7 @@ function engineService(
                 Placement: { Constraints: constraints },
             },
         },
-    } as unknown as DockerodeServiceSummary
+    }
 }
 
 function engineNode(): DockerodeNodeSummary {
@@ -336,7 +336,7 @@ function engineNode(): DockerodeNodeSummary {
         Description: { Hostname: 'node-1' },
         Status: { State: 'ready' },
         ManagerStatus: null,
-    } as DockerodeNodeSummary
+    }
 }
 
 function harness(input: {

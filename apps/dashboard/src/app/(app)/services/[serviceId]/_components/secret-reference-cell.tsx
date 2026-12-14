@@ -8,7 +8,7 @@ import { Badge } from '@deployer/ui/dashboard'
  * `canRead` is optional: the BFF read does not thread a caller identity into
  * the variables read, so it is absent there rather than invented.
  */
-export type SecretReference = {
+export interface SecretReference {
     name: string
     resolvesTo: {
         environmentId: string

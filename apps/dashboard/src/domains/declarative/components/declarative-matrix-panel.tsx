@@ -156,7 +156,7 @@ export function DeclarativeMatrixPanel({
     }
 
     const runSave = async () => {
-        if (selected === undefined || !previewValid || preview === null) return
+        if (selected === undefined || !previewValid) return
         try {
             await saveMutation.mutateAsync({
                 params: { projectId },
@@ -686,7 +686,7 @@ export function DeclarativeMatrixPanel({
                             {paused
                                 ? 'Resume the environment to save.'
                                 : previewValid
-                                  ? `Save sends preview hash ${preview.result?.hash.slice(0, 8) ?? ''}….`
+                                  ? `Save sends preview hash ${preview.result.hash.slice(0, 8)}….`
                                   : 'Preview first — save is gated on that preview.'}
                         </span>
                     </div>

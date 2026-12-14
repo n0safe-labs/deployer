@@ -56,8 +56,7 @@ export type NodeLabelsServiceShape = {
         | FleetNotFound
         | FleetConflict
         | FleetInvalid
-        | FleetUpstreamFailed
-        | unknown,
+        | FleetUpstreamFailed,
         FleetDatabasePort | SwarmClusterPort | DockerEngine
     >
 }
@@ -76,7 +75,17 @@ export class NodeLabelsServiceImpl {
         labels: readonly FleetNodeLabelPatchEntry[]
     }) {
         return Effect.gen({ self: this }, function* () {
-            const row = yield* this.repository.findServerByAnyId(input.nodeId)
+            const row = yield* this.repository
+                .findServerByAnyId(input.nodeId)
+                .pipe(
+                    Effect.catch((error: unknown) =>
+                        Effect.fail(
+                            new FleetUpstreamFailed({
+                                reason: `Reading the fleet node ${input.nodeId} failed: ${engineMessage(error)}`,
+                            })
+                        )
+                    )
+                )
             if (row === null) {
                 return yield* new FleetNotFound({
                     reason: `Node "${input.nodeId}" was not found in the fleet registry.`,

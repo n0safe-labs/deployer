@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import type { ReleaseDetail, ReleaseTimeline } from '@deployer/bff-contracts'
 import {
@@ -54,13 +54,9 @@ export function CompareReleasesSheet({
     const [otherId, setOtherId] = useState('')
     // The newest other deployment is the only sensible default; once a choice
     // exists it is the operator's, and an empty selection means "not chosen yet".
-    useEffect(() => {
-        if (otherId === '' && others.length > 0) {
-            setOtherId(others[0]?.id ?? '')
-        }
-    }, [otherId, others])
-    const comparison = useTimelineComparison(release.id, otherId, {
-        enabled: open && otherId !== '',
+    const selectedOtherId = otherId === '' ? (others[0]?.id ?? '') : otherId
+    const comparison = useTimelineComparison(release.id, selectedOtherId, {
+        enabled: open && selectedOtherId !== '',
     })
 
     return (
@@ -73,7 +69,7 @@ export function CompareReleasesSheet({
                 <div className="space-y-6">
                     <Field label="Compare with">
                         <Select
-                            value={otherId}
+                            value={selectedOtherId}
                             onValueChange={setOtherId}
                             disabled={releases.isPending || others.length === 0}
                             placeholder="Choose a deployment"
@@ -102,7 +98,7 @@ export function CompareReleasesSheet({
                             title="No other deployment to compare with"
                             hint="This service has no other deployment, so there is nothing to set these stage times against."
                         />
-                    ) : otherId === '' ? (
+                    ) : selectedOtherId === '' ? (
                         <p className="text-muted-foreground text-sm">
                             Choose a deployment to compare with.
                         </p>

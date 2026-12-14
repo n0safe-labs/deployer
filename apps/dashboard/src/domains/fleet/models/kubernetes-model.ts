@@ -18,7 +18,7 @@ export const KUBERNETES_CLUSTER_STATUSES = [
 export type KubernetesClusterStatus =
     (typeof KUBERNETES_CLUSTER_STATUSES)[number]
 
-export type KubernetesClusterSummary = {
+export interface KubernetesClusterSummary {
     readonly id: string
     readonly name: string
     readonly apiUrl: string
@@ -38,7 +38,7 @@ export type KubernetesClusterSummary = {
     readonly lastCheckedAt: string | null
 }
 
-export type KubernetesClusterDraft = {
+export interface KubernetesClusterDraft {
     readonly id: string | null
     readonly name: string
     readonly apiUrl: string
@@ -58,7 +58,7 @@ export type KubernetesClusterDraftErrors = Partial<
     Record<keyof KubernetesClusterDraft, string>
 >
 
-export type KubernetesRunnerOptionsView = {
+export interface KubernetesRunnerOptionsView {
     readonly clusterId?: string | null
     readonly namespace?: string | null
     readonly deploymentName?: string | null
@@ -79,7 +79,7 @@ export type KubernetesRunnerOptionsView = {
     } | null
 }
 
-export type KubernetesRunnerDraft = {
+export interface KubernetesRunnerDraft {
     readonly clusterId: string
     readonly namespace: string
     readonly deploymentName: string
@@ -99,7 +99,7 @@ export type KubernetesRunnerDraftErrors = Partial<
     Record<keyof KubernetesRunnerDraft, string>
 >
 
-export type KubernetesStatusView = {
+export interface KubernetesStatusView {
     /** Always the backend word, or `Unknown`; an unrecognised status stays visible. */
     readonly word: string
     readonly tone: Tone

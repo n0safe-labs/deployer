@@ -1,6 +1,5 @@
 'use client'
 
-import type { Route } from 'next'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -92,7 +91,7 @@ export const AppLink: LinkComponent = function AppLink({
     return (
         // AppLink's public API stays string (implements UI LinkComponent, serves external/data/mailto hrefs) — this wrapper is the documented boundary.
         <Link
-            href={href as Route}
+            href={href}
             target={target}
             download={downloadAttribute}
             rel={rel}

@@ -430,8 +430,8 @@ export default function UpgradePage() {
                             </p>
                         ) : null}
 
-                        {(status.deployedReleaseVersion ?? null) !== null &&
-                        (status.deployedServices ?? []).length === 0 ? (
+                        {status.deployedReleaseVersion !== null &&
+                        status.deployedServices.length === 0 ? (
                             <InlineAlert
                                 tone="warn"
                                 title="Release recorded without service details"

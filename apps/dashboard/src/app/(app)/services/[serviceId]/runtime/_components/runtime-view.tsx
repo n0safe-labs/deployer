@@ -2225,11 +2225,13 @@ function NodeMaintenancePanel() {
                                 cleanupStatus.isPending ||
                                 previewResult?.accepted === true
                             }
-                            onClick={async () => {
-                                const result = await runCleanup.mutateAsync({
-                                    dryRun: true,
-                                })
-                                setPreviewResult(result)
+                            onClick={() => {
+                                void (async () => {
+                                    const result = await runCleanup.mutateAsync({
+                                        dryRun: true,
+                                    })
+                                    setPreviewResult(result)
+                                })()
                             }}
                         >
                             Preview prune (dry run)

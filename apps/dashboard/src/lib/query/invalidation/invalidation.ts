@@ -304,21 +304,22 @@ export function wrapWithInvalidations<
                     }
                 }
             }
-            const mutationOptions =
-                typeof source.mutationOptions === 'function'
-                    ? source.mutationOptions
-                    : (opts?: MutationOptionsLike) => ({
-                          ...opts,
-                          onSuccess: withInvalidationOnSuccess(
-                              typeof opts?.onSuccess === 'function'
-                                  ? opts.onSuccess
-                                  : undefined
-                          ),
-                      })
-            enhanced[name] = {
-                ...source,
-                withInvalidationOnSuccess,
-                mutationOptions,
+            if (typeof source.mutationOptions === 'function') {
+                // Keep the leaf's own function reference unwrapped.
+                enhanced[name] = { ...source, withInvalidationOnSuccess }
+            } else {
+                enhanced[name] = {
+                    ...source,
+                    withInvalidationOnSuccess,
+                    mutationOptions: (opts?: MutationOptionsLike) => ({
+                        ...opts,
+                        onSuccess: withInvalidationOnSuccess(
+                            typeof opts?.onSuccess === 'function'
+                                ? opts.onSuccess
+                                : undefined
+                        ),
+                    }),
+                }
             }
             continue
         }

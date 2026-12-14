@@ -153,7 +153,10 @@ describe('window', () => {
         const runtimeQuery = windowSummary.mock.calls[0]?.[0].query
         expect(runtimeQuery?.groupBy).toBe('status')
         expect(runtimeQuery?.markerLimit).toBe(300)
-        expect(runtimeQuery!.to.getTime() - runtimeQuery!.from.getTime()).toBe(
+        if (runtimeQuery === undefined) {
+            throw new Error('expected a runtime window query')
+        }
+        expect(runtimeQuery.to.getTime() - runtimeQuery.from.getTime()).toBe(
             7 * DAY_MS
         )
         expect(answer.grouping).toBe('project')

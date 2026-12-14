@@ -26,7 +26,7 @@ function deployment(
         serviceId: SERVICE_ID,
         environment: 'production',
         environmentId: ENVIRONMENT_ID,
-        status: 'success' as DeploymentStatus,
+        status: 'success',
         sourceType: 'github',
         sourceConfig: {
             sourceType: 'github',

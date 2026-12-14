@@ -117,8 +117,6 @@ export function PassportSheet({
                         what="this deployment passport"
                         onRetry={() => void passport.refetch()}
                     />
-                ) : passport.data === undefined ? (
-                    <SkeletonCard lines={8} />
                 ) : (
                     <PassportBody
                         release={release}

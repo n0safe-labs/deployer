@@ -180,9 +180,9 @@ export function classifyEnvImportItems(
 function decodeDoubleQuoted(inner: string): string {
     let out = ''
     for (let i = 0; i < inner.length; i += 1) {
-        const ch = inner[i] as string
+        const ch = inner.charAt(i)
         if (ch === '\\' && i + 1 < inner.length) {
-            const next = inner[i + 1] as string
+            const next = inner.charAt(i + 1)
             if (next === 'n') out += '\n'
             else if (next === 'r') out += '\r'
             else if (next === 't') out += '\t'
@@ -198,7 +198,7 @@ function decodeDoubleQuoted(inner: string): string {
 /** Index of the closing `"`, honouring backslash escapes, or -1. */
 function closingDoubleQuote(logical: string): number {
     for (let i = 1; i < logical.length; i += 1) {
-        const ch = logical[i] as string
+        const ch = logical.charAt(i)
         if (ch === '\\') {
             i += 1
             continue
@@ -233,9 +233,12 @@ export function parseEnvImport(text: string): EnvImportParseResult {
         byKey.set(item.key, item)
     }
 
-    for (let index = 0; index < lines.length; index += 1) {
-        const raw = lines[index] as string
-        const startLine = index + 1
+    let index = 0
+    while (index < lines.length) {
+        const raw = lines[index]
+        index += 1
+        if (raw === undefined) break
+        const startLine = index
         const trimmed = raw.trim()
         if (trimmed === '' || trimmed.startsWith('#')) continue
 
@@ -272,9 +275,11 @@ export function parseEnvImport(text: string): EnvImportParseResult {
             // May span physical lines: keep consuming until the closer.
             let logical = rest
             let close = closingDoubleQuote(logical)
-            while (close < 0 && index + 1 < lines.length) {
+            while (close < 0) {
+                const next = lines[index]
+                if (next === undefined) break
                 index += 1
-                logical += `\n${lines[index] as string}`
+                logical += `\n${next}`
                 close = closingDoubleQuote(logical)
             }
             if (close < 0) {
@@ -334,7 +339,7 @@ export function parseEnvImport(text: string): EnvImportParseResult {
         // Unquoted: a whitespace-preceded `#` starts a trailing comment.
         let end = rest.length
         for (let i = 1; i < rest.length; i += 1) {
-            const ch = rest[i] as string
+            const ch = rest.charAt(i)
             if (ch === '#' && (rest[i - 1] === ' ' || rest[i - 1] === '\t')) {
                 end = i
                 break

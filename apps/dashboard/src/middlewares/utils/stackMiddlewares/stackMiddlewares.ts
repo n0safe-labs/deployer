@@ -37,9 +37,7 @@ export interface MiddlewareModule {
 export type StackModule = MiddlewareFactory | MiddlewareModule
 
 function pathnameOf(req: NextRequest): string {
-    const nextUrl: URL | undefined = req.nextUrl
-    if (nextUrl !== undefined && nextUrl !== null) return nextUrl.pathname
-    return new URL(req.url).pathname
+    return req.nextUrl.pathname
 }
 
 function normalize(mod: StackModule): {
@@ -69,7 +67,7 @@ export function stackMiddlewares(modules: StackModule[]): NextHandler {
                     matcher !== undefined &&
                     !matcherHandler(pathnameOf(req), matcher)
                 ) {
-                    return inner(req, ctx)
+                    return await inner(req, ctx)
                 }
                 layer ??= factory(inner)
                 return await layer(req, ctx)

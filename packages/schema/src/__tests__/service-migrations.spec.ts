@@ -143,7 +143,7 @@ describe('health baseline migration', () => {
                     ).toBeDefined()
                     expect(
                         definition!.startsWith(column.getSQLType()),
-                        `${config.name}.${column.name}: ${definition} vs ${column.getSQLType()}`
+                        `${config.name}.${column.name}: ${definition!} vs ${column.getSQLType()}`
                     ).toBe(true)
                     expect(
                         definition!.includes('NOT NULL'),

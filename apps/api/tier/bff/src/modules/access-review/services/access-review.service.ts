@@ -512,7 +512,7 @@ function snapshotGrants(
 
         if (campaign.scope === 'role') {
             let resolvedRole: RoleCatalogueRow | null = null
-            const listRoles = identity.effect.role?.list
+            const listRoles = identity.effect.role.list
             if (typeof listRoles === 'function') {
                 const catalogue: {
                     readonly data: readonly RoleCatalogueRow[]
@@ -521,7 +521,7 @@ function snapshotGrants(
                         identityFailure('read the role catalogue')
                     )
                 )
-                const roles = catalogue.data ?? []
+                const roles = catalogue.data
                 resolvedRole =
                     roles.find((role) => role.id === campaign.roleId) ??
                     roles.find((role) => role.name === campaign.roleName) ??
@@ -535,7 +535,7 @@ function snapshotGrants(
             // role names), so the read is empty for custom roles and complete for every
             // platform role — gating it on the catalogue would silently drop holders.
             if (roleName !== null) {
-                const listUsers = identity.effect.user?.list
+                const listUsers = identity.effect.user.list
                 if (typeof listUsers !== 'function') {
                     return yield* Effect.fail(
                         identityFailure('read the platform role holders')
@@ -569,9 +569,9 @@ function snapshotGrants(
                             identityFailure('read the platform role holders')
                         )
                     )
-                    const page = answer.data ?? []
+                    const page = answer.data
                     holders.push(...page)
-                    if (answer.meta?.hasMore !== true) break
+                    if (!answer.meta.hasMore) break
                     offset += page.length === 0 ? 100 : page.length
                 }
                 for (const holder of holders) {
@@ -650,8 +650,7 @@ function snapshotGrants(
  * one, else the plain fact. Read raw so a legacy snapshot missing the field still answers.
  */
 function platformRevokeBlockedReason(item: AccessReviewItemRow): string {
-    const reason = (item.grantSnapshot as Record<string, unknown>)
-        .revokeBlockedReason
+    const reason = item.grantSnapshot.revokeBlockedReason
     return typeof reason === 'string' && reason.trim() !== ''
         ? reason
         : 'the platform role cannot be revoked from a review'
@@ -1050,7 +1049,7 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
             const role =
                 input.roleId == null
                     ? undefined
-                    : (catalogue.data ?? []).find(
+                    : catalogue.data.find(
                           (entry) => entry.id === input.roleId
                       )
             if (role === undefined) {

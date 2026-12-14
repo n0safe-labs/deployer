@@ -65,7 +65,7 @@ const reservedKeyProblem = (key: string): string =>
  */
 export function nodeLabelPatchProblem(
     entries: readonly { key: string; value: string | null }[],
-    existing: Readonly<Record<string, string>>
+    _existing: Readonly<Record<string, string>>
 ): { kind: 'invalid' | 'conflict'; reason: string } | null {
     for (const entry of entries) {
         if (
@@ -103,7 +103,6 @@ export function nodeLabelPatchProblem(
             }
         }
     }
-    void existing
     return null
 }
 
@@ -115,13 +114,13 @@ export function applyNodeLabelPatch(
     existing: Readonly<Record<string, string>>,
     entries: readonly { key: string; value: string | null }[]
 ): Record<string, string> {
-    const next: Record<string, string> = { ...existing }
+    const next = new Map<string, string>(Object.entries(existing))
     for (const entry of entries) {
         if (entry.value === null) {
-            delete next[entry.key]
+            next.delete(entry.key)
         } else {
-            next[entry.key] = entry.value
+            next.set(entry.key, entry.value)
         }
     }
-    return next
+    return Object.fromEntries(next)
 }

@@ -177,8 +177,7 @@ export function ProjectTransferPanel({
         isOwner &&
         !archived &&
         targetUserId !== '' &&
-        previewData !== undefined &&
-        previewData.canTransfer
+        previewData?.canTransfer === true
 
     return (
         <Panel

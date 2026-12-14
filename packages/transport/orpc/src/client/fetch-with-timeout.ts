@@ -114,8 +114,7 @@ type AbortSignalStatics = {
     readonly timeout?: ((milliseconds: number) => AbortSignal) | undefined
 }
 
-const abortSignalStatics = (): AbortSignalStatics =>
-    AbortSignal as unknown as AbortSignalStatics
+const abortSignalStatics = (): AbortSignalStatics => AbortSignal
 
 /**
  * A signal that aborts after `ms`, on every runtime.
@@ -266,9 +265,7 @@ export function fetchWithTimeout(
     const numericTimeout =
         typeof timeoutOrOptions === 'number' ? timeoutOrOptions : undefined
     const fromObject =
-        typeof timeoutOrOptions === 'object' && timeoutOrOptions !== null
-            ? timeoutOrOptions
-            : undefined
+        typeof timeoutOrOptions === 'object' ? timeoutOrOptions : undefined
     const options: FetchWithTimeoutOptions = { ...fromObject, ...maybeOptions }
     const timeoutMs =
         options.timeoutMs ?? numericTimeout ?? DEFAULT_REQUEST_TIMEOUT_MS

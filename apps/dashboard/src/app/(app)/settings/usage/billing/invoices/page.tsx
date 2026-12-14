@@ -468,10 +468,7 @@ export default function BillingInvoicesPage() {
                     exporting={exportInvoice.pending}
                     downloadingPdf={downloadPdf.pending}
                     pdfRefusal={
-                        detail.data !== undefined &&
-                        pdfRefusalId === detail.data.id
-                            ? pdfRefusal
-                            : null
+                        detail.data?.id === pdfRefusalId ? pdfRefusal : null
                     }
                     onRetryRead={() => void detail.refetch()}
                     onClose={() => {

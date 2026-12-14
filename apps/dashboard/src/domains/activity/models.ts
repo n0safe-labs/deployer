@@ -252,17 +252,17 @@ export function watchNotVisibleRefusal(
 ): WatchNotVisibleRefusal | null {
     const record = recordOf(error)
     if (record === null) return null
-    const data = recordOf(record['data'])
-    const code = record['code']
-    const dataCode = data?.['code']
+    const data = recordOf(record.data)
+    const code = record.code
+    const dataCode = data?.code
     const isRefusal =
         code === 'WATCH_NOT_VISIBLE' ||
         dataCode === 'watch_not_visible' ||
         dataCode === 'WATCH_NOT_VISIBLE'
     if (!isRefusal || data === null) return null
-    const projectId = data['projectId']
-    const resourceKind = data['resourceKind']
-    const resourceId = data['resourceId']
+    const projectId = data.projectId
+    const resourceKind = data.resourceKind
+    const resourceId = data.resourceId
     if (typeof projectId !== 'string') return null
     if (resourceKind !== 'project' && resourceKind !== 'service') return null
     if (typeof resourceId !== 'string') return null

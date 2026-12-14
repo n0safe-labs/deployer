@@ -108,7 +108,7 @@ export class FleetServiceImpl {
                     swarmNodeId: row.swarmNodeId ?? null,
                     maxCpuMillicores: row.maxCpuMillicores,
                     maxMemoryMb: row.maxMemoryMb,
-                    labels: row.labels ?? {},
+                    labels: row.labels,
                     // No sample and no timestamp is `null`, never a figure dated "now".
                     metrics:
                         sample !== null && row.reportedAt !== null

@@ -121,7 +121,7 @@ function harness(
         effectFor: () => client,
     }
     const envPort = {
-        get: (key: string) => (options.env ?? {})[key],
+        get: (key: string) => options.env?.[key],
     }
     const service = new NotificationsService.live()
     const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

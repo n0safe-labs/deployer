@@ -280,7 +280,7 @@ describe('EnvImportService', () => {
                 applied.push(...writes)
                 return Effect.succeed(
                     (writes as { key: string }[]).map((w, i) => ({
-                        id: `new-${i}`,
+                        id: `new-${String(i)}`,
                         key: w.key,
                         serviceId: 'svc-api',
                     }))

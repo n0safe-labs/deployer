@@ -305,7 +305,7 @@ function RevisionsTab({
             >
                 {restorePreview.isPending ? (
                     <p>Loading exactly what this restore changes…</p>
-                ) : restorePreview.isError || !restorePreview.data ? (
+                ) : restorePreview.isError ? (
                     <span className="flex flex-wrap items-center gap-2">
                         <span>
                             The restore preview could not be loaded, so nothing

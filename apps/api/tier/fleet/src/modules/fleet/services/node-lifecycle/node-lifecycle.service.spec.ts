@@ -170,8 +170,7 @@ class FakeRepository implements NodeLifecycleRepositoryShape {
     }) {
         const row = this.drainStates.get(values.nodeId)
         if (
-            row === undefined ||
-            row.pendingTokenHash !== values.tokenHash ||
+            row?.pendingTokenHash !== values.tokenHash ||
             row.pendingTokenConsumedAt !== null
         ) {
             return Effect.succeed(null)
@@ -193,7 +192,7 @@ class FakeRepository implements NodeLifecycleRepositoryShape {
 function engineNode(
     id: string,
     availability: string,
-    role: string = 'worker'
+    role = 'worker'
 ): DockerodeNodeSummary {
     return {
         ID: id,
@@ -242,7 +241,7 @@ function snapshot(controlAvailable: boolean): ClusterSnapshot {
     }
 }
 
-const die = (): Effect.Effect<never, never, never> =>
+const die = (): Effect.Effect<never> =>
     Effect.die(new Error('not under test'))
 
 function fakeCluster(overrides: Partial<SwarmClusterShape>): SwarmClusterShape {

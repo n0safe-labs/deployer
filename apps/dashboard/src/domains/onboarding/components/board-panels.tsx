@@ -36,11 +36,15 @@ export function GuidedBoardPanel() {
     return (
         <GuidedFirstProject
             guided={data.guided}
-            onRunStep={(stepId) => runStep.mutate(stepId)}
+            onRunStep={(stepId) => {
+                runStep.mutate(stepId)
+            }}
             runningStepId={
-                runStep.isPending ? (runStep.variables ?? null) : null
+                runStep.isPending ? runStep.variables : null
             }
-            onDismiss={() => dismiss.mutate()}
+            onDismiss={() => {
+                dismiss.mutate()
+            }}
             dismissing={dismiss.isPending}
         />
     )
@@ -89,7 +93,9 @@ export function OnboardingSidePanels() {
             <OnboardingChecklist items={data.checklist} />
             <HealthSweepReport
                 report={data.healthSweep}
-                onRunSweep={() => sweep.mutate()}
+                onRunSweep={() => {
+                    sweep.mutate()
+                }}
                 sweepRunning={sweep.isPending}
             />
         </>

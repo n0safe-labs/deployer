@@ -148,7 +148,7 @@ describe('dryRunEnvImport', () => {
             scanFindings: [],
             valueRedacted: false,
             ...overrides,
-        }) as ServiceVariable
+        })
 
     it('classifies new, changed and unchanged against the stored rows', () => {
         const rows = [

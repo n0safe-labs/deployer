@@ -19,7 +19,6 @@ import {
 } from '../hooks'
 import { favouriteRequestOf, isFavourite, recentRequestOf } from '../models'
 
-import type { Route } from 'next'
 
 const LIMIT = 5
 
@@ -74,7 +73,7 @@ export function RecentFavouritesPanel() {
                                         className="flex items-center gap-1"
                                     >
                                         <AppLink
-                                            href={entry.path as Route}
+                                            href={entry.path}
                                             className="hover:bg-muted/60 min-w-0 flex-1 rounded-md px-2 py-2 transition-colors"
                                             onClick={() => {
                                                 record.mutate(
@@ -128,7 +127,7 @@ export function RecentFavouritesPanel() {
                                             className="flex items-center gap-1"
                                         >
                                             <AppLink
-                                                href={entry.path as Route}
+                                                href={entry.path}
                                                 className="hover:bg-muted/60 min-w-0 flex-1 rounded-md px-2 py-2 transition-colors"
                                                 onClick={() => {
                                                     record.mutate(

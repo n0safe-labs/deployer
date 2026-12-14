@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { platformStatusContract } from '@deployer/bff-contracts/modules/health'
+import { bffContract } from '@deployer/bff-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
 import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
@@ -21,9 +21,9 @@ import {
  */
 @Controller()
 export class PlatformStatusController {
-    @Implement(platformStatusContract)
+    @Implement(bffContract.health.status)
     status() {
-        return procedure(platformStatusContract)
+        return procedure(bffContract.health.status)
             .use(publicAccess())
             .use(
                 accessPublic(

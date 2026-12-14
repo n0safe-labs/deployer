@@ -89,7 +89,7 @@ const SECTION_LABELS: Partial<Record<DiagnosticSectionId, string>> = {
 }
 
 /** A section id as words; an id the map does not know is humanised, not hidden. */
-export function sectionLabel(id: DiagnosticSectionId | string): string {
+export function sectionLabel(id: string): string {
     const known = SECTION_LABELS[id as DiagnosticSectionId]
     if (known !== undefined) return known
     const words = id
@@ -157,7 +157,7 @@ export function summarizeSections(
     for (const section of sections) {
         if (section.status === 'collected') counts.collected += 1
         else if (section.status === 'skipped') counts.skipped += 1
-        else if (section.status === 'unavailable') counts.unavailable += 1
+        else counts.unavailable += 1
         counts.entries += section.entries
         counts.byteSize += section.byteSize
     }
@@ -189,11 +189,11 @@ export function manifestFacts(bundle: DiagnosticBundle): {
 
 /** `Ready` / `Failed` for the history table; a failed bundle has no archive. */
 export function diagnosticBundleStatusMark(
-    status: DiagnosticBundleSummary['status'] | string
+    status: string
 ): SectionStatusMark {
     if (status === 'ready') return { tone: 'live', word: 'Ready' }
     if (status === 'failed') return { tone: 'fault', word: 'Failed' }
-    return { tone: 'idle', word: String(status) }
+    return { tone: 'idle', word: status }
 }
 
 /** An upload destination as words; `none` means no attempt has been made. */
@@ -478,10 +478,9 @@ export function deriveTriage(bundle: DiagnosticBundle): DiagnosticTriage {
     const changes = recentChanges(bundle)
     const repeats = repeatedErrors(bundle)
     const hasFailedDeployment =
-        bundle.deployments !== null &&
-        bundle.deployments.deployments.some(
+        bundle.deployments?.deployments.some(
             (deployment) => deployment.status === 'failed'
-        )
+        ) ?? false
 
     const suggestions: DiagnosticTriageSuggestion[] = []
     if (downServices.length > 0) {

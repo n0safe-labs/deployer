@@ -110,7 +110,7 @@ export type ProjectActivityClientShape = {
      */
     readonly record: (
         input: ProjectActivityRecordInput
-    ) => Effect.Effect<void, never>
+    ) => Effect.Effect<void>
 }
 
 export class ProjectActivityClient extends Context.Service<
@@ -123,7 +123,7 @@ export class ProjectActivityClient extends Context.Service<
             private readonly secrets: PlatformSecretShape
         ) {}
 
-        record(input: ProjectActivityRecordInput): Effect.Effect<void, never> {
+        record(input: ProjectActivityRecordInput): Effect.Effect<void> {
             const { services, secrets } = this
             return Effect.gen(function* () {
                 const secret = yield* secrets.get()

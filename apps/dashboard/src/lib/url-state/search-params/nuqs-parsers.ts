@@ -91,7 +91,7 @@ export function toNuqsParser<T>(param: UrlParam<T>): UrlParamParser<T> {
         parse: (raw) => param.parse(raw),
         // Runtime `null` = "remove the key" (see module doc); the cast is the nuqs
         // string-only `serialize` signature, not a value change.
-        serialize: (value) => param.serialize(value) as string,
+        serialize: (value) => param.serialize(value) as unknown as string,
         eq: (a, b) => paramValuesEqual(a, b),
     })
     const defaultValue = param.parse(null)
@@ -101,9 +101,7 @@ export function toNuqsParser<T>(param: UrlParam<T>): UrlParamParser<T> {
         // `UrlParamParser<T>` branch that runtime narrowing cannot express.
         return builder as UrlParamParser<T>
     }
-    return builder.withDefault(
-        defaultValue as NonNullable<T>
-    ) as UrlParamParser<T>
+    return builder.withDefault(defaultValue)
 }
 
 /** Translate a whole `UrlParam` schema into the key map `useQueryStates` expects. */
@@ -142,7 +140,7 @@ export function expandResetPatch<S extends UrlSchema>(
         expanded[key] = value
     }
     const touchesNonResetKey = Object.keys(expanded).some(
-        (key) => !resetKeys.includes(key as keyof S & string)
+        (key) => !resetKeys.includes(key)
     )
     if (touchesNonResetKey) {
         for (const key of resetKeys) {

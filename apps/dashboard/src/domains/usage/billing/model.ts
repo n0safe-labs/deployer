@@ -455,7 +455,7 @@ export function missingTaxIdentityFromUnknown(
     raw: unknown
 ): MissingTaxIdentityView | null {
     for (const record of nestedRecords(raw)) {
-        const value = record['missingSetting'] ?? record['missingSettings']
+        const value = record.missingSetting ?? record.missingSettings
         const setting =
             typeof value === 'string' && value.trim() !== ''
                 ? value

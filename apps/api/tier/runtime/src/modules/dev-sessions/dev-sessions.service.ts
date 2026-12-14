@@ -729,7 +729,7 @@ export class DevSessionsService extends Context.Service<
                 const repository = yield* DevSessionRepositoryPort
                 const clock = yield* DevSessionClockPort
 
-                let target: DevSessionRecord | null = null
+                let target: DevSessionRecord | null
                 if (input.sessionId !== undefined) {
                     target = yield* repository.findById(input.sessionId)
                     if (target === null) {

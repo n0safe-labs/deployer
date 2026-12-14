@@ -112,7 +112,9 @@ export function EnvironmentMatrixPanel({
     const submitEdit = () => {
         if (!editing) return
         const { row } = editing
-        const onSuccess = () => closeEdit()
+        const onSuccess = () => {
+            closeEdit()
+        }
 
         if (row.kind === 'replicas') {
             const min = Number(draftMin)
@@ -235,7 +237,7 @@ export function EnvironmentMatrixPanel({
                     view={view}
                     onEditDefault={openDefaultEdit}
                     onEditOverride={openOverrideEdit}
-                    onClear={(row, cell) =>
+                    onClear={(row, cell) => {
                         clearOverride.mutate({
                             projectId,
                             body: {
@@ -244,7 +246,7 @@ export function EnvironmentMatrixPanel({
                                 kind: row.kind,
                             },
                         })
-                    }
+                    }}
                     clearing={clearOverride.isPending}
                     environmentNameFor={environmentNameFor}
                 />
@@ -252,14 +254,14 @@ export function EnvironmentMatrixPanel({
 
             {editing ? (
                 <FormSheet
-                    open={editing !== null}
+                    open
                     onOpenChange={(open) => {
                         if (!open) closeEdit()
                     }}
                     title={
                         editing.scope === 'default'
                             ? `Edit default ${editing.row.key}`
-                            : `Override ${editing.row.key} in ${editing.scope === 'override' ? editing.environmentName : ''}`
+                            : `Override ${editing.row.key} in ${editing.environmentName}`
                     }
                     description={
                         editing.scope === 'default'
@@ -290,9 +292,9 @@ export function EnvironmentMatrixPanel({
                                     mono
                                     inputMode="numeric"
                                     value={draftMin}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setDraftMin(event.target.value)
-                                    }
+                                    }}
                                 />
                             </Field>
                             <Field label="Maximum replicas">
@@ -300,9 +302,9 @@ export function EnvironmentMatrixPanel({
                                     mono
                                     inputMode="numeric"
                                     value={draftMax}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setDraftMax(event.target.value)
-                                    }
+                                    }}
                                 />
                             </Field>
                         </>
@@ -324,9 +326,9 @@ export function EnvironmentMatrixPanel({
                                         : 'text'
                                 }
                                 value={draftValue}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setDraftValue(event.target.value)
-                                }
+                                }}
                             />
                         </Field>
                     )}
@@ -411,7 +413,9 @@ function MatrixTable({
                                     </span>{' '}
                                     <Button
                                         size="sm"
-                                        onClick={() => onEditDefault(row)}
+                                        onClick={() => {
+                                            onEditDefault(row)
+                                        }}
                                     >
                                         Edit default
                                     </Button>
@@ -438,7 +442,7 @@ function MatrixTable({
                                             <div className="mt-1 flex gap-2">
                                                 <Button
                                                     size="sm"
-                                                    onClick={() =>
+                                                    onClick={() => {
                                                         onEditOverride(
                                                             row,
                                                             cell,
@@ -446,7 +450,7 @@ function MatrixTable({
                                                                 cell.environmentId
                                                             )
                                                         )
-                                                    }
+                                                    }}
                                                 >
                                                     {cell.inherited
                                                         ? 'Override'
@@ -456,9 +460,9 @@ function MatrixTable({
                                                     <Button
                                                         size="sm"
                                                         disabled={clearing}
-                                                        onClick={() =>
+                                                        onClick={() => {
                                                             onClear(row, cell)
-                                                        }
+                                                        }}
                                                     >
                                                         Clear
                                                     </Button>

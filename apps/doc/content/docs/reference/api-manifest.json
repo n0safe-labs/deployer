@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "operationCount": 899,
+  "operationCount": 900,
   "namespaces": [
     {
       "namespace": "access",
@@ -3453,6 +3453,19 @@
           "path": "/groups/environments/{environmentId}",
           "summary": "Partially update groupUpdate",
           "description": "Update specific fields of groupUpdate",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "health",
+      "operations": [
+        {
+          "name": "health.status",
+          "method": "GET",
+          "path": "/health/status",
+          "summary": "List platformStatuss",
+          "description": "Retrieve a list of platformStatuss",
           "tags": []
         }
       ]

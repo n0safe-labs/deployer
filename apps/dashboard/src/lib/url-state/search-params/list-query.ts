@@ -163,7 +163,7 @@ export function clearFiltersOf<T extends ListQueryValues>(values: T): T {
         from: '',
         to: '',
         page: 1,
-        sel: [...(values.sel ?? [])],
+        sel: [...values.sel],
     }
 }
 
@@ -209,7 +209,7 @@ export function nextListQueryState(
     const values: ListQueryValues = {
         ...current,
         ...(applied as Partial<ListQueryValues>),
-        sel: [...((applied.sel as string[] | undefined) ?? current.sel ?? [])],
+        sel: [...((applied.sel as string[] | undefined) ?? current.sel)],
     }
     if (
         !touchesPageOrView &&

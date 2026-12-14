@@ -8,10 +8,10 @@ vi.mock('@/modules/config-history/record', async () => {
     return { recordConfigRevision: () => Eff.succeed(null) }
 })
 vi.mock('@/modules/activity/services/activity-recorder.service', async () => {
-    const { Context, Effect: Eff } = await import('effect')
+    const { Context } = await import('effect')
     class ActivityRecorder extends Context.Service<
         ActivityRecorder,
-        { record: (input: never) => ReturnType<typeof Eff.succeed> }
+        { record: (input: never) => ReturnType<typeof Effect.succeed> }
     >()('project/ActivityRecorder') {}
     return { ActivityRecorder }
 })

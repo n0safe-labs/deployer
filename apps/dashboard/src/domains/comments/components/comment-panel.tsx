@@ -91,7 +91,7 @@ function CommentHistoryList({ commentId }: { commentId: string }) {
             />
         )
     }
-    const items = history.data?.items ?? []
+    const items = history.data.items
     if (items.length === 0) {
         return (
             <p className="text-muted-foreground text-sm">
@@ -211,11 +211,11 @@ export function CommentPanel({
             </div>
         )
     } else {
-        const items = query.data?.items ?? []
-        const total = query.data?.total ?? items.length
+        const items = query.data.items
+        const total = query.data.total
         body = (
             <div className="space-y-4 p-4">
-                {query.isError && query.data !== undefined ? (
+                {query.isError ? (
                     <StaleMarker
                         since={query.errorUpdatedAt}
                         onRetry={() => void query.refetch()}

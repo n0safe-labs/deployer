@@ -118,9 +118,10 @@ function createFakeDb() {
         if (fragment === undefined) return true
         const query = dialect.sqlToQuery(fragment as never)
         return query.sql.split(/\s+and\s+/i).every((part) => {
-            const match = part.match(
-                /"([a-z_][a-z0-9_]*)"\s*(=|in)\s*(\$(\d+)|\(([^)]*)\))/i
-            )
+            const match =
+                /"([a-z_][a-z0-9_]*)"\s*(=|in)\s*(\$(\d+)|\(([^)]*)\))/i.exec(
+                    part
+                )
             if (match === null) {
                 throw new Error(
                     `fake db: cannot evaluate WHERE part '${part}' of '${query.sql}'`
@@ -144,9 +145,8 @@ function createFakeDb() {
         (left: FakeRow, right: FakeRow): number => {
             for (const fragment of fragments) {
                 const query = dialect.sqlToQuery(fragment as never)
-                const match = query.sql.match(
-                    /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i
-                )
+                const match =
+                    /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i.exec(query.sql)
                 if (match === null) {
                     throw new Error(
                         `fake db: cannot evaluate ORDER BY '${query.sql}'`
@@ -186,38 +186,38 @@ function createFakeDb() {
         private conflictTarget: unknown
         private patch: Record<string, unknown> | undefined
 
-        select(): FakeQuery {
+        select(): this {
             this.mode = 'select'
             return this
         }
 
-        from(table: unknown): FakeQuery {
+        from(table: unknown): this {
             this.table = table
             return this
         }
 
-        where(fragment: unknown): FakeQuery {
+        where(fragment: unknown): this {
             this.whereFragment = fragment
             return this
         }
 
-        orderBy(...fragments: unknown[]): FakeQuery {
+        orderBy(...fragments: unknown[]): this {
             this.orderFragments.push(...fragments)
             return this
         }
 
-        limit(count: number): FakeQuery {
+        limit(count: number): this {
             this.limitCount = count
             return this
         }
 
-        insert(table: unknown): FakeQuery {
+        insert(table: unknown): this {
             this.mode = 'insert'
             this.table = table
             return this
         }
 
-        values(input: FakeRow | readonly FakeRow[]): FakeQuery {
+        values(input: FakeRow | readonly FakeRow[]): this {
             this.insertRows = Array.isArray(input) ? [...input] : [input]
             return this
         }
@@ -225,26 +225,26 @@ function createFakeDb() {
         onConflictDoUpdate(config: {
             readonly target?: unknown
             readonly set?: Record<string, unknown>
-        }): FakeQuery {
+        }): this {
             this.conflictAction = 'update'
             this.conflictTarget = config.target
             this.conflictSet = config.set
             return this
         }
 
-        onConflictDoNothing(config?: { readonly target?: unknown }): FakeQuery {
+        onConflictDoNothing(config?: { readonly target?: unknown }): this {
             this.conflictAction = 'nothing'
             this.conflictTarget = config?.target
             return this
         }
 
-        update(table: unknown): FakeQuery {
+        update(table: unknown): this {
             this.mode = 'update'
             this.table = table
             return this
         }
 
-        set(patch: Record<string, unknown>): FakeQuery {
+        set(patch: Record<string, unknown>): this {
             this.patch = patch
             return this
         }
@@ -649,7 +649,7 @@ describe('DevSessionRepositoryImpl — service integration over the fake executo
                 ),
                 Effect.provideService(
                     DevSessionWorkloadProvisionerPort,
-                    provisioner as unknown as DevSessionWorkloadProvisionerPort['Service']
+                    provisioner
                 ),
                 Effect.provideService(DevSessionServiceResolverPort, {
                     resolveService: () =>
@@ -681,23 +681,23 @@ describe('DevSessionRepositoryImpl — service integration over the fake executo
                     generate: () => {
                         tokenCounter += 1
                         return Effect.succeed({
-                            token: `token-${tokenCounter}`,
-                            tokenId: `tok-${tokenCounter}`,
+                            token: `token-${String(tokenCounter)}`,
+                            tokenId: `tok-${String(tokenCounter)}`,
                         })
                     },
                 } as unknown as DevSessionTokenGeneratorPort['Service']),
                 Effect.provideService(
                     DevSessionAccessPort,
-                    allowAllDevSessionAccess as unknown as DevSessionAccessPort['Service']
+                    allowAllDevSessionAccess
                 )
             ) as Effect.Effect<A, E>
         const run = <A, E>(effect: Effect.Effect<A, E, unknown>): Promise<A> =>
-            Effect.runPromise(provide(effect as never) as Effect.Effect<A, E>)
+            Effect.runPromise(provide(effect as never))
         const failure = async <A, E>(
             effect: Effect.Effect<A, E, unknown>
         ): Promise<unknown> => {
             const exit = await Effect.runPromise(
-                Effect.exit(provide(effect as never) as Effect.Effect<A, E>)
+                Effect.exit(provide(effect as never))
             )
             if (Exit.isSuccess(exit)) {
                 throw new Error('expected failure, got success')

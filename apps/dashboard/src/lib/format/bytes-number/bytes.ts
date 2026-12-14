@@ -46,12 +46,12 @@ export function formatBytes(
         unit += 1
     }
 
-    if (unit === 0) return `${Math.round(value)} B`
+    if (unit === 0) return `${String(Math.round(value))} B`
 
     const decimals = options.decimals ?? magnitudeDecimals(value)
     const formatted =
         options.decimals === undefined
             ? trimFixed(value, decimals)
             : value.toFixed(decimals)
-    return `${formatted} ${UNITS[unit]}`
+    return `${formatted} ${UNITS[unit] ?? ''}`
 }

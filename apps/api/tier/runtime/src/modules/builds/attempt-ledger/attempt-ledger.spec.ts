@@ -77,7 +77,7 @@ function fakeDb(plan: FakePlan) {
             if (mode === 'update') {
                 const row = (plan.updateRows ?? [])[state.updates]
                 state.updates += 1
-                return Promise.resolve(row === undefined ? [] : row)
+                return Promise.resolve(row ?? [])
             }
             return Promise.resolve([])
         },

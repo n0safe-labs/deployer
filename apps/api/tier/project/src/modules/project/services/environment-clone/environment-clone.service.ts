@@ -50,10 +50,10 @@ export class EnvironmentCloneServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'admin')
 
             const include = {
-                variables: input.include?.variables ?? true,
-                secretReferences: input.include?.secretReferences ?? true,
-                services: input.include?.services ?? true,
-                config: input.include?.config ?? true,
+                variables: input.include.variables,
+                secretReferences: input.include.secretReferences,
+                services: input.include.services,
+                config: input.include.config,
             }
 
             const projects = yield* ProjectStore

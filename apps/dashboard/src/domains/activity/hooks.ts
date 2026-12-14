@@ -47,7 +47,7 @@ export function useWatches(
                     projectId === ''
                         ? {}
                         : { projectId },
-            } as never,
+            },
         }),
         enabled: options.enabled ?? true,
         placeholderData: keepPreviousData,

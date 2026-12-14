@@ -192,7 +192,7 @@ function world() {
         effect.pipe(
             Effect.provideService(ActivityStore, activityStore as never),
             Effect.provideService(ProjectStore, projectStore as never)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
 
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.runPromise(provide(effect))

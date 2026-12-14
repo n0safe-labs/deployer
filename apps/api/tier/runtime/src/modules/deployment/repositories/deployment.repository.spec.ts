@@ -33,7 +33,7 @@ vi.mock('../../../core/database/runtime-db', () => ({
 // reads the queue job back by `objectContaining` on the row's own fields,
 // which the identity mapping preserves.
 vi.mock('./deployment-manifest.repository', () => ({
-    sealDeploymentManifest: vi.fn(async () => undefined),
+    sealDeploymentManifest: vi.fn(() => Promise.resolve(undefined)),
 }))
 vi.mock('../queue/repositories/deployment-queue.repository', () => ({
     toQueueJob: (job: unknown) => job,

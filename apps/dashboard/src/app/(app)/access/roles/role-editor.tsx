@@ -553,7 +553,7 @@ export function RoleEditor({
                             )
                         ) : serverDiff.isPending ? (
                             <p className="text-muted-foreground">
-                                Measuring {role?.label ?? 'the role'} against
+                                Measuring {role.label} against
                                 the template…
                             </p>
                         ) : serverDiff.isError ? (
@@ -562,7 +562,7 @@ export function RoleEditor({
                                 The server refuses what you may not grant when
                                 you save, with its reason.
                             </p>
-                        ) : serverDiff.data === undefined ? null : (
+                        ) : (
                             <div className="space-y-1.5">
                                 <p className="text-muted-foreground">
                                     {summarizeDiff(serverDiff.data)} against the

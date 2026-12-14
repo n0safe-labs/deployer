@@ -365,7 +365,7 @@ describe('ScheduleExecutor', () => {
     it('bounds a captured chunk instead of storing the whole line', async () => {
         const docker = fakeDocker({ wait: Effect.succeed(0) })
         docker.logs.read.mockReturnValue(
-            Effect.succeed(`${'x'.repeat(20_000)}\n`) as never
+            Effect.succeed(`${'x'.repeat(20_000)}\n`)
         )
         const repository = fakeRepository()
 

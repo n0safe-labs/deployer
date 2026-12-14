@@ -358,7 +358,7 @@ export function toUpgradePlan(
     preflight: UpgradePreflight | null = null
 ): UpgradePlan {
     const warnings: string[] = []
-    const services = plan.services ?? []
+    const services = plan.services
     if (plan.images.length === 0) {
         warnings.push(
             'The plan carries no image map. The orchestrator cannot verify image presence for this plan.'

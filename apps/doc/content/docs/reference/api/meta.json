@@ -33,6 +33,7 @@
         "fleet",
         "groupAccess",
         "groups",
+        "health",
         "i18n",
         "identitySso",
         "inbox",

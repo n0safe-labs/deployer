@@ -143,11 +143,9 @@ export class RuntimeController {
                 // cannot ask this node for another deployment's containers.
                 const deploymentId = context.workload.deploymentId
                 const notFoundMessage = `Deployment '${deploymentId}' was not found on this node`
-                // The typed query is required but the builder's runtime
-                // envelope omits it when every field is optional; read it
-                // defensively.
-                const limit = input.query?.limit ?? 300
-                const since = input.query?.since
+                // `runtimeLogsQuerySchema` defaults `limit` to 300.
+                const limit = input.query.limit
+                const since = input.query.since
                 const runtime = yield* RuntimeService
                 return yield* Effect.catchIf(
                     runtime.logs(deploymentId, {

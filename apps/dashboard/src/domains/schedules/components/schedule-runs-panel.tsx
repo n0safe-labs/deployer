@@ -107,7 +107,9 @@ export function ScheduleRunsPanel({
                             <li key={run.id}>
                                 <button
                                     type="button"
-                                    onClick={() => selectRun(run.id)}
+                                    onClick={() => {
+                                        selectRun(run.id)
+                                    }}
                                     aria-pressed={run.id === runId}
                                     className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
                                         run.id === runId
@@ -242,11 +244,11 @@ export function ScheduleRunsPanel({
                                             size="sm"
                                             variant="quiet"
                                             disabled={logCursors.length <= 1}
-                                            onClick={() =>
+                                            onClick={() => {
                                                 setLogCursors((prev) =>
                                                     prev.slice(0, -1)
                                                 )
-                                            }
+                                            }}
                                         >
                                             Previous
                                         </Button>

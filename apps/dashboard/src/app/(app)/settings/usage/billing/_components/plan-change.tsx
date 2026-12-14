@@ -49,7 +49,7 @@ function planNameOf(
 /** A refusal figure: storage entitlements are bytes, seats/services are counts. */
 function refusalFigure(kind: string, value: number | null): string {
     if (value === null) return '—'
-    if (kind === 'storage') return formatBytes(value) ?? String(value)
+    if (kind === 'storage') return formatBytes(value)
     return String(value)
 }
 
@@ -131,14 +131,12 @@ export function PlanChangeControls({
     const previewRefused =
         previewData !== undefined && previewData.refusal !== null
     const alreadyApplied = applied !== null && applied.key === inputKey
-    const applyExceeds =
-        apply.isError && apply.error !== undefined
-            ? planChangeExceedsFromUnknown(apply.error)
-            : []
-    const applyRefusalCode =
-        apply.isError && apply.error !== undefined
-            ? planChangeRefusalCodeFromUnknown(apply.error)
-            : null
+    const applyExceeds = apply.isError
+        ? planChangeExceedsFromUnknown(apply.error)
+        : []
+    const applyRefusalCode = apply.isError
+        ? planChangeRefusalCodeFromUnknown(apply.error)
+        : null
 
     const setSeats = (value: string): void => {
         setSeatsText(value)
@@ -308,9 +306,7 @@ export function PlanChangeControls({
                         items={[
                             {
                                 label: 'Target plan',
-                                value:
-                                    previewData.targetPlan.name ??
-                                    planNameOf(plans, previewData.targetPlanId),
+                                value: previewData.targetPlan.name,
                             },
                             {
                                 label: 'Current plan',
@@ -392,7 +388,7 @@ export function PlanChangeControls({
                 </div>
             )}
 
-            {alreadyApplied && applied !== null ? (
+            {alreadyApplied ? (
                 <InlineAlert title="Plan change applied">
                     Applied to{' '}
                     {planNameOf(plans, applied.record.toPlanId) ??

@@ -96,9 +96,9 @@ export function EnvironmentClonePanel({
                                     aria-label="Source environment"
                                     className="border-input bg-background min-w-44 rounded-md border px-2 py-1.5"
                                     value={sourceEnvironmentId}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setSourceId(event.target.value)
-                                    }
+                                    }}
                                 >
                                     {rows.map((environment) => (
                                         <option
@@ -120,9 +120,9 @@ export function EnvironmentClonePanel({
                                     className="border-input bg-background min-w-52 rounded-md border px-2 py-1.5"
                                     placeholder="e.g. staging-2"
                                     value={name}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
                                         setName(event.target.value)
-                                    }
+                                    }}
                                 />
                             </label>
                         </div>
@@ -140,13 +140,13 @@ export function EnvironmentClonePanel({
                                         type="checkbox"
                                         className="mt-0.5"
                                         checked={include[field.key]}
-                                        onChange={(event) =>
+                                        onChange={(event) => {
                                             setInclude((current) => ({
                                                 ...current,
                                                 [field.key]:
                                                     event.target.checked,
                                             }))
-                                        }
+                                        }}
                                     />
                                     <span>
                                         <span className="font-medium">
@@ -169,13 +169,13 @@ export function EnvironmentClonePanel({
                                 name.trim() === '' ||
                                 projectId === ''
                             }
-                            onClick={() =>
+                            onClick={() => {
                                 clone.mutate({
                                     projectId,
                                     environmentId: sourceEnvironmentId,
                                     body: { name: name.trim(), include },
                                 })
-                            }
+                            }}
                         >
                             {clone.isPending ? 'Cloning…' : 'Clone environment'}
                         </button>

@@ -87,7 +87,7 @@ function swarmNode(
         },
         Status: { State: 'ready' },
         ManagerStatus: null,
-    } as DockerodeNodeSummary
+    }
 }
 
 const PROBE_FACTS: HostFacts = {
@@ -138,7 +138,7 @@ function harness(input: {
                       MemTotal: 17_179_869_184,
                   }),
     } as unknown as DockerEngineShape
-    const probe = input.probe ?? (async () => PROBE_FACTS)
+    const probe = input.probe ?? (() => Promise.resolve(PROBE_FACTS))
     const service = new NodeHardwareServiceImpl(repository, probe)
     const run = <A, E>(
         effect: Effect.Effect<
@@ -209,7 +209,9 @@ describe('NodeHardwareService read', () => {
     })
 
     it('leaves kernel, engineVersion, cpuModel and disk unknown with reasons for a remote node', async () => {
-        const probe = vi.fn(async (): Promise<HostFacts> => PROBE_FACTS)
+        const probe = vi.fn(
+            (): Promise<HostFacts> => Promise.resolve(PROBE_FACTS)
+        )
         const h = harness({ infoNodeId: 'swarm-other', probe })
         const hardware = await h.run(h.service.read('node-1'))
 

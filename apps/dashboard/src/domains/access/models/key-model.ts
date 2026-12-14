@@ -48,7 +48,7 @@ export type CreateKeyScope =
       }
 
 /** What minting a key sends: the name, the role ceiling, the lifetime and the scope. */
-export type CreateKeyPayload = {
+export interface CreateKeyPayload {
     readonly name: string
     readonly role: string
     readonly expiresInDays: number

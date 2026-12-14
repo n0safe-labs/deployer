@@ -73,7 +73,7 @@ function harness(input: {
         readonly actor: string | null
         readonly scheduledFor: Date | null
         readonly replaceRunId?: string | null
-    }) => Effect.Effect<ServiceScheduleRun | null, never>
+    }) => Effect.Effect<ServiceScheduleRun | null>
 }) {
     const repository = {
         find: vi.fn(() => Effect.succeed(input.found)),

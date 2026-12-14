@@ -12,9 +12,9 @@ function makeLookup(
     overrides: Partial<DevSessionDeploymentLookup> = {}
 ): DevSessionDeploymentLookup {
     return {
-        getServiceProjectId: vi.fn(async () => 'project-1'),
-        findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(
-            async () => ({ containerImage: 'ghcr.io/acme/api:v1' })
+        getServiceProjectId: vi.fn(() => Promise.resolve('project-1')),
+        findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(() =>
+            Promise.resolve({ containerImage: 'ghcr.io/acme/api:v1' })
         ),
         ...overrides,
     }
@@ -23,8 +23,8 @@ function makeLookup(
 describe('DeploymentDevSessionServiceResolver', () => {
     it('resolves projectId and the latest successful production image, stripping any digest', async () => {
         const lookup = makeLookup({
-            findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(
-                async () => ({
+            findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(() =>
+                Promise.resolve({
                     containerImage: `ghcr.io/acme/api:v1@sha256:${'a'.repeat(64)}`,
                 })
             ),
@@ -47,7 +47,7 @@ describe('DeploymentDevSessionServiceResolver', () => {
 
     it('resolves null for an unknown service and never asks for an image', async () => {
         const lookup = makeLookup({
-            getServiceProjectId: vi.fn(async () => null),
+            getServiceProjectId: vi.fn(() => Promise.resolve(null)),
         })
         const resolver = new DeploymentDevSessionServiceResolver(lookup)
 
@@ -68,8 +68,8 @@ describe('DeploymentDevSessionServiceResolver', () => {
             { containerImage: '' },
         ] as const) {
             const lookup = makeLookup({
-                findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(
-                    async () => deployment
+                findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(() =>
+                    Promise.resolve(deployment)
                 ),
             })
             const resolver = new DeploymentDevSessionServiceResolver(lookup)
@@ -88,9 +88,7 @@ describe('DeploymentDevSessionServiceResolver', () => {
     it('propagates a lookup failure instead of inventing a project or image', async () => {
         const failure = new Error('database unreachable')
         const lookup = makeLookup({
-            getServiceProjectId: vi.fn(async () => {
-                throw failure
-            }),
+            getServiceProjectId: vi.fn(() => Promise.reject(failure)),
         })
         const resolver = new DeploymentDevSessionServiceResolver(lookup)
 

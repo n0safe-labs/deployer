@@ -133,7 +133,7 @@ class ActivityServiceImpl {
                 const service = yield* store.findServiceProject(
                     input.resourceId
                 )
-                if (service === null || service.projectId !== input.projectId) {
+                if (service?.projectId !== input.projectId) {
                     return yield* Effect.fail(notVisible())
                 }
             }

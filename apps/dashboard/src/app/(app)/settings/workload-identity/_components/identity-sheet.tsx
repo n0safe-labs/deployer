@@ -60,7 +60,7 @@ function initialFor(identity: WorkloadIdentity | null): Values {
         audience: '',
         projectId: '',
         environmentId: '',
-        grantedRole: WORKLOAD_GRANTABLE_ROLES[0] ?? 'viewer',
+        grantedRole: WORKLOAD_GRANTABLE_ROLES[0],
         allowedScopes: '',
         maxTtlSeconds: '3600',
         expiresAt: '',

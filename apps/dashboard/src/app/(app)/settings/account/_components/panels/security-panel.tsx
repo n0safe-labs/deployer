@@ -1,7 +1,6 @@
 'use client'
 
-import { KeyRound } from 'lucide-react'
-import { Button, Panel, ReadError, SkeletonRows } from '@deployer/ui/dashboard'
+import { Panel, ReadError, SkeletonRows } from '@deployer/ui/dashboard'
 
 import { useAccount } from '@/domains/settings/hooks'
 

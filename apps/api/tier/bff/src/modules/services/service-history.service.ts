@@ -222,8 +222,8 @@ class ServiceHistoryServiceImpl {
                 restoredRevisionId: restored.restoredRevisionId,
                 skippedSecrets: restored.skippedSecrets,
                 appliedAt: restored.appliedAt,
-                changes: restored.changes ?? [],
-                keys: restored.keys ?? [],
+                changes: restored.changes,
+                keys: restored.keys,
             }
         })
     }
@@ -476,9 +476,7 @@ class ServiceHistoryServiceImpl {
                     let unknownReason: string | null
                     let driftReason = status.reason
                     if (status.needed === null) {
-                        const why =
-                            status.reason ??
-                            'The runtime could not compare the saved configuration with the running release.'
+                        const why = status.reason
                         unknownReason = status.truncated
                             ? `${why} ${truncatedReason}`
                             : why

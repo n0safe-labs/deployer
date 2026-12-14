@@ -97,9 +97,11 @@ export function DevSessionPanel({ serviceId }: { serviceId: string }) {
     // A reveal belongs to one session; when the read moves to another (or
     // none), the token is forgotten before it can be shown for the wrong row.
     useEffect(() => {
-        setReveal((previous) =>
-            revealOnSessionChange(previous, currentSessionId)
-        )
+        queueMicrotask(() => {
+            setReveal((previous) =>
+                revealOnSessionChange(previous, currentSessionId)
+            )
+        })
     }, [currentSessionId])
 
     const allowsStart = devSessionCapabilityAllowsStart(capability)
@@ -172,7 +174,7 @@ export function DevSessionPanel({ serviceId }: { serviceId: string }) {
         const attribution = capabilityAttribution(capability)
         body = (
             <div className="space-y-4 p-4">
-                {mutationError !== null && mutationError !== undefined ? (
+                {mutationError !== null ? (
                     refusal !== null ? (
                         <InlineAlert tone="danger" title={refusal.text}>
                             {refusal.reason !== null ? (

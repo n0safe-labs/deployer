@@ -59,7 +59,10 @@ export function EnvImportSheet({
     onOpenChange: (open: boolean) => void
 }) {
     const [text, setText] = useState('')
-    const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+    const [checkedState, setCheckedState] = useState<{
+        signature: string
+        checked: ReadonlySet<string>
+    } | null>(null)
     const [serverCheckedAt, setServerCheckedAt] = useState<string | null>(null)
     const preview = usePreviewVariablesImport(serviceId, environmentId)
     const apply = useApplyVariablesImport(serviceId, environmentId)
@@ -83,15 +86,30 @@ export function EnvImportSheet({
                 .join('\u0000'),
         [local.items]
     )
-    useEffect(() => {
-        setChecked(
+    const defaultChecked = useMemo(
+        () =>
             new Set(
                 selectableSignature === ''
                     ? []
                     : selectableSignature.split('\u0000')
-            )
-        )
-    }, [selectableSignature])
+            ),
+        [selectableSignature]
+    )
+    const checked =
+        checkedState?.signature === selectableSignature
+            ? checkedState.checked
+            : defaultChecked
+    const setChecked = (
+        update:
+            | ReadonlySet<string>
+            | ((previous: ReadonlySet<string>) => ReadonlySet<string>)
+    ) => {
+        setCheckedState({
+            signature: selectableSignature,
+            checked:
+                typeof update === 'function' ? update(checked) : update,
+        })
+    }
 
     const close = (next: boolean) => {
         if (!next) {

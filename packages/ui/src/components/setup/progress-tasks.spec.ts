@@ -31,7 +31,7 @@ function stepDetail(stepId: string, title = stepId): SetupStreamEvent {
 
 /** A `snapshot` event carrying the authoritative state of the steps it names. */
 function snapshot(
-    steps: Array<{ id: string; status: string }>
+    steps: { id: string; status: string }[]
 ): SetupStreamEvent {
     return {
         type: 'snapshot',
@@ -238,7 +238,7 @@ describe('buildTasksFromEvents — heartbeats', () => {
 
 describe('isPipelineComplete — the Continue gate', () => {
     function tasks(
-        statuses: Array<[string, ProgressTask['status']]>
+        statuses: [string, ProgressTask['status']][]
     ): ProgressTask[] {
         return statuses.map(([id, status]) => ({
             id,

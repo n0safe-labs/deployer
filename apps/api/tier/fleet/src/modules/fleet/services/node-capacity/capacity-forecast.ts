@@ -203,6 +203,6 @@ export function forecastCapacity(
                 ? (input.largestUnknownReason ?? NO_CANDIDATE_REASON)
                 : null,
         afterLargest,
-        note: `A static forecast, not a live prediction: ${input.ceiling.cpuMillicores} - ${input.reserved.cpuMillicores} = ${remaining.cpuMillicores} millicores and ${input.ceiling.memoryMb} - ${input.reserved.memoryMb} = ${remaining.memoryMb} MB remain after reserved capacity is subtracted from the ceiling.`,
+        note: `A static forecast, not a live prediction: ${String(input.ceiling.cpuMillicores)} - ${String(input.reserved.cpuMillicores)} = ${String(remaining.cpuMillicores)} millicores and ${String(input.ceiling.memoryMb)} - ${String(input.reserved.memoryMb)} = ${String(remaining.memoryMb)} MB remain after reserved capacity is subtracted from the ceiling.`,
     }
 }

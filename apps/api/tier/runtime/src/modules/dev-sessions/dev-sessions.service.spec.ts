@@ -107,7 +107,7 @@ function makeService(options: MakeOptions = {}) {
             ),
             Effect.provideService(
                 DevSessionWorkloadProvisionerPort,
-                provisioner as unknown as DevSessionWorkloadProvisionerPort['Service']
+                provisioner
             ),
             Effect.provideService(DevSessionServiceResolverPort, {
                 resolveService: () =>
@@ -138,31 +138,31 @@ function makeService(options: MakeOptions = {}) {
                 now: () => Effect.succeed(new Date(nowMs)),
             } as unknown as DevSessionClockPort['Service']),
             Effect.provideService(DevSessionIdPort, {
-                newId: () => Effect.succeed(`id-${(idCounter += 1)}`),
+                newId: () =>
+                    Effect.succeed(`id-${String((idCounter += 1))}`),
             } as unknown as DevSessionIdPort['Service']),
             Effect.provideService(DevSessionTokenGeneratorPort, {
                 generate: () => {
                     tokenCounter += 1
                     return Effect.succeed({
-                        token: `token-${tokenCounter}`,
-                        tokenId: `tok-${tokenCounter}`,
+                        token: `token-${String(tokenCounter)}`,
+                        tokenId: `tok-${String(tokenCounter)}`,
                     })
                 },
             } as unknown as DevSessionTokenGeneratorPort['Service']),
             Effect.provideService(
                 DevSessionAccessPort,
-                (options.access ??
-                    allowAllDevSessionAccess) as unknown as DevSessionAccessPort['Service']
+                options.access ?? allowAllDevSessionAccess
             )
         ) as Effect.Effect<A, E>
 
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>): Promise<A> =>
-        Effect.runPromise(provide(effect as never) as Effect.Effect<A, E>)
+        Effect.runPromise(provide(effect as never))
     const exit = async <A, E>(
         effect: Effect.Effect<A, E, unknown>
     ): Promise<Exit.Exit<A, E>> =>
         Effect.runPromise(
-            Effect.exit(provide(effect as never) as Effect.Effect<A, E>)
+            Effect.exit(provide(effect as never))
         )
     const failure = async <A, E>(
         effect: Effect.Effect<A, E, unknown>

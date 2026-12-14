@@ -10,7 +10,7 @@ The Deployer API is one BFF surface. This page is generated from the same
 `bffContract` the BFF mounts and the SDK types against, so it cannot list a
 route the process does not serve.
 
-**899 operations across 75 namespaces.**
+**900 operations across 76 namespaces.**
 
 Machine-readable document: `/openapi.json`
 
@@ -50,6 +50,7 @@ Machine-readable document: `/openapi.json`
 - [`fleet`](/docs/reference/api/fleet) — 41 operations
 - [`groupAccess`](/docs/reference/api/groupAccess) — 5 operations
 - [`groups`](/docs/reference/api/groups) — 22 operations
+- [`health`](/docs/reference/api/health) — 1 operations
 - [`i18n`](/docs/reference/api/i18n) — 2 operations
 - [`identitySso`](/docs/reference/api/identitySso) — 11 operations
 - [`inbox`](/docs/reference/api/inbox) — 25 operations
@@ -633,6 +634,12 @@ Machine-readable document: `/openapi.json`
 | `groups.tree` | `POST` | `/groups/tree` | Create a new groupTree |  |
 | `groups.update` | `PATCH` | `/groups/{groupId}` | Partially update groupUpdate |  |
 | `groups.updateEnvironment` | `PATCH` | `/groups/environments/{environmentId}` | Partially update groupUpdate |  |
+
+## health
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `health.status` | `GET` | `/health/status` | List platformStatuss |  |
 
 ## i18n
 

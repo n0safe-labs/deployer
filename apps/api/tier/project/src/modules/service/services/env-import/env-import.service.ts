@@ -489,14 +489,18 @@ export class EnvImportServiceImpl {
                 repository.findRowsByIds(environmentId, ids)
             )
             const byId = new Map(targets.map((row) => [row.id, row]))
-            const missing = ids.find((id) => !byId.has(id))
-            if (missing !== undefined) {
-                return yield* Effect.fail(
-                    new ResourceNotFound({
-                        entity: 'EnvironmentVariable',
-                        id: missing,
-                    })
-                )
+            const orderedTargets: EnvImportVariableRow[] = []
+            for (const id of ids) {
+                const target = byId.get(id)
+                if (target === undefined) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'EnvironmentVariable',
+                            id,
+                        })
+                    )
+                }
+                orderedTargets.push(target)
             }
             const foreign = targets.find((row) => row.serviceId !== serviceId)
             if (foreign !== undefined) {
@@ -530,23 +534,24 @@ export class EnvImportServiceImpl {
             )
             const excludedIds = new Set(ids)
 
-            const items: EnvImportDeletePreviewItem[] = ids.map((id) => {
-                const target = byId.get(id) as EnvImportVariableRow
-                const referrers = referrersForTarget({
-                    target,
-                    candidates,
-                    environmentRows,
-                    environmentId,
-                    serviceNameById,
-                    excludedIds,
-                })
-                return {
-                    id: target.id,
-                    key: target.key,
-                    blocked: referrers.length > 0,
-                    referrers,
+            const items: EnvImportDeletePreviewItem[] = orderedTargets.map(
+                (target) => {
+                    const referrers = referrersForTarget({
+                        target,
+                        candidates,
+                        environmentRows,
+                        environmentId,
+                        serviceNameById,
+                        excludedIds,
+                    })
+                    return {
+                        id: target.id,
+                        key: target.key,
+                        blocked: referrers.length > 0,
+                        referrers,
+                    }
                 }
-            })
+            )
             return { items, targets }
         })
     }

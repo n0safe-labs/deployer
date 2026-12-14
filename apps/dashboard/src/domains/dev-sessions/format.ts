@@ -119,7 +119,7 @@ export function capabilityAttribution(
             : `Enabled by ${capability.enabledBy}`
     }
     if (capability.updatedBy !== null && capability.updatedBy !== '') {
-        return capability.updatedAt !== null && capability.updatedAt !== ''
+        return capability.updatedAt !== ''
             ? `Updated by ${capability.updatedBy} at ${capability.updatedAt}`
             : `Updated by ${capability.updatedBy}`
     }

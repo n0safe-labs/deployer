@@ -28,7 +28,7 @@ export function safeDestination(
         const resolved = new URL(value, 'http://deployer.invalid')
         if (resolved.origin !== 'http://deployer.invalid') return App()
         // User-supplied ?next, validated same-origin/in-app above: this boundary earns the cast.
-        return value as Route
+        return value
     } catch {
         return App()
     }

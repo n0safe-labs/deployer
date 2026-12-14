@@ -481,12 +481,10 @@ export function evaluateCapacity(
     const cpuFits =
         cpuKnown &&
         projectedCpuNanoCpus !== null &&
-        facts.totalCpuNanoCpus !== null &&
         projectedCpuNanoCpus <= facts.totalCpuNanoCpus
     const memoryFits =
         memoryKnown &&
         projectedMemoryBytes !== null &&
-        facts.totalMemoryBytes !== null &&
         projectedMemoryBytes <= facts.totalMemoryBytes
 
     if (!cpuKnown && !memoryKnown) {

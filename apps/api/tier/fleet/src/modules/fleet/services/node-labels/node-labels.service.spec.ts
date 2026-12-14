@@ -109,7 +109,7 @@ function engineNode(
     }
 }
 
-const die = (): Effect.Effect<never, never, never> =>
+const die = (): Effect.Effect<never> =>
     Effect.die(new Error('not under test'))
 
 function fakeCluster(overrides: Partial<SwarmClusterShape>): SwarmClusterShape {

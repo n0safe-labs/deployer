@@ -1109,7 +1109,7 @@ function sourceRefOf(
     if ('commitSha' in checkout && checkout.commitSha?.trim()) {
         return checkout.commitSha.trim()
     }
-    if ('branch' in checkout && checkout.branch?.trim()) {
+    if ('branch' in checkout && checkout.branch.trim()) {
         return checkout.branch.trim()
     }
     return null
@@ -1146,7 +1146,10 @@ function persistBuildArtifact(args: {
     buildArgKeys: readonly string[]
 }): Effect.Effect<void, RuntimeInvalid> {
     const recorder = args.state.recorder
-    if (recorder === null || recorder.attemptId === null) {
+    if (recorder === null) {
+        return Effect.void
+    }
+    if (recorder.attemptId === null) {
         return Effect.void
     }
     const decision = buildArtifactDigestDecision({

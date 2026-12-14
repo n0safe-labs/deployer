@@ -168,11 +168,11 @@ describe('archived list filter (repository resolver)', () => {
     it('resolves archived:false to IS NULL and archived:true to IS NOT NULL', () => {
         const live = buildFilterCondition(
             { archived: { operator: 'eq', value: false } } as never,
-            { archived: archivedFilterResolver } as never
+            { archived: archivedFilterResolver }
         )
         const archived = buildFilterCondition(
             { archived: { operator: 'eq', value: true } } as never,
-            { archived: archivedFilterResolver } as never
+            { archived: archivedFilterResolver }
         )
 
         expect(sqlText(live)).toContain("->>'archivedAt' IS NULL")

@@ -38,9 +38,9 @@ function errorReason(error: unknown): string {
     } | null
     if (candidate !== null && typeof candidate === 'object') {
         if (typeof candidate.publicMessage === 'function') {
-            const message = (candidate.publicMessage as () => unknown).call(
-                candidate
-            )
+            const message: unknown = (
+                candidate.publicMessage as () => unknown
+            ).call(candidate)
             if (typeof message === 'string' && message !== '') return message
         }
         if (typeof candidate.message === 'string' && candidate.message !== '')

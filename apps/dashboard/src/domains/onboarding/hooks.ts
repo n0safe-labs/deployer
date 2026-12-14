@@ -44,7 +44,7 @@ export function useRunGuidedStep() {
         success: 'Guided step updated',
         mutationFn: (stepId: GuidedStepId) =>
             onboardingEndpoints.runGuidedStep.call({ stepId }),
-        onSuccess: enhanced.runGuidedStep.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.runGuidedStep.withInvalidationOnSuccess(),
     })
 }
 
@@ -56,11 +56,11 @@ export function useDismissGuide() {
         onboardingInvalidations,
         queryClient
     )
-    return useMutationToast<unknown, Error, void>({
+    return useMutationToast({
         label: 'Dismiss guide',
         success: 'Guide dismissed',
         mutationFn: () => onboardingEndpoints.dismissGuide.call({}),
-        onSuccess: enhanced.dismissGuide.withInvalidationOnSuccess?.(() => {}),
+        onSuccess: enhanced.dismissGuide.withInvalidationOnSuccess(),
     })
 }
 
@@ -72,12 +72,10 @@ export function useRunHealthSweep() {
         onboardingInvalidations,
         queryClient
     )
-    return useMutationToast<unknown, Error, void>({
+    return useMutationToast({
         label: 'Run health sweep',
         success: 'Health sweep finished',
         mutationFn: () => onboardingEndpoints.runHealthSweep.call({}),
-        onSuccess: enhanced.runHealthSweep.withInvalidationOnSuccess?.(
-            () => {}
-        ),
+        onSuccess: enhanced.runHealthSweep.withInvalidationOnSuccess(),
     })
 }

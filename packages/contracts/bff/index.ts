@@ -172,6 +172,7 @@ type BffContractShape = {
     template: typeof bffTemplateContract
     upgrade: typeof upgradeContract
     platform: typeof bffPlatformContract
+    health: typeof bffHealthContract
     config: typeof configContract
     auth: typeof authContract
     system: typeof systemContract
@@ -250,6 +251,7 @@ export const bffContract: BffContractShape = oc.router({
     template: bffTemplateContract,
     upgrade: upgradeContract,
     platform: bffPlatformContract,
+    health: bffHealthContract,
     config: configContract,
     auth: authContract,
     system: systemContract,

@@ -132,7 +132,7 @@ export type DevSessionLedgerEventType =
 export type DevSessionLedgerEvent = {
     readonly id: string
     readonly sessionId: string
-    readonly eventType: DevSessionLedgerEventType | string
+    readonly eventType: string
     readonly actor: string
     readonly reason: string | null
     readonly at: Date

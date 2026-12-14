@@ -183,7 +183,7 @@ export function authFailureCopy(
     input: AuthErrorLike | AuthFailureCode | null | undefined
 ): AuthFailureCopy {
     if (typeof input === 'string') {
-        return AUTH_FAILURES[input] ?? AUTH_FAILURES.unknown
+        return AUTH_FAILURES[input]
     }
     return AUTH_FAILURES[authFailureCode(input)]
 }

@@ -140,8 +140,15 @@ function plainDisplay(entry: DiffVariableEntry): string | null {
 }
 
 function stableStringify(value: unknown): string {
+    if (
+        value === undefined ||
+        typeof value === 'function' ||
+        typeof value === 'symbol'
+    ) {
+        return 'null'
+    }
     if (value === null || typeof value !== 'object') {
-        return JSON.stringify(value) ?? 'null'
+        return JSON.stringify(value)
     }
     if (Array.isArray(value)) {
         return `[${value.map(stableStringify).join(',')}]`
@@ -252,7 +259,9 @@ function variableGroups(
     for (const key of keys) {
         const left = leftByKey.get(key)
         const right = rightByKey.get(key)
-        const name = variableName(left ?? right!, serviceNameById)
+        const anchor = left ?? right
+        if (anchor === undefined) continue
+        const name = variableName(anchor, serviceNameById)
         const leftIsSecret = left?.isSecret ?? false
         const rightIsSecret = right?.isSecret ?? false
 
@@ -361,7 +370,9 @@ function linkGroups(
     for (const serviceId of serviceIds) {
         const left = leftLinks.get(serviceId)
         const right = rightLinks.get(serviceId)
-        const name = (left ?? right!).serviceName
+        const anchor = left ?? right
+        if (anchor === undefined) continue
+        const name = anchor.serviceName
         if (left === undefined || right === undefined) {
             services.push(
                 item(
@@ -471,9 +482,10 @@ export function diffEnvironments(input: DiffInputs): EnvironmentDiff {
             status: input.right.status,
             paused: input.right.paused,
         },
-        groups: GROUP_ORDER.filter((kind) => groupsByKind.has(kind)).map(
-            (kind) => groupsByKind.get(kind)!
-        ),
+        groups: GROUP_ORDER.flatMap((kind) => {
+            const found = groupsByKind.get(kind)
+            return found === undefined ? [] : [found]
+        }),
         unavailable: [...input.unavailable],
         generatedAt: input.generatedAt,
     }

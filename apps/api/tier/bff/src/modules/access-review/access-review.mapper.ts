@@ -78,7 +78,7 @@ export function toItem(row: AccessReviewItemRow): AccessReviewItem {
     // Reading it back fills the honest defaults (no recorded activity, still revocable,
     // nothing blocking) instead of failing a campaign that was valid when it was taken;
     // a `platform_role` item can only exist with the fields, so it is never defaulted.
-    const snapshot = row.grantSnapshot as Record<string, unknown>
+    const snapshot = row.grantSnapshot
     const withUsage =
         'lastUsedAt' in snapshot && 'revocable' in snapshot
             ? snapshot

@@ -89,7 +89,7 @@ export function groupMatrixRows(view: EnvironmentMatrixView): MatrixRowGroup[] {
 export function formatReplicaBounds(
     bounds: EnvironmentMatrixReplicaBounds
 ): string {
-    return `${bounds.min}..${bounds.max}`
+    return `${String(bounds.min)}..${String(bounds.max)}`
 }
 
 /**

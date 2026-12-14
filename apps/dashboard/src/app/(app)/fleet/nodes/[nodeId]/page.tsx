@@ -647,7 +647,7 @@ export default function FleetNodePage() {
                 </Panel>
             </div>
 
-            {registered && data?.hardware != null && data?.capacity != null ? (
+            {registered && data.hardware != null && data.capacity != null ? (
                 <NodeFactsPanel
                     labels={node.labels}
                     hardware={data.hardware}

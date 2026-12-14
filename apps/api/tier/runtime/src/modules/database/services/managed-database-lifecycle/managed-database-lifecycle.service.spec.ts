@@ -130,7 +130,11 @@ function makeHarness(options: HarnessOptions = {}) {
                 status: 'pending',
                 actor: (input.actor as string | null) ?? null,
                 attempt: 0,
-                params: (input.params as Record<string, unknown>) ?? null,
+                params:
+                    (input.params as
+                        | Record<string, unknown>
+                        | null
+                        | undefined) ?? null,
                 result: null,
                 errorCode: null,
                 error: null,

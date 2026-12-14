@@ -94,9 +94,7 @@ function world() {
                     commitSha: string | null
                     actualPlanHash: string | null
                     appliedAt: Date
-                } | null,
-                never,
-                never
+                } | null
             > => Effect.succeed(null)
         ),
         applyProjects: vi.fn(() =>
@@ -149,7 +147,7 @@ function world() {
             Effect.provideService(ApiEnvironment, env as never),
             Effect.provideService(ActivityRecorder, recorder as never),
             Effect.provideService(ActivityStore, {} as never)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
 
     const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.runPromise(provide(effect))

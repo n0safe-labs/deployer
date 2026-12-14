@@ -40,7 +40,6 @@ export function revealFromStartResult(
 
 /** Dismiss (or stop): forget the token and the note, unconditionally. */
 export function clearReveal(_state?: TokenRevealState): TokenRevealState {
-    void _state
     return emptyRevealState()
 }
 

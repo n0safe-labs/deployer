@@ -16,7 +16,7 @@ export type HostFacts = {
  * the caller can mark exactly that field unknown with its own reason.
  */
 export async function probeHostFacts(): Promise<HostFacts> {
-    let kernel: string | null = null
+    let kernel: string | null
     try {
         const value = release()
         kernel = value.length > 0 ? value : null
@@ -24,7 +24,7 @@ export async function probeHostFacts(): Promise<HostFacts> {
         kernel = null
     }
 
-    let cpuModel: string | null = null
+    let cpuModel: string | null
     try {
         const value = cpus()[0]?.model
         cpuModel = value !== undefined && value.length > 0 ? value : null
@@ -32,10 +32,10 @@ export async function probeHostFacts(): Promise<HostFacts> {
         cpuModel = null
     }
 
-    let diskTotalBytes: number | null = null
+    let diskTotalBytes: number | null
     try {
         const stats = await statfs('/')
-        const total = Number(stats.blocks) * Number(stats.bsize)
+        const total = stats.blocks * stats.bsize
         diskTotalBytes = Number.isFinite(total) ? total : null
     } catch {
         diskTotalBytes = null

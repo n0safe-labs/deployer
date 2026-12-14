@@ -413,11 +413,7 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                     reason: null,
                     checkedAt,
                 }
-            }) as Effect.Effect<
-                ImageUpdateComparison,
-                unknown,
-                DeploymentImageAutoUpdateRequirements
-            >
+            })
         }
 
         checkNow(

@@ -112,7 +112,7 @@ export type NodeHardwareServiceShape = {
         nodeId: string
     ) => Effect.Effect<
         FleetNodeHardware,
-        FleetNotFound | FleetUpstreamFailed | unknown,
+        FleetNotFound | FleetUpstreamFailed,
         FleetDatabasePort | SwarmClusterPort | DockerEngine
     >
 }
@@ -158,10 +158,11 @@ export class NodeHardwareServiceImpl implements NodeHardwareServiceShape {
                 }
             }
 
+            const swarmNodeId = row.swarmNodeId
             const cluster = yield* SwarmClusterPort
             const engine = yield* DockerEngine
             const inspected = yield* cluster
-                .inspectSwarmNode(row.swarmNodeId)
+                .inspectSwarmNode(swarmNodeId)
                 .pipe(
                     Effect.provideService(DockerEngine, engine),
                     Effect.map((node): { found: DockerodeNodeSummary } => ({
@@ -173,7 +174,7 @@ export class NodeHardwareServiceImpl implements NodeHardwareServiceShape {
                     Effect.catch((error: unknown) =>
                         Effect.fail(
                             new FleetUpstreamFailed({
-                                reason: `The engine could not inspect swarm node ${row.swarmNodeId}: ${errorMessage(error)}`,
+                                reason: `The engine could not inspect swarm node ${swarmNodeId}: ${errorMessage(error)}`,
                             })
                         )
                     )
@@ -195,12 +196,12 @@ export class NodeHardwareServiceImpl implements NodeHardwareServiceShape {
             }
             const node = inspected.found
 
-            const swarmOs = nonEmptyString(node.Description?.Platform?.OS)
+            const swarmOs = nonEmptyString(node.Description.Platform?.OS)
             const swarmArchitecture = nonEmptyString(
-                node.Description?.Platform?.Architecture
+                node.Description.Platform?.Architecture
             )
-            const nanoCpus = node.Description?.Resources?.NanoCPUs
-            const swarmMemoryBytes = node.Description?.Resources?.MemoryBytes
+            const nanoCpus = node.Description.Resources?.NanoCPUs
+            const swarmMemoryBytes = node.Description.Resources?.MemoryBytes
 
             let os: HardwareText =
                 swarmOs !== null
@@ -215,13 +216,13 @@ export class NodeHardwareServiceImpl implements NodeHardwareServiceShape {
                           'The swarm node record does not carry a CPU architecture for this node.'
                       )
             let cpuCount: HardwareNumber =
-                nanoCpus !== undefined && nanoCpus !== null && nanoCpus !== 0
+                nanoCpus !== undefined && nanoCpus !== 0
                     ? knownNumber(nanoCpus / 1_000_000_000, 'swarm-node')
                     : unknownNumber(
                           'The swarm node record does not carry a CPU count for this node.'
                       )
             let memoryBytes: HardwareNumber =
-                swarmMemoryBytes !== undefined && swarmMemoryBytes !== null
+                swarmMemoryBytes !== undefined
                     ? knownNumber(swarmMemoryBytes, 'swarm-node')
                     : unknownNumber(
                           'The swarm node record does not carry a memory total for this node.'

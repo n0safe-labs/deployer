@@ -31,15 +31,11 @@ export const PAGE_ONLY_MATCHER: Matcher = (pathname: string) =>
     !isStaticOrApiPath(pathname)
 
 function pathnameOf(req: NextRequest): string {
-    const nextUrl: URL | undefined = req.nextUrl
-    if (nextUrl !== undefined && nextUrl !== null) return nextUrl.pathname
-    return new URL(req.url).pathname
+    return req.nextUrl.pathname
 }
 
 function searchOf(req: NextRequest): string {
-    const nextUrl: URL | undefined = req.nextUrl
-    if (nextUrl !== undefined && nextUrl !== null) return nextUrl.search
-    return new URL(req.url).search
+    return req.nextUrl.search
 }
 
 /**

@@ -315,7 +315,7 @@ export class DatabaseOperationStoreImpl {
                         )
                         .orderBy(desc(databaseOperations.createdAt))
                         .limit(1)
-                    return row === undefined ? null : row
+                    return row ?? null
                 })
             })
         )

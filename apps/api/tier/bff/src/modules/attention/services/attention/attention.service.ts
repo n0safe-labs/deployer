@@ -489,8 +489,7 @@ class AttentionServiceImpl {
             const own =
                 target === undefined &&
                 persisted === null &&
-                userId !== undefined &&
-                this.repository.findOwnRow !== undefined
+                userId !== undefined
                     ? yield* this.repository.findOwnRow(userId, fingerprint)
                     : null
             const severity =

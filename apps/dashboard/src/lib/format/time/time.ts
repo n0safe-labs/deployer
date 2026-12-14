@@ -46,14 +46,14 @@ export function formatRelativeTime(
     const future = signedSeconds > 0
     const wrap = (text: string) => (future ? `in ${text}` : `${text} ago`)
 
-    if (absoluteSeconds < 60) return wrap(`${absoluteSeconds} sec`)
+    if (absoluteSeconds < 60) return wrap(`${String(absoluteSeconds)} sec`)
     if (absoluteSeconds < 3_600)
-        return wrap(`${Math.floor(absoluteSeconds / 60)} min`)
+        return wrap(`${String(Math.floor(absoluteSeconds / 60))} min`)
     if (absoluteSeconds < 86_400)
-        return wrap(`${Math.floor(absoluteSeconds / 3_600)} hr`)
+        return wrap(`${String(Math.floor(absoluteSeconds / 3_600))} hr`)
 
     const days = Math.floor(absoluteSeconds / 86_400)
-    if (days < 30) return wrap(`${days} d`)
+    if (days < 30) return wrap(`${String(days)} d`)
     return formatDate(valueDate)
 }
 

@@ -263,7 +263,10 @@ class CommentsServiceImpl {
 
             const store = yield* CommentStore
             const deleted = yield* store.softDelete(commentId)
-            if (deleted === null || deleted.deletedAt === null) {
+            if (deleted === null) {
+                return yield* Effect.fail(new CommentNotFound({ commentId }))
+            }
+            if (deleted.deletedAt === null) {
                 return yield* Effect.fail(new CommentNotFound({ commentId }))
             }
             return {
@@ -307,7 +310,7 @@ class CommentsServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const store = yield* CommentStore
             const row = yield* store.findById(commentId)
-            if (row === null || row.deletedAt !== null) {
+            if (row?.deletedAt !== null) {
                 return yield* Effect.fail(new CommentNotFound({ commentId }))
             }
             return row

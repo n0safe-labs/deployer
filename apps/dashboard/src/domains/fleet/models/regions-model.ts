@@ -15,7 +15,7 @@ export const UNASSIGNED_REGION = 'unassigned'
 const MULTI_REGION_WITHOUT_FAILOVER =
     'Multi-region placement needs allowCrossRegionFailover, or pin one region.'
 
-export type RegionCoverageGroup = {
+export interface RegionCoverageGroup {
     readonly region: string
     readonly unassigned: boolean
     readonly total: number
@@ -23,14 +23,14 @@ export type RegionCoverageGroup = {
     readonly schedulable: number
 }
 
-export type RegionReadinessInput = {
+export interface RegionReadinessInput {
     readonly regions: readonly string[]
     readonly allowCrossRegionFailover?: boolean
     readonly replicas?: number
     readonly availableRegions?: readonly string[]
 }
 
-export type RegionReadiness = {
+export interface RegionReadiness {
     readonly ok: boolean
     readonly refusals: readonly string[]
     readonly warnings: readonly string[]

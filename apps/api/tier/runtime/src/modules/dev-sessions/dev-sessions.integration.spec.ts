@@ -112,9 +112,10 @@ function createFakeDb() {
         if (fragment === undefined) return true
         const query = dialect.sqlToQuery(fragment as never)
         return query.sql.split(/\s+and\s+/i).every((part) => {
-            const match = part.match(
-                /"([a-z_][a-z0-9_]*)"\s*(=|in)\s*(\$(\d+)|\(([^)]*)\))/i
-            )
+            const match =
+                /"([a-z_][a-z0-9_]*)"\s*(=|in)\s*(\$(\d+)|\(([^)]*)\))/i.exec(
+                    part
+                )
             if (match === null) {
                 throw new Error(
                     `fake db: cannot evaluate WHERE part '${part}' of '${query.sql}'`
@@ -138,9 +139,8 @@ function createFakeDb() {
         (left: FakeRow, right: FakeRow): number => {
             for (const fragment of fragments) {
                 const query = dialect.sqlToQuery(fragment as never)
-                const match = query.sql.match(
-                    /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i
-                )
+                const match =
+                    /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i.exec(query.sql)
                 if (match === null) {
                     throw new Error(
                         `fake db: cannot evaluate ORDER BY '${query.sql}'`
@@ -180,38 +180,38 @@ function createFakeDb() {
         private conflictTarget: unknown
         private patch: Record<string, unknown> | undefined
 
-        select(): FakeQuery {
+        select(): this {
             this.mode = 'select'
             return this
         }
 
-        from(table: unknown): FakeQuery {
+        from(table: unknown): this {
             this.table = table
             return this
         }
 
-        where(fragment: unknown): FakeQuery {
+        where(fragment: unknown): this {
             this.whereFragment = fragment
             return this
         }
 
-        orderBy(...fragments: unknown[]): FakeQuery {
+        orderBy(...fragments: unknown[]): this {
             this.orderFragments.push(...fragments)
             return this
         }
 
-        limit(count: number): FakeQuery {
+        limit(count: number): this {
             this.limitCount = count
             return this
         }
 
-        insert(table: unknown): FakeQuery {
+        insert(table: unknown): this {
             this.mode = 'insert'
             this.table = table
             return this
         }
 
-        values(input: FakeRow | readonly FakeRow[]): FakeQuery {
+        values(input: FakeRow | readonly FakeRow[]): this {
             this.insertRows = Array.isArray(input) ? [...input] : [input]
             return this
         }
@@ -219,26 +219,26 @@ function createFakeDb() {
         onConflictDoUpdate(config: {
             readonly target?: unknown
             readonly set?: Record<string, unknown>
-        }): FakeQuery {
+        }): this {
             this.conflictAction = 'update'
             this.conflictTarget = config.target
             this.conflictSet = config.set
             return this
         }
 
-        onConflictDoNothing(config?: { readonly target?: unknown }): FakeQuery {
+        onConflictDoNothing(config?: { readonly target?: unknown }): this {
             this.conflictAction = 'nothing'
             this.conflictTarget = config?.target
             return this
         }
 
-        update(table: unknown): FakeQuery {
+        update(table: unknown): this {
             this.mode = 'update'
             this.table = table
             return this
         }
 
-        set(patch: Record<string, unknown>): FakeQuery {
+        set(patch: Record<string, unknown>): this {
             this.patch = patch
             return this
         }
@@ -389,9 +389,9 @@ function makeHarness(runner: DeploymentRuntimeRunner) {
     let tokenCounter = 0
 
     const deployments = {
-        getServiceProjectId: vi.fn(async () => PROJECT_ID),
-        findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(
-            async () => ({
+        getServiceProjectId: vi.fn(() => Promise.resolve(PROJECT_ID)),
+        findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(() =>
+            Promise.resolve({
                 containerImage: `ghcr.io/acme/api@sha256:${'a'.repeat(64)}`,
             })
         ),
@@ -424,23 +424,20 @@ function makeHarness(runner: DeploymentRuntimeRunner) {
 
     const service = new DevSessionsService.live()
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
-        (effect as Effect.Effect<A, E>).pipe(
+        effect.pipe(
             Effect.provideService(
                 DevSessionRepositoryPort,
                 repository as unknown as DevSessionRepositoryPort['Service']
             ),
             Effect.provideService(
                 DevSessionWorkloadProvisionerPort,
-                provisioner as unknown as DevSessionWorkloadProvisionerPort['Service']
+                provisioner
             ),
             Effect.provideService(
                 DevSessionServiceResolverPort,
                 resolver as unknown as DevSessionServiceResolverPort['Service']
             ),
-            Effect.provideService(
-                DevSessionRunnerProbePort,
-                probe as unknown as DevSessionRunnerProbePort['Service']
-            ),
+            Effect.provideService(DevSessionRunnerProbePort, probe),
             Effect.provideService(DevSessionClockPort, {
                 now: () => Effect.succeed(new Date(T0)),
             } as unknown as DevSessionClockPort['Service']),
@@ -454,8 +451,8 @@ function makeHarness(runner: DeploymentRuntimeRunner) {
                 generate: () => {
                     tokenCounter += 1
                     return Effect.succeed({
-                        token: `token-${tokenCounter}`,
-                        tokenId: `tok-${tokenCounter}`,
+                        token: `token-${String(tokenCounter)}`,
+                        tokenId: `tok-${String(tokenCounter)}`,
                     })
                 },
             } as unknown as DevSessionTokenGeneratorPort['Service']),
@@ -466,12 +463,12 @@ function makeHarness(runner: DeploymentRuntimeRunner) {
         ) as Effect.Effect<A, E>
 
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>): Promise<A> =>
-        Effect.runPromise(provide(effect as never) as Effect.Effect<A, E>)
+        Effect.runPromise(provide(effect as never))
     const exit = async <A, E>(
         effect: Effect.Effect<A, E, unknown>
     ): Promise<Exit.Exit<A, E>> =>
         Effect.runPromise(
-            Effect.exit(provide(effect as never) as Effect.Effect<A, E>)
+            Effect.exit(provide(effect as never))
         )
 
     const enableDevelopment = () =>

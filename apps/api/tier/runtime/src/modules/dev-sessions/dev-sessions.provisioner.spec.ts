@@ -614,7 +614,7 @@ describe('service integration through the real provisioner and probe bindings', 
                 ),
                 Effect.provideService(
                     DevSessionWorkloadProvisionerPort,
-                    provisioner as unknown as DevSessionWorkloadProvisionerPort['Service']
+                    provisioner
                 ),
                 Effect.provideService(DevSessionServiceResolverPort, {
                     resolveService: () =>
@@ -625,26 +625,29 @@ describe('service integration through the real provisioner and probe bindings', 
                 } as unknown as DevSessionServiceResolverPort['Service']),
                 Effect.provideService(
                     DevSessionRunnerProbePort,
-                    probe as unknown as DevSessionRunnerProbePort['Service']
+                    probe
                 ),
                 Effect.provideService(DevSessionClockPort, {
                     now: () => Effect.succeed(T0),
                 } as unknown as DevSessionClockPort['Service']),
                 Effect.provideService(DevSessionIdPort, {
-                    newId: () => Effect.succeed(`id-${(idCounter += 1)}`),
+                    newId: () =>
+                        Effect.succeed(
+                            `id-${String((idCounter += 1))}`
+                        ),
                 } as unknown as DevSessionIdPort['Service']),
                 Effect.provideService(DevSessionTokenGeneratorPort, {
                     generate: () => {
                         tokenCounter += 1
                         return Effect.succeed({
-                            token: `token-${tokenCounter}`,
-                            tokenId: `tok-${tokenCounter}`,
+                            token: `token-${String(tokenCounter)}`,
+                            tokenId: `tok-${String(tokenCounter)}`,
                         })
                     },
                 } as unknown as DevSessionTokenGeneratorPort['Service']),
                 Effect.provideService(
                     DevSessionAccessPort,
-                    allowAllDevSessionAccess as unknown as DevSessionAccessPort['Service']
+                    allowAllDevSessionAccess
                 )
             )
         return {

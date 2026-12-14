@@ -151,7 +151,6 @@ function setup(
                             serviceName: 'api',
                             isEnabled: true,
                             overrides: null,
-                            environmentId: SOURCE_ID,
                         },
                     ]
                 ).map((link) => ({

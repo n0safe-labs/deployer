@@ -74,7 +74,7 @@ function parameterGroups(
 ): { label: string; fields: TemplateParameter[] }[] {
     const groups = new Map<string, TemplateParameter[]>()
     for (const parameter of parameters) {
-        const label = (parameter.group ?? '').trim() || 'Parameters'
+        const label = parameter.group.trim() || 'Parameters'
         const fields = groups.get(label) ?? []
         fields.push(parameter)
         groups.set(label, fields)
@@ -202,7 +202,7 @@ export function InstallTemplateSheet({
         setParameterErrors((current) => {
             if (current[key] === undefined) return current
             const next = { ...current }
-            delete next[key]
+            Reflect.deleteProperty(next, key)
             return next
         })
     }
@@ -246,7 +246,7 @@ export function InstallTemplateSheet({
                 return
             }
             if (!result.valid) {
-                const byField = fieldErrorByField(result.fieldErrors ?? [])
+                const byField = fieldErrorByField(result.fieldErrors)
                 const messages: Record<string, string> = {}
                 for (const [key, error] of Object.entries(byField)) {
                     messages[key] = error.message
@@ -525,12 +525,12 @@ export function InstallTemplateSheet({
                                                             next
                                                         )
                                                     }}
-                                                    options={(
-                                                        parameter.options ?? []
-                                                    ).map((option) => ({
-                                                        value: option.value,
-                                                        label: option.label,
-                                                    }))}
+                                                    options={parameter.options.map(
+                                                        (option) => ({
+                                                            value: option.value,
+                                                            label: option.label,
+                                                        })
+                                                    )}
                                                     placeholder={
                                                         parameter.placeholder ??
                                                         undefined

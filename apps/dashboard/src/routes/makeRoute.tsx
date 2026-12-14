@@ -538,7 +538,7 @@ function createPathBuilder<T extends Record<string, string | string[]>>(
         }
         const catchKey = pop.replace('[[...', '').replace(']]', '')
         catchAllSegment = (params: T) => {
-            const value = params[catchKey] as string | string[] | undefined
+            const value = params[catchKey]
             if (value === undefined) return ''
             if (!Array.isArray(value)) {
                 throw new Error(

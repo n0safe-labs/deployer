@@ -127,7 +127,9 @@ export function GuidedFirstProject({
                                     variant="primary"
                                     size="sm"
                                     loading={runningStepId === step.id}
-                                    onClick={() => onRunStep(step.id)}
+                                    onClick={() => {
+                                        onRunStep(step.id)
+                                    }}
                                 >
                                     {step.status === 'failed'
                                         ? 'Retry step'

@@ -1605,14 +1605,14 @@ describe('ServiceService', () => {
                     const stream = yield* service.streamQueryEvents({
                         replay: true,
                         replayLimit: 10,
-                    } as never)
+                    })
                     return yield* Stream.runCollect(stream)
                 })
             )
-            const replayed = Array.from(collected) as unknown as Array<{
+            const replayed = Array.from(collected) as unknown as {
                 type: string
                 replayed: boolean
-            }>
+            }[]
             expect(
                 replayed.some(
                     (event) => event.type === 'serviceCreated' && event.replayed

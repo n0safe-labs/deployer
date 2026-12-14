@@ -1409,7 +1409,7 @@ export class DeploymentServiceImpl {
             })
         }
         // E03 owns pause semantics; today `isActive === false` is the paused state.
-        if (environment.isActive === false) {
+        if (!environment.isActive) {
             throw new RuntimeConflict({
                 reason: `Environment '${environment.name}' is paused; resume it in the project's environments before deploying.`,
             })
@@ -7531,7 +7531,7 @@ export class DeploymentServiceImpl {
             const isRollback = existing.type === 'rollback'
             // C02: a queued replay already carries the sealed artifact; the worker
             // skips the build for this flag and the executor must replay, not build.
-            const isReplay = existing.payload.context?.replay === true
+            const isReplay = existing.payload.context.replay === true
             const targetDeploymentId = isRollback
                 ? this.getResultString(
                       existing.payload.context,

@@ -58,11 +58,16 @@ function CreateIncidentSheet({
     rootId: string
     onClose: () => void
 }) {
-    const form = useFormState({
+    const form = useFormState<{
+        title: string
+        severity: Severity
+        status: StatusIncidentUpdateKind
+        body: string
+    }>({
         initial: {
             title: '',
-            severity: 'action' as Severity,
-            status: 'investigating' as StatusIncidentUpdateKind,
+            severity: 'action',
+            status: 'investigating',
             body: '',
         },
         rules: {
@@ -157,9 +162,12 @@ function AddUpdateSheet({
     incident: StatusAdminIncident
     onClose: () => void
 }) {
-    const form = useFormState({
+    const form = useFormState<{
+        kind: StatusIncidentUpdateKind
+        body: string
+    }>({
         initial: {
-            kind: 'investigating' as StatusIncidentUpdateKind,
+            kind: 'investigating',
             body: '',
         },
         rules: {

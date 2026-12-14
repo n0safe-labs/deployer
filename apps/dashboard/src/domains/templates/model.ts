@@ -773,7 +773,7 @@ export function validateParameterValuesClient(
     const errors: TemplateParameterFieldError[] = []
     for (const parameter of parameters) {
         const field = parameter.key
-        const label = parameter.label ?? field
+        const label = parameter.label
         const raw = values[field]
         const value = raw ?? ''
         const supplied = value.trim() !== ''
@@ -811,12 +811,8 @@ export function validateParameterValuesClient(
                 continue
             }
             if (
-                (parameter.minimum !== null &&
-                    parameter.minimum !== undefined &&
-                    numeric < parameter.minimum) ||
-                (parameter.maximum !== null &&
-                    parameter.maximum !== undefined &&
-                    numeric > parameter.maximum)
+                (parameter.minimum !== null && numeric < parameter.minimum) ||
+                (parameter.maximum !== null && numeric > parameter.maximum)
             ) {
                 errors.push({
                     field,
@@ -839,7 +835,7 @@ export function validateParameterValuesClient(
         }
 
         if (parameter.type === 'select') {
-            const options = parameter.options ?? []
+            const options = parameter.options
             if (!options.some((option) => option.value === value)) {
                 errors.push({
                     field,
@@ -853,7 +849,6 @@ export function validateParameterValuesClient(
         // string and secret parameters
         if (
             parameter.minLength !== null &&
-            parameter.minLength !== undefined &&
             value.length < parameter.minLength
         ) {
             errors.push({
@@ -865,7 +860,6 @@ export function validateParameterValuesClient(
         }
         if (
             parameter.maxLength !== null &&
-            parameter.maxLength !== undefined &&
             value.length > parameter.maxLength
         ) {
             errors.push({
@@ -876,7 +870,7 @@ export function validateParameterValuesClient(
             continue
         }
         const pattern = parameter.pattern
-        if (pattern !== null && pattern !== undefined && pattern !== '') {
+        if (pattern !== null && pattern !== '') {
             let matched: boolean
             try {
                 matched = new RegExp(pattern).test(value)
@@ -952,7 +946,7 @@ export function fieldErrorByField(
 ): Record<string, TemplateParameterFieldError> {
     const byField: Record<string, TemplateParameterFieldError> = {}
     for (const error of errors) {
-        if (byField[error.field] === undefined) byField[error.field] = error
+        byField[error.field] ??= error
     }
     return byField
 }
@@ -990,10 +984,9 @@ export function createsLines(
     const seen = new Set<string>()
     const lines: string[] = []
     for (const resource of resources) {
-        if (resource === null || resource === undefined) continue
-        const name = resource.name ?? ''
+        const name = resource.name
         if (name.trim() === '') continue
-        const detail = resource.detail ?? ''
+        const detail = resource.detail
         const line = detail.trim() === '' ? name : `${name} — ${detail}`
         if (seen.has(line)) continue
         seen.add(line)

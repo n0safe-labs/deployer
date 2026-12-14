@@ -65,6 +65,9 @@ export function ProviderPanel({
     const online = useOnline()
     const totals = usage?.totals
     const control = status?.control
+    const updatedAt = control?.updatedAt ?? null
+    const updatedBy = control?.updatedBy ?? null
+    const reason = control?.reason ?? null
     const controlOffline = offlineRefusalFromError(controlError)
 
     return (
@@ -185,27 +188,21 @@ export function ProviderPanel({
                             {
                                 label: 'Changed',
                                 value:
-                                    control === undefined ||
-                                    control.updatedAt === null ? (
+                                    updatedAt === null ? (
                                         'Never changed by an operator'
                                     ) : (
-                                        <Time value={control.updatedAt} />
+                                        <Time value={updatedAt} />
                                     ),
                             },
                             {
                                 label: 'Changed by',
-                                value: control?.updatedBy ?? null,
-                                hidden:
-                                    control === undefined ||
-                                    control.updatedBy === null,
+                                value: updatedBy,
+                                hidden: updatedBy === null,
                             },
                             {
                                 label: 'Reason',
-                                value: control?.reason ?? null,
-                                hidden:
-                                    control === undefined ||
-                                    control.reason === null ||
-                                    control.reason.trim() === '',
+                                value: reason,
+                                hidden: reason === null || reason.trim() === '',
                             },
                             {
                                 label: 'Timeout',

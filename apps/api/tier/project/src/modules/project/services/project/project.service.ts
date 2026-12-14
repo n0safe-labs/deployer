@@ -80,7 +80,6 @@ import {
 import type {
     EnvironmentCreateInput,
     EnvironmentUpdateInput,
-    InvitationCreateInput,
     ProjectStats,
     ProjectUpdateInput,
     TemplateCreateInput,
@@ -1043,8 +1042,7 @@ export class ProjectServiceImpl {
                 projectId,
                 email,
                 role,
-                permissions: (data.permissions ??
-                    null) as unknown as InvitationCreateInput['permissions'],
+                permissions: data.permissions ?? null,
                 tokenHash: invitationTokenHash(token),
                 invitedBy: requesterId,
                 expiresAt,
@@ -1568,12 +1566,10 @@ export class ProjectServiceImpl {
         projectId: string,
         requesterId: string,
         targetUserId: string,
-        note?: string
+        _note?: string
     ) {
-        void note
-        const self = this
-        return Effect.gen(function* () {
-            const preview = yield* self.previewTransfer(
+        return Effect.gen({ self: this }, function* () {
+            const preview = yield* this.previewTransfer(
                 projectId,
                 requesterId,
                 targetUserId
@@ -1588,7 +1584,7 @@ export class ProjectServiceImpl {
                 projectId,
                 fromUserId: requesterId,
                 toUserId: targetUserId,
-                preview: preview as unknown as Record<string, unknown>,
+                preview,
                 expiresAt: new Date(Date.now() + TRANSFER_TTL_MS),
             })
         })
@@ -1674,7 +1670,7 @@ export class ProjectServiceImpl {
                 if (outcome.reason === 'archived') {
                     return yield* Effect.fail(
                         new ProjectArchived({
-                            projectId: outcome.projectId ?? transferId,
+                            projectId: outcome.projectId,
                         })
                     )
                 }

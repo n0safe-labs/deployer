@@ -572,7 +572,7 @@ export function reviewGrantLabel(item: {
  * never active, so the words say exactly that.
  */
 export function reviewLastUsedLabel(lastUsedAt: string | null): string {
-    return lastUsedAt === null ? 'No recorded activity' : lastUsedAt
+    return lastUsedAt ?? 'No recorded activity'
 }
 
 /** The campaign's scope in words, with the project id or role name when it has one. */

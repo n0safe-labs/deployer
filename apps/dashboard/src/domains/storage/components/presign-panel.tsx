@@ -145,7 +145,7 @@ export function BucketPresignPanel({ bucketId }: { bucketId: string }) {
                     </Button>
                 </div>
 
-                {failure !== null && failure !== undefined ? (
+                {failure !== null ? (
                     <InlineAlert tone="danger" title="Could not sign the URL">
                         {errorMessage(failure)}
                     </InlineAlert>

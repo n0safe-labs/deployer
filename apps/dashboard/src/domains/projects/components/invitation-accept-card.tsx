@@ -94,7 +94,6 @@ export function InvitationAcceptCard({ token }: { token: string }) {
 
     const emailMismatch =
         session !== null &&
-        session !== undefined &&
         session.user.email.trim().toLowerCase() !==
             invitation.email.trim().toLowerCase()
 
@@ -145,7 +144,7 @@ export function InvitationAcceptCard({ token }: { token: string }) {
                     <div aria-busy="true" className="space-y-3">
                         <Skeleton className="h-9 w-full" />
                     </div>
-                ) : session === null || session === undefined ? (
+                ) : session === null ? (
                     <>
                         <p className="text-muted-foreground text-sm">
                             Sign in with the invited address, then reopen this
@@ -154,9 +153,7 @@ export function InvitationAcceptCard({ token }: { token: string }) {
                         <Button asChild variant="primary" className="w-full">
                             <AppLink
                                 href={Signin(undefined, {
-                                    next:
-                                        pathname ??
-                                        `/projects/invitations/${token}`,
+                                    next: pathname,
                                 })}
                             >
                                 Sign in to accept

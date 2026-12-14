@@ -140,7 +140,7 @@ export function DeclarativeEnvironmentsView() {
                 />
             ) : null}
 
-            {list.isPending && list.data === undefined ? (
+            {list.isPending ? (
                 <SkeletonRows rows={5} />
             ) : list.isError && list.data === undefined ? (
                 <ReadError
@@ -175,10 +175,7 @@ export function DeclarativeEnvironmentsView() {
                             <DeclarativeMatrixPanel
                                 projectId={projectId}
                                 view={matrix.data}
-                                pending={
-                                    matrix.isPending &&
-                                    matrix.data === undefined
-                                }
+                                pending={matrix.isPending}
                                 failed={
                                     matrix.isError && matrix.data === undefined
                                 }
@@ -194,10 +191,7 @@ export function DeclarativeEnvironmentsView() {
                                 projectId={projectId}
                                 environments={targets}
                                 bindings={secrets.data?.items ?? []}
-                                pending={
-                                    secrets.isPending &&
-                                    secrets.data === undefined
-                                }
+                                pending={secrets.isPending}
                                 failed={
                                     secrets.isError &&
                                     secrets.data === undefined
@@ -209,10 +203,7 @@ export function DeclarativeEnvironmentsView() {
                                 <HistorySection
                                     entries={history.data?.items ?? []}
                                     total={history.data?.total}
-                                    pending={
-                                        history.isPending &&
-                                        history.data === undefined
-                                    }
+                                    pending={history.isPending}
                                     failed={
                                         history.isError &&
                                         history.data === undefined
@@ -221,10 +212,7 @@ export function DeclarativeEnvironmentsView() {
                                 />
                                 <DriftSection
                                     drift={drift.data}
-                                    pending={
-                                        drift.isPending &&
-                                        drift.data === undefined
-                                    }
+                                    pending={drift.isPending}
                                     failed={
                                         drift.isError &&
                                         drift.data === undefined
@@ -294,7 +282,7 @@ function SecretsSection({
     return (
         <Panel
             title="Secret bindings"
-            meta={`${String(bindings.length)}`}
+            meta={String(bindings.length)}
             description="A binding is a name that points at an existing variable — secret://name. No value is entered or shown here; values live on the variables surface."
         >
             {pending ? (

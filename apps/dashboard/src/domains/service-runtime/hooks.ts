@@ -144,7 +144,7 @@ export function useSaveVariable(serviceId: string, environmentId: string) {
                 variables.id === undefined
                     ? enhanced.createVariable
                     : enhanced.updateVariable
-            branch.withInvalidationOnSuccess()?.(data, variables, context)
+            branch.withInvalidationOnSuccess()(data, variables, context)
         },
     })
 }
@@ -313,7 +313,7 @@ export function useImportVariables(serviceId: string, environmentId: string) {
         mutate: (
             items: EnvImportItem[],
             options?: Parameters<typeof apply.mutate>[1]
-        ) =>
+        ) => {
             apply.mutate(
                 {
                     text: items
@@ -324,7 +324,8 @@ export function useImportVariables(serviceId: string, environmentId: string) {
                     keys: items.map((item) => item.key),
                 },
                 options
-            ),
+            )
+        },
         mutateAsync: (items: EnvImportItem[]) =>
             apply.mutateAsync({
                 text: items

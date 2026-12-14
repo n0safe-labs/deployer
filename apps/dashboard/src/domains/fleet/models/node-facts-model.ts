@@ -5,19 +5,19 @@
  * rather than being invented as 0.
  */
 
-export type HardwareText = {
+export interface HardwareText {
     value: string | null
     source: 'local-engine' | 'swarm-node' | null
     unknownReason: string | null
 }
 
-export type HardwareNumber = {
+export interface HardwareNumber {
     value: number | null
     source: 'local-engine' | 'swarm-node' | null
     unknownReason: string | null
 }
 
-export type NodeHardwareView = {
+export interface NodeHardwareView {
     nodeId: string
     swarmNodeId: string | null
     os: HardwareText

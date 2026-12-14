@@ -265,7 +265,7 @@ export default function TemplatesPage() {
                 <>
                     <Grid cols={3}>
                         {items.map((entry: TemplateMarketplaceCard) => {
-                            const versions = entry.versions ?? []
+                            const versions = entry.versions
                             const created = createsLines(entry.creates)
                             const verified = verifiedBadgeView(entry.verified)
                             const parameters = entry.parameters
@@ -325,7 +325,7 @@ export default function TemplatesPage() {
                                             ) : null}
                                         </Cluster>
                                         <Cluster gap={2}>
-                                            {(entry.categories ?? []).map(
+                                            {entry.categories.map(
                                                 (category) => (
                                                     <Badge key={category}>
                                                         {category}
@@ -340,9 +340,7 @@ export default function TemplatesPage() {
                                                     </Badge>
                                                 ))}
                                         </Cluster>
-                                        {parameters !== undefined &&
-                                        parameters !== null &&
-                                        parameters.total > 0 ? (
+                                        {parameters.total > 0 ? (
                                             <p className="text-muted-foreground text-sm">
                                                 {parameters.required} required
                                                 parameter

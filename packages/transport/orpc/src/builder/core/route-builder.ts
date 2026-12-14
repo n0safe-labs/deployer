@@ -1006,7 +1006,6 @@ export class RouteBuilder<
         // schema that happens to have a `query`/`body` field (e.g. an entity
         // with a `query` property) must NOT be split into detailed parts.
 
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator: callers pass untyped schemas, so the type cannot prove these guards redundant
         const isDetailedEnvelope =
             typeof this._input === 'object' &&
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator: the type cannot prove null is impossible

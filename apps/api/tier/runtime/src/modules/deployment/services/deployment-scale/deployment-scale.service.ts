@@ -17,7 +17,7 @@
 import { Context, Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
-import { DockerEngine } from '@deployer/docker'
+import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { requestedEnvironmentSchema } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
@@ -49,6 +49,13 @@ import {
 } from './deployment-scale.guardrails'
 
 import { DeploymentService } from '../deployment/deployment.service'
+
+/** `DockerEngineShape` types `swarmNodes` as required, but lean test fakes and older clients may omit it. */
+function optionalSwarmNodes(
+    docker: DockerEngineShape
+): DockerEngineShape['swarmNodes'] | undefined {
+    return docker.swarmNodes
+}
 
 export type DeploymentScaleInput = {
     serviceId: string
@@ -342,9 +349,7 @@ export function gatherScaleGuardrailFacts(input: {
                 environmentMaxReplicas = bounds.max
             } else {
                 environmentBoundsReason = resolved.errorReason
-                if (seedErrorReason === null) {
-                    seedErrorReason = resolved.errorReason
-                }
+                seedErrorReason ??= resolved.errorReason
             }
         }
 
@@ -353,7 +358,7 @@ export function gatherScaleGuardrailFacts(input: {
         // seed, unreadable) is stated and is NOT paused — a scale is never
         // refused on a pause nobody actually read.
         let environmentActive: boolean | null = null
-        let environmentActiveReason: string | null = null
+        let environmentActiveReason: string | null
         if (environment === undefined) {
             environmentActiveReason =
                 'The latest successful deployment does not name a known ' +
@@ -448,11 +453,9 @@ export function gatherScaleGuardrailFacts(input: {
                 perReplicaCpuNanoCpus =
                     declaredCpu === null ? null : declaredCpu * 1_000_000
             }
-            if (perReplicaMemoryBytes === null) {
-                perReplicaMemoryBytes = parseMemoryBytes(
-                    seed?.service.resourceLimits?.memory ?? null
-                )
-            }
+            perReplicaMemoryBytes ??= parseMemoryBytes(
+                seed?.service.resourceLimits?.memory ?? null
+            )
             if (perReplicaCpuNanoCpus === null) {
                 capacityReasons.push(
                     'this service reports no per-replica cpu limit'
@@ -468,7 +471,7 @@ export function gatherScaleGuardrailFacts(input: {
         let eligibleNodeCount: number | null = null
         let totalCpuNanoCpus: number | null = null
         let totalMemoryBytes: number | null = null
-        const swarmNodes = docker.swarmNodes
+        const swarmNodes = optionalSwarmNodes(docker)
         if (swarmNodes && typeof swarmNodes.list === 'function') {
             const nodes = yield* swarmNodes.list().pipe(
                 Effect.map((summaries) => ({
@@ -491,7 +494,7 @@ export function gatherScaleGuardrailFacts(input: {
                     capacityReasons.push(reason)
                 }
             } else {
-                capacityReasons.push(nodes.errorReason ?? 'nodes unknown')
+                capacityReasons.push(nodes.errorReason)
             }
         } else {
             capacityReasons.push(
@@ -526,9 +529,7 @@ export function gatherScaleGuardrailFacts(input: {
                     capacityReasons.push(reason)
                 }
             } else {
-                capacityReasons.push(
-                    services.errorReason ?? 'swarm services unknown'
-                )
+                capacityReasons.push(services.errorReason)
             }
         } else {
             capacityReasons.push(

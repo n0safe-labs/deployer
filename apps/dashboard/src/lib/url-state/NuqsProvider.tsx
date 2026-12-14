@@ -49,7 +49,6 @@
  * Adapted from the archived app's adapter (`archive/apps/web/src/utils/providers/`).
  */
 
-import type { Route } from 'next'
 import {
     ReadonlyURLSearchParams,
     useRouter,
@@ -115,7 +114,7 @@ function useNuqsAppRouterAdapter(): unstable_AdapterInterface {
                 if (options.scroll) window.scrollTo(0, 0)
                 // nuqs adapter builds an absolute same-origin URL (origin+pathname+query+hash, matches Route WithProtocol arm); dynamic library boundary.
                 if (!options.shallow)
-                    router.replace(url as Route, { scroll: false })
+                    router.replace(url, { scroll: false })
             })
         },
         [router, setSearchParams]

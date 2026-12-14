@@ -691,7 +691,7 @@ describe('write tools: BFF failures and redaction', () => {
 
 describe('write tools: advertised schemas', () => {
     it('lists all three write tools with non-read-only annotations', async () => {
-        const server = createServer(async () => jsonResponse({}))
+        const server = createServer(() => Promise.resolve(jsonResponse({})))
         await initialize(server)
         const listed = resultOf(await request(server, 'tools/list')) as {
             tools: {

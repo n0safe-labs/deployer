@@ -48,9 +48,7 @@ export class InMemoryDevSessionRepository implements DevSessionRepositoryShape {
             for (const record of this.sessions.values()) {
                 if (record.serviceId !== serviceId) continue
                 if (
-                    !DEV_SESSION_LIVE_STATES.includes(
-                        record.state as DevSessionState
-                    )
+                    !DEV_SESSION_LIVE_STATES.includes(record.state)
                 ) {
                     continue
                 }

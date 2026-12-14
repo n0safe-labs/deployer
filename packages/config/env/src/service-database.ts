@@ -103,9 +103,9 @@ export function resolveServiceDbUrl(
             `${key(service, 'PASSWORD')} is required to build ${service}'s database URL (or set ${key(service, 'URL')})`
         )
     }
-    const host = global.host ?? 'global-db'
-    const port = global.port ?? 5432
-    return `postgresql://${encodeURIComponent(service)}:${encodeURIComponent(password)}@${host}:${port}/${serviceDbName(service)}`
+    const host = global.host
+    const port = global.port
+    return `postgresql://${encodeURIComponent(service)}:${encodeURIComponent(password)}@${host}:${String(port)}/${serviceDbName(service)}`
 }
 
 /** Read-replica URLs for `service` (boot default; the web-app policy takes over once persisted). */

@@ -148,7 +148,7 @@ function readStoredEnvReplicas(
 }
 
 function formatBounds(bounds: EnvironmentMatrixReplicaBounds): string {
-    return `${bounds.min}..${bounds.max}`
+    return `${String(bounds.min)}..${String(bounds.max)}`
 }
 
 /** The value a stored row contributes: a dynamic row contributes its resolution. */

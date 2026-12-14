@@ -1,6 +1,5 @@
 'use client'
 
-import type { Route } from 'next'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useCallback } from 'react'
 
@@ -39,7 +38,7 @@ export function useSettingsUrl(): {
             const text = query.toString()
             // Runtime pathname from usePathname is an in-app route; query built dynamically, no builder covers arbitrary current pathname.
             router.replace(
-                (text === '' ? pathname : `${pathname}?${text}`) as Route,
+                text === '' ? pathname : `${pathname}?${text}`,
                 {
                     scroll: false,
                 }

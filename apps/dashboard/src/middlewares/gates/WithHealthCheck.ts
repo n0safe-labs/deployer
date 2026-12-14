@@ -61,10 +61,10 @@ export async function probePlatformHealth(): Promise<HealthProbeResult> {
             typeof body === 'object' &&
             body !== null &&
             'status' in body &&
-            typeof (body as { status: unknown }).status === 'string' &&
-            (body as { status: string }).status !== ''
+            typeof body.status === 'string' &&
+            body.status !== ''
         ) {
-            return { kind: 'ok', state: (body as { status: string }).status }
+            return { kind: 'ok', state: body.status }
         }
         return { kind: 'error' }
     } catch {

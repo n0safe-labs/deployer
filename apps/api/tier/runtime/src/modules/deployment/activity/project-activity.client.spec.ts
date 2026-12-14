@@ -32,7 +32,9 @@ function setup(options?: {
 }) {
     const record =
         options?.record ??
-        vi.fn(async () => ({ id: '33333333-3333-4333-8333-333333333333' }))
+        vi.fn(() =>
+            Promise.resolve({ id: '33333333-3333-4333-8333-333333333333' })
+        )
     const systemActorClientFor = vi.fn(
         (_name: string, _contract: unknown, _token: string) => ({ record })
     )
@@ -48,7 +50,7 @@ function setup(options?: {
 
 /** Run a record effect while capturing its warnings (the swallow proof). */
 async function runCapturingWarnings(
-    effect: Effect.Effect<void, never, never>
+    effect: Effect.Effect<void>
 ): Promise<string[]> {
     const logged: string[] = []
     const capture = Logger.make<unknown, unknown>((entry) => {
@@ -88,9 +90,9 @@ describe('ProjectActivityClient — the project tier activity door (D05 §g)', (
     })
 
     it('swallows a refusing peer with a warning naming kind and project, and still resolves', async () => {
-        const record = vi.fn(async () => {
-            throw new Error('project tier is down')
-        })
+        const record = vi.fn(() =>
+            Promise.reject(new Error('project tier is down'))
+        )
         const { client } = setup({ record })
 
         const logged = await runCapturingWarnings(client.record(INPUT))

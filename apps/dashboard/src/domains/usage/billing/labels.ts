@@ -149,10 +149,9 @@ export const PLAN_CHANGE_EXCEEDS_LABELS: Record<
 }
 
 export function planChangeExceedsKindLabel(kind: string): string {
-    return (
-        PLAN_CHANGE_EXCEEDS_LABELS[kind as BillingPlanChangeExceedingKind] ??
-        kind
-    )
+    return Object.hasOwn(PLAN_CHANGE_EXCEEDS_LABELS, kind)
+        ? PLAN_CHANGE_EXCEEDS_LABELS[kind as BillingPlanChangeExceedingKind]
+        : kind
 }
 
 export const PLAN_CHANGE_PREVIEW_LINE_LABELS: Record<

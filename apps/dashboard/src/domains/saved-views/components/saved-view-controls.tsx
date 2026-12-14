@@ -66,14 +66,6 @@ export function SavedViewControls({
 }) {
     const views = useSavedViews({ screen, projectId: projectId ?? undefined })
     const items = views.data?.items ?? []
-    const create = useCreateSavedView(() => {
-        setSaving(false)
-        form.reset()
-    })
-    const update = useUpdateSavedView(() => {
-        setEditingId(null)
-    })
-    const remove = useDeleteSavedView()
     const [saving, setSaving] = useState(false)
     const [scope, setScope] = useState<SavedViewScope>('user')
     const [editingId, setEditingId] = useState<string | null>(null)
@@ -88,6 +80,15 @@ export function SavedViewControls({
             ],
         },
     })
+
+    const create = useCreateSavedView(() => {
+        setSaving(false)
+        form.reset()
+    })
+    const update = useUpdateSavedView(() => {
+        setEditingId(null)
+    })
+    const remove = useDeleteSavedView()
 
     const projectKnown =
         projectId !== undefined && projectId !== null && projectId !== ''

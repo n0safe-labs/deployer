@@ -23,10 +23,15 @@ export function formatPercent(
     options: FormatPercentOptions
 ): string {
     const { scale, decimals } = options
-    if (scale !== 'fraction' && scale !== 'percent')
-        throw new TypeError(
-            "formatPercent requires options.scale to be 'fraction' or 'percent'"
-        )
+    switch (scale) {
+        case 'fraction':
+        case 'percent':
+            break
+        default:
+            throw new TypeError(
+                "formatPercent requires options.scale to be 'fraction' or 'percent'"
+            )
+    }
     if (value === null || value === undefined || !Number.isFinite(value))
         return FALLBACK
 

@@ -20,7 +20,7 @@ const API_PROBE_TIMEOUT_MS = 2_000
 type ApiState = 'up' | 'down' | 'unknown'
 type PublicStatus = 'healthy' | 'degraded' | 'unreachable'
 
-type ProbeResult = {
+interface ProbeResult {
     api: ApiState
     status: PublicStatus | null
     version: string | null

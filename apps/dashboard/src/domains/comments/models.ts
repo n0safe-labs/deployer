@@ -166,15 +166,15 @@ function recordOf(value: unknown): Record<string, unknown> | null {
 export function unknownMentionIds(error: unknown): string[] {
     const record = recordOf(error)
     if (record === null) return []
-    const data = recordOf(record['data'])
-    const code = record['code']
-    const dataCode = data?.['code']
+    const data = recordOf(record.data)
+    const code = record.code
+    const dataCode = data?.code
     const isMentionUnknown =
         code === 'COMMENT_MENTION_UNKNOWN' ||
         dataCode === 'comment_mention_unknown' ||
         dataCode === 'COMMENT_MENTION_UNKNOWN'
     if (!isMentionUnknown) return []
-    const ids = data?.['mentionUserIds']
+    const ids = data?.mentionUserIds
     if (!Array.isArray(ids)) return []
     return ids.filter((id): id is string => typeof id === 'string')
 }

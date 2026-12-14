@@ -110,7 +110,7 @@ function world() {
                     ConfigHistoryService.live as never
                 ),
                 Effect.provideService(ProjectStore, projects as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
     return { store, projects, run, service: ConfigRepoService.live }
 }

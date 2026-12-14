@@ -74,13 +74,13 @@ function setup(environment: Record<string, unknown> = runningEnvironment) {
                 Effect.provideService(ActivityRecorder, {
                     record: recordActivity,
                 } as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
 
     // The store fake returns the patch merged over its row, as the real
     // writer returns the updated row; track it for the assertions below.
     updateEnvironment.mockImplementation((id, patch) => {
-        applyPatch(patch as Record<string, unknown>)
+        applyPatch(patch)
         return Effect.succeed({ ...current, id })
     })
 
@@ -110,10 +110,10 @@ describe('EnvironmentPauseService', () => {
         )
 
         expect(updateEnvironment).toHaveBeenCalledOnce()
-        const patch = updateEnvironment.mock.calls[0]?.[1] as Record<
-            string,
-            unknown
-        >
+        const patch = updateEnvironment.mock.calls[0]?.[1]
+        if (patch === undefined) {
+            throw new Error('expected environment update patch')
+        }
         expect(patch).toMatchObject({
             isActive: false,
             status: 'inactive',

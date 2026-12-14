@@ -151,7 +151,7 @@ export function buildDevSessionRuntimeExecutionInput(
 export function bindDeploymentRunner<R>(
     runner: DeploymentRuntimeRunner<R>,
     layer: Layer.Layer<R>
-): DeploymentRuntimeRunner<never> {
+): DeploymentRuntimeRunner {
     return {
         runnerType: runner.runnerType,
         ...(runner.capabilities === undefined
@@ -164,7 +164,7 @@ export function bindDeploymentRunner<R>(
 
 export type DevSessionProvisionerDeps = {
     /** The selected, already-bound runner (see `bindDeploymentRunner`). */
-    readonly runner: DeploymentRuntimeRunner<never>
+    readonly runner: DeploymentRuntimeRunner
     /**
      * Stops and removes a workload by ref. The runner interface exposes no
      * stop, so without this the provisioner's `stopWorkload` fails typed.
@@ -194,10 +194,12 @@ export function createRunnerDevSessionProvisioner(
     return {
         provision: (input) =>
             Effect.gen(function* () {
-                if (input.noProductionTraffic !== true) {
+                const noProductionTraffic: unknown =
+                    input.noProductionTraffic
+                if (noProductionTraffic !== true) {
                     return yield* Effect.fail(
                         provisioningFailed(
-                            `Refusing to provision dev workload for service '${input.serviceId}': noProductionTraffic must be true (got ${String(input.noProductionTraffic)}).`
+                            `Refusing to provision dev workload for service '${input.serviceId}': noProductionTraffic must be true (got ${String(noProductionTraffic)}).`
                         )
                     )
                 }
@@ -234,7 +236,7 @@ export function createRunnerDevSessionProvisioner(
                     )
                 }
 
-                if (result.routeVerification.applied === true) {
+                if (result.routeVerification.applied) {
                     // Best-effort: do not leave a production-routed dev
                     // workload running behind a refusal.
                     if (deps.stopWorkload !== undefined) {

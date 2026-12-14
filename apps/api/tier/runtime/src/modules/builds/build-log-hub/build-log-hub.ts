@@ -96,7 +96,7 @@ export function subscribe(
     afterSeq = 0
 ): Effect.Effect<Stream.Stream<BuildLogLine>> {
     const existing = hubs.get(attemptId)
-    if (existing !== undefined && existing.closed) {
+    if (existing?.closed) {
         return Effect.succeed(Stream.empty)
     }
     return Effect.map(Queue.unbounded<BuildLogLine, Cause.Done>(), (queue) => {

@@ -1,3 +1,5 @@
+import process from 'node:process'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { GET } from './route'
@@ -15,18 +17,20 @@ describe('dashboard /health route', () => {
 
     it('probes /health/status and forwards only the public fields', async () => {
         process.env.API_URL = 'http://api.test/'
-        const fetchMock = vi.fn(async () =>
-            Response.json({
-                status: 'degraded',
-                version: '1.2.3',
-                commit: 'abc1234',
-                checkedAt: '2026-10-09T00:00:00.000Z',
-                // Operator-only roll-up fields must never be forwarded.
-                services: [{ name: 'svc-health', url: 'http://internal' }],
-                ingress: { public: { url: 'https://api.example.com' } },
-                engine: { docker: '27.0.0' },
-                artifacts: [{ name: 'bff' }],
-            })
+        const fetchMock = vi.fn(() =>
+            Promise.resolve(
+                Response.json({
+                    status: 'degraded',
+                    version: '1.2.3',
+                    commit: 'abc1234',
+                    checkedAt: '2026-10-09T00:00:00.000Z',
+                    // Operator-only roll-up fields must never be forwarded.
+                    services: [{ name: 'svc-health', url: 'http://internal' }],
+                    ingress: { public: { url: 'https://api.example.com' } },
+                    engine: { docker: '27.0.0' },
+                    artifacts: [{ name: 'bff' }],
+                })
+            )
         )
         globalThis.fetch = fetchMock as unknown as typeof fetch
 
@@ -65,9 +69,9 @@ describe('dashboard /health route', () => {
 
     it('stays ok:true with null public fields when the API is unreachable', async () => {
         process.env.API_URL = 'http://api.test'
-        globalThis.fetch = vi.fn(async () => {
-            throw new Error('ECONNREFUSED')
-        }) as unknown as typeof fetch
+        globalThis.fetch = vi.fn(() =>
+            Promise.reject(new Error('ECONNREFUSED'))
+        ) as unknown as typeof fetch
 
         const response = await GET()
         const body = (await response.json()) as Record<string, unknown>

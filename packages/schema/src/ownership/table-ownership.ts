@@ -377,9 +377,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // Service health probes and their history. The probe writer lives in fleet — the
     // health app has no schema/drizzle dependency, and fleet already hosts the
     // lease/scheduler/egress stack the probe runner needs.
-    health_checks: 'fleet',
-    health_check_jobs: 'fleet',
-    service_health_configs: 'fleet',
+    health_checks: 'health',
+    health_check_jobs: 'health',
+    service_health_configs: 'health',
 
     // ── platform: app-wide facts and schema bookkeeping ─────────────────────
     app_config: 'platform',
@@ -629,7 +629,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'deployments',
         writer: 'runtime',
-        readers: ['project', 'fleet', 'identity'],
+        readers: ['project', 'fleet', 'identity', 'health'],
         reason: "a project's screen shows its latest deployment and a node's shows what it hosts, so both READ it — but only runtime decides what a deployment IS. Letting project write one would give two services an opinion about a deployment's status. identity reads them to aggregate analytics reports (counts by status over a date range); that is a read-only projection, and routing it through an event pipeline would mean reports cannot cover history that predates the pipeline.",
     },
     {
@@ -641,7 +641,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'services',
         writer: 'project',
-        readers: ['runtime', 'fleet', 'identity'],
+        readers: ['runtime', 'fleet', 'identity', 'health'],
         reason: 'runtime must resolve which project a deployment belongs to and fleet must know what it is scheduling, but the service record itself is part of the project aggregate. identity reads them only to group analytics reports by service.',
     },
     {
@@ -679,6 +679,12 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'project',
         readers: ['runtime', 'identity'],
         reason: 'runtime injects the declared environment and build variables into a deployment; it reads the rows to build the container spec. project owns the declaration and the edit path.',
+    },
+    {
+        table: 'secret_references',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime resolves a whole-value ${{secrets.NAME}} reference to the sealed variable it binds at deploy dispatch, in memory, after the build split; the stored service row keeps only the reference and project is still the only writer.',
     },
     {
         table: 'service_environments',
@@ -749,7 +755,7 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'environments',
         writer: 'project',
-        readers: ['runtime', 'identity'],
+        readers: ['runtime', 'identity', 'health'],
         reason: 'a deployment targets an environment, so runtime cannot describe a deployment without resolving which environment it ran against. Same shape as the `services` entry: project owns the record, runtime only reads it to label the deployment.',
     },
     {
@@ -760,13 +766,13 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     },
     {
         table: 'health_checks',
-        writer: 'fleet',
+        writer: 'health',
         readers: ['identity', 'bff'],
         reason: 'fleet is the sole writer of every probe row: it owns the declared health probe scheduler and the history its runner appends. identity reads the latest row and the 24h probe ratio for analytics only; the BFF reads bounded history and uptime to compose the service Health tab and never writes.',
     },
     {
         table: 'service_health_configs',
-        writer: 'fleet',
+        writer: 'health',
         readers: ['identity', 'bff'],
         reason: 'the fleet probe runner owns probe cadence, timeouts, retries and the alert switches, so it is the only writer. The BFF reads the alert state to render the service Health tab. The identity process hosts the shared notification dispatcher, whose syncAlertRules reads alertOnFailure and alertWebhookUrl from this row when a service.down or service.up event is handled; it never writes.',
     },

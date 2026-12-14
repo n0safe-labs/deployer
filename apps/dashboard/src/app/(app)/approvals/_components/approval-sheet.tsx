@@ -133,7 +133,7 @@ function ApprovalSheetBody({
             </StatusSheet>
         )
     }
-    if (query.isError || query.data === undefined) {
+    if (query.isError) {
         return (
             <StatusSheet
                 title="Approval"

@@ -25,7 +25,7 @@ import {
     type EnvironmentPauseView,
 } from '../model'
 
-type PauseTarget = {
+interface PauseTarget {
     readonly view: EnvironmentPauseView
     readonly action: 'pause' | 'resume'
 }
@@ -68,7 +68,7 @@ export function ServiceEnvironmentPausePanel({
             meta={
                 environments.isPending
                     ? undefined
-                    : `${views.length} environment${views.length === 1 ? '' : 's'}${pausedCount > 0 ? `, ${pausedCount} paused` : ''}`
+                    : `${String(views.length)} environment${views.length === 1 ? '' : 's'}${pausedCount > 0 ? `, ${String(pausedCount)} paused` : ''}`
             }
             description={ENVIRONMENT_PAUSE_CONSEQUENCE}
         >
@@ -124,9 +124,9 @@ export function ServiceEnvironmentPausePanel({
                                             ? 'Open this service from its project to resume an environment'
                                             : undefined
                                     }
-                                    onClick={() =>
+                                    onClick={() => {
                                         setTarget({ view, action: 'resume' })
-                                    }
+                                    }}
                                 >
                                     Resume
                                 </Button>
@@ -143,9 +143,9 @@ export function ServiceEnvironmentPausePanel({
                                             ? 'Open this service from its project to pause an environment'
                                             : undefined
                                     }
-                                    onClick={() =>
+                                    onClick={() => {
                                         setTarget({ view, action: 'pause' })
-                                    }
+                                    }}
                                 >
                                     Pause
                                 </Button>

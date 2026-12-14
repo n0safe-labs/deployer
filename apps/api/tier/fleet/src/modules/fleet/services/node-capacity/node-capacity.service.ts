@@ -122,7 +122,7 @@ export type NodeCapacityServiceShape = {
         nodeId: string
     ) => Effect.Effect<
         FleetNodeCapacityResult,
-        FleetUpstreamFailed | unknown,
+        FleetUpstreamFailed,
         FleetDatabasePort | DockerEngine | SwarmClusterPort
     >
 }
@@ -185,11 +185,11 @@ export class NodeCapacityServiceImpl implements NodeCapacityServiceShape {
                 )
             const reserved = {
                 cpuMillicores: allocations.reduce(
-                    (sum, entry) => sum + (entry.allocation.cpuMillicores ?? 0),
+                    (sum, entry) => sum + entry.allocation.cpuMillicores,
                     0
                 ),
                 memoryMb: allocations.reduce(
-                    (sum, entry) => sum + (entry.allocation.memoryMb ?? 0),
+                    (sum, entry) => sum + entry.allocation.memoryMb,
                     0
                 ),
                 services: allocations.length,
@@ -250,11 +250,11 @@ export class NodeCapacityServiceImpl implements NodeCapacityServiceShape {
                     ? {
                           nodeId: row.swarmNodeId,
                           hostname:
-                              inspected.Description?.Hostname ||
-                              inspected.Spec?.Name ||
+                              inspected.Description.Hostname ||
+                              inspected.Spec.Name ||
                               (row.displayName ?? row.nodeId),
-                          role: roleFromLabels(inspected.Spec?.Labels ?? {}),
-                          labels: inspected.Spec?.Labels ?? {},
+                          role: roleFromLabels(inspected.Spec.Labels),
+                          labels: inspected.Spec.Labels,
                       }
                     : fallbackNode
 
@@ -283,7 +283,7 @@ export class NodeCapacityServiceImpl implements NodeCapacityServiceShape {
                     .filter(
                         (task) =>
                             task.NodeID === row.swarmNodeId &&
-                            task.Status?.State === 'running'
+                            task.Status.State === 'running'
                     )
                     .map((task) => task.ServiceID)
             )

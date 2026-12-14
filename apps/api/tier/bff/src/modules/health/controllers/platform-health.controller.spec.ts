@@ -186,25 +186,23 @@ describe('public platform status (plain HTTP probes)', () => {
 
     it('GET platform/ready is 503 with only the public shape when not healthy', async () => {
         const { controller } = probe('degraded')
-        const response = {
-            status: vi.fn(),
-        } as unknown as Response
+        const status = vi.fn()
+        const response = { status } as unknown as Response
 
         const body = await controller.ready(response)
 
-        expect(response.status).toHaveBeenCalledWith(503)
+        expect(status).toHaveBeenCalledWith(503)
         expectPublicStatus(body)
     })
 
     it('GET platform/ready stays public and 200-shaped body when healthy', async () => {
         const { controller } = probe('healthy')
-        const response = {
-            status: vi.fn(),
-        } as unknown as Response
+        const status = vi.fn()
+        const response = { status } as unknown as Response
 
         const body = await controller.ready(response)
 
-        expect(response.status).not.toHaveBeenCalled()
+        expect(status).not.toHaveBeenCalled()
         const record = expectPublicStatus(body)
         expect(record.status).toBe('healthy')
     })
