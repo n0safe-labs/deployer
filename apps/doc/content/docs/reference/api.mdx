@@ -10,7 +10,7 @@ The Deployer API is one BFF surface. This page is generated from the same
 `bffContract` the BFF mounts and the SDK types against, so it cannot list a
 route the process does not serve.
 
-**856 operations across 69 namespaces.**
+**899 operations across 75 namespaces.**
 
 Machine-readable document: `/openapi.json`
 
@@ -27,6 +27,7 @@ Machine-readable document: `/openapi.json`
 - [`backups`](/docs/reference/api/backups) — 10 operations
 - [`billing`](/docs/reference/api/billing) — 48 operations
 - [`board`](/docs/reference/api/board) — 1 operations
+- [`brief`](/docs/reference/api/brief) — 2 operations
 - [`builds`](/docs/reference/api/builds) — 15 operations
 - [`buildServers`](/docs/reference/api/buildServers) — 4 operations
 - [`cdn`](/docs/reference/api/cdn) — 8 operations
@@ -41,18 +42,23 @@ Machine-readable document: `/openapi.json`
 - [`dockerCleanup`](/docs/reference/api/dockerCleanup) — 6 operations
 - [`edge`](/docs/reference/api/edge) — 9 operations
 - [`email`](/docs/reference/api/email) — 3 operations
+- [`environmentsClone`](/docs/reference/api/environmentsClone) — 1 operations
+- [`environmentsDiff`](/docs/reference/api/environmentsDiff) — 1 operations
+- [`environmentsMatrix`](/docs/reference/api/environmentsMatrix) — 4 operations
+- [`environmentsPause`](/docs/reference/api/environmentsPause) — 3 operations
 - [`flags`](/docs/reference/api/flags) — 7 operations
 - [`fleet`](/docs/reference/api/fleet) — 41 operations
 - [`groupAccess`](/docs/reference/api/groupAccess) — 5 operations
 - [`groups`](/docs/reference/api/groups) — 22 operations
 - [`i18n`](/docs/reference/api/i18n) — 2 operations
 - [`identitySso`](/docs/reference/api/identitySso) — 11 operations
-- [`inbox`](/docs/reference/api/inbox) — 23 operations
+- [`inbox`](/docs/reference/api/inbox) — 25 operations
 - [`ingress`](/docs/reference/api/ingress) — 25 operations
 - [`integrations`](/docs/reference/api/integrations) — 37 operations
 - [`kubernetes`](/docs/reference/api/kubernetes) — 5 operations
 - [`logDrains`](/docs/reference/api/logDrains) — 7 operations
 - [`logs`](/docs/reference/api/logs) — 1 operations
+- [`maintenance`](/docs/reference/api/maintenance) — 2 operations
 - [`mesh`](/docs/reference/api/mesh) — 5 operations
 - [`metering`](/docs/reference/api/metering) — 2 operations
 - [`metrics`](/docs/reference/api/metrics) — 11 operations
@@ -63,10 +69,10 @@ Machine-readable document: `/openapi.json`
 - [`organizations`](/docs/reference/api/organizations) — 17 operations
 - [`platform`](/docs/reference/api/platform) — 2 operations
 - [`previews`](/docs/reference/api/previews) — 12 operations
-- [`projects`](/docs/reference/api/projects) — 14 operations
+- [`projects`](/docs/reference/api/projects) — 28 operations
 - [`provisioning`](/docs/reference/api/provisioning) — 9 operations
 - [`registries`](/docs/reference/api/registries) — 14 operations
-- [`releases`](/docs/reference/api/releases) — 34 operations
+- [`releases`](/docs/reference/api/releases) — 42 operations
 - [`requests`](/docs/reference/api/requests) — 3 operations
 - [`savedViews`](/docs/reference/api/savedViews) — 11 operations
 - [`search`](/docs/reference/api/search) — 1 operations
@@ -74,8 +80,8 @@ Machine-readable document: `/openapi.json`
 - [`serviceBuild`](/docs/reference/api/serviceBuild) — 7 operations
 - [`serviceHealth`](/docs/reference/api/serviceHealth) — 2 operations
 - [`serviceObservability`](/docs/reference/api/serviceObservability) — 5 operations
-- [`serviceRuntime`](/docs/reference/api/serviceRuntime) — 17 operations
-- [`services`](/docs/reference/api/services) — 52 operations
+- [`serviceRuntime`](/docs/reference/api/serviceRuntime) — 18 operations
+- [`services`](/docs/reference/api/services) — 57 operations
 - [`settings`](/docs/reference/api/settings) — 17 operations
 - [`statusPage`](/docs/reference/api/statusPage) — 13 operations
 - [`storage`](/docs/reference/api/storage) — 6 operations
@@ -284,6 +290,13 @@ Machine-readable document: `/openapi.json`
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
 | `board.get` | `GET` | `/board` | List boards |  |
+
+## brief
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `brief.ack` | `POST` | `/brief/ack` | Create a new briefAck |  |
+| `brief.get` | `GET` | `/brief` | List briefs |  |
 
 ## builds
 
@@ -497,6 +510,35 @@ Machine-readable document: `/openapi.json`
 | `email.test` | `POST` | `/email/test` | Create a new emailTestResult |  |
 | `email.update` | `POST` | `/email` | Create a new emailSettingsUpdate |  |
 
+## environmentsClone
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `environmentsClone.cloneManifest` | `POST` | `/projects/{projectId}/environments/{environmentId}/clone-manifest` | Create a new environmentCloneManifest |  |
+
+## environmentsDiff
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `environmentsDiff.diff` | `GET` | `/projects/{projectId}/environments/diff` | Get environmentDiff by projectId |  |
+
+## environmentsMatrix
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `environmentsMatrix.clearOverride` | `POST` | `/projects/{projectId}/environments/matrix/overrides/clear` | Create a new environmentMatrix |  |
+| `environmentsMatrix.get` | `GET` | `/projects/{projectId}/environments/matrix` | Get environmentMatrix by id |  |
+| `environmentsMatrix.setDefault` | `POST` | `/projects/{projectId}/environments/matrix/defaults` | Create a new environmentMatrix |  |
+| `environmentsMatrix.setOverride` | `POST` | `/projects/{projectId}/environments/matrix/overrides` | Create a new environmentMatrix |  |
+
+## environmentsPause
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `environmentsPause.getState` | `GET` | `/projects/{projectId}/environments/{environmentId}/pause` | Get environmentPauseState by environmentId |  |
+| `environmentsPause.pause` | `POST` | `/projects/{projectId}/environments/{environmentId}/pause` | Create a new environmentPauseState |  |
+| `environmentsPause.resume` | `POST` | `/projects/{projectId}/environments/{environmentId}/resume` | Create a new environmentPauseState |  |
+
 ## flags
 
 | Procedure | Method | Path | Summary | Tags |
@@ -621,7 +663,9 @@ Machine-readable document: `/openapi.json`
 | --- | --- | --- | --- | --- |
 | `inbox.approvalDecide` | `POST` | `/inbox/approvals/{id}/decide` | Create a new inboxApprovalDecision |  |
 | `inbox.approvalList` | `GET` | `/inbox/approvals` | List inboxApprovals |  |
+| `inbox.attentionAssign` | `POST` | `/inbox/attention/assign` | Create a new inboxAttentionAssign |  |
 | `inbox.attentionList` | `GET` | `/inbox/attention` | List inboxAttentions |  |
+| `inbox.attentionSnooze` | `POST` | `/inbox/attention/snooze` | Create a new inboxAttentionSnooze |  |
 | `inbox.bell` | `GET` | `/inbox/bell` | List inboxBells |  |
 | `inbox.dismiss` | `POST` | `/inbox/dismiss` | Create a new inboxDismiss |  |
 | `inbox.incidentAck` | `POST` | `/inbox/incidents/{incidentId}/ack` | Create a new inboxIncidentAck |  |
@@ -742,6 +786,13 @@ Machine-readable document: `/openapi.json`
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
 | `logs.explore` | `GET` | `/logs/explore` | Read logs across the services a caller can see | Logs |
+
+## maintenance
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `maintenance.create` | `POST` | `/maintenance/windows` | Create a new attentionMaintenanceCreate |  |
+| `maintenance.overview` | `GET` | `/maintenance/windows` | List attentionMaintenanceOverviews |  |
 
 ## mesh
 
@@ -908,12 +959,26 @@ Machine-readable document: `/openapi.json`
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
 | `projects.addDomain` | `POST` | `/projects/{projectId}/domains` | Create a new projectDomainAdded |  |
+| `projects.archive` | `POST` | `/projects/{projectId}/archive` | Create a new projectArchive |  |
 | `projects.create` | `POST` | `/projects` | Create a new project |  |
 | `projects.get` | `GET` | `/projects/{projectId}` | Get projectDetail by projectId |  |
+| `projects.invitations.accept` | `POST` | `/projects/invitations/{token}/accept` | Create a new projectInvitationAcceptResult |  |
+| `projects.invitations.create` | `POST` | `/projects/{projectId}/invitations` | Create a new projectInvitationIssued |  |
+| `projects.invitations.list` | `GET` | `/projects/{projectId}/invitations` | List projectInvitations |  |
+| `projects.invitations.preview` | `GET` | `/projects/invitations/{token}` | Get projectInvitationPreview by token |  |
+| `projects.invitations.revoke` | `DELETE` | `/projects/{projectId}/invitations/{invitationId}` | Delete projectInvitation |  |
 | `projects.list` | `GET` | `/projects` | List projectLists |  |
+| `projects.members.list` | `GET` | `/projects/{projectId}/members` | List projectMembers |  |
+| `projects.ownership.accept` | `POST` | `/projects/transfers/{transferId}/accept` | Create a new projectTransferResult |  |
+| `projects.ownership.cancel` | `DELETE` | `/projects/{projectId}/transfer` | Delete projectTransferOffer |  |
+| `projects.ownership.decline` | `POST` | `/projects/transfers/{transferId}/decline` | Create a new projectTransferOffer |  |
+| `projects.ownership.get` | `GET` | `/projects/{projectId}/transfer` | Get projectTransferOffer by projectId |  |
+| `projects.ownership.offer` | `POST` | `/projects/{projectId}/transfer` | Create a new projectTransferOffer |  |
+| `projects.ownership.preview` | `GET` | `/projects/{projectId}/transfer/preview` | Get projectTransferPreview by projectId |  |
 | `projects.removeDomain` | `DELETE` | `/projects/{projectId}/domains/{domainId}` | Delete projectAck |  |
 | `projects.resourceConfig.read` | `GET` | `/projects/{projectId}/config/resource` | Get projectResourceConfig by projectId |  |
 | `projects.resourceConfig.update` | `PATCH` | `/projects/{projectId}/config/resource` | Partially update projectResourceConfig |  |
+| `projects.restore` | `POST` | `/projects/{projectId}/restore` | Create a new projectRestored |  |
 | `projects.transfer.clone` | `POST` | `/projects/{projectId}/transfer/clone` | Create a new projectTransferReport |  |
 | `projects.transfer.export` | `GET` | `/projects/{projectId}/transfer/export` | Get projectTransferExport by projectId |  |
 | `projects.transfer.import` | `POST` | `/projects/transfer/import` | Create a new projectTransferReport |  |
@@ -959,6 +1024,7 @@ Machine-readable document: `/openapi.json`
 
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
+| `releases.actionCentre` | `GET` | `/releases/run/{id}/actions` | Get releaseActionCentre by id |  |
 | `releases.approvals` | `GET` | `/releases/approvals` | List releaseApprovalss |  |
 | `releases.approve` | `POST` | `/releases/run/{id}/approve` | Create a new releaseApprove |  |
 | `releases.breakGlass` | `POST` | `/releases/run/{id}/break-glass` | Create a new releaseBreakGlass |  |
@@ -970,6 +1036,7 @@ Machine-readable document: `/openapi.json`
 | `releases.get` | `GET` | `/releases/run/{id}` | Get releaseDetail by id |  |
 | `releases.getSet` | `GET` | `/release-sets/{releaseSetId}` | Get releaseSetGet by releaseSetId |  |
 | `releases.insights` | `GET` | `/releases/insights` | List releaseInsightss |  |
+| `releases.insightsCsv` | `GET` | `/releases/insights/csv` | List releaseInsightsCsvs |  |
 | `releases.list` | `GET` | `/releases` | List releaseLists |  |
 | `releases.listSets` | `GET` | `/release-sets` | List releaseSetLists |  |
 | `releases.logs` | `GET` | `/releases/run/{id}/logs` | Get releaseLogs by id |  |
@@ -986,12 +1053,18 @@ Machine-readable document: `/openapi.json`
 | `releases.queueDeadLetters` | `GET` | `/releases/queue/dead-letters` | List releaseQueueDeadLetterss |  |
 | `releases.queueReplayDeadLetter` | `POST` | `/releases/queue/dead-letters/{deadLetterJobId}/replay` | Create a new releaseQueueReplay |  |
 | `releases.queueSnapshot` | `GET` | `/releases/queue` | List releaseQueueSnapshots |  |
+| `releases.redeploy` | `POST` | `/releases/run/{id}/redeploy` | Create a new releaseRedeploy |  |
+| `releases.redeployPlan` | `GET` | `/releases/run/{id}/redeploy` | Get releaseRedeployPlan by id |  |
 | `releases.reject` | `POST` | `/releases/run/{id}/reject` | Create a new releaseReject |  |
 | `releases.replay` | `POST` | `/releases/run/{id}/replay` | Create a new releaseReplay |  |
 | `releases.retry` | `POST` | `/releases/run/{id}/retry` | Create a new releaseRetry |  |
 | `releases.rollback` | `POST` | `/releases/run/{id}/rollback` | Create a new releaseRollback |  |
 | `releases.rollbackFromManifest` | `POST` | `/releases/run/{id}/rollback-from-manifest` | Create a new releaseRollbackFromManifest |  |
 | `releases.rollbackSet` | `POST` | `/release-sets/{releaseSetId}/rollback` | Create a new releaseSetRollback |  |
+| `releases.scaleApply` | `POST` | `/releases/service/{serviceId}/scale` | Create a new releaseScaleApply |  |
+| `releases.scalePreview` | `POST` | `/releases/service/{serviceId}/scale-preview` | Create a new releaseScalePreview |  |
+| `releases.timeline` | `GET` | `/releases/run/{id}/timeline` | Get releaseTimeline by id |  |
+| `releases.timelineCompare` | `GET` | `/releases/run/{id}/compare/{otherId}` | Get releaseTimelineCompare by id |  |
 | `releases.trigger` | `POST` | `/releases` | Create a new releaseTrigger |  |
 
 ## requests
@@ -1078,6 +1151,7 @@ Machine-readable document: `/openapi.json`
 | `serviceRuntime.deleteBackup` | `DELETE` | `/services/{serviceId}/runtime/volumes/backups/{backupId}` | Delete serviceRuntimeDeleteVolumeBackup |  |
 | `serviceRuntime.downloadBackup` | `GET` | `/services/{serviceId}/runtime/volumes/backups/{backupId}/download` | Get serviceRuntimeDownloadVolumeBackup by serviceId |  |
 | `serviceRuntime.drillBackup` | `POST` | `/services/{serviceId}/runtime/volumes/backups/{backupId}/drill` | Create a new serviceRuntimeDrillVolumeBackup |  |
+| `serviceRuntime.imageUpdate` | `GET` | `/services/{serviceId}/runtime/image-update` | Get serviceRuntimeImageUpdate by serviceId |  |
 | `serviceRuntime.overview` | `GET` | `/services/{serviceId}/runtime` | Get serviceRuntimeOverview by serviceId |  |
 | `serviceRuntime.placement` | `GET` | `/services/{serviceId}/runtime/placement` | Get serviceRuntimePlacement by serviceId |  |
 | `serviceRuntime.restart` | `POST` | `/services/{serviceId}/runtime/restart` | Create a new serviceRuntimeRestart |  |
@@ -1094,6 +1168,7 @@ Machine-readable document: `/openapi.json`
 | --- | --- | --- | --- | --- |
 | `services.addDependency` | `POST` | `/services/{serviceId}/dependencies` | Add a declared service dependency |  |
 | `services.applyManifest` | `POST` | `/services/{serviceId}/history/manifest` | Apply an edited manifest (idempotent, ordered) |  |
+| `services.applyVariablesImport` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables/import/apply` | Create a new servicesVariablesImportApply |  |
 | `services.attachDomain` | `POST` | `/services/{serviceId}/domains` | Create a new servicesDomainAttach |  |
 | `services.catalog` | `GET` | `/services/catalog` | Service catalog rows: owner, health and declared dependencies |  |
 | `services.composeReview.apply` | `POST` | `/services/{serviceId}/compose-review/apply` | Accept a compose read as the reviewed baseline |  |
@@ -1102,6 +1177,7 @@ Machine-readable document: `/openapi.json`
 | `services.create` | `POST` | `/services` | Create a new servicesCreate |  |
 | `services.createDeployHook` | `POST` | `/services/{serviceId}/deploy-hook` | Create or rotate a service deploy hook |  |
 | `services.createVariable` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables` | Create a new servicesVariableWrite |  |
+| `services.deleteVariables` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables/delete` | Create a new servicesVariablesDelete |  |
 | `services.dependencies` | `GET` | `/services/{serviceId}/dependencies` | Declared service dependencies (namespace-aware) |  |
 | `services.dependencyGraph` | `GET` | `/services/{serviceId}/dependencies/graph` | Resolved dependency graph (order, waves, gating) |  |
 | `services.deployHook` | `GET` | `/services/{serviceId}/deploy-hook` | Read a service deploy hook (never returns the token) |  |
@@ -1118,10 +1194,13 @@ Machine-readable document: `/openapi.json`
 | `services.manifest` | `GET` | `/services/{serviceId}/history/manifest` | Read the project manifest as YAML |  |
 | `services.patchSettings` | `PATCH` | `/services/{serviceId}/settings` | Change service settings (validated, etag-guarded) |  |
 | `services.previewManifest` | `POST` | `/services/{serviceId}/history/manifest/plan` | Diff an edited manifest (no effects) |  |
+| `services.previewVariableDelete` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables/delete/preview` | Create a new servicesVariablesDeletePreview |  |
+| `services.previewVariablesImport` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables/import/preview` | Create a new servicesVariablesImportPreview |  |
 | `services.remove` | `DELETE` | `/services/{serviceId}` | Delete servicesUpdate |  |
 | `services.removeDependency` | `DELETE` | `/services/{serviceId}/dependencies/{dependencyId}` | Remove a declared service dependency |  |
 | `services.removeVariable` | `DELETE` | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}` | Delete servicesVariableWrite |  |
 | `services.restoreRevision` | `POST` | `/services/{serviceId}/history/revisions/{revisionId}/restore` | Restore a config revision (appends a new revision) |  |
+| `services.restoreRevisionPreview` | `GET` | `/services/{serviceId}/history/revisions/{revisionId}/restore-preview` | Preview a revision restore: exact keys, field diff and skipped secrets (no effects) |  |
 | `services.revisionDiff` | `GET` | `/services/{serviceId}/history/revisions/{revisionId}/diff` | Field-level diff between a revision and its parent |  |
 | `services.revokeDeployHook` | `DELETE` | `/services/{serviceId}/deploy-hook` | Revoke a service deploy hook |  |
 | `services.rotateVariable` | `POST` | `/services/{serviceId}/environments/{environmentId}/variables/{variableId}/rotate` | Create a new servicesVariableWrite |  |

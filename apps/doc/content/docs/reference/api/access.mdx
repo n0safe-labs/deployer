@@ -135,7 +135,7 @@ Retrieve a list of accessEffectiveExplains
 
 ### Response
 
-Success fields: `subjectId`, `scope`, `scopeId`, `permission`, `allowed`, `builtIn`, `custom`, `permissions`, `denied`, `sources`, `grants`, `decisions`.
+Success fields: `subjectId`, `scope`, `scopeId`, `permission`, `allowed`, `builtIn`, `custom`, `permissions`, `denied`, `sources`, `grants`, `decisions`, … (+1 more).
 
 ### curl
 
@@ -505,7 +505,7 @@ const result = await deployer.access.overview({})
 
 ### Response
 
-Success fields: `id`, `organizationId`, `name`, `scope`, `projectId`, `status`, `recurrence`, `dueAt`, `reviewerUserIds`, `createdBy`, `startedAt`, `completedAt`, … (+6 more).
+Success fields: `id`, `organizationId`, `name`, `scope`, `projectId`, `roleId`, `roleName`, `status`, `recurrence`, `dueAt`, `reviewerUserIds`, `createdBy`, … (+8 more).
 
 ### curl
 
@@ -562,8 +562,9 @@ Create a new accessReviewCampaign in the system
 | Location | Name | Required | Type |
 | --- | --- | --- | --- |
 | body | `name` | yes | string |
-| body | `scope` | yes | enum (organization \| project) |
+| body | `scope` | yes | enum (organization \| project \| role) |
 | body | `projectId` | no | string |
+| body | `roleId` | no | string |
 | body | `recurrence` | no | enum (none \| monthly \| quarterly \| annual) |
 | body | `dueAt` | no | string |
 | body | `reviewerUserIds` | no | array |
@@ -578,13 +579,13 @@ Success fields: `campaign`, `items`.
 curl -X POST 'https://api.example.test/access/review' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{ "name": "<name>", "scope": "organization", "projectId": "<projectId>", "recurrence": "none", "dueAt": "<dueAt>", "reviewerUserIds": [] }'
+  -d '{ "name": "<name>", "scope": "organization", "projectId": "<projectId>", "roleId": "<roleId>", "recurrence": "none", "dueAt": "<dueAt>", "reviewerUserIds": [] }'
 ```
 
 ### TypeScript
 
 ```ts
-const result = await deployer.access.review.create({ name: '<name>', scope: 'organization', projectId: '<projectId>', recurrence: 'none', dueAt: '<dueAt>', reviewerUserIds: [] })
+const result = await deployer.access.review.create({ name: '<name>', scope: 'organization', projectId: '<projectId>', roleId: '<roleId>', recurrence: 'none', dueAt: '<dueAt>', reviewerUserIds: [] })
 ```
 
 ## `access.review.decide`
@@ -699,7 +700,8 @@ Retrieve a list of accessReviewCampaigns
 | Location | Name | Required | Type |
 | --- | --- | --- | --- |
 | query | `status` | no | enum (draft \| active \| completed \| cancelled) |
-| query | `scope` | no | enum (organization \| project) |
+| query | `scope` | no | enum (organization \| project \| role) |
+| query | `roleId` | no | string |
 | query | `beforeId` | no | string |
 | query | `limit` | no | number |
 
@@ -710,14 +712,14 @@ Success fields: `items`, `nextBeforeId`.
 ### curl
 
 ```curl
-curl -X GET 'https://api.example.test/access/review?status=draft&scope=organization&beforeId=<beforeId>&limit=0' \
+curl -X GET 'https://api.example.test/access/review?status=draft&scope=organization&roleId=<roleId>&beforeId=<beforeId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
 
 ### TypeScript
 
 ```ts
-const result = await deployer.access.review.list({ query: { status: 'draft', scope: 'organization', beforeId: '<beforeId>', limit: 0 } })
+const result = await deployer.access.review.list({ query: { status: 'draft', scope: 'organization', roleId: '<roleId>', beforeId: '<beforeId>', limit: 0 } })
 ```
 
 ## `access.review.retry`
@@ -871,7 +873,7 @@ Create a new accessRole in the system
 
 ### Response
 
-Success fields: `id`, `name`, `label`, `description`, `rank`, `scope`, `resourceId`, `isSystem`, `permissions`, `assignedCount`.
+Success fields: `id`, `name`, `label`, `description`, `rank`, `scope`, `resourceId`, `isSystem`, `permissions`, `template`, `assignedCount`.
 
 ### curl
 
@@ -1118,7 +1120,7 @@ Update specific fields of accessRole
 
 ### Response
 
-Success fields: `id`, `name`, `label`, `description`, `rank`, `scope`, `resourceId`, `isSystem`, `permissions`, `assignedCount`.
+Success fields: `id`, `name`, `label`, `description`, `rank`, `scope`, `resourceId`, `isSystem`, `permissions`, `template`, `assignedCount`.
 
 ### curl
 

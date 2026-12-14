@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "operationCount": 856,
+  "operationCount": 899,
   "namespaces": [
     {
       "namespace": "access",
@@ -1343,6 +1343,27 @@
           "path": "/board",
           "summary": "List boards",
           "description": "Retrieve a list of boards",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "brief",
+      "operations": [
+        {
+          "name": "brief.ack",
+          "method": "POST",
+          "path": "/brief/ack",
+          "summary": "Create a new briefAck",
+          "description": "Create a new briefAck in the system",
+          "tags": []
+        },
+        {
+          "name": "brief.get",
+          "method": "GET",
+          "path": "/brief",
+          "summary": "List briefs",
+          "description": "Retrieve a list of briefs",
           "tags": []
         }
       ]
@@ -2725,6 +2746,98 @@
       ]
     },
     {
+      "namespace": "environmentsClone",
+      "operations": [
+        {
+          "name": "environmentsClone.cloneManifest",
+          "method": "POST",
+          "path": "/projects/{projectId}/environments/{environmentId}/clone-manifest",
+          "summary": "Create a new environmentCloneManifest",
+          "description": "Create a new environmentCloneManifest in the system",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "environmentsDiff",
+      "operations": [
+        {
+          "name": "environmentsDiff.diff",
+          "method": "GET",
+          "path": "/projects/{projectId}/environments/diff",
+          "summary": "Get environmentDiff by projectId",
+          "description": "Retrieve a specific environmentDiff by their projectId",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "environmentsMatrix",
+      "operations": [
+        {
+          "name": "environmentsMatrix.clearOverride",
+          "method": "POST",
+          "path": "/projects/{projectId}/environments/matrix/overrides/clear",
+          "summary": "Create a new environmentMatrix",
+          "description": "Create a new environmentMatrix in the system",
+          "tags": []
+        },
+        {
+          "name": "environmentsMatrix.get",
+          "method": "GET",
+          "path": "/projects/{projectId}/environments/matrix",
+          "summary": "Get environmentMatrix by id",
+          "description": "Retrieve a specific environmentMatrix by their id",
+          "tags": []
+        },
+        {
+          "name": "environmentsMatrix.setDefault",
+          "method": "POST",
+          "path": "/projects/{projectId}/environments/matrix/defaults",
+          "summary": "Create a new environmentMatrix",
+          "description": "Create a new environmentMatrix in the system",
+          "tags": []
+        },
+        {
+          "name": "environmentsMatrix.setOverride",
+          "method": "POST",
+          "path": "/projects/{projectId}/environments/matrix/overrides",
+          "summary": "Create a new environmentMatrix",
+          "description": "Create a new environmentMatrix in the system",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "environmentsPause",
+      "operations": [
+        {
+          "name": "environmentsPause.getState",
+          "method": "GET",
+          "path": "/projects/{projectId}/environments/{environmentId}/pause",
+          "summary": "Get environmentPauseState by environmentId",
+          "description": "Retrieve a specific environmentPauseState by their environmentId",
+          "tags": []
+        },
+        {
+          "name": "environmentsPause.pause",
+          "method": "POST",
+          "path": "/projects/{projectId}/environments/{environmentId}/pause",
+          "summary": "Create a new environmentPauseState",
+          "description": "Create a new environmentPauseState in the system",
+          "tags": []
+        },
+        {
+          "name": "environmentsPause.resume",
+          "method": "POST",
+          "path": "/projects/{projectId}/environments/{environmentId}/resume",
+          "summary": "Create a new environmentPauseState",
+          "description": "Create a new environmentPauseState in the system",
+          "tags": []
+        }
+      ]
+    },
+    {
       "namespace": "flags",
       "operations": [
         {
@@ -3500,11 +3613,27 @@
           "tags": []
         },
         {
+          "name": "inbox.attentionAssign",
+          "method": "POST",
+          "path": "/inbox/attention/assign",
+          "summary": "Create a new inboxAttentionAssign",
+          "description": "Create a new inboxAttentionAssign in the system",
+          "tags": []
+        },
+        {
           "name": "inbox.attentionList",
           "method": "GET",
           "path": "/inbox/attention",
           "summary": "List inboxAttentions",
           "description": "Retrieve a list of inboxAttentions",
+          "tags": []
+        },
+        {
+          "name": "inbox.attentionSnooze",
+          "method": "POST",
+          "path": "/inbox/attention/snooze",
+          "summary": "Create a new inboxAttentionSnooze",
+          "description": "Create a new inboxAttentionSnooze in the system",
           "tags": []
         },
         {
@@ -4317,6 +4446,27 @@
           "tags": [
             "Logs"
           ]
+        }
+      ]
+    },
+    {
+      "namespace": "maintenance",
+      "operations": [
+        {
+          "name": "maintenance.create",
+          "method": "POST",
+          "path": "/maintenance/windows",
+          "summary": "Create a new attentionMaintenanceCreate",
+          "description": "Create a new attentionMaintenanceCreate in the system",
+          "tags": []
+        },
+        {
+          "name": "maintenance.overview",
+          "method": "GET",
+          "path": "/maintenance/windows",
+          "summary": "List attentionMaintenanceOverviews",
+          "description": "Retrieve a list of attentionMaintenanceOverviews",
+          "tags": []
         }
       ]
     },
@@ -5262,6 +5412,14 @@
           "tags": []
         },
         {
+          "name": "projects.archive",
+          "method": "POST",
+          "path": "/projects/{projectId}/archive",
+          "summary": "Create a new projectArchive",
+          "description": "Create a new projectArchive in the system",
+          "tags": []
+        },
+        {
           "name": "projects.create",
           "method": "POST",
           "path": "/projects",
@@ -5278,11 +5436,107 @@
           "tags": []
         },
         {
+          "name": "projects.invitations.accept",
+          "method": "POST",
+          "path": "/projects/invitations/{token}/accept",
+          "summary": "Create a new projectInvitationAcceptResult",
+          "description": "Create a new projectInvitationAcceptResult in the system",
+          "tags": []
+        },
+        {
+          "name": "projects.invitations.create",
+          "method": "POST",
+          "path": "/projects/{projectId}/invitations",
+          "summary": "Create a new projectInvitationIssued",
+          "description": "Create a new projectInvitationIssued in the system",
+          "tags": []
+        },
+        {
+          "name": "projects.invitations.list",
+          "method": "GET",
+          "path": "/projects/{projectId}/invitations",
+          "summary": "List projectInvitations",
+          "description": "Retrieve a list of projectInvitations",
+          "tags": []
+        },
+        {
+          "name": "projects.invitations.preview",
+          "method": "GET",
+          "path": "/projects/invitations/{token}",
+          "summary": "Get projectInvitationPreview by token",
+          "description": "Retrieve a specific projectInvitationPreview by their token",
+          "tags": []
+        },
+        {
+          "name": "projects.invitations.revoke",
+          "method": "DELETE",
+          "path": "/projects/{projectId}/invitations/{invitationId}",
+          "summary": "Delete projectInvitation",
+          "description": "Delete a projectInvitation by invitationId",
+          "tags": []
+        },
+        {
           "name": "projects.list",
           "method": "GET",
           "path": "/projects",
           "summary": "List projectLists",
           "description": "Retrieve a list of projectLists",
+          "tags": []
+        },
+        {
+          "name": "projects.members.list",
+          "method": "GET",
+          "path": "/projects/{projectId}/members",
+          "summary": "List projectMembers",
+          "description": "Retrieve a list of projectMembers",
+          "tags": []
+        },
+        {
+          "name": "projects.ownership.accept",
+          "method": "POST",
+          "path": "/projects/transfers/{transferId}/accept",
+          "summary": "Create a new projectTransferResult",
+          "description": "Create a new projectTransferResult in the system",
+          "tags": []
+        },
+        {
+          "name": "projects.ownership.cancel",
+          "method": "DELETE",
+          "path": "/projects/{projectId}/transfer",
+          "summary": "Delete projectTransferOffer",
+          "description": "Delete a projectTransferOffer by projectId",
+          "tags": []
+        },
+        {
+          "name": "projects.ownership.decline",
+          "method": "POST",
+          "path": "/projects/transfers/{transferId}/decline",
+          "summary": "Create a new projectTransferOffer",
+          "description": "Create a new projectTransferOffer in the system",
+          "tags": []
+        },
+        {
+          "name": "projects.ownership.get",
+          "method": "GET",
+          "path": "/projects/{projectId}/transfer",
+          "summary": "Get projectTransferOffer by projectId",
+          "description": "Retrieve a specific projectTransferOffer by their projectId",
+          "tags": []
+        },
+        {
+          "name": "projects.ownership.offer",
+          "method": "POST",
+          "path": "/projects/{projectId}/transfer",
+          "summary": "Create a new projectTransferOffer",
+          "description": "Create a new projectTransferOffer in the system",
+          "tags": []
+        },
+        {
+          "name": "projects.ownership.preview",
+          "method": "GET",
+          "path": "/projects/{projectId}/transfer/preview",
+          "summary": "Get projectTransferPreview by projectId",
+          "description": "Retrieve a specific projectTransferPreview by their projectId",
           "tags": []
         },
         {
@@ -5307,6 +5561,14 @@
           "path": "/projects/{projectId}/config/resource",
           "summary": "Partially update projectResourceConfig",
           "description": "Update specific fields of projectResourceConfig",
+          "tags": []
+        },
+        {
+          "name": "projects.restore",
+          "method": "POST",
+          "path": "/projects/{projectId}/restore",
+          "summary": "Create a new projectRestored",
+          "description": "Create a new projectRestored in the system",
           "tags": []
         },
         {
@@ -5565,6 +5827,14 @@
       "namespace": "releases",
       "operations": [
         {
+          "name": "releases.actionCentre",
+          "method": "GET",
+          "path": "/releases/run/{id}/actions",
+          "summary": "Get releaseActionCentre by id",
+          "description": "Retrieve a specific releaseActionCentre by their id",
+          "tags": []
+        },
+        {
           "name": "releases.approvals",
           "method": "GET",
           "path": "/releases/approvals",
@@ -5650,6 +5920,14 @@
           "path": "/releases/insights",
           "summary": "List releaseInsightss",
           "description": "Retrieve a list of releaseInsightss",
+          "tags": []
+        },
+        {
+          "name": "releases.insightsCsv",
+          "method": "GET",
+          "path": "/releases/insights/csv",
+          "summary": "List releaseInsightsCsvs",
+          "description": "Retrieve a list of releaseInsightsCsvs",
           "tags": []
         },
         {
@@ -5785,6 +6063,22 @@
           "tags": []
         },
         {
+          "name": "releases.redeploy",
+          "method": "POST",
+          "path": "/releases/run/{id}/redeploy",
+          "summary": "Create a new releaseRedeploy",
+          "description": "Create a new releaseRedeploy in the system",
+          "tags": []
+        },
+        {
+          "name": "releases.redeployPlan",
+          "method": "GET",
+          "path": "/releases/run/{id}/redeploy",
+          "summary": "Get releaseRedeployPlan by id",
+          "description": "Retrieve a specific releaseRedeployPlan by their id",
+          "tags": []
+        },
+        {
           "name": "releases.reject",
           "method": "POST",
           "path": "/releases/run/{id}/reject",
@@ -5830,6 +6124,38 @@
           "path": "/release-sets/{releaseSetId}/rollback",
           "summary": "Create a new releaseSetRollback",
           "description": "Create a new releaseSetRollback in the system",
+          "tags": []
+        },
+        {
+          "name": "releases.scaleApply",
+          "method": "POST",
+          "path": "/releases/service/{serviceId}/scale",
+          "summary": "Create a new releaseScaleApply",
+          "description": "Create a new releaseScaleApply in the system",
+          "tags": []
+        },
+        {
+          "name": "releases.scalePreview",
+          "method": "POST",
+          "path": "/releases/service/{serviceId}/scale-preview",
+          "summary": "Create a new releaseScalePreview",
+          "description": "Create a new releaseScalePreview in the system",
+          "tags": []
+        },
+        {
+          "name": "releases.timeline",
+          "method": "GET",
+          "path": "/releases/run/{id}/timeline",
+          "summary": "Get releaseTimeline by id",
+          "description": "Retrieve a specific releaseTimeline by their id",
+          "tags": []
+        },
+        {
+          "name": "releases.timelineCompare",
+          "method": "GET",
+          "path": "/releases/run/{id}/compare/{otherId}",
+          "summary": "Get releaseTimelineCompare by id",
+          "description": "Retrieve a specific releaseTimelineCompare by their id",
           "tags": []
         },
         {
@@ -6257,6 +6583,14 @@
           "tags": []
         },
         {
+          "name": "serviceRuntime.imageUpdate",
+          "method": "GET",
+          "path": "/services/{serviceId}/runtime/image-update",
+          "summary": "Get serviceRuntimeImageUpdate by serviceId",
+          "description": "Retrieve a specific serviceRuntimeImageUpdate by their serviceId",
+          "tags": []
+        },
+        {
           "name": "serviceRuntime.overview",
           "method": "GET",
           "path": "/services/{serviceId}/runtime",
@@ -6350,6 +6684,14 @@
           "tags": []
         },
         {
+          "name": "services.applyVariablesImport",
+          "method": "POST",
+          "path": "/services/{serviceId}/environments/{environmentId}/variables/import/apply",
+          "summary": "Create a new servicesVariablesImportApply",
+          "description": "Create a new servicesVariablesImportApply in the system",
+          "tags": []
+        },
+        {
           "name": "services.attachDomain",
           "method": "POST",
           "path": "/services/{serviceId}/domains",
@@ -6411,6 +6753,14 @@
           "path": "/services/{serviceId}/environments/{environmentId}/variables",
           "summary": "Create a new servicesVariableWrite",
           "description": "Create a new servicesVariableWrite in the system",
+          "tags": []
+        },
+        {
+          "name": "services.deleteVariables",
+          "method": "POST",
+          "path": "/services/{serviceId}/environments/{environmentId}/variables/delete",
+          "summary": "Create a new servicesVariablesDelete",
+          "description": "Create a new servicesVariablesDelete in the system",
           "tags": []
         },
         {
@@ -6542,6 +6892,22 @@
           "tags": []
         },
         {
+          "name": "services.previewVariableDelete",
+          "method": "POST",
+          "path": "/services/{serviceId}/environments/{environmentId}/variables/delete/preview",
+          "summary": "Create a new servicesVariablesDeletePreview",
+          "description": "Create a new servicesVariablesDeletePreview in the system",
+          "tags": []
+        },
+        {
+          "name": "services.previewVariablesImport",
+          "method": "POST",
+          "path": "/services/{serviceId}/environments/{environmentId}/variables/import/preview",
+          "summary": "Create a new servicesVariablesImportPreview",
+          "description": "Create a new servicesVariablesImportPreview in the system",
+          "tags": []
+        },
+        {
           "name": "services.remove",
           "method": "DELETE",
           "path": "/services/{serviceId}",
@@ -6571,6 +6937,14 @@
           "path": "/services/{serviceId}/history/revisions/{revisionId}/restore",
           "summary": "Restore a config revision (appends a new revision)",
           "description": "Create a new serviceHistoryRestore in the system",
+          "tags": []
+        },
+        {
+          "name": "services.restoreRevisionPreview",
+          "method": "GET",
+          "path": "/services/{serviceId}/history/revisions/{revisionId}/restore-preview",
+          "summary": "Preview a revision restore: exact keys, field diff and skipped secrets (no effects)",
+          "description": "Retrieve a specific serviceHistoryRestorePreview by their revisionId",
           "tags": []
         },
         {

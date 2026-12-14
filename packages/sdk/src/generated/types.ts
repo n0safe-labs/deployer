@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:f00d496f329d9298).
- * Operations generated: 851.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45bb45259cbef8b6).
+ * Operations generated: 894.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -649,6 +649,11 @@ export type AccessEffectiveResponse = {
     scopeId: string | null
     sources: string[]
     subjectId: string
+    unattributed: {
+        detail: string
+        permissions: string[]
+        source: 'group' | 'undeclared' | 'unresolved-role'
+    }[]
 }
 
 export interface AccessInvitationsAcceptRequest {
@@ -989,7 +994,9 @@ export type AccessReviewCancelResponse = {
     projectId: string | null
     recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
     reviewerUserIds: string[]
-    scope: 'organization' | 'project'
+    roleId: string | null
+    roleName: string | null
+    scope: 'organization' | 'project' | 'role'
     startedAt: string | null
     status: 'draft' | 'active' | 'completed' | 'cancelled'
     updatedAt: string
@@ -1026,7 +1033,9 @@ export type AccessReviewCompleteResponse = {
         projectId: string | null
         recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds: string[]
-        scope: 'organization' | 'project'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
         startedAt: string | null
         status: 'draft' | 'active' | 'completed' | 'cancelled'
         updatedAt: string
@@ -1048,7 +1057,8 @@ export interface AccessReviewCreateRequest {
         projectId?: string | null
         recurrence?: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds?: string[]
-        scope: 'organization' | 'project'
+        roleId?: string | null
+        scope: 'organization' | 'project' | 'role'
     }
 }
 
@@ -1077,7 +1087,9 @@ export type AccessReviewCreateResponse = {
         projectId: string | null
         recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds: string[]
-        scope: 'organization' | 'project'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
         startedAt: string | null
         status: 'draft' | 'active' | 'completed' | 'cancelled'
         updatedAt: string
@@ -1091,7 +1103,7 @@ export type AccessReviewCreateResponse = {
         decidedBy: string | null
         decision: 'keep' | 'revoke' | 'flag' | null
         grantKey: string
-        grantKind: 'organization_member' | 'role_grant'
+        grantKind: 'organization_member' | 'role_grant' | 'platform_role'
         grantRef: {
             grantId: string | null
             organizationId: string
@@ -1108,8 +1120,11 @@ export type AccessReviewCreateResponse = {
         grantSnapshot: {
             effect: 'allow' | 'deny' | null
             email: string | null
-            kind: 'organization_member' | 'role_grant'
+            kind: 'organization_member' | 'role_grant' | 'platform_role'
+            lastUsedAt: string | null
             name: string
+            revocable: boolean
+            revokeBlockedReason: string | null
             role: string
             roleLabel: string | null
             scope:
@@ -1150,7 +1165,7 @@ export type AccessReviewDecideResponse = {
     decidedBy: string | null
     decision: 'keep' | 'revoke' | 'flag' | null
     grantKey: string
-    grantKind: 'organization_member' | 'role_grant'
+    grantKind: 'organization_member' | 'role_grant' | 'platform_role'
     grantRef: {
         grantId: string | null
         organizationId: string
@@ -1167,8 +1182,11 @@ export type AccessReviewDecideResponse = {
     grantSnapshot: {
         effect: 'allow' | 'deny' | null
         email: string | null
-        kind: 'organization_member' | 'role_grant'
+        kind: 'organization_member' | 'role_grant' | 'platform_role'
+        lastUsedAt: string | null
         name: string
+        revocable: boolean
+        revokeBlockedReason: string | null
         role: string
         roleLabel: string | null
         scope:
@@ -1238,7 +1256,9 @@ export type AccessReviewGetResponse = {
         projectId: string | null
         recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds: string[]
-        scope: 'organization' | 'project'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
         startedAt: string | null
         status: 'draft' | 'active' | 'completed' | 'cancelled'
         updatedAt: string
@@ -1252,7 +1272,7 @@ export type AccessReviewGetResponse = {
         decidedBy: string | null
         decision: 'keep' | 'revoke' | 'flag' | null
         grantKey: string
-        grantKind: 'organization_member' | 'role_grant'
+        grantKind: 'organization_member' | 'role_grant' | 'platform_role'
         grantRef: {
             grantId: string | null
             organizationId: string
@@ -1269,8 +1289,11 @@ export type AccessReviewGetResponse = {
         grantSnapshot: {
             effect: 'allow' | 'deny' | null
             email: string | null
-            kind: 'organization_member' | 'role_grant'
+            kind: 'organization_member' | 'role_grant' | 'platform_role'
+            lastUsedAt: string | null
             name: string
+            revocable: boolean
+            revokeBlockedReason: string | null
             role: string
             roleLabel: string | null
             scope:
@@ -1295,7 +1318,8 @@ export interface AccessReviewListRequest {
     query?: {
         beforeId?: string
         limit?: number
-        scope?: 'organization' | 'project'
+        roleId?: string
+        scope?: 'organization' | 'project' | 'role'
         status?: 'draft' | 'active' | 'completed' | 'cancelled'
     }
 }
@@ -1325,7 +1349,9 @@ export type AccessReviewListResponse = {
         projectId: string | null
         recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds: string[]
-        scope: 'organization' | 'project'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
         startedAt: string | null
         status: 'draft' | 'active' | 'completed' | 'cancelled'
         updatedAt: string
@@ -1364,7 +1390,9 @@ export type AccessReviewRetryResponse = {
         projectId: string | null
         recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds: string[]
-        scope: 'organization' | 'project'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
         startedAt: string | null
         status: 'draft' | 'active' | 'completed' | 'cancelled'
         updatedAt: string
@@ -1410,7 +1438,9 @@ export type AccessReviewStartResponse = {
         projectId: string | null
         recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
         reviewerUserIds: string[]
-        scope: 'organization' | 'project'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
         startedAt: string | null
         status: 'draft' | 'active' | 'completed' | 'cancelled'
         updatedAt: string
@@ -1424,7 +1454,7 @@ export type AccessReviewStartResponse = {
         decidedBy: string | null
         decision: 'keep' | 'revoke' | 'flag' | null
         grantKey: string
-        grantKind: 'organization_member' | 'role_grant'
+        grantKind: 'organization_member' | 'role_grant' | 'platform_role'
         grantRef: {
             grantId: string | null
             organizationId: string
@@ -1441,8 +1471,11 @@ export type AccessReviewStartResponse = {
         grantSnapshot: {
             effect: 'allow' | 'deny' | null
             email: string | null
-            kind: 'organization_member' | 'role_grant'
+            kind: 'organization_member' | 'role_grant' | 'platform_role'
+            lastUsedAt: string | null
             name: string
+            revocable: boolean
+            revokeBlockedReason: string | null
             role: string
             roleLabel: string | null
             scope:
@@ -1563,6 +1596,7 @@ export type AccessRolesCreateResponse = {
     rank: number
     resourceId: string | null
     scope: 'global' | 'project' | 'group' | 'environment' | 'node'
+    template: string | null
 }
 
 export interface AccessRolesDeleteRequest {
@@ -1658,6 +1692,7 @@ export type AccessRolesListResponse = {
         rank: number
         resourceId: string | null
         scope: 'global' | 'project' | 'group' | 'environment' | 'node'
+        template: string | null
     }[]
 }
 
@@ -1762,6 +1797,7 @@ export type AccessRolesUpdateResponse = {
     rank: number
     resourceId: string | null
     scope: 'global' | 'project' | 'group' | 'environment' | 'node'
+    template: string | null
 }
 
 export interface AccessSimulateRequest {
@@ -5553,6 +5589,40 @@ export type BoardGetResponse = {
             | 'failed'
             | 'cancelled'
     }[]
+}
+
+export interface BriefAckRequest {
+    body: Record<string, never>
+}
+
+export type BriefAckResponse = {
+    seenAt: string
+}
+
+export type BriefGetResponse = {
+    empty: boolean
+    firstVisit: boolean
+    generatedAt: string
+    sections: {
+        items: {
+            at: string
+            detail: string | null
+            id: string
+            kind: string
+            title: string
+            to: string | null
+            tone: 'good' | 'bad' | 'neutral'
+        }[]
+        key: 'deployments' | 'services' | 'faults' | 'config' | 'members'
+        ok: boolean
+        reason: string | null
+        title: string
+        total: number
+    }[]
+    window: {
+        from: string
+        to: string
+    } | null
 }
 
 export interface BuildsArtifactRequest {
@@ -11052,6 +11122,356 @@ export type EmailUpdateResponse = {
     } | null
 }
 
+export interface EnvironmentsCloneCloneManifestRequest {
+    params: {
+        environmentId: string
+        projectId: string
+    }
+    body: {
+        include?: {
+            config?: boolean
+            secretReferences?: boolean
+            services?: boolean
+            variables?: boolean
+        }
+        kind?: 'stable' | 'preview' | 'ephemeral'
+        name: string
+    }
+}
+
+export type EnvironmentsCloneCloneManifestResponse = {
+    copied: {
+        config: boolean
+        secretReferences: number
+        services: number
+        variables: number
+    }
+    environment: {
+        createdAt: string
+        createdBy: string
+        deploymentConfig: {
+            autoDeployEnabled?: boolean
+            deployTimeoutMinutes?: number
+            deploymentStrategy?:
+                'rolling' | 'blue-green' | 'canary' | 'recreate'
+            maxInstances?: number
+        } | null
+        description: string | null
+        domainConfig: {
+            baseDomain?: string
+            customDomain?: string
+            sslEnabled?: boolean
+            subdomain?: string
+        } | null
+        id: string
+        isActive: boolean
+        kind: 'stable' | 'preview' | 'ephemeral'
+        metadata: Record<string, unknown> | null
+        name: string
+        projectId: string
+        requireApproval: boolean
+        rules: {
+            autoDeployEnabled: boolean
+            deploymentStrategy: 'rolling' | 'canary' | 'blue-green' | 'manual'
+            healthGate: 'strict' | 'warn' | 'ignore'
+            profiles: string[]
+            replicas: {
+                max: number
+                min: number
+            }
+            startupMode: 'before' | 'parallel' | 'after'
+            trafficPolicy: {
+                allowCrossRegionFailover: boolean
+                maxErrorRatePercent: number
+                maxLatencyMs: number
+            }
+        }
+        slug: string
+        status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
+        trigger: {
+            destroyOnMerge: boolean
+            schedule?: string
+            source:
+                'manual' | 'webhook' | 'pull-request' | 'branch' | 'schedule'
+            sourceBranch?: string
+            sourcePR?: number
+            ttlHours?: number
+            webhookSecretRef?: string
+        } | null
+        type?: 'production' | 'staging' | 'preview' | 'development' | null
+        updatedAt: string
+    }
+    skipped: {
+        kind: 'variable' | 'secretReference' | 'service'
+        name: string
+        reason: string
+    }[]
+    warnings: string[]
+}
+
+export interface EnvironmentsDiffDiffRequest {
+    params: {
+        projectId: string
+    }
+    query: {
+        leftId: string
+        rightId: string
+    }
+}
+
+export type EnvironmentsDiffDiffResponse = {
+    generatedAt: string
+    groups: {
+        count: number
+        items: {
+            left: string | null
+            name: string
+            note: string | null
+            right: string | null
+        }[]
+        kind: 'config' | 'variables' | 'secrets' | 'services' | 'links'
+    }[]
+    left: {
+        id: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        name: string
+        paused: boolean
+        status: string
+    }
+    right: {
+        id: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        name: string
+        paused: boolean
+        status: string
+    }
+    unavailable: {
+        reason: string
+        section: string
+    }[]
+}
+
+export interface EnvironmentsMatrixClearOverrideRequest {
+    params: {
+        projectId: string
+    }
+    body: {
+        environmentId: string
+        key: string
+        kind?: 'variable' | 'replicas'
+    }
+}
+
+export type EnvironmentsMatrixClearOverrideResponse = {
+    defaults: {
+        replicas: {
+            max: number
+            min: number
+        }
+        variables: Record<string, string>
+    }
+    environments: {
+        id: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        name: string
+        paused: boolean
+    }[]
+    generatedAt: string
+    projectId: string
+    rows: {
+        cells: {
+            effectiveDisplay: string
+            environmentId: string
+            inherited: boolean
+            stored: boolean
+            value: string | null
+        }[]
+        defaultDisplay: string
+        key: string
+        kind: 'variable' | 'replicas'
+    }[]
+}
+
+export interface EnvironmentsMatrixGetRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type EnvironmentsMatrixGetResponse = {
+    defaults: {
+        replicas: {
+            max: number
+            min: number
+        }
+        variables: Record<string, string>
+    }
+    environments: {
+        id: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        name: string
+        paused: boolean
+    }[]
+    generatedAt: string
+    projectId: string
+    rows: {
+        cells: {
+            effectiveDisplay: string
+            environmentId: string
+            inherited: boolean
+            stored: boolean
+            value: string | null
+        }[]
+        defaultDisplay: string
+        key: string
+        kind: 'variable' | 'replicas'
+    }[]
+}
+
+export interface EnvironmentsMatrixSetDefaultRequest {
+    params: {
+        projectId: string
+    }
+    body: {
+        key: string
+        kind: 'variable' | 'replicas'
+        value:
+            | string
+            | {
+                  max: number
+                  min: number
+              }
+    }
+}
+
+export type EnvironmentsMatrixSetDefaultResponse = {
+    defaults: {
+        replicas: {
+            max: number
+            min: number
+        }
+        variables: Record<string, string>
+    }
+    environments: {
+        id: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        name: string
+        paused: boolean
+    }[]
+    generatedAt: string
+    projectId: string
+    rows: {
+        cells: {
+            effectiveDisplay: string
+            environmentId: string
+            inherited: boolean
+            stored: boolean
+            value: string | null
+        }[]
+        defaultDisplay: string
+        key: string
+        kind: 'variable' | 'replicas'
+    }[]
+}
+
+export interface EnvironmentsMatrixSetOverrideRequest {
+    params: {
+        projectId: string
+    }
+    body: {
+        environmentId: string
+        key: string
+        kind?: 'variable' | 'replicas'
+        value:
+            | string
+            | {
+                  max: number
+                  min: number
+              }
+    }
+}
+
+export type EnvironmentsMatrixSetOverrideResponse = {
+    defaults: {
+        replicas: {
+            max: number
+            min: number
+        }
+        variables: Record<string, string>
+    }
+    environments: {
+        id: string
+        kind: 'stable' | 'preview' | 'ephemeral'
+        name: string
+        paused: boolean
+    }[]
+    generatedAt: string
+    projectId: string
+    rows: {
+        cells: {
+            effectiveDisplay: string
+            environmentId: string
+            inherited: boolean
+            stored: boolean
+            value: string | null
+        }[]
+        defaultDisplay: string
+        key: string
+        kind: 'variable' | 'replicas'
+    }[]
+}
+
+export interface EnvironmentsPauseGetStateRequest {
+    params: {
+        environmentId: string
+        projectId: string
+    }
+}
+
+export type EnvironmentsPauseGetStateResponse = {
+    environmentId: string
+    isActive: boolean
+    name: string
+    pausedAt: string | null
+    pausedBy: string | null
+    pausedStatus: string | null
+    status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
+}
+
+export interface EnvironmentsPausePauseRequest {
+    params: {
+        environmentId: string
+        projectId: string
+    }
+}
+
+export type EnvironmentsPausePauseResponse = {
+    environmentId: string
+    isActive: boolean
+    name: string
+    pausedAt: string | null
+    pausedBy: string | null
+    pausedStatus: string | null
+    status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
+}
+
+export interface EnvironmentsPauseResumeRequest {
+    params: {
+        environmentId: string
+        projectId: string
+    }
+}
+
+export type EnvironmentsPauseResumeResponse = {
+    environmentId: string
+    isActive: boolean
+    name: string
+    pausedAt: string | null
+    pausedBy: string | null
+    pausedStatus: string | null
+    status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
+}
+
 export interface FlagsCreateRequest {
     body: {
         description?: string
@@ -11777,6 +12197,50 @@ export type FleetNodeResponse = {
         mode: 'dedicated_full' | 'dedicated_slice' | 'shared_slice'
         updatedAt: string
     } | null
+    capacity:
+        | {
+              afterLargest: {
+                  cpuMillicores: number
+                  fits: boolean
+                  memoryMb: number
+              } | null
+              ceiling: {
+                  cpuMillicores: number
+                  memoryMb: number
+              }
+              isStatic: true
+              largest: {
+                  constraints: string[]
+                  cpuMillicores: number
+                  matchedBy: {
+                      constraint: string
+                      label: string
+                      value: string
+                  }[]
+                  memoryMb: number
+                  serviceName: string
+              } | null
+              largestUnknownReason: string | null
+              nodeId: string
+              note: string
+              remaining: {
+                  cpuMillicores: number
+                  memoryMb: number
+              }
+              reserved: {
+                  cpuMillicores: number
+                  memoryMb: number
+                  services: number
+              }
+              status: 'ok'
+              swarmNodeId: string | null
+          }
+        | {
+              code: 'node-unknown' | 'ceiling-unknown'
+              reason: string
+              status: 'refused'
+          }
+        | null
     cluster: {
         majority: number
         managers: number
@@ -11787,6 +12251,51 @@ export type FleetNodeResponse = {
         tolerated: number
     } | null
     generatedAt: string
+    hardware: {
+        architecture: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: string | null
+        }
+        cpuCount: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: number | null
+        }
+        cpuModel: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: string | null
+        }
+        diskTotalBytes: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: number | null
+        }
+        engineVersion: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: string | null
+        }
+        kernel: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: string | null
+        }
+        memoryBytes: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: number | null
+        }
+        nodeId: string
+        os: {
+            source: 'local-engine' | 'swarm-node' | null
+            unknownReason: string | null
+            value: string | null
+        }
+        probedAt: string | null
+        swarmNodeId: string | null
+    } | null
     metrics: {
         at: string
         cpuUsage: number | null
@@ -11827,7 +12336,14 @@ export type FleetNodeResponse = {
         swarmNodeId: string | null
     } | null
     notChecked: (
-        'nodes' | 'engine' | 'mesh' | 'tasks' | 'allocation' | 'metrics'
+        | 'nodes'
+        | 'engine'
+        | 'mesh'
+        | 'tasks'
+        | 'allocation'
+        | 'metrics'
+        | 'hardware'
+        | 'capacity'
     )[]
     tasks: {
         desiredState: string
@@ -13803,6 +14319,19 @@ export type InboxApprovalListResponse = {
     notChecked: 'approvals'[]
 }
 
+export interface InboxAttentionAssignRequest {
+    body: {
+        fingerprint: string
+        userId: string | null
+    }
+}
+
+export type InboxAttentionAssignResponse = {
+    fingerprint: string
+    ownerName: string | null
+    ownerUserId: string | null
+}
+
 export interface InboxAttentionListRequest {
     query?: {
         kind?:
@@ -13819,6 +14348,7 @@ export interface InboxAttentionListRequest {
             | 'watch'
         limit?: number
         offset?: number
+        owner?: 'all' | 'mine' | 'unassigned'
         severity?: 'blocking' | 'action'
         source?:
             | 'approvals'
@@ -13862,10 +14392,15 @@ export type InboxAttentionListResponse = {
         owner: {
             capability: string
         }
+        ownerName: string | null
+        ownerUserId: string | null
         quietable: boolean
         resolvedAt: string | null
         seenAt: string | null
         severity: 'blocking' | 'action'
+        snoozeReason: string | null
+        snoozedByName: string | null
+        snoozedByUserId: string | null
         snoozedUntil: string | null
         source:
             | 'approvals'
@@ -13900,6 +14435,19 @@ export type InboxAttentionListResponse = {
         | 'deliveries'
         | 'attention'
     )[]
+}
+
+export interface InboxAttentionSnoozeRequest {
+    body: {
+        fingerprint: string
+        reason: string
+        until: string
+    }
+}
+
+export type InboxAttentionSnoozeResponse = {
+    ok: true
+    until: string
 }
 
 export type InboxBellResponse = {
@@ -14043,6 +14591,8 @@ export interface InboxIncidentListRequest {
         serviceId?: string
         severity?: 'blocking' | 'action'
         since?: string
+        sortBy?: 'openedAt' | 'severity' | 'state'
+        sortDirection?: 'asc' | 'desc'
         state?: 'open' | 'resolved'
     }
 }
@@ -15438,6 +15988,7 @@ export interface IntegrationsChannelCreateRequest {
             | 'discord'
             | 'webhook'
             | 'push'
+            | 'email'
             | 'ntfy'
             | 'gotify'
             | 'pushover'
@@ -15470,6 +16021,7 @@ export type IntegrationsChannelCreateResponse = {
         | 'discord'
         | 'webhook'
         | 'push'
+        | 'email'
         | 'ntfy'
         | 'gotify'
         | 'pushover'
@@ -15521,6 +16073,7 @@ export type IntegrationsChannelsResponse = {
             | 'discord'
             | 'webhook'
             | 'push'
+            | 'email'
             | 'ntfy'
             | 'gotify'
             | 'pushover'
@@ -15598,6 +16151,7 @@ export interface IntegrationsChannelUpdateRequest {
             | 'discord'
             | 'webhook'
             | 'push'
+            | 'email'
             | 'ntfy'
             | 'gotify'
             | 'pushover'
@@ -15630,6 +16184,7 @@ export type IntegrationsChannelUpdateResponse = {
         | 'discord'
         | 'webhook'
         | 'push'
+        | 'email'
         | 'ntfy'
         | 'gotify'
         | 'pushover'
@@ -16675,6 +17230,66 @@ export type LogsExploreResponse = {
         projectId: string
     }[]
     truncated: boolean
+}
+
+export interface MaintenanceCreateRequest {
+    body: {
+        endsAt: string
+        name: string
+        projectId?: string | null
+        reason: string
+        scope: 'platform' | 'project' | 'service'
+        serviceId?: string | null
+        startsAt: string
+    }
+}
+
+export type MaintenanceCreateResponse = {
+    createdBy: string | null
+    endsAt: string | null
+    id: string
+    name: string
+    projectId: string | null
+    reason: string | null
+    scope: 'platform' | 'project' | 'service' | 'node'
+    serviceId: string | null
+    startsAt: string | null
+    suppressNotifications: boolean
+    suppressedCount: number
+    until: string | null
+}
+
+export interface MaintenanceOverviewRequest {
+    query?: {
+        projectId?: string
+        serviceId?: string
+    }
+}
+
+export type MaintenanceOverviewResponse = {
+    generatedAt: string
+    suppressed: {
+        count: number
+        lastAt: string | null
+    }
+    suppressionPolicy: {
+        never: string[]
+        suppressible: string[]
+    }
+    windows: {
+        createdBy: string | null
+        endsAt: string | null
+        id: string
+        name: string
+        projectId: string | null
+        reason: string | null
+        scope: 'platform' | 'project' | 'service' | 'node'
+        serviceId: string | null
+        startsAt: string | null
+        suppressNotifications: boolean
+        suppressedCount: number
+        until: string | null
+    }[]
 }
 
 export interface MeshDescribeRequest {
@@ -20695,6 +21310,98 @@ export type ProjectsAddDomainResponse = {
     recordValue: string
 }
 
+export interface ProjectsArchiveRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type ProjectsArchiveResponse = {
+    project: {
+        archivedAt: string | null
+        baseDomain: string | null
+        createdAt: string
+        description: string | null
+        id: string
+        name: string
+        network: {
+            autoProvisionRecords: boolean
+            dnsProviderId: string | null
+            proxiedDefault: boolean
+            recordContent: string | null
+            recordType: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+            wildcardSubdomains: boolean
+            zoneId: string | null
+            zoneName: string | null
+        } | null
+        ownerId: string
+        planId: 'free' | 'starter' | 'team' | 'enterprise'
+        settings: {
+            allowForkPrPreviews?: boolean
+            allowedDomains?: string[]
+            autoCleanupDays?: number
+            autoDeployEnabled?: boolean
+            basicAuthPassword?: string
+            basicAuthUsername?: string
+            contracts?: Record<
+                string,
+                {
+                    contractRef: string
+                    description?: string
+                    source:
+                        | {
+                              kind: 'openapi'
+                              path: string
+                          }
+                        | {
+                              kind: 'proto'
+                              path: string
+                          }
+                        | {
+                              kind: 'json-schema'
+                              path: string
+                          }
+                    version: string
+                }
+            >
+            defaultBranch?: string
+            defaultCpuLimit?: string
+            defaultEnvironmentVariables?: Record<string, string>
+            defaultMemoryLimit?: string
+            defaultStorageLimit?: string
+            deploymentStrategy?: 'rolling' | 'blue_green' | 'canary'
+            deploymentTimeout?: number
+            developmentEnvironmentVariables?: Record<string, string>
+            emailRecipients?: string[]
+            enableBasicAuth?: boolean
+            enableEmailNotifications?: boolean
+            enableHttpsRedirect?: boolean
+            enablePreviewEnvironments?: boolean
+            enableRollback?: boolean
+            enableSlackNotifications?: boolean
+            healthCheckTimeout?: number
+            ipWhitelist?: string[]
+            maxConcurrentDeployments?: number
+            maxCpuLimit?: string | null
+            maxMemoryLimit?: string | null
+            maxPreviewEnvironments?: number
+            maxReplicasPerService?: number | null
+            maxServicesPerProject?: number
+            maxStorageBytes?: number | null
+            notifyOnDeploymentFailure?: boolean
+            notifyOnDeploymentSuccess?: boolean
+            notifyOnServiceDown?: boolean
+            productionEnvironmentVariables?: Record<string, string>
+            requireApprovalForProduction?: boolean
+            slackWebhookUrl?: string
+            stagingEnvironmentVariables?: Record<string, string>
+            webhookSecret?: string
+        } | null
+        updatedAt: string
+    }
+    stops: string[]
+}
+
 export interface ProjectsCreateRequest {
     body: {
         baseDomain?: string
@@ -20791,8 +21498,116 @@ export type ProjectsGetResponse = {
     viewerIsOwner: boolean
 }
 
+export interface ProjectsInvitationsAcceptRequest {
+    params: {
+        token: string
+    }
+}
+
+export type ProjectsInvitationsAcceptResponse = {
+    projectId: string
+    projectName: string
+    role: 'maintainer' | 'deployer' | 'member'
+}
+
+export interface ProjectsInvitationsCreateRequest {
+    params: {
+        projectId: string
+    }
+    body: {
+        email: string
+        role: 'maintainer' | 'deployer' | 'member'
+    }
+}
+
+export type ProjectsInvitationsCreateResponse = {
+    acceptPath: string
+    delivery: {
+        mailSent: false
+        method: 'link'
+        note: string
+    }
+    invitation: {
+        acceptedAt: string | null
+        createdAt: string
+        email: string
+        expiresAt: string
+        id: string
+        invitedBy: string
+        permissions: {
+            canDeleteDeployments?: boolean
+            canDeploy?: boolean
+            canManageCollaborators?: boolean
+            canManageServices?: boolean
+            canViewLogs?: boolean
+        } | null
+        projectId: string
+        revokedAt: string | null
+        role: 'maintainer' | 'deployer' | 'member'
+        status: 'pending' | 'accepted' | 'revoked' | 'expired'
+    }
+    token: string
+}
+
+export interface ProjectsInvitationsListRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type ProjectsInvitationsListResponse = {
+    invitations: {
+        acceptedAt: string | null
+        createdAt: string
+        email: string
+        expiresAt: string
+        id: string
+        invitedBy: string
+        permissions: {
+            canDeleteDeployments?: boolean
+            canDeploy?: boolean
+            canManageCollaborators?: boolean
+            canManageServices?: boolean
+            canViewLogs?: boolean
+        } | null
+        projectId: string
+        revokedAt: string | null
+        role: 'maintainer' | 'deployer' | 'member'
+        status: 'pending' | 'accepted' | 'revoked' | 'expired'
+    }[]
+}
+
+export interface ProjectsInvitationsPreviewRequest {
+    params: {
+        token: string
+    }
+}
+
+export type ProjectsInvitationsPreviewResponse = {
+    email: string
+    expiresAt: string
+    projectId: string
+    projectName: string
+    reason: string | null
+    role: 'maintainer' | 'deployer' | 'member'
+    valid: boolean
+}
+
+export interface ProjectsInvitationsRevokeRequest {
+    params: {
+        invitationId: string
+        projectId: string
+    }
+}
+
+export type ProjectsInvitationsRevokeResponse = {
+    message: string
+    success: true
+}
+
 export interface ProjectsListRequest {
     query?: {
+        archived?: boolean
         limit?: number
         offset?: number
         search?: string
@@ -20829,6 +21644,255 @@ export type ProjectsListResponse = {
         updatedAt: string
     }[]
     total: number
+}
+
+export interface ProjectsMembersListRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type ProjectsMembersListResponse = {
+    members: {
+        acceptedAt: string | null
+        createdAt: string
+        id: string
+        invitedAt: string
+        invitedBy: string | null
+        permissions: {
+            canDeleteDeployments?: boolean
+            canDeploy?: boolean
+            canManageCollaborators?: boolean
+            canManageServices?: boolean
+            canViewLogs?: boolean
+        } | null
+        projectId: string
+        role: 'owner' | 'maintainer' | 'deployer' | 'member'
+        updatedAt: string
+        userId: string
+    }[]
+}
+
+export interface ProjectsOwnershipAcceptRequest {
+    params: {
+        transferId: string
+    }
+}
+
+export type ProjectsOwnershipAcceptResponse = {
+    ownerId: string
+    previousOwnerId: string
+    projectId: string
+}
+
+export interface ProjectsOwnershipCancelRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type ProjectsOwnershipCancelResponse = {
+    message: string
+    success: true
+}
+
+export interface ProjectsOwnershipDeclineRequest {
+    params: {
+        transferId: string
+    }
+}
+
+export type ProjectsOwnershipDeclineResponse = {
+    message: string
+    success: true
+}
+
+export interface ProjectsOwnershipGetRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type ProjectsOwnershipGetResponse = {
+    offer: {
+        createdAt: string
+        expiresAt: string
+        fromUserId: string
+        id: string
+        preview: {
+            archived: boolean
+            billing: {
+                attributionFrom: string
+                attributionTo: string
+                note: string
+            }
+            canTransfer: boolean
+            from: {
+                becomes: 'owner' | 'maintainer' | 'deployer' | 'member'
+                capabilities: {
+                    gains: string[]
+                    loses: string[]
+                }
+                role: 'owner' | 'maintainer' | 'deployer' | 'member'
+                userId: string
+            }
+            projectId: string
+            projectName: string
+            quota: {
+                note: string
+                planId: string
+                seatsLimit: number
+                seatsUsed: number
+            }
+            refusal: {
+                code:
+                    | 'NOT_OWNER'
+                    | 'TARGET_NOT_MEMBER'
+                    | 'TARGET_ROLE_TOO_LOW'
+                    | 'PROJECT_ARCHIVED'
+                    | 'TRANSFER_PENDING'
+                message: string
+            } | null
+            to: {
+                becomes: 'owner' | 'maintainer' | 'deployer' | 'member'
+                capabilities: {
+                    gains: string[]
+                    loses: string[]
+                }
+                requiredRole: 'maintainer'
+                role: 'owner' | 'maintainer' | 'deployer' | 'member' | null
+                userId: string
+            }
+            warnings: string[]
+        }
+        projectId: string
+        resolvedAt: string | null
+        status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired'
+        toUserId: string
+    } | null
+}
+
+export interface ProjectsOwnershipOfferRequest {
+    params: {
+        projectId: string
+    }
+    body: {
+        note?: string
+        userId: string
+    }
+}
+
+export type ProjectsOwnershipOfferResponse = {
+    createdAt: string
+    expiresAt: string
+    fromUserId: string
+    id: string
+    preview: {
+        archived: boolean
+        billing: {
+            attributionFrom: string
+            attributionTo: string
+            note: string
+        }
+        canTransfer: boolean
+        from: {
+            becomes: 'owner' | 'maintainer' | 'deployer' | 'member'
+            capabilities: {
+                gains: string[]
+                loses: string[]
+            }
+            role: 'owner' | 'maintainer' | 'deployer' | 'member'
+            userId: string
+        }
+        projectId: string
+        projectName: string
+        quota: {
+            note: string
+            planId: string
+            seatsLimit: number
+            seatsUsed: number
+        }
+        refusal: {
+            code:
+                | 'NOT_OWNER'
+                | 'TARGET_NOT_MEMBER'
+                | 'TARGET_ROLE_TOO_LOW'
+                | 'PROJECT_ARCHIVED'
+                | 'TRANSFER_PENDING'
+            message: string
+        } | null
+        to: {
+            becomes: 'owner' | 'maintainer' | 'deployer' | 'member'
+            capabilities: {
+                gains: string[]
+                loses: string[]
+            }
+            requiredRole: 'maintainer'
+            role: 'owner' | 'maintainer' | 'deployer' | 'member' | null
+            userId: string
+        }
+        warnings: string[]
+    }
+    projectId: string
+    resolvedAt: string | null
+    status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired'
+    toUserId: string
+}
+
+export interface ProjectsOwnershipPreviewRequest {
+    params: {
+        projectId: string
+    }
+    query: {
+        userId: string
+    }
+}
+
+export type ProjectsOwnershipPreviewResponse = {
+    archived: boolean
+    billing: {
+        attributionFrom: string
+        attributionTo: string
+        note: string
+    }
+    canTransfer: boolean
+    from: {
+        becomes: 'owner' | 'maintainer' | 'deployer' | 'member'
+        capabilities: {
+            gains: string[]
+            loses: string[]
+        }
+        role: 'owner' | 'maintainer' | 'deployer' | 'member'
+        userId: string
+    }
+    projectId: string
+    projectName: string
+    quota: {
+        note: string
+        planId: string
+        seatsLimit: number
+        seatsUsed: number
+    }
+    refusal: {
+        code:
+            | 'NOT_OWNER'
+            | 'TARGET_NOT_MEMBER'
+            | 'TARGET_ROLE_TOO_LOW'
+            | 'PROJECT_ARCHIVED'
+            | 'TRANSFER_PENDING'
+        message: string
+    } | null
+    to: {
+        becomes: 'owner' | 'maintainer' | 'deployer' | 'member'
+        capabilities: {
+            gains: string[]
+            loses: string[]
+        }
+        requiredRole: 'maintainer'
+        role: 'owner' | 'maintainer' | 'deployer' | 'member' | null
+        userId: string
+    }
+    warnings: string[]
 }
 
 export interface ProjectsRemoveDomainRequest {
@@ -20885,6 +21949,95 @@ export type ProjectsResourceConfigUpdateResponse = {
     maxReplicasPerService?: number | null
     maxServicesPerProject: number
     maxStorageBytes?: number | null
+}
+
+export interface ProjectsRestoreRequest {
+    params: {
+        projectId: string
+    }
+}
+
+export type ProjectsRestoreResponse = {
+    archivedAt: string | null
+    baseDomain: string | null
+    createdAt: string
+    description: string | null
+    id: string
+    name: string
+    network: {
+        autoProvisionRecords: boolean
+        dnsProviderId: string | null
+        proxiedDefault: boolean
+        recordContent: string | null
+        recordType: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+        wildcardSubdomains: boolean
+        zoneId: string | null
+        zoneName: string | null
+    } | null
+    ownerId: string
+    planId: 'free' | 'starter' | 'team' | 'enterprise'
+    settings: {
+        allowForkPrPreviews?: boolean
+        allowedDomains?: string[]
+        autoCleanupDays?: number
+        autoDeployEnabled?: boolean
+        basicAuthPassword?: string
+        basicAuthUsername?: string
+        contracts?: Record<
+            string,
+            {
+                contractRef: string
+                description?: string
+                source:
+                    | {
+                          kind: 'openapi'
+                          path: string
+                      }
+                    | {
+                          kind: 'proto'
+                          path: string
+                      }
+                    | {
+                          kind: 'json-schema'
+                          path: string
+                      }
+                version: string
+            }
+        >
+        defaultBranch?: string
+        defaultCpuLimit?: string
+        defaultEnvironmentVariables?: Record<string, string>
+        defaultMemoryLimit?: string
+        defaultStorageLimit?: string
+        deploymentStrategy?: 'rolling' | 'blue_green' | 'canary'
+        deploymentTimeout?: number
+        developmentEnvironmentVariables?: Record<string, string>
+        emailRecipients?: string[]
+        enableBasicAuth?: boolean
+        enableEmailNotifications?: boolean
+        enableHttpsRedirect?: boolean
+        enablePreviewEnvironments?: boolean
+        enableRollback?: boolean
+        enableSlackNotifications?: boolean
+        healthCheckTimeout?: number
+        ipWhitelist?: string[]
+        maxConcurrentDeployments?: number
+        maxCpuLimit?: string | null
+        maxMemoryLimit?: string | null
+        maxPreviewEnvironments?: number
+        maxReplicasPerService?: number | null
+        maxServicesPerProject?: number
+        maxStorageBytes?: number | null
+        notifyOnDeploymentFailure?: boolean
+        notifyOnDeploymentSuccess?: boolean
+        notifyOnServiceDown?: boolean
+        productionEnvironmentVariables?: Record<string, string>
+        requireApprovalForProduction?: boolean
+        slackWebhookUrl?: string
+        stagingEnvironmentVariables?: Record<string, string>
+        webhookSecret?: string
+    } | null
+    updatedAt: string
 }
 
 export interface ProjectsTransferCloneRequest {
@@ -21817,6 +22970,63 @@ export type RegistriesUpdateResponse = {
     username: string
 }
 
+export interface ReleasesActionCentreRequest {
+    params: {
+        id: string
+    }
+}
+
+export type ReleasesActionCentreResponse = {
+    cancel: {
+        available: boolean
+        consequence: {
+            becomesLive?: string
+            neverRestores?: string[]
+            reuses?: string
+            stays?: string[]
+            stops?: string[]
+            summary: string
+        } | null
+        refusalReason: string | null
+    }
+    generatedAt: string
+    releaseId: string
+    retry: {
+        available: boolean
+        consequence: {
+            becomesLive?: string
+            neverRestores?: string[]
+            reuses?: string
+            stays?: string[]
+            stops?: string[]
+            summary: string
+        } | null
+        refusalReason: string | null
+    }
+    rollback: {
+        available: boolean
+        consequence: {
+            becomesLive?: string
+            neverRestores?: string[]
+            reuses?: string
+            stays?: string[]
+            stops?: string[]
+            summary: string
+        } | null
+        refusalReason: string | null
+    }
+    serviceId: string
+    status:
+        | 'pending'
+        | 'awaiting_approval'
+        | 'queued'
+        | 'building'
+        | 'deploying'
+        | 'success'
+        | 'failed'
+        | 'cancelled'
+}
+
 export type ReleasesApprovalsResponse = {
     generatedAt: string
     items: {
@@ -22234,6 +23444,13 @@ export type ReleasesGetResponse = {
         weight: number
     } | null
     commit: string | null
+    commitMeta: {
+        authorKnown: boolean
+        authorName: string | null
+        reason: string
+        sha: string
+        url: string | null
+    } | null
     comparison: {
         branch: {
             changed: boolean
@@ -22405,23 +23622,37 @@ export type ReleasesGetSetResponse = {
 
 export interface ReleasesInsightsRequest {
     query?: {
+        groupBy?: 'service' | 'project' | 'environment' | 'status' | 'day'
         range?: '1d' | '3d' | '7d' | '30d' | '90d'
     }
 }
 
 export type ReleasesInsightsResponse = {
-    byService: {
+    breakdown: {
+        key: string
         label: string
         releases: number
         rollbacks: number
     }[]
+    events: {
+        at: string
+        deploymentId: string
+        environment: string
+        id: string
+        kind: 'deploy' | 'rollback'
+        label: string
+        outcome: string
+        serviceId: string
+    }[]
+    eventsTruncated: boolean
     failureReasons: {
         count: number
         reason: string
     }[]
     generatedAt: string
     granularity: 'hour' | 'day'
-    notChecked: 'analytics'[]
+    grouping: 'service' | 'project' | 'environment' | 'status' | 'day'
+    notChecked: ('analytics' | 'events')[]
     previous: {
         averageDurationMs: number | null
         releases: number
@@ -22441,6 +23672,19 @@ export type ReleasesInsightsResponse = {
         rollbacks: number
         successRate: number | null
     } | null
+}
+
+export interface ReleasesInsightsCsvRequest {
+    query?: {
+        range?: '1d' | '3d' | '7d' | '30d' | '90d'
+    }
+}
+
+export type ReleasesInsightsCsvResponse = {
+    content: string
+    contentType: 'text/csv; charset=utf-8'
+    filename: string
+    rows: number
 }
 
 export interface ReleasesListRequest {
@@ -23280,6 +24524,49 @@ export type ReleasesQueueSnapshotResponse = {
     }
 }
 
+export interface ReleasesRedeployRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        reason?: string
+    }
+}
+
+export type ReleasesRedeployResponse = {
+    id: string
+    message: string
+    rebuilt: string[]
+    reused: string[]
+}
+
+export interface ReleasesRedeployPlanRequest {
+    params: {
+        id: string
+    }
+}
+
+export type ReleasesRedeployPlanResponse = {
+    blocked: {
+        code: 'source_unavailable' | 'status_running' | 'environment_paused'
+        reason: string
+    } | null
+    commit: {
+        authorKnown: boolean
+        authorName: string | null
+        reason: string
+        sha: string
+        url: string | null
+    } | null
+    environment: string
+    environmentId: string | null
+    generatedAt: string
+    rebuilt: string[]
+    releaseId: string
+    reused: string[]
+    serviceId: string
+}
+
 export interface ReleasesRejectRequest {
     params: {
         id: string
@@ -23384,6 +24671,229 @@ export type ReleasesRollbackSetResponse = {
         targetId: string
     }[]
     status: 'in_progress' | 'succeeded' | 'partial' | 'failed'
+}
+
+export interface ReleasesScaleApplyRequest {
+    params: {
+        serviceId: string
+    }
+    body: {
+        replicas: number
+    }
+}
+
+export type ReleasesScaleApplyResponse = {
+    auditRecorded: boolean | null
+    message: string
+    replicas: number
+    runningReplicas: number
+    serviceId: string
+    serviceName: string
+}
+
+export interface ReleasesScalePreviewRequest {
+    params: {
+        serviceId: string
+    }
+    body: {
+        replicas: number
+    }
+}
+
+export type ReleasesScalePreviewResponse = {
+    allowed: boolean
+    autoscalingCeiling: number | null
+    autoscalingMinReplicas: number | null
+    autoscalingReason: string | null
+    capacity: {
+        eligibleNodeCount: number | null
+        fits: boolean | null
+        projectedCpuNanoCpus: number | null
+        projectedMemoryBytes: number | null
+        reason: string
+        status: 'known' | 'unknown'
+        totalCpuNanoCpus: number | null
+        totalMemoryBytes: number | null
+    }
+    currentReplicas: number | null
+    currentReplicasReason: string | null
+    environment: string | null
+    environmentBoundsReason: string | null
+    environmentMaxReplicas: number | null
+    environmentMinReplicas: number | null
+    quotaAllowed: boolean
+    quotaLimitReplicas: number | null
+    quotaReason: string | null
+    refusalCode:
+        | 'no_successful_deployment'
+        | 'non_swarm_service'
+        | 'quota_exceeded'
+        | 'environment_paused'
+        | 'below_environment_minimum'
+        | 'above_environment_maximum'
+        | 'above_autoscale_ceiling'
+        | 'scale_to_zero_not_declared'
+        | 'capacity_exceeded'
+        | null
+    refusalReason: string | null
+    scaleToZeroAllowed: boolean
+    scaleToZeroReason: string
+    scaleToZeroSource: 'autoscaling-min-replicas-zero' | 'auto-sleep' | 'none'
+    serviceId: string
+    serviceName: string | null
+    targetReplicas: number
+}
+
+export interface ReleasesTimelineRequest {
+    params: {
+        id: string
+    }
+}
+
+export type ReleasesTimelineResponse = {
+    commit: string | null
+    completedAt: string | null
+    createdAt: string
+    environment: string
+    environmentId: string | null
+    generatedAt: string
+    recordedStages: number
+    releaseId: string
+    serviceId: string
+    stages: {
+        detail: string | null
+        durationMs: number | null
+        endedAt: string | null
+        evidence: string[]
+        key:
+            | 'queued'
+            | 'source_pulled'
+            | 'built'
+            | 'scheduled'
+            | 'started'
+            | 'health_checked'
+            | 'promoted'
+        label: string
+        startedAt: string | null
+        state: 'recorded' | 'not_recorded' | 'skipped'
+    }[]
+    status:
+        | 'pending'
+        | 'awaiting_approval'
+        | 'queued'
+        | 'building'
+        | 'deploying'
+        | 'success'
+        | 'failed'
+        | 'cancelled'
+    unrecordedStages: number
+    wallClockMs: number | null
+}
+
+export interface ReleasesTimelineCompareRequest {
+    params: {
+        id: string
+        otherId: string
+    }
+}
+
+export type ReleasesTimelineCompareResponse = {
+    generatedAt: string
+    left: {
+        commit: string | null
+        completedAt: string | null
+        createdAt: string
+        environment: string
+        environmentId: string | null
+        generatedAt: string
+        recordedStages: number
+        releaseId: string
+        serviceId: string
+        stages: {
+            detail: string | null
+            durationMs: number | null
+            endedAt: string | null
+            evidence: string[]
+            key:
+                | 'queued'
+                | 'source_pulled'
+                | 'built'
+                | 'scheduled'
+                | 'started'
+                | 'health_checked'
+                | 'promoted'
+            label: string
+            startedAt: string | null
+            state: 'recorded' | 'not_recorded' | 'skipped'
+        }[]
+        status:
+            | 'pending'
+            | 'awaiting_approval'
+            | 'queued'
+            | 'building'
+            | 'deploying'
+            | 'success'
+            | 'failed'
+            | 'cancelled'
+        unrecordedStages: number
+        wallClockMs: number | null
+    }
+    right: {
+        commit: string | null
+        completedAt: string | null
+        createdAt: string
+        environment: string
+        environmentId: string | null
+        generatedAt: string
+        recordedStages: number
+        releaseId: string
+        serviceId: string
+        stages: {
+            detail: string | null
+            durationMs: number | null
+            endedAt: string | null
+            evidence: string[]
+            key:
+                | 'queued'
+                | 'source_pulled'
+                | 'built'
+                | 'scheduled'
+                | 'started'
+                | 'health_checked'
+                | 'promoted'
+            label: string
+            startedAt: string | null
+            state: 'recorded' | 'not_recorded' | 'skipped'
+        }[]
+        status:
+            | 'pending'
+            | 'awaiting_approval'
+            | 'queued'
+            | 'building'
+            | 'deploying'
+            | 'success'
+            | 'failed'
+            | 'cancelled'
+        unrecordedStages: number
+        wallClockMs: number | null
+    }
+    serviceId: string
+    stages: {
+        deltaMs: number | null
+        key:
+            | 'queued'
+            | 'source_pulled'
+            | 'built'
+            | 'scheduled'
+            | 'started'
+            | 'health_checked'
+            | 'promoted'
+        label: string
+        leftDurationMs: number | null
+        rightDurationMs: number | null
+        state: 'both_recorded' | 'one_recorded' | 'not_recorded'
+    }[]
+    wallClockDeltaMs: number | null
 }
 
 export interface ReleasesTriggerRequest {
@@ -25060,6 +26570,23 @@ export type ServiceRuntimeDrillBackupResponse = {
     message: string
 }
 
+export interface ServiceRuntimeImageUpdateRequest {
+    params: {
+        serviceId: string
+    }
+}
+
+export type ServiceRuntimeImageUpdateResponse = {
+    checkedAt: string
+    image: string | null
+    reason: string | null
+    registryDigest: string | null
+    runningDigest: string | null
+    serviceId: string
+    source: 'registry' | 'pinned_reference' | 'none'
+    verdict: 'current' | 'update_available' | 'unknown'
+}
+
 export interface ServiceRuntimeOverviewRequest {
     params: {
         serviceId: string
@@ -25522,6 +27049,23 @@ export type ServicesApplyManifestResponse = {
     applied: number
     appliedAt: string
     skipped: number
+}
+
+export interface ServicesApplyVariablesImportRequest {
+    params: {
+        environmentId: string
+        serviceId: string
+    }
+    body: {
+        keys: string[]
+        text: string
+    }
+}
+
+export type ServicesApplyVariablesImportResponse = {
+    added: number
+    skipped: number
+    updated: number
 }
 
 export interface ServicesAttachDomainRequest {
@@ -26049,6 +27593,21 @@ export type ServicesCreateVariableResponse = {
     ok: boolean
 }
 
+export interface ServicesDeleteVariablesRequest {
+    params: {
+        environmentId: string
+        serviceId: string
+    }
+    body: {
+        variableIds: string[]
+    }
+}
+
+export type ServicesDeleteVariablesResponse = {
+    deleted: number
+    keys: string[]
+}
+
 export interface ServicesDependenciesRequest {
     params: {
         serviceId: string
@@ -26380,9 +27939,15 @@ export type ServicesHistoryDriftResponse = {
             running: string
             setting: string
         }[]
+        keys: {
+            key: string
+            reason: string | null
+            state: 'added' | 'removed' | 'changed' | 'unchanged' | 'unknown'
+        }[]
         needed: boolean | null
         reason: string | null
         truncated: boolean
+        unknownReason: string | null
     }
 }
 
@@ -26821,6 +28386,63 @@ export type ServicesPreviewManifestResponse = {
     }
 }
 
+export interface ServicesPreviewVariableDeleteRequest {
+    params: {
+        environmentId: string
+        serviceId: string
+    }
+    body: {
+        variableIds: string[]
+    }
+}
+
+export type ServicesPreviewVariableDeleteResponse = {
+    items: {
+        blocked: boolean
+        id: string
+        key: string
+        referrers: {
+            key: string
+            serviceId: string | null
+            serviceName: string
+        }[]
+    }[]
+}
+
+export interface ServicesPreviewVariablesImportRequest {
+    params: {
+        environmentId: string
+        serviceId: string
+    }
+    body: {
+        text: string
+    }
+}
+
+export type ServicesPreviewVariablesImportResponse = {
+    duplicates: string[]
+    invalid: {
+        line: number
+        reason: string
+        text: string
+    }[]
+    items: {
+        existingId: string | null
+        existingScope: 'service' | 'environment' | null
+        isSecret: boolean
+        key: string
+        line: number
+        state: 'new' | 'changed' | 'unchanged' | 'invalid'
+    }[]
+    summary: {
+        changed: number
+        invalid: number
+        new: number
+        total: number
+        unchanged: number
+    }
+}
+
 export interface ServicesRemoveRequest {
     params: {
         serviceId: string
@@ -26865,9 +28487,46 @@ export interface ServicesRestoreRevisionRequest {
 
 export type ServicesRestoreRevisionResponse = {
     appliedAt: string
+    changes: {
+        after: unknown
+        before: unknown
+        kind: 'added' | 'removed' | 'changed'
+        path: string
+        redacted: boolean
+    }[]
+    keys: {
+        key: string
+        kind: 'added' | 'removed' | 'changed'
+    }[]
     restoredRevisionId: string
     revisionId: string
     skippedSecrets: string[]
+}
+
+export interface ServicesRestoreRevisionPreviewRequest {
+    params: {
+        revisionId: string
+        serviceId: string
+    }
+}
+
+export type ServicesRestoreRevisionPreviewResponse = {
+    changes: {
+        after: unknown
+        before: unknown
+        kind: 'added' | 'removed' | 'changed'
+        path: string
+        redacted: boolean
+    }[]
+    currentRevisionId: string | null
+    keys: {
+        key: string
+        kind: 'added' | 'removed' | 'changed'
+    }[]
+    resourceId: string
+    resourceType: 'project' | 'service' | 'environment'
+    skippedSecrets: string[]
+    targetRevisionId: string
 }
 
 export interface ServicesRevisionDiffRequest {
@@ -27783,6 +29442,16 @@ export type ServicesVariablesResponse = {
             label: string
             provider: string
         }[]
+        secretReference?: {
+            canRead?: boolean
+            name: string
+            readRule: 'project-read'
+            resolvesTo: {
+                environmentId: string
+                environmentName: string | null
+                variableKey: string
+            } | null
+        }
         secretVersion: number
         serviceId?: string | null
         template: string | null

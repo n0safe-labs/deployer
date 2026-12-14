@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:f00d496f329d9298).
- * Operations generated: 851.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45bb45259cbef8b6).
+ * Operations generated: 894.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -291,6 +291,9 @@ import type {
     BillingSubscriptionsResumeRequest,
     BillingSubscriptionsResumeResponse,
     BoardGetResponse,
+    BriefAckRequest,
+    BriefAckResponse,
+    BriefGetResponse,
     BuildServersGetResponse,
     BuildServersStatusResponse,
     BuildServersTestRequest,
@@ -564,6 +567,24 @@ import type {
     EmailTestResponse,
     EmailUpdateRequest,
     EmailUpdateResponse,
+    EnvironmentsCloneCloneManifestRequest,
+    EnvironmentsCloneCloneManifestResponse,
+    EnvironmentsDiffDiffRequest,
+    EnvironmentsDiffDiffResponse,
+    EnvironmentsMatrixClearOverrideRequest,
+    EnvironmentsMatrixClearOverrideResponse,
+    EnvironmentsMatrixGetRequest,
+    EnvironmentsMatrixGetResponse,
+    EnvironmentsMatrixSetDefaultRequest,
+    EnvironmentsMatrixSetDefaultResponse,
+    EnvironmentsMatrixSetOverrideRequest,
+    EnvironmentsMatrixSetOverrideResponse,
+    EnvironmentsPauseGetStateRequest,
+    EnvironmentsPauseGetStateResponse,
+    EnvironmentsPausePauseRequest,
+    EnvironmentsPausePauseResponse,
+    EnvironmentsPauseResumeRequest,
+    EnvironmentsPauseResumeResponse,
     FlagsCreateRequest,
     FlagsCreateResponse,
     FlagsDeleteRequest,
@@ -733,8 +754,12 @@ import type {
     InboxApprovalDecideRequest,
     InboxApprovalDecideResponse,
     InboxApprovalListResponse,
+    InboxAttentionAssignRequest,
+    InboxAttentionAssignResponse,
     InboxAttentionListRequest,
     InboxAttentionListResponse,
+    InboxAttentionSnoozeRequest,
+    InboxAttentionSnoozeResponse,
     InboxBellResponse,
     InboxDismissRequest,
     InboxDismissResponse,
@@ -913,6 +938,10 @@ import type {
     LogDrainsUpdateResponse,
     LogsExploreRequest,
     LogsExploreResponse,
+    MaintenanceCreateRequest,
+    MaintenanceCreateResponse,
+    MaintenanceOverviewRequest,
+    MaintenanceOverviewResponse,
     MeshDescribeRequest,
     MeshDescribeResponse,
     MeshLocalResponse,
@@ -1106,18 +1135,46 @@ import type {
     PreviewsRemoveResponse,
     ProjectsAddDomainRequest,
     ProjectsAddDomainResponse,
+    ProjectsArchiveRequest,
+    ProjectsArchiveResponse,
     ProjectsCreateRequest,
     ProjectsCreateResponse,
     ProjectsGetRequest,
     ProjectsGetResponse,
+    ProjectsInvitationsAcceptRequest,
+    ProjectsInvitationsAcceptResponse,
+    ProjectsInvitationsCreateRequest,
+    ProjectsInvitationsCreateResponse,
+    ProjectsInvitationsListRequest,
+    ProjectsInvitationsListResponse,
+    ProjectsInvitationsPreviewRequest,
+    ProjectsInvitationsPreviewResponse,
+    ProjectsInvitationsRevokeRequest,
+    ProjectsInvitationsRevokeResponse,
     ProjectsListRequest,
     ProjectsListResponse,
+    ProjectsMembersListRequest,
+    ProjectsMembersListResponse,
+    ProjectsOwnershipAcceptRequest,
+    ProjectsOwnershipAcceptResponse,
+    ProjectsOwnershipCancelRequest,
+    ProjectsOwnershipCancelResponse,
+    ProjectsOwnershipDeclineRequest,
+    ProjectsOwnershipDeclineResponse,
+    ProjectsOwnershipGetRequest,
+    ProjectsOwnershipGetResponse,
+    ProjectsOwnershipOfferRequest,
+    ProjectsOwnershipOfferResponse,
+    ProjectsOwnershipPreviewRequest,
+    ProjectsOwnershipPreviewResponse,
     ProjectsRemoveDomainRequest,
     ProjectsRemoveDomainResponse,
     ProjectsResourceConfigReadRequest,
     ProjectsResourceConfigReadResponse,
     ProjectsResourceConfigUpdateRequest,
     ProjectsResourceConfigUpdateResponse,
+    ProjectsRestoreRequest,
+    ProjectsRestoreResponse,
     ProjectsTransferCloneRequest,
     ProjectsTransferCloneResponse,
     ProjectsTransferExportRequest,
@@ -1175,6 +1232,8 @@ import type {
     RegistriesTagsResponse,
     RegistriesUpdateRequest,
     RegistriesUpdateResponse,
+    ReleasesActionCentreRequest,
+    ReleasesActionCentreResponse,
     ReleasesApprovalsResponse,
     ReleasesApproveRequest,
     ReleasesApproveResponse,
@@ -1194,6 +1253,8 @@ import type {
     ReleasesGetResponse,
     ReleasesGetSetRequest,
     ReleasesGetSetResponse,
+    ReleasesInsightsCsvRequest,
+    ReleasesInsightsCsvResponse,
     ReleasesInsightsRequest,
     ReleasesInsightsResponse,
     ReleasesListRequest,
@@ -1228,6 +1289,10 @@ import type {
     ReleasesQueueReplayDeadLetterResponse,
     ReleasesQueueSnapshotRequest,
     ReleasesQueueSnapshotResponse,
+    ReleasesRedeployPlanRequest,
+    ReleasesRedeployPlanResponse,
+    ReleasesRedeployRequest,
+    ReleasesRedeployResponse,
     ReleasesRejectRequest,
     ReleasesRejectResponse,
     ReleasesReplayRequest,
@@ -1240,6 +1305,14 @@ import type {
     ReleasesRollbackResponse,
     ReleasesRollbackSetRequest,
     ReleasesRollbackSetResponse,
+    ReleasesScaleApplyRequest,
+    ReleasesScaleApplyResponse,
+    ReleasesScalePreviewRequest,
+    ReleasesScalePreviewResponse,
+    ReleasesTimelineCompareRequest,
+    ReleasesTimelineCompareResponse,
+    ReleasesTimelineRequest,
+    ReleasesTimelineResponse,
     ReleasesTriggerRequest,
     ReleasesTriggerResponse,
     RequestsDetailRequest,
@@ -1330,6 +1403,8 @@ import type {
     ServiceRuntimeDownloadBackupResponse,
     ServiceRuntimeDrillBackupRequest,
     ServiceRuntimeDrillBackupResponse,
+    ServiceRuntimeImageUpdateRequest,
+    ServiceRuntimeImageUpdateResponse,
     ServiceRuntimeOverviewRequest,
     ServiceRuntimeOverviewResponse,
     ServiceRuntimePlacementRequest,
@@ -1352,6 +1427,8 @@ import type {
     ServicesAddDependencyResponse,
     ServicesApplyManifestRequest,
     ServicesApplyManifestResponse,
+    ServicesApplyVariablesImportRequest,
+    ServicesApplyVariablesImportResponse,
     ServicesAttachDomainRequest,
     ServicesAttachDomainResponse,
     ServicesCatalogRequest,
@@ -1368,6 +1445,8 @@ import type {
     ServicesCreateResponse,
     ServicesCreateVariableRequest,
     ServicesCreateVariableResponse,
+    ServicesDeleteVariablesRequest,
+    ServicesDeleteVariablesResponse,
     ServicesDependenciesRequest,
     ServicesDependenciesResponse,
     ServicesDependencyGraphRequest,
@@ -1400,12 +1479,18 @@ import type {
     ServicesPatchSettingsResponse,
     ServicesPreviewManifestRequest,
     ServicesPreviewManifestResponse,
+    ServicesPreviewVariableDeleteRequest,
+    ServicesPreviewVariableDeleteResponse,
+    ServicesPreviewVariablesImportRequest,
+    ServicesPreviewVariablesImportResponse,
     ServicesRemoveDependencyRequest,
     ServicesRemoveDependencyResponse,
     ServicesRemoveRequest,
     ServicesRemoveResponse,
     ServicesRemoveVariableRequest,
     ServicesRemoveVariableResponse,
+    ServicesRestoreRevisionPreviewRequest,
+    ServicesRestoreRevisionPreviewResponse,
     ServicesRestoreRevisionRequest,
     ServicesRestoreRevisionResponse,
     ServicesRevisionDiffRequest,
@@ -1708,6 +1793,7 @@ export class GeneratedDeployerClient {
     readonly backups: BackupsNamespace
     readonly billing: BillingNamespace
     readonly board: BoardNamespace
+    readonly brief: BriefNamespace
     readonly builds: BuildsNamespace
     readonly buildServers: BuildServersNamespace
     readonly cdn: CdnNamespace
@@ -1722,6 +1808,10 @@ export class GeneratedDeployerClient {
     readonly dockerCleanup: DockerCleanupNamespace
     readonly edge: EdgeNamespace
     readonly email: EmailNamespace
+    readonly environmentsClone: EnvironmentsCloneNamespace
+    readonly environmentsDiff: EnvironmentsDiffNamespace
+    readonly environmentsMatrix: EnvironmentsMatrixNamespace
+    readonly environmentsPause: EnvironmentsPauseNamespace
     readonly flags: FlagsNamespace
     readonly fleet: FleetNamespace
     readonly groupAccess: GroupAccessNamespace
@@ -1734,6 +1824,7 @@ export class GeneratedDeployerClient {
     readonly kubernetes: KubernetesNamespace
     readonly logDrains: LogDrainsNamespace
     readonly logs: LogsNamespace
+    readonly maintenance: MaintenanceNamespace
     readonly mesh: MeshNamespace
     readonly metering: MeteringNamespace
     readonly metrics: MetricsNamespace
@@ -3794,6 +3885,30 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.brief = {
+            get: (options?: GeneratedCallOptions) =>
+                this.request<BriefGetResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/brief',
+                        procedure: 'brief.get',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            ack: (input: BriefAckRequest, options?: GeneratedCallOptions) =>
+                this.request<BriefAckResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/brief/ack',
+                        procedure: 'brief.ack',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.builds = {
             artifacts: (
                 input?: BuildsArtifactsRequest,
@@ -5760,6 +5875,148 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.environmentsClone = {
+            cloneManifest: (
+                input: EnvironmentsCloneCloneManifestRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsCloneCloneManifestResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/{environmentId}/clone-manifest',
+                        procedure: 'environmentsClone.cloneManifest',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.environmentsDiff = {
+            diff: (
+                input: EnvironmentsDiffDiffRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsDiffDiffResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/projects/{projectId}/environments/diff',
+                        procedure: 'environmentsDiff.diff',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.environmentsMatrix = {
+            get: (
+                input: EnvironmentsMatrixGetRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsMatrixGetResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/matrix',
+                        procedure: 'environmentsMatrix.get',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            setDefault: (
+                input: EnvironmentsMatrixSetDefaultRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsMatrixSetDefaultResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/matrix/defaults',
+                        procedure: 'environmentsMatrix.setDefault',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            setOverride: (
+                input: EnvironmentsMatrixSetOverrideRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsMatrixSetOverrideResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/matrix/overrides',
+                        procedure: 'environmentsMatrix.setOverride',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            clearOverride: (
+                input: EnvironmentsMatrixClearOverrideRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsMatrixClearOverrideResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/matrix/overrides/clear',
+                        procedure: 'environmentsMatrix.clearOverride',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.environmentsPause = {
+            getState: (
+                input: EnvironmentsPauseGetStateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsPauseGetStateResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/{environmentId}/pause',
+                        procedure: 'environmentsPause.getState',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            pause: (
+                input: EnvironmentsPausePauseRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsPausePauseResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/{environmentId}/pause',
+                        procedure: 'environmentsPause.pause',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            resume: (
+                input: EnvironmentsPauseResumeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<EnvironmentsPauseResumeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/projects/{projectId}/environments/{environmentId}/resume',
+                        procedure: 'environmentsPause.resume',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.flags = {
             list: (input?: FlagsListRequest, options?: GeneratedCallOptions) =>
                 this.request<FlagsListResponse>(
@@ -7014,6 +7271,34 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/inbox/attention',
                         procedure: 'inbox.attentionList',
                         hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            attentionAssign: (
+                input: InboxAttentionAssignRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<InboxAttentionAssignResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/inbox/attention/assign',
+                        procedure: 'inbox.attentionAssign',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            attentionSnooze: (
+                input: InboxAttentionSnoozeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<InboxAttentionSnoozeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/inbox/attention/snooze',
+                        procedure: 'inbox.attentionSnooze',
+                        hasBody: true,
                     },
                     input,
                     options
@@ -8323,6 +8608,36 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/logs/explore',
                         procedure: 'logs.explore',
                         hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.maintenance = {
+            overview: (
+                input?: MaintenanceOverviewRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<MaintenanceOverviewResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/maintenance/windows',
+                        procedure: 'maintenance.overview',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            create: (
+                input: MaintenanceCreateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<MaintenanceCreateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/maintenance/windows',
+                        procedure: 'maintenance.create',
+                        hasBody: true,
                     },
                     input,
                     options
@@ -9780,6 +10095,185 @@ export class GeneratedDeployerClient {
                 ),
         }
         this.projects = {
+            invitations: {
+                preview: (
+                    input: ProjectsInvitationsPreviewRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsInvitationsPreviewResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/projects/invitations/{token}',
+                            procedure: 'projects.invitations.preview',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                accept: (
+                    input: ProjectsInvitationsAcceptRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsInvitationsAcceptResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate:
+                                '/projects/invitations/{token}/accept',
+                            procedure: 'projects.invitations.accept',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                list: (
+                    input: ProjectsInvitationsListRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsInvitationsListResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/projects/{projectId}/invitations',
+                            procedure: 'projects.invitations.list',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                create: (
+                    input: ProjectsInvitationsCreateRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsInvitationsCreateResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate: '/projects/{projectId}/invitations',
+                            procedure: 'projects.invitations.create',
+                            hasBody: true,
+                        },
+                        input,
+                        options
+                    ),
+                revoke: (
+                    input: ProjectsInvitationsRevokeRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsInvitationsRevokeResponse>(
+                        {
+                            method: 'DELETE',
+                            pathTemplate:
+                                '/projects/{projectId}/invitations/{invitationId}',
+                            procedure: 'projects.invitations.revoke',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+            },
+            members: {
+                list: (
+                    input: ProjectsMembersListRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsMembersListResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/projects/{projectId}/members',
+                            procedure: 'projects.members.list',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+            },
+            ownership: {
+                accept: (
+                    input: ProjectsOwnershipAcceptRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsOwnershipAcceptResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate:
+                                '/projects/transfers/{transferId}/accept',
+                            procedure: 'projects.ownership.accept',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                decline: (
+                    input: ProjectsOwnershipDeclineRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsOwnershipDeclineResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate:
+                                '/projects/transfers/{transferId}/decline',
+                            procedure: 'projects.ownership.decline',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                get: (
+                    input: ProjectsOwnershipGetRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsOwnershipGetResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/projects/{projectId}/transfer',
+                            procedure: 'projects.ownership.get',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                offer: (
+                    input: ProjectsOwnershipOfferRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsOwnershipOfferResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate: '/projects/{projectId}/transfer',
+                            procedure: 'projects.ownership.offer',
+                            hasBody: true,
+                        },
+                        input,
+                        options
+                    ),
+                cancel: (
+                    input: ProjectsOwnershipCancelRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsOwnershipCancelResponse>(
+                        {
+                            method: 'DELETE',
+                            pathTemplate: '/projects/{projectId}/transfer',
+                            procedure: 'projects.ownership.cancel',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                preview: (
+                    input: ProjectsOwnershipPreviewRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<ProjectsOwnershipPreviewResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate:
+                                '/projects/{projectId}/transfer/preview',
+                            procedure: 'projects.ownership.preview',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+            },
             resourceConfig: {
                 read: (
                     input: ProjectsResourceConfigReadRequest,
@@ -9941,6 +10435,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            archive: (
+                input: ProjectsArchiveRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ProjectsArchiveResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/projects/{projectId}/archive',
+                        procedure: 'projects.archive',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             addDomain: (
                 input: ProjectsAddDomainRequest,
                 options?: GeneratedCallOptions
@@ -9980,6 +10488,20 @@ export class GeneratedDeployerClient {
                         pathTemplate:
                             '/projects/{projectId}/domains/{domainId}/verify',
                         procedure: 'projects.verifyDomain',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            restore: (
+                input: ProjectsRestoreRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ProjectsRestoreResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/projects/{projectId}/restore',
+                        procedure: 'projects.restore',
                         hasBody: false,
                     },
                     input,
@@ -10459,6 +10981,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            insightsCsv: (
+                input?: ReleasesInsightsCsvRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesInsightsCsvResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/releases/insights/csv',
+                        procedure: 'releases.insightsCsv',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             previews: (
                 input?: ReleasesPreviewsRequest,
                 options?: GeneratedCallOptions
@@ -10555,6 +11091,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            actionCentre: (
+                input: ReleasesActionCentreRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesActionCentreResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/releases/run/{id}/actions',
+                        procedure: 'releases.actionCentre',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             approve: (
                 input: ReleasesApproveRequest,
                 options?: GeneratedCallOptions
@@ -10607,6 +11157,20 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/releases/run/{id}/cancel',
                         procedure: 'releases.cancel',
                         hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            timelineCompare: (
+                input: ReleasesTimelineCompareRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesTimelineCompareResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/releases/run/{id}/compare/{otherId}',
+                        procedure: 'releases.timelineCompare',
+                        hasBody: false,
                     },
                     input,
                     options
@@ -10695,6 +11259,34 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            redeployPlan: (
+                input: ReleasesRedeployPlanRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesRedeployPlanResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/releases/run/{id}/redeploy',
+                        procedure: 'releases.redeployPlan',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            redeploy: (
+                input: ReleasesRedeployRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesRedeployResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/releases/run/{id}/redeploy',
+                        procedure: 'releases.redeploy',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             reject: (
                 input: ReleasesRejectRequest,
                 options?: GeneratedCallOptions
@@ -10761,6 +11353,49 @@ export class GeneratedDeployerClient {
                         pathTemplate:
                             '/releases/run/{id}/rollback-from-manifest',
                         procedure: 'releases.rollbackFromManifest',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            timeline: (
+                input: ReleasesTimelineRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesTimelineResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/releases/run/{id}/timeline',
+                        procedure: 'releases.timeline',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            scaleApply: (
+                input: ReleasesScaleApplyRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesScaleApplyResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/releases/service/{serviceId}/scale',
+                        procedure: 'releases.scaleApply',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            scalePreview: (
+                input: ReleasesScalePreviewRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ReleasesScalePreviewResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/releases/service/{serviceId}/scale-preview',
+                        procedure: 'releases.scalePreview',
                         hasBody: true,
                     },
                     input,
@@ -11357,6 +11992,21 @@ export class GeneratedDeployerClient {
                         pathTemplate:
                             '/services/{serviceId}/runtime/image-auto-update/check',
                         procedure: 'serviceRuntime.checkImageUpdate',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            imageUpdate: (
+                input: ServiceRuntimeImageUpdateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ServiceRuntimeImageUpdateResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate:
+                            '/services/{serviceId}/runtime/image-update',
+                        procedure: 'serviceRuntime.imageUpdate',
                         hasBody: false,
                     },
                     input,
@@ -12094,6 +12744,66 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            deleteVariables: (
+                input: ServicesDeleteVariablesRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ServicesDeleteVariablesResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/services/{serviceId}/environments/{environmentId}/variables/delete',
+                        procedure: 'services.deleteVariables',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            previewVariableDelete: (
+                input: ServicesPreviewVariableDeleteRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ServicesPreviewVariableDeleteResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/services/{serviceId}/environments/{environmentId}/variables/delete/preview',
+                        procedure: 'services.previewVariableDelete',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            applyVariablesImport: (
+                input: ServicesApplyVariablesImportRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ServicesApplyVariablesImportResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/services/{serviceId}/environments/{environmentId}/variables/import/apply',
+                        procedure: 'services.applyVariablesImport',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            previewVariablesImport: (
+                input: ServicesPreviewVariablesImportRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ServicesPreviewVariablesImportResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/services/{serviceId}/environments/{environmentId}/variables/import/preview',
+                        procedure: 'services.previewVariablesImport',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             removeVariable: (
                 input: ServicesRemoveVariableRequest,
                 options?: GeneratedCallOptions
@@ -12235,6 +12945,21 @@ export class GeneratedDeployerClient {
                         pathTemplate:
                             '/services/{serviceId}/history/revisions/{revisionId}/restore',
                         procedure: 'services.restoreRevision',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            restoreRevisionPreview: (
+                input: ServicesRestoreRevisionPreviewRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ServicesRestoreRevisionPreviewResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate:
+                            '/services/{serviceId}/history/revisions/{revisionId}/restore-preview',
+                        procedure: 'services.restoreRevisionPreview',
                         hasBody: false,
                     },
                     input,
@@ -14576,6 +15301,16 @@ export interface BoardNamespace {
     get(options?: GeneratedCallOptions): Promise<BoardGetResponse>
 }
 
+export interface BriefNamespace {
+    /** Create a new briefAck */
+    ack(
+        input: BriefAckRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BriefAckResponse>
+    /** List briefs */
+    get(options?: GeneratedCallOptions): Promise<BriefGetResponse>
+}
+
 export interface BuildsNamespace {
     /** Get buildArtifact by id */
     artifact(
@@ -15315,6 +16050,63 @@ export interface EmailNamespace {
     ): Promise<EmailUpdateResponse>
 }
 
+export interface EnvironmentsCloneNamespace {
+    /** Create a new environmentCloneManifest */
+    cloneManifest(
+        input: EnvironmentsCloneCloneManifestRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsCloneCloneManifestResponse>
+}
+
+export interface EnvironmentsDiffNamespace {
+    /** Get environmentDiff by projectId */
+    diff(
+        input: EnvironmentsDiffDiffRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsDiffDiffResponse>
+}
+
+export interface EnvironmentsMatrixNamespace {
+    /** Create a new environmentMatrix */
+    clearOverride(
+        input: EnvironmentsMatrixClearOverrideRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsMatrixClearOverrideResponse>
+    /** Get environmentMatrix by id */
+    get(
+        input: EnvironmentsMatrixGetRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsMatrixGetResponse>
+    /** Create a new environmentMatrix */
+    setDefault(
+        input: EnvironmentsMatrixSetDefaultRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsMatrixSetDefaultResponse>
+    /** Create a new environmentMatrix */
+    setOverride(
+        input: EnvironmentsMatrixSetOverrideRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsMatrixSetOverrideResponse>
+}
+
+export interface EnvironmentsPauseNamespace {
+    /** Get environmentPauseState by environmentId */
+    getState(
+        input: EnvironmentsPauseGetStateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsPauseGetStateResponse>
+    /** Create a new environmentPauseState */
+    pause(
+        input: EnvironmentsPausePauseRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsPausePauseResponse>
+    /** Create a new environmentPauseState */
+    resume(
+        input: EnvironmentsPauseResumeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<EnvironmentsPauseResumeResponse>
+}
+
 export interface FlagsNamespace {
     /** Create a new featureFlagCreate */
     create(
@@ -15789,11 +16581,21 @@ export interface InboxNamespace {
     approvalList(
         options?: GeneratedCallOptions
     ): Promise<InboxApprovalListResponse>
+    /** Create a new inboxAttentionAssign */
+    attentionAssign(
+        input: InboxAttentionAssignRequest,
+        options?: GeneratedCallOptions
+    ): Promise<InboxAttentionAssignResponse>
     /** List inboxAttentions */
     attentionList(
         input?: InboxAttentionListRequest,
         options?: GeneratedCallOptions
     ): Promise<InboxAttentionListResponse>
+    /** Create a new inboxAttentionSnooze */
+    attentionSnooze(
+        input: InboxAttentionSnoozeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<InboxAttentionSnoozeResponse>
     /** List inboxBells */
     bell(options?: GeneratedCallOptions): Promise<InboxBellResponse>
     /** Create a new inboxDismiss */
@@ -16266,6 +17068,19 @@ export interface LogsNamespace {
         input?: LogsExploreRequest,
         options?: GeneratedCallOptions
     ): Promise<LogsExploreResponse>
+}
+
+export interface MaintenanceNamespace {
+    /** Create a new attentionMaintenanceCreate */
+    create(
+        input: MaintenanceCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<MaintenanceCreateResponse>
+    /** List attentionMaintenanceOverviews */
+    overview(
+        input?: MaintenanceOverviewRequest,
+        options?: GeneratedCallOptions
+    ): Promise<MaintenanceOverviewResponse>
 }
 
 export interface MeshNamespace {
@@ -16789,6 +17604,9 @@ export interface PreviewsConnectionsNamespace {
 }
 
 export interface ProjectsNamespace {
+    invitations: ProjectsInvitationsNamespace
+    members: ProjectsMembersNamespace
+    ownership: ProjectsOwnershipNamespace
     resourceConfig: ProjectsResourceConfigNamespace
     transfer: ProjectsTransferNamespace
     /** Create a new projectDomainAdded */
@@ -16796,6 +17614,11 @@ export interface ProjectsNamespace {
         input: ProjectsAddDomainRequest,
         options?: GeneratedCallOptions
     ): Promise<ProjectsAddDomainResponse>
+    /** Create a new projectArchive */
+    archive(
+        input: ProjectsArchiveRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsArchiveResponse>
     /** Create a new project */
     create(
         input: ProjectsCreateRequest,
@@ -16816,11 +17639,85 @@ export interface ProjectsNamespace {
         input: ProjectsRemoveDomainRequest,
         options?: GeneratedCallOptions
     ): Promise<ProjectsRemoveDomainResponse>
+    /** Create a new projectRestored */
+    restore(
+        input: ProjectsRestoreRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsRestoreResponse>
     /** Create a new projectDomainVerified */
     verifyDomain(
         input: ProjectsVerifyDomainRequest,
         options?: GeneratedCallOptions
     ): Promise<ProjectsVerifyDomainResponse>
+}
+
+export interface ProjectsInvitationsNamespace {
+    /** Create a new projectInvitationAcceptResult */
+    accept(
+        input: ProjectsInvitationsAcceptRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsInvitationsAcceptResponse>
+    /** Create a new projectInvitationIssued */
+    create(
+        input: ProjectsInvitationsCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsInvitationsCreateResponse>
+    /** List projectInvitations */
+    list(
+        input: ProjectsInvitationsListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsInvitationsListResponse>
+    /** Get projectInvitationPreview by token */
+    preview(
+        input: ProjectsInvitationsPreviewRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsInvitationsPreviewResponse>
+    /** Delete projectInvitation */
+    revoke(
+        input: ProjectsInvitationsRevokeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsInvitationsRevokeResponse>
+}
+
+export interface ProjectsMembersNamespace {
+    /** List projectMembers */
+    list(
+        input: ProjectsMembersListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsMembersListResponse>
+}
+
+export interface ProjectsOwnershipNamespace {
+    /** Create a new projectTransferResult */
+    accept(
+        input: ProjectsOwnershipAcceptRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsOwnershipAcceptResponse>
+    /** Delete projectTransferOffer */
+    cancel(
+        input: ProjectsOwnershipCancelRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsOwnershipCancelResponse>
+    /** Create a new projectTransferOffer */
+    decline(
+        input: ProjectsOwnershipDeclineRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsOwnershipDeclineResponse>
+    /** Get projectTransferOffer by projectId */
+    get(
+        input: ProjectsOwnershipGetRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsOwnershipGetResponse>
+    /** Create a new projectTransferOffer */
+    offer(
+        input: ProjectsOwnershipOfferRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsOwnershipOfferResponse>
+    /** Get projectTransferPreview by projectId */
+    preview(
+        input: ProjectsOwnershipPreviewRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ProjectsOwnershipPreviewResponse>
 }
 
 export interface ProjectsResourceConfigNamespace {
@@ -16987,6 +17884,11 @@ export interface RegistriesNamespace {
 
 export interface ReleasesNamespace {
     policy: ReleasesPolicyNamespace
+    /** Get releaseActionCentre by id */
+    actionCentre(
+        input: ReleasesActionCentreRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesActionCentreResponse>
     /** List releaseApprovalss */
     approvals(
         options?: GeneratedCallOptions
@@ -17041,6 +17943,11 @@ export interface ReleasesNamespace {
         input?: ReleasesInsightsRequest,
         options?: GeneratedCallOptions
     ): Promise<ReleasesInsightsResponse>
+    /** List releaseInsightsCsvs */
+    insightsCsv(
+        input?: ReleasesInsightsCsvRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesInsightsCsvResponse>
     /** List releaseLists */
     list(
         input?: ReleasesListRequest,
@@ -17111,6 +18018,16 @@ export interface ReleasesNamespace {
         input?: ReleasesQueueSnapshotRequest,
         options?: GeneratedCallOptions
     ): Promise<ReleasesQueueSnapshotResponse>
+    /** Create a new releaseRedeploy */
+    redeploy(
+        input: ReleasesRedeployRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesRedeployResponse>
+    /** Get releaseRedeployPlan by id */
+    redeployPlan(
+        input: ReleasesRedeployPlanRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesRedeployPlanResponse>
     /** Create a new releaseReject */
     reject(
         input: ReleasesRejectRequest,
@@ -17141,6 +18058,26 @@ export interface ReleasesNamespace {
         input: ReleasesRollbackSetRequest,
         options?: GeneratedCallOptions
     ): Promise<ReleasesRollbackSetResponse>
+    /** Create a new releaseScaleApply */
+    scaleApply(
+        input: ReleasesScaleApplyRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesScaleApplyResponse>
+    /** Create a new releaseScalePreview */
+    scalePreview(
+        input: ReleasesScalePreviewRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesScalePreviewResponse>
+    /** Get releaseTimeline by id */
+    timeline(
+        input: ReleasesTimelineRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesTimelineResponse>
+    /** Get releaseTimelineCompare by id */
+    timelineCompare(
+        input: ReleasesTimelineCompareRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ReleasesTimelineCompareResponse>
     /** Create a new releaseTrigger */
     trigger(
         input: ReleasesTriggerRequest,
@@ -17404,6 +18341,11 @@ export interface ServiceRuntimeNamespace {
         input: ServiceRuntimeDrillBackupRequest,
         options?: GeneratedCallOptions
     ): Promise<ServiceRuntimeDrillBackupResponse>
+    /** Get serviceRuntimeImageUpdate by serviceId */
+    imageUpdate(
+        input: ServiceRuntimeImageUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ServiceRuntimeImageUpdateResponse>
     /** Get serviceRuntimeOverview by serviceId */
     overview(
         input: ServiceRuntimeOverviewRequest,
@@ -17465,6 +18407,11 @@ export interface ServicesNamespace {
         input: ServicesApplyManifestRequest,
         options?: GeneratedCallOptions
     ): Promise<ServicesApplyManifestResponse>
+    /** Create a new servicesVariablesImportApply */
+    applyVariablesImport(
+        input: ServicesApplyVariablesImportRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ServicesApplyVariablesImportResponse>
     /** Create a new servicesDomainAttach */
     attachDomain(
         input: ServicesAttachDomainRequest,
@@ -17490,6 +18437,11 @@ export interface ServicesNamespace {
         input: ServicesCreateVariableRequest,
         options?: GeneratedCallOptions
     ): Promise<ServicesCreateVariableResponse>
+    /** Create a new servicesVariablesDelete */
+    deleteVariables(
+        input: ServicesDeleteVariablesRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ServicesDeleteVariablesResponse>
     /** Declared service dependencies (namespace-aware) */
     dependencies(
         input: ServicesDependenciesRequest,
@@ -17555,6 +18507,16 @@ export interface ServicesNamespace {
         input: ServicesPreviewManifestRequest,
         options?: GeneratedCallOptions
     ): Promise<ServicesPreviewManifestResponse>
+    /** Create a new servicesVariablesDeletePreview */
+    previewVariableDelete(
+        input: ServicesPreviewVariableDeleteRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ServicesPreviewVariableDeleteResponse>
+    /** Create a new servicesVariablesImportPreview */
+    previewVariablesImport(
+        input: ServicesPreviewVariablesImportRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ServicesPreviewVariablesImportResponse>
     /** Delete servicesUpdate */
     remove(
         input: ServicesRemoveRequest,
@@ -17575,6 +18537,11 @@ export interface ServicesNamespace {
         input: ServicesRestoreRevisionRequest,
         options?: GeneratedCallOptions
     ): Promise<ServicesRestoreRevisionResponse>
+    /** Preview a revision restore: exact keys, field diff and skipped secrets (no effects) */
+    restoreRevisionPreview(
+        input: ServicesRestoreRevisionPreviewRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ServicesRestoreRevisionPreviewResponse>
     /** Field-level diff between a revision and its parent */
     revisionDiff(
         input: ServicesRevisionDiffRequest,
