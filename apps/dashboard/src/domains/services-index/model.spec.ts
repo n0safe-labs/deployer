@@ -1,30 +1,30 @@
 import { describe, expect, it } from 'vitest'
 
+import { param } from '@/lib/url-state/search-params/search-params'
+
 import {
     bulkTargets,
     distinctKinds,
-    filterServices,
-    flattenServices,
-    groupByProject,
-    pageOf,
-    parseSavedViews,
+    MAX_UNDER_IDS,
     normalizeSort,
-    parseServiceKey,
+    parseSavedViews,
     resolveRedeployEnvironment,
     serviceKey,
-    sortServices,
+    servicesListQuery,
+    STATUS_FILTERS,
     upsertView,
-    type ProjectServices,
     type ServiceEntry,
-    type ServiceFilter,
-    type ServiceSource,
+    type ServiceSort,
 } from './model'
 
-function source(
-    patch: Partial<ServiceSource> & { id: string; name: string }
-): ServiceSource {
+function entry(
+    patch: Partial<ServiceEntry> & { id: string; name: string }
+): ServiceEntry {
     return {
+        key: serviceKey('p-web', patch.id),
         description: null,
+        projectId: 'p-web',
+        projectName: 'Web',
         type: 'application',
         providerId: '',
         active: true,
@@ -35,160 +35,253 @@ function source(
     }
 }
 
-const PROJECTS: ProjectServices[] = [
-    {
-        project: { id: 'p-web', name: 'Web', archived: false },
-        services: [
-            source({
-                id: 's1',
-                name: 'site',
-                description: 'the public site',
-                providerId: 'github-main',
-                latestRelease: {
-                    id: 'r1',
-                    status: 'success',
-                    createdAt: '2026-11-20T10:00:00Z',
-                },
-            }),
-            source({
-                id: 's2',
-                name: 'api',
-                type: 'worker',
-                latestRelease: {
-                    id: 'r2',
-                    status: 'failed',
-                    createdAt: '2026-11-22T10:00:00Z',
-                },
-            }),
-        ],
-    },
-    {
-        project: { id: 'p-data', name: 'Data', archived: true },
-        services: [
-            source({ id: 's3', name: 'etl', type: 'worker', active: false }),
-            source({
-                id: 's4',
-                name: 'db',
-                type: 'database',
-                latestRelease: {
-                    id: 'r4',
-                    status: 'building',
-                    createdAt: '2026-11-24T10:00:00Z',
-                },
-            }),
-        ],
-    },
+const ALL: ServiceEntry[] = [
+    entry({ id: 's1', name: 'site' }),
+    entry({
+        id: 's2',
+        name: 'api',
+        type: 'worker',
+        latestRelease: {
+            id: 'r2',
+            status: 'failed',
+            createdAt: '2026-11-22T10:00:00Z',
+        },
+    }),
+    entry({ id: 's3', name: 'etl', type: 'worker', active: false }),
+    entry({
+        id: 's4',
+        name: 'db',
+        type: 'database',
+        latestRelease: {
+            id: 'r4',
+            status: 'building',
+            createdAt: '2026-11-24T10:00:00Z',
+        },
+    }),
 ]
 
-const ALL: ServiceEntry[] = flattenServices(PROJECTS)
-const NO_FILTER: ServiceFilter = { q: '', project: '', kind: '', status: 'all' }
+const NO_FILTER = {
+    q: '',
+    kind: '',
+    status: 'all' as const,
+    underIds: null,
+    sort: null,
+    offset: 0,
+    limit: 25,
+}
 
 function names(entries: readonly ServiceEntry[]): string[] {
     return entries.map((entry) => entry.name)
 }
 
-describe('flattenServices', () => {
-    it('keeps project then service order and carries the project facts', () => {
-        expect(names(ALL)).toEqual(['site', 'api', 'etl', 'db'])
-        expect(ALL[0]).toMatchObject({
-            description: 'the public site',
-            providerId: 'github-main',
-        })
-        expect(ALL[2]).toMatchObject({
-            key: 'p-data/s3',
-            projectId: 'p-data',
-            projectName: 'Data',
-            projectArchived: true,
-        })
-    })
+const ids = (count: number): string[] =>
+    Array.from({ length: count }, (_, index) => `s-${String(index)}`)
 
-    it('returns nothing for no projects or empty projects', () => {
-        expect(flattenServices([])).toEqual([])
-        expect(
-            flattenServices([
-                {
-                    project: { id: 'a', name: 'A', archived: false },
-                    services: [],
-                },
-            ])
-        ).toEqual([])
-    })
-})
+// ── the server list query ───────────────────────────────────────────────────
 
-describe('service keys', () => {
-    it('round-trips', () => {
-        expect(parseServiceKey(serviceKey('p', 's'))).toEqual({
-            projectId: 'p',
-            serviceId: 's',
+describe('servicesListQuery', () => {
+    it('sends the default page when nothing is filtered', () => {
+        expect(servicesListQuery(NO_FILTER)).toEqual({
+            kind: 'query',
+            query: {
+                limit: 25,
+                offset: 0,
+                sortBy: 'name',
+                sortDirection: 'asc',
+            },
         })
     })
 
-    it('rejects anything that is not a key', () => {
-        expect(parseServiceKey('nothing')).toBeNull()
-        expect(parseServiceKey('/s')).toBeNull()
-        expect(parseServiceKey('p/')).toBeNull()
-    })
-})
-
-describe('filterServices', () => {
-    it('returns everything for an empty filter', () => {
-        expect(filterServices(ALL, NO_FILTER)).toHaveLength(4)
-    })
-
-    it('filters by project and kind', () => {
-        expect(
-            names(filterServices(ALL, { ...NO_FILTER, project: 'p-web' }))
-        ).toEqual(['site', 'api'])
-        expect(
-            names(filterServices(ALL, { ...NO_FILTER, kind: 'worker' }))
-        ).toEqual(['api', 'etl'])
-        expect(
-            names(
-                filterServices(ALL, {
-                    ...NO_FILTER,
-                    kind: 'worker',
-                    project: 'p-data',
-                })
-            )
-        ).toEqual(['etl'])
-    })
-
-    it('filters by status', () => {
-        expect(
-            names(filterServices(ALL, { ...NO_FILTER, status: 'active' }))
-        ).toEqual(['site', 'api', 'db'])
-        expect(
-            names(filterServices(ALL, { ...NO_FILTER, status: 'paused' }))
-        ).toEqual(['etl'])
-        expect(
-            names(filterServices(ALL, { ...NO_FILTER, status: 'failed' }))
-        ).toEqual(['api'])
-    })
-
-    it('searches name, project and kind without regard to case', () => {
-        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'SIT' }))).toEqual([
-            'site',
-        ])
-        expect(names(filterServices(ALL, { ...NO_FILTER, q: 'data' }))).toEqual(
-            ['etl', 'db']
+    it('searches the service name only, trimmed and wrapped as a LIKE value', () => {
+        const page = servicesListQuery({ ...NO_FILTER, q: '  api  ' })
+        expect(page).toEqual({
+            kind: 'query',
+            query: {
+                limit: 25,
+                offset: 0,
+                sortBy: 'name',
+                sortDirection: 'asc',
+                filter: { name: { operator: 'ilike', value: '%api%' } },
+            },
+        })
+        // Whitespace alone is no search: the filter stays out entirely.
+        expect(servicesListQuery({ ...NO_FILTER, q: '   ' })).toEqual(
+            servicesListQuery(NO_FILTER)
         )
-        expect(
-            names(filterServices(ALL, { ...NO_FILTER, q: 'database' }))
-        ).toEqual(['db'])
-        expect(filterServices(ALL, { ...NO_FILTER, q: 'zzz' })).toEqual([])
     })
 
-    it('combines every criterion', () => {
+    it('maps the kind filter to the stored service type', () => {
         expect(
-            names(
-                filterServices(ALL, {
-                    q: 'a',
-                    project: 'p-web',
-                    kind: 'worker',
-                    status: 'failed',
-                })
-            )
-        ).toEqual(['api'])
+            servicesListQuery({ ...NO_FILTER, kind: 'worker' })
+        ).toMatchObject({
+            kind: 'query',
+            query: { filter: { type: { operator: 'eq', value: 'worker' } } },
+        })
+    })
+
+    it('does not send a kind the list contract would reject', () => {
+        expect(
+            servicesListQuery({ ...NO_FILTER, kind: 'not-a-service-type' })
+        ).toEqual(servicesListQuery(NO_FILTER))
+    })
+
+    it('maps the state filter to isActive and drops it for all', () => {
+        expect(
+            servicesListQuery({ ...NO_FILTER, status: 'active' })
+        ).toMatchObject({
+            kind: 'query',
+            query: { filter: { isActive: { operator: 'eq', value: true } } },
+        })
+        expect(
+            servicesListQuery({ ...NO_FILTER, status: 'paused' })
+        ).toMatchObject({
+            kind: 'query',
+            query: { filter: { isActive: { operator: 'eq', value: false } } },
+        })
+        expect(
+            servicesListQuery({ ...NO_FILTER, status: 'all' })
+        ).not.toHaveProperty('query.filter')
+    })
+
+    it('combines every filter into one server query', () => {
+        expect(
+            servicesListQuery({
+                q: 'a',
+                kind: 'worker',
+                status: 'paused',
+                underIds: ['s3'],
+                sort: { id: 'name', direction: 'desc' },
+                offset: 20,
+                limit: 50,
+            })
+        ).toEqual({
+            kind: 'query',
+            query: {
+                limit: 50,
+                offset: 20,
+                sortBy: 'name',
+                sortDirection: 'desc',
+                filter: {
+                    name: { operator: 'ilike', value: '%a%' },
+                    type: { operator: 'eq', value: 'worker' },
+                    isActive: { operator: 'eq', value: false },
+                    id: { operator: 'in', value: ['s3'] },
+                },
+            },
+        })
+    })
+
+    it('filters by the group subtree ids when the tree resolved one', () => {
+        expect(
+            servicesListQuery({ ...NO_FILTER, underIds: ['s1', 's2'] })
+        ).toMatchObject({
+            kind: 'query',
+            query: {
+                filter: { id: { operator: 'in', value: ['s1', 's2'] } },
+            },
+        })
+    })
+
+    it('does not ask the server for a group with no service', () => {
+        expect(servicesListQuery({ ...NO_FILTER, underIds: [] })).toEqual({
+            kind: 'empty-group',
+        })
+    })
+
+    it('refuses to send a partial group filter above the id cap', () => {
+        expect(MAX_UNDER_IDS).toBe(500)
+        expect(
+            servicesListQuery({ ...NO_FILTER, underIds: ids(MAX_UNDER_IDS) })
+        ).toMatchObject({ kind: 'query' })
+        expect(
+            servicesListQuery({
+                ...NO_FILTER,
+                underIds: ids(MAX_UNDER_IDS + 1),
+            })
+        ).toEqual({ kind: 'group-too-large', count: MAX_UNDER_IDS + 1 })
+    })
+})
+
+describe('servicesListQuery sort', () => {
+    const sortOf = (sort: ServiceSort | null) => {
+        const page = servicesListQuery({ ...NO_FILTER, sort })
+        if (page.kind !== 'query') throw new Error(page.kind)
+        return {
+            sortBy: page.query.sortBy,
+            sortDirection: page.query.sortDirection,
+        }
+    }
+
+    it('maps the sortable columns to the fields the server sorts by', () => {
+        expect(sortOf({ id: 'name', direction: 'asc' })).toEqual({
+            sortBy: 'name',
+            sortDirection: 'asc',
+        })
+        expect(sortOf({ id: 'kind', direction: 'desc' })).toEqual({
+            sortBy: 'type',
+            sortDirection: 'desc',
+        })
+        expect(sortOf({ id: 'deployed', direction: 'desc' })).toEqual({
+            sortBy: 'updatedAt',
+            sortDirection: 'desc',
+        })
+    })
+
+    it('falls back to name ascending for a column the server cannot sort', () => {
+        for (const id of ['where', 'project', 'status', 'release', 'nope']) {
+            expect(sortOf({ id, direction: 'desc' })).toEqual({
+                sortBy: 'name',
+                sortDirection: 'asc',
+            })
+        }
+        expect(sortOf(null)).toEqual({
+            sortBy: 'name',
+            sortDirection: 'asc',
+        })
+    })
+})
+
+describe('the sort wire format', () => {
+    it('round-trips `<id>:<direction>` through the URL param', () => {
+        const wire = param.sort({ id: 'name', direction: 'asc' })
+        const serialised = wire.serialize({
+            id: 'deployed',
+            direction: 'desc',
+        })
+        expect(serialised).toBe('deployed:desc')
+        expect(wire.parse(serialised)).toEqual({
+            id: 'deployed',
+            direction: 'desc',
+        })
+        // Default never appears in the URL, and the absent value parses back to it.
+        expect(wire.serialize({ id: 'name', direction: 'asc' })).toBeNull()
+        expect(wire.parse(null)).toEqual({ id: 'name', direction: 'asc' })
+    })
+
+    it('keeps the same query after a trip through the URL', () => {
+        const wire = param.sort({ id: 'name', direction: 'asc' })
+        const sort = wire.parse(
+            wire.serialize(normalizeSort({ id: 'deployed', direction: 'asc' }))
+        )
+        expect(servicesListQuery({ ...NO_FILTER, sort })).toMatchObject({
+            kind: 'query',
+            query: { sortBy: 'updatedAt', sortDirection: 'asc' },
+        })
+    })
+})
+
+// ── vocabulary ─────────────────────────────────────────────────────────────
+
+describe('status filters', () => {
+    it('offers no failed state: the list cannot filter a release fact', () => {
+        expect(STATUS_FILTERS).toEqual(['all', 'active', 'paused'])
+    })
+
+    it('reads a stored failed view back as all', () => {
+        const views = parseSavedViews(
+            JSON.stringify([{ name: 'Failing', status: 'failed' }])
+        )
+        expect(views[0]?.status).toBe('all')
     })
 })
 
@@ -200,51 +293,26 @@ describe('distinctKinds', () => {
             'worker',
         ])
     })
-})
 
-describe('sortServices', () => {
-    it('sorts by name ascending by default', () => {
-        expect(names(sortServices(ALL, null))).toEqual([
-            'api',
-            'db',
-            'etl',
-            'site',
+    it('keeps a selected kind that is not on this page', () => {
+        expect(
+            distinctKinds([entry({ id: 's9', name: 'x' })], 'worker')
+        ).toEqual(['application', 'worker'])
+        expect(distinctKinds([entry({ id: 's9', name: 'x' })], '')).toEqual([
+            'application',
         ])
     })
+})
 
-    it('sorts descending', () => {
-        expect(
-            names(sortServices(ALL, { id: 'name', direction: 'desc' }))
-        ).toEqual(['site', 'etl', 'db', 'api'])
+describe('serviceKey', () => {
+    it('is unique per project and service', () => {
+        expect(serviceKey('p', 's')).toBe('p/s')
+        expect(serviceKey('', 's')).toBe('/s')
     })
+})
 
-    it('sorts by project and breaks ties by service name', () => {
-        expect(
-            names(sortServices(ALL, { id: 'project', direction: 'asc' }))
-        ).toEqual(['db', 'etl', 'api', 'site'])
-    })
-
-    it('sorts by group path, falling back to the project name for an unplaced service', () => {
-        // Paths by hand: site -> acme/web, api -> acme/api, etl -> '' (unplaced, project "Data"), db -> zeta/data.
-        const paths: Record<string, string> = {
-            s1: 'acme/web',
-            s2: 'acme/api',
-            s3: '',
-            s4: 'zeta/data',
-        }
-        const whereOf = (entry: ServiceEntry) => paths[entry.id] ?? ''
-        // Keys: acme/api, acme/web, Data, zeta/data; "Data" sorts between "acme" and "zeta" ignoring case.
-        expect(
-            names(sortServices(ALL, { id: 'where', direction: 'asc' }, whereOf))
-        ).toEqual(['api', 'site', 'etl', 'db'])
-        expect(
-            names(
-                sortServices(ALL, { id: 'where', direction: 'desc' }, whereOf)
-            )
-        ).toEqual(['db', 'etl', 'site', 'api'])
-    })
-
-    it('maps the old project sort to where', () => {
+describe('normalizeSort', () => {
+    it('maps the old project sort to where and leaves the rest', () => {
         expect(normalizeSort({ id: 'project', direction: 'desc' })).toEqual({
             id: 'where',
             direction: 'desc',
@@ -254,71 +322,10 @@ describe('sortServices', () => {
             direction: 'asc',
         })
         expect(normalizeSort(null)).toBeNull()
-        const views = parseSavedViews(
-            JSON.stringify([
-                { name: 'V', sort: { id: 'project', direction: 'asc' } },
-            ])
-        )
-        expect(views[0]?.sort).toEqual({ id: 'where', direction: 'asc' })
-    })
-
-    it('sorts by last deploy with never-deployed services as the oldest', () => {
-        expect(
-            names(sortServices(ALL, { id: 'deployed', direction: 'desc' }))
-        ).toEqual(['db', 'api', 'site', 'etl'])
-        expect(
-            names(sortServices(ALL, { id: 'deployed', direction: 'asc' }))[0]
-        ).toBe('etl')
-    })
-
-    it('sorts by release state, moving first and no release last', () => {
-        expect(
-            names(sortServices(ALL, { id: 'release', direction: 'asc' }))
-        ).toEqual(['db', 'api', 'site', 'etl'])
-    })
-
-    it('sorts active services before paused ones', () => {
-        expect(
-            names(sortServices(ALL, { id: 'status', direction: 'asc' }))
-        ).toEqual(['db', 'api', 'site', 'etl'])
-    })
-
-    it('does not mutate its input', () => {
-        const before = names(ALL)
-        sortServices(ALL, { id: 'name', direction: 'desc' })
-        expect(names(ALL)).toEqual(before)
-    })
-
-    it('falls back to name for an unknown column', () => {
-        expect(
-            names(sortServices(ALL, { id: 'nope', direction: 'asc' }))
-        ).toEqual(['api', 'db', 'etl', 'site'])
     })
 })
 
-describe('groupByProject', () => {
-    it('groups by project, ordered by project name, keeping entry order', () => {
-        const groups = groupByProject(ALL)
-        expect(groups.map((group) => group.projectName)).toEqual([
-            'Data',
-            'Web',
-        ])
-        expect(names(groups[1]?.entries ?? [])).toEqual(['site', 'api'])
-        expect(groups[0]?.projectArchived).toBe(true)
-    })
-
-    it('returns no groups for no entries', () => {
-        expect(groupByProject([])).toEqual([])
-    })
-})
-
-describe('pageOf', () => {
-    it('slices a page and tolerates an offset past the end', () => {
-        expect(pageOf([1, 2, 3, 4, 5], 2, 2)).toEqual([3, 4])
-        expect(pageOf([1, 2, 3], 10, 5)).toEqual([])
-        expect(pageOf([1, 2, 3], -4, 2)).toEqual([1, 2])
-    })
-})
+// ── bulk ────────────────────────────────────────────────────────────────────
 
 describe('bulkTargets', () => {
     it('pauses the active services and leaves the paused ones', () => {
@@ -327,18 +334,20 @@ describe('bulkTargets', () => {
         expect(names(skipped)).toEqual(['etl'])
     })
 
-    it('does not resume services of an archived project', () => {
+    it('resumes the paused services', () => {
         const { targets, skipped } = bulkTargets('resume', ALL)
-        expect(targets).toEqual([])
-        expect(names(skipped)).toHaveLength(4)
+        expect(names(targets)).toEqual(['etl'])
+        expect(names(skipped)).toEqual(['site', 'api', 'db'])
     })
 
-    it('redeploys active services that are not rolling out and not archived', () => {
+    it('redeploys active services that are not rolling out', () => {
         const { targets, skipped } = bulkTargets('redeploy', ALL)
         expect(names(targets)).toEqual(['site', 'api'])
         expect(names(skipped)).toEqual(['etl', 'db'])
     })
 })
+
+// ── saved views ─────────────────────────────────────────────────────────────
 
 describe('saved views', () => {
     it('parses a stored list', () => {
@@ -349,7 +358,7 @@ describe('saved views', () => {
                     q: 'api',
                     project: 'p-web',
                     kind: 'worker',
-                    status: 'failed',
+                    status: 'paused',
                     group: true,
                     sort: { id: 'name', direction: 'desc' },
                 },
@@ -361,7 +370,7 @@ describe('saved views', () => {
                 q: 'api',
                 project: 'p-web',
                 kind: 'worker',
-                status: 'failed',
+                status: 'paused',
                 group: true,
                 sort: { id: 'name', direction: 'desc' },
             },
@@ -414,6 +423,8 @@ describe('saved views', () => {
         expect(next[0]).toMatchObject({ name: 'failing', q: 'x' })
     })
 })
+
+// ── bulk redeploy target ───────────────────────────────────────────────────
 
 describe('resolveRedeployEnvironment', () => {
     const env = (id: string, name: string, kind: string, active = true) => ({

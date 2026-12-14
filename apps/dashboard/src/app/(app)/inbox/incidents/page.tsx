@@ -47,6 +47,7 @@ import {
     INCIDENT_WINDOW_LABELS,
     INCIDENT_WINDOWS,
     incidentListQuery,
+    incidentSortQuery,
     type IncidentWindow,
 } from './_components/incident-list-query'
 
@@ -58,6 +59,7 @@ const LIST = {
     severity: param.oneOf(SEVERITIES, 'all'),
     service: param.string(),
     window: param.oneOf(INCIDENT_WINDOWS, '30d'),
+    sort: param.sort({ id: 'openedAt', direction: 'desc' }),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
 }
@@ -72,14 +74,23 @@ export default function IncidentsPage() {
     // The window start is derived from the clock: memoize it so a re-render does not
     // mint a new query key (and a new request) every few milliseconds.
     const filters = useMemo(
-        () =>
-            incidentListQuery({
+        () => ({
+            ...incidentListQuery({
                 state: state.state,
                 severity: state.severity,
                 service: state.service,
                 window: state.window,
             }),
-        [state.state, state.severity, state.service, state.window]
+            ...incidentSortQuery(state.sort),
+        }),
+        [
+            state.state,
+            state.severity,
+            state.service,
+            state.window,
+            state.sort?.id,
+            state.sort?.direction,
+        ]
     )
     const query = useIncidents({
         ...filters,
@@ -196,6 +207,7 @@ export default function IncidentsPage() {
                     {
                         id: 'state',
                         header: 'State',
+                        sortable: true,
                         cell: (row) => (
                             <StatusMark {...incidentStateMark(row.state)} />
                         ),
@@ -203,6 +215,7 @@ export default function IncidentsPage() {
                     {
                         id: 'severity',
                         header: 'Severity',
+                        sortable: true,
                         hideBelow: 'sm',
                         cell: (row) => (
                             <StatusMark
@@ -261,11 +274,16 @@ export default function IncidentsPage() {
                     {
                         id: 'openedAt',
                         header: 'Opened',
+                        sortable: true,
                         align: 'end',
                         hideBelow: 'md',
                         cell: (row) => <Time value={row.openedAt} />,
                     },
                 ]}
+                sort={state.sort}
+                onSortChange={(sort) => {
+                    set({ sort })
+                }}
                 toolbar={
                     <div className="flex flex-wrap items-center gap-3">
                         <SegmentedControl

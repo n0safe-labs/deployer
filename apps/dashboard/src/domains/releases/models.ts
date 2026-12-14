@@ -793,7 +793,7 @@ export const EVENTS_NOT_CHECKED_TEXT =
     'Marker source not checked: the runtime did not answer, so this lane is unknown, not empty.'
 export const NO_EVENTS_TEXT = 'No deployments or rollbacks in this range.'
 export const EVENTS_TRUNCATED_TEXT =
-    'Showing the newest 300 events in this range.'
+    'Showing only the newest events in this range; older ones are not in this lane.'
 
 /** What the marker lane must say, if anything. "Not checked" never reads as "none". */
 export function laneMessage(input: {

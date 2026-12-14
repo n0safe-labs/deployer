@@ -342,7 +342,7 @@ export default function InsightsPage() {
             {data.events.length > 20 ? (
                 <p className="text-muted-foreground text-sm">
                     Showing the newest 20 of {String(data.events.length)}{' '}
-                    events; the rest are in the CSV export.
+                    events; the lane above places every event it was given.
                 </p>
             ) : null}
 

@@ -4,6 +4,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     InboxAttentionKind,
+    InboxAttentionOwner,
     InboxAttentionSource,
     InboxFilter,
 } from '@deployer/bff-contracts'
@@ -39,6 +40,7 @@ export interface AttentionParams {
     kind?: InboxAttentionKind
     source?: InboxAttentionSource
     severity?: 'blocking' | 'action'
+    owner?: InboxAttentionOwner
     limit?: number
     offset?: number
 }
@@ -64,6 +66,9 @@ export function useAttention(params: AttentionParams) {
                     ...(params.severity === undefined
                         ? {}
                         : { severity: params.severity }),
+                    ...(params.owner === undefined
+                        ? {}
+                        : { owner: params.owner }),
                     ...(params.limit === undefined
                         ? {}
                         : { limit: params.limit }),
@@ -120,6 +125,38 @@ export function useSnooze() {
         label: 'Snooze row',
         success: 'Row snoozed',
         onSuccess: enhanced.snooze.withInvalidationOnSuccess(),
+    })
+}
+
+/** Assign one row to an operator (or unassign with null): `mutate({ fingerprint, userId })`. */
+export function useAssignAttention() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...inboxEndpoints.attentionAssign.mutationOptions(),
+        label: 'Assign row',
+        success: 'Row assigned',
+        onSuccess: enhanced.attentionAssign.withInvalidationOnSuccess(),
+    })
+}
+
+/** Snooze one row with who-and-why: `mutate({ fingerprint, until, reason })`. The server is the clock. */
+export function useSnoozeAttention() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        inboxEndpoints,
+        inboxInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...inboxEndpoints.attentionSnooze.mutationOptions(),
+        label: 'Snooze row',
+        success: 'Row snoozed',
+        onSuccess: enhanced.attentionSnooze.withInvalidationOnSuccess(),
     })
 }
 
@@ -203,6 +240,9 @@ export interface IncidentListParams {
     serviceId?: string
     /** The window start; absent reads the server's default (last 30 days). */
     since?: string
+    /** The server's order, applied before the page is sliced; absent keeps the ledger order. */
+    sortBy?: 'openedAt' | 'severity' | 'state'
+    sortDirection?: 'asc' | 'desc'
     limit: number
     offset: number
 }
@@ -225,6 +265,12 @@ export function useIncidents(params: IncidentListParams) {
                     ...(params.since === undefined
                         ? {}
                         : { since: params.since }),
+                    ...(params.sortBy === undefined
+                        ? {}
+                        : { sortBy: params.sortBy }),
+                    ...(params.sortDirection === undefined
+                        ? {}
+                        : { sortDirection: params.sortDirection }),
                     limit: params.limit,
                     offset: params.offset,
                 },

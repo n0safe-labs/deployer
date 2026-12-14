@@ -3,8 +3,8 @@
 import { Database } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import type { ProjectServiceRow } from '@deployer/bff-contracts'
 import {
-    Badge,
     Button,
     clampOffset,
     ConfirmDialog,
@@ -13,7 +13,6 @@ import {
     EmptyState,
     HealthStatusMark,
     InlineAlert,
-    NotChecked,
     PageFrame,
     PageHeader,
     Pagination,
@@ -33,15 +32,14 @@ import {
     useBulkResume,
     useCatalogFacts,
     useServiceFacts,
+    useServicesPage,
 } from '@/domains/services-index/hooks'
-import { useAllServices } from '@/domains/services-index/hooks'
 import {
     bulkTargets,
     distinctKinds,
-    filterServices,
     normalizeSort,
-    pageOf,
-    sortServices,
+    serviceKey,
+    servicesListQuery,
     STATUS_FILTERS,
     type BulkAction,
     type ServiceEntry,
@@ -53,9 +51,14 @@ import { SavedViewControls } from '@/domains/saved-views/components/saved-view-c
 import { serialiseFilters } from '@/domains/saved-views/models'
 import { CreateServiceSheet } from '@/domains/topology/components/create-service/create-service-sheet'
 import { groupHref } from '@/domains/tree/components/path-crumbs'
-import { groupById, pathOfGroup, servicesBelow } from '@/domains/tree/core/path'
+import {
+    ancestorChain,
+    groupById,
+    pathOfGroup,
+    servicesBelow,
+} from '@/domains/tree/core/path'
+import type { ServiceNode, TreeState } from '@/domains/tree/core/types'
 import { useTree } from '@/domains/tree/core/store'
-import type { TreeState } from '@/domains/tree/core/types'
 import { AppLink } from '@/lib/nav/app-link'
 import { serviceTypeLabel } from '@/domains/services/format'
 import { param } from '@/lib/url-state/search-params/search-params'
@@ -78,7 +81,6 @@ const STATUS_LABEL: Record<StatusFilter, string> = {
     all: 'All',
     active: 'Active',
     paused: 'Paused',
-    failed: 'Failed',
 }
 
 const ALL = 'all'
@@ -144,6 +146,35 @@ function resolveGroupFilter(tree: TreeState, value: string): string {
     return tree.groups.find((entry) => entry.projectId === value)?.id ?? value
 }
 
+/** The server's page row + the tree, as the entry the table renders. */
+function toEntry(
+    row: ProjectServiceRow,
+    tree: TreeState,
+    servicesById: ReadonlyMap<string, ServiceNode>
+): ServiceEntry {
+    const node = servicesById.get(row.id)
+    const group = node === undefined ? undefined : groupById(tree, node.groupId)
+    const projectId = node?.projectId ?? ''
+    return {
+        key: serviceKey(projectId, row.id),
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        projectId,
+        // A real project is a top group: its name stands in for the project's.
+        projectName:
+            group === undefined
+                ? ''
+                : (ancestorChain(tree, group.id)[0]?.name ?? ''),
+        type: row.type,
+        providerId: row.providerId,
+        active: row.active,
+        port: row.port,
+        updatedAt: row.updatedAt,
+        latestRelease: row.latestRelease,
+    }
+}
+
 interface PathSection {
     key: string
     path: string
@@ -151,7 +182,11 @@ interface PathSection {
     entries: ServiceEntry[]
 }
 
-/** Entries split by the group they sit in, sections ordered by path. Entry order is kept inside a section. */
+/**
+ * Entries split by the group they sit in, sections ordered by path. Entry order is kept inside
+ * a section. Groups are shown for the rows on THIS PAGE only: the server pages the whole list,
+ * so a group can continue on the next page.
+ */
 function sectionsByPath(
     entries: readonly ServiceEntry[],
     pathOf: (entry: ServiceEntry) => string
@@ -176,10 +211,9 @@ function sectionsByPath(
     )
 }
 
-/** Every service of every group in one list: search, filter, group, act on several at once. */
+/** One server page of every group's services: search, filter, act on several at once. */
 export default function ServicesPage() {
     const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
-    const all = useAllServices()
     // Without the tree the list still works: the Where column shows project names, and the
     // "In group" filter is left out until the tree loads (no error here).
     const { state: tree, ready: treeReady } = useTree()
@@ -213,15 +247,68 @@ export default function ServicesPage() {
               (tree.groups.some((group) => group.projectId === underId)
                   ? underId
                   : undefined))
-    const allowedIds = useMemo(
+    // The ids of the group subtree. Without a selected group, or before the tree loads, the
+    // filter is simply not applied — no id is invented.
+    const underIds = useMemo<readonly string[] | null>(() => {
+        if (underId === '' || !treeReady) return null
+        return servicesBelow(tree, underId).map((service) => service.id)
+    }, [tree, underId, treeReady])
+
+    // The URL state → the server's filter/sort/page grammar. The server filters, sorts, counts
+    // and pages; the browser only renders the page it gets back.
+    const listPage = useMemo(
         () =>
-            underId === '' || !treeReady
-                ? null
-                : new Set(
-                      servicesBelow(tree, underId).map((service) => service.id)
-                  ),
-        [tree, underId, treeReady]
+            servicesListQuery({
+                q: state.q,
+                kind: state.kind,
+                status: state.status,
+                underIds,
+                sort,
+                offset: state.offset,
+                limit: state.limit,
+            }),
+        [
+            state.q,
+            state.kind,
+            state.status,
+            underIds,
+            sort,
+            state.offset,
+            state.limit,
+        ]
     )
+    // A null query keeps the read disabled: an empty group or one too large to filter has
+    // nothing to ask the server, and asking would draw a total nobody filtered.
+    const services = useServicesPage(
+        listPage.kind === 'query' ? listPage.query : null
+    )
+    const rows = useMemo(
+        () =>
+            (listPage.kind === 'query' ? (services.data?.items ?? []) : []).map(
+                (row) => toEntry(row, tree, treeServices)
+            ),
+        [listPage.kind, services.data, tree, treeServices]
+    )
+    const total = listPage.kind === 'query' ? (services.data?.total ?? 0) : 0
+
+    // A page past the end (rows were removed) goes back to the last page that exists.
+    useEffect(() => {
+        if (listPage.kind !== 'query' || services.data === undefined) return
+        if (
+            services.data.items.length === 0 &&
+            services.data.total > 0 &&
+            state.offset > 0
+        ) {
+            set({
+                offset: clampOffset(
+                    state.offset,
+                    state.limit,
+                    services.data.total
+                ),
+            })
+        }
+    }, [listPage.kind, services.data, state.offset, state.limit, set])
+
     const pause = useBulkPause()
     const resume = useBulkResume()
     const redeploy = useBulkRedeploy()
@@ -247,42 +334,14 @@ export default function ServicesPage() {
         entries: ServiceEntry[]
     } | null>(null)
 
-    const filtered = useMemo(
-        () =>
-            filterServices(all.entries, {
-                q: state.q,
-                project: '',
-                kind: state.kind,
-                status: state.status,
-            }).filter(
-                (entry) => allowedIds === null || allowedIds.has(entry.id)
-            ),
-        [all.entries, state.q, state.kind, state.status, allowedIds]
-    )
-
-    // Sorted; in grouped mode the page is cut from a path-ordered list so a group never splits
-    // across pages in the middle of the order.
-    const ordered = useMemo(() => {
-        const sorted = sortServices(filtered, sort, groupPathOf)
-        return state.group
-            ? sectionsByPath(sorted, groupPathOf).flatMap(
-                  (section) => section.entries
-              )
-            : sorted
-    }, [filtered, sort, state.group, groupPathOf])
-
-    const offset = clampOffset(state.offset, state.limit, ordered.length)
-    const page = useMemo(
-        () => pageOf(ordered, offset, state.limit),
-        [ordered, offset, state.limit]
-    )
+    // Selection, bulk actions and grouping act on the current page's rows only.
     const groups = useMemo(
-        () => (state.group ? sectionsByPath(page, groupPathOf) : []),
-        [page, state.group, groupPathOf]
+        () => (state.group ? sectionsByPath(rows, groupPathOf) : []),
+        [rows, state.group, groupPathOf]
     )
 
     const { facts, pending: factsPending } = useServiceFacts(
-        page.map((entry) => ({
+        rows.map((entry) => ({
             key: entry.key,
             projectId: entry.projectId,
             serviceId: entry.id,
@@ -292,7 +351,7 @@ export default function ServicesPage() {
         facts: catalog,
         pending: catalogPending,
         unread: catalogUnread,
-    } = useCatalogFacts(page.map((entry) => ({ serviceId: entry.id })))
+    } = useCatalogFacts(rows.map((entry) => ({ serviceId: entry.id })))
 
     const groupOptions = useMemo(
         () =>
@@ -306,18 +365,19 @@ export default function ServicesPage() {
                 .sort((a, b) => a.label.localeCompare(b.label)),
         [tree]
     )
+    // The kinds on this page, plus the selected one when it is not here, so the filter stays clearable.
     const kindOptions = useMemo(
         () =>
-            distinctKinds(all.entries).map((value) => ({
+            distinctKinds(rows, state.kind).map((value) => ({
                 value,
                 label: serviceTypeLabel(value),
             })),
-        [all.entries]
+        [rows, state.kind]
     )
 
     const selectedEntries = useMemo(
-        () => all.entries.filter((entry) => selected.has(entry.key)),
-        [all.entries, selected]
+        () => rows.filter((entry) => selected.has(entry.key)),
+        [rows, selected]
     )
 
     const filtersActive =
@@ -405,30 +465,22 @@ export default function ServicesPage() {
             ? []
             : [
                   {
-                      // Sorts by the group path (`project` is its old id, still read from links and saved views).
+                      // The server cannot sort by a group path; the column shows it, it is not sortable.
                       id: 'where',
                       header: 'Where',
-                      sortable: true,
                       cell: (entry: ServiceEntry) => {
                           const path = groupPathOf(entry)
-                          return (
-                              <span className="inline-flex flex-wrap items-center gap-x-2">
-                                  {path === '' ? (
-                                      <span className="text-muted-foreground">
-                                          {entry.projectName}
-                                      </span>
-                                  ) : (
-                                      <AppLink
-                                          href={groupHref(path)}
-                                          className="text-muted-foreground font-mono text-xs break-all hover:underline"
-                                      >
-                                          {path.split('/').join(' / ')}
-                                      </AppLink>
-                                  )}
-                                  {entry.projectArchived ? (
-                                      <Badge>Archived</Badge>
-                                  ) : null}
+                          return path === '' ? (
+                              <span className="text-muted-foreground">
+                                  {entry.projectName}
                               </span>
+                          ) : (
+                              <AppLink
+                                  href={groupHref(path)}
+                                  className="text-muted-foreground font-mono text-xs break-all hover:underline"
+                              >
+                                  {path.split('/').join(' / ')}
+                              </AppLink>
                           )
                       },
                   },
@@ -441,9 +493,9 @@ export default function ServicesPage() {
             cell: (entry) => serviceTypeLabel(entry.type),
         },
         {
+            // A latest release's status is a release fact; the service list cannot sort by it.
             id: 'status',
             header: 'State',
-            sortable: true,
             cell: (entry) =>
                 entry.active ? (
                     <StatusMark tone="live" word="Active" />
@@ -569,7 +621,6 @@ export default function ServicesPage() {
         {
             id: 'release',
             header: 'Latest release',
-            sortable: true,
             hideBelow: 'sm',
             cell: releaseCell,
         },
@@ -697,48 +748,54 @@ export default function ServicesPage() {
               }
             : {
                   label: 'Resume service',
-                  disabled: entry.projectArchived,
                   onSelect: () => {
                       ask('resume', [entry])
                   },
               },
         {
             label: 'Redeploy service',
-            disabled: !entry.active || entry.projectArchived,
+            disabled: !entry.active,
             onSelect: () => {
                 ask('redeploy', [entry])
             },
         },
     ]
 
-    const empty = (
-        <EmptyState
-            title={
-                filtersActive
-                    ? 'No service matches'
-                    : 'No service in any group yet'
-            }
-            hint={
-                filtersActive
-                    ? 'Change the search or the filters, or clear them to see every service.'
-                    : 'Services live inside groups. Add the first one: it can come from a git repository or a container image, and you place it in a group as you go.'
-            }
-            action={
-                filtersActive ? (
-                    <Button onClick={reset}>Clear filters</Button>
-                ) : (
-                    <Button
-                        variant="primary"
-                        onClick={() => {
-                            setAddOpen(true)
-                        }}
-                    >
-                        Add service
-                    </Button>
-                )
-            }
-        />
-    )
+    const empty =
+        listPage.kind === 'empty-group' ? (
+            <EmptyState
+                title="No services in this group"
+                hint="The group and everything below it hold no service yet. Pick another group, or add a service there."
+                action={<Button onClick={reset}>Clear filters</Button>}
+            />
+        ) : (
+            <EmptyState
+                title={
+                    filtersActive
+                        ? 'No service matches'
+                        : 'No service in any group yet'
+                }
+                hint={
+                    filtersActive
+                        ? 'Change the search or the filters, or clear them to see every service.'
+                        : 'Services live inside groups. Add the first one: it can come from a git repository or a container image, and you place it in a group as you go.'
+                }
+                action={
+                    filtersActive ? (
+                        <Button onClick={reset}>Clear filters</Button>
+                    ) : (
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setAddOpen(true)
+                            }}
+                        >
+                            Add service
+                        </Button>
+                    )
+                }
+            />
+        )
 
     const tableCommon = {
         columns,
@@ -858,17 +915,19 @@ export default function ServicesPage() {
         </div>
     )
 
-    const loading =
-        all.loading || (all.entries.length === 0 && all.remaining > 0)
+    const loading = listPage.kind === 'query' && services.isPending
     const readFailed =
-        all.failed ||
-        (!loading && all.entries.length === 0 && all.unread.length > 0)
+        listPage.kind === 'query' &&
+        services.isError &&
+        services.data === undefined
+    const tooLarge = listPage.kind === 'group-too-large' ? listPage.count : null
 
     const footer = (
         <Pagination
-            offset={offset}
+            offset={state.offset}
             limit={state.limit}
-            total={ordered.length}
+            total={total}
+            disabled={services.isFetching}
             onOffsetChange={(next) => {
                 set({ offset: next })
             }}
@@ -910,32 +969,31 @@ export default function ServicesPage() {
                 }
             />
 
-            {all.truncatedProjects || all.truncatedServices ? (
-                <InlineAlert tone="warn" title="Some services are not listed">
-                    {all.truncatedProjects
-                        ? 'The group list stopped at its page safety bound, so later groups are missing. '
-                        : ''}
-                    {all.truncatedServices
-                        ? 'At least one group has more services than the service pages read, so some of its rows are missing. '
-                        : ''}
-                    Open a group to see everything it holds.
-                </InlineAlert>
-            ) : null}
-            {all.unread.length > 0 ? (
-                <NotChecked sources={all.unread} onRetry={all.refetch} />
-            ) : null}
-            {all.remaining > 0 && !loading ? (
-                <p className="text-muted-foreground" role="status">
-                    Reading {String(all.remaining)} more{' '}
-                    {all.remaining === 1 ? 'group' : 'groups'}…
-                </p>
-            ) : null}
-
             {readFailed ? (
                 <Panel title="Services">
-                    <ReadError what="the service list" onRetry={all.refetch} />
+                    <ReadError
+                        what="the service list"
+                        onRetry={() => {
+                            void services.refetch()
+                        }}
+                    />
                 </Panel>
-            ) : state.group && !loading && page.length > 0 ? (
+            ) : tooLarge !== null ? (
+                <div className="space-y-4">
+                    <div className="border-border bg-card rounded-lg border px-4 py-3">
+                        {toolbar}
+                    </div>
+                    <InlineAlert
+                        tone="warn"
+                        title="This group holds too many services to filter as one list"
+                    >
+                        {String(tooLarge)} services are in or below this group;
+                        the list narrows to at most 500 at a time. Pick a
+                        smaller group, or clear the group filter to page the
+                        whole workspace.
+                    </InlineAlert>
+                </div>
+            ) : state.group && !loading && rows.length > 0 ? (
                 <div className="space-y-4">
                     <div className="border-border bg-card rounded-lg border px-4 py-3">
                         {toolbar}
@@ -979,7 +1037,7 @@ export default function ServicesPage() {
                 <DataTable
                     {...tableCommon}
                     caption="Services of every group"
-                    rows={page}
+                    rows={rows}
                     loading={loading}
                     toolbar={toolbar}
                     empty={empty}
@@ -1015,8 +1073,7 @@ export default function ServicesPage() {
                             {pendingPlan.skipped.length === 1
                                 ? 'service is'
                                 : 'services are'}{' '}
-                            left alone: already in that state, archived, or
-                            rolling out.
+                            left alone: already in that state or rolling out.
                         </p>
                     ) : null}
                 </ConfirmDialog>
