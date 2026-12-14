@@ -72,9 +72,7 @@ vi.mock('../plugins', () => ({
 // helper under test and stub only the plugin factories the assertions spy on.
 vi.mock('../plugins/securityPlugins', async (importOriginal) => {
     const actual =
-        await importOriginal<
-            typeof import('../plugins/securityPlugins')
-        >()
+        await importOriginal<typeof import('../plugins/securityPlugins')>()
     return {
         ...actual,
         usePasskey: vi.fn(() => ({ id: 'passkey' })),
