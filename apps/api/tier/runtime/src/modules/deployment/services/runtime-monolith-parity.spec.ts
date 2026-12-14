@@ -88,6 +88,84 @@ const MONOLITH_FILES = [
 ] as const
 
 /**
+ * Moved by the runtime's one-directory-per-unit restructure. The file is still
+ * present, at this path; the monolith path stays in `MONOLITH_FILES` so the
+ * inherited-file list keeps every module the tier took over.
+ */
+const RENAMED: Readonly<
+    Record<string, { readonly path: string; readonly reason: string }>
+> = {
+    'builders/builder-registry.service.ts': {
+        path: 'builders/builder-registry/builder-registry.service.ts',
+        reason: 'restructured into one directory per unit (builders/builder-registry/); same service',
+    },
+    'builders/deployment-artifact-builder.service.ts': {
+        path: 'builders/deployment-artifact-builder/deployment-artifact-builder.service.ts',
+        reason: 'restructured into one directory per unit (builders/deployment-artifact-builder/); same service',
+    },
+    'builders/deployment-artifact-builder.service.spec.ts': {
+        path: 'builders/deployment-artifact-builder/deployment-artifact-builder.service.spec.ts',
+        reason: 'restructured into one directory per unit (builders/deployment-artifact-builder/); same spec',
+    },
+    'builders/strategies/docker-compose-builder.strategy.ts': {
+        path: 'builders/strategies/docker-compose-builder/docker-compose-builder.strategy.ts',
+        reason: 'restructured into one directory per unit (builders/strategies/docker-compose-builder/); same strategy',
+    },
+    'queue/deployment-queue-lifecycle.service.ts': {
+        path: 'queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.ts',
+        reason: 'restructured into one directory per unit (queue/deployment-queue-lifecycle/); same service',
+    },
+    'queue/deployment-queue-lifecycle.service.spec.ts': {
+        path: 'queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.spec.ts',
+        reason: 'restructured into one directory per unit (queue/deployment-queue-lifecycle/); same spec',
+    },
+    'queue/deployment-queue-reconciliation.service.ts': {
+        path: 'queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.ts',
+        reason: 'restructured into one directory per unit (queue/deployment-queue-reconciliation/); same service',
+    },
+    'queue/deployment-queue-reconciliation.service.spec.ts': {
+        path: 'queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.spec.ts',
+        reason: 'restructured into one directory per unit (queue/deployment-queue-reconciliation/); same spec',
+    },
+    'queue/deployment-queue.worker.service.ts': {
+        path: 'queue/deployment-queue/deployment-queue.worker.service.ts',
+        reason: 'restructured into one directory per unit (queue/deployment-queue/); same worker service',
+    },
+    'queue/deployment-queue.worker.service.spec.ts': {
+        path: 'queue/deployment-queue/deployment-queue.worker.service.spec.ts',
+        reason: 'restructured into one directory per unit (queue/deployment-queue/); same worker spec',
+    },
+    'services/deployment-execution-workflow.service.ts': {
+        path: 'services/deployment-execution-workflow/deployment-execution-workflow.service.ts',
+        reason: 'restructured into one directory per unit (services/deployment-execution-workflow/); same service',
+    },
+    'services/deployment-execution-workflow.service.spec.ts': {
+        path: 'services/deployment-execution-workflow/deployment-execution-workflow.service.spec.ts',
+        reason: 'restructured into one directory per unit (services/deployment-execution-workflow/); same spec',
+    },
+    'services/deployment.service.ts': {
+        path: 'services/deployment/deployment.service.ts',
+        reason: 'restructured into one directory per unit (services/deployment/); same service',
+    },
+    'services/deployment.service.spec.ts': {
+        path: 'services/deployment/deployment.service.spec.ts',
+        reason: 'restructured into one directory per unit (services/deployment/); same spec',
+    },
+    'triggers/deployment-trigger-registry.service.ts': {
+        path: 'triggers/deployment-trigger-registry/deployment-trigger-registry.service.ts',
+        reason: 'restructured into one directory per unit (triggers/deployment-trigger-registry/); same service',
+    },
+    'triggers/deployment-trigger-registry.service.spec.ts': {
+        path: 'triggers/deployment-trigger-registry/deployment-trigger-registry.service.spec.ts',
+        reason: 'restructured into one directory per unit (triggers/deployment-trigger-registry/); same spec',
+    },
+    'triggers/github-push-trigger.source.ts': {
+        path: 'triggers/github-push-trigger/github-push-trigger.source.ts',
+        reason: 'restructured into one directory per unit (triggers/github-push-trigger/); same trigger source',
+    },
+}
+
+/**
  * Intentionally not ported. Each is a real divergence, not an omission:
  *
  *  - `mesh/*`: the monolith's mesh resource services were built on `@/core/modules/mesh`
@@ -129,10 +207,21 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
     it('keeps every inherited deployment module, or records the divergence with a reason', () => {
         const missing = MONOLITH_FILES.filter(
             (file) =>
-                !existsSync(resolve(RUNTIME_ROOT, file)) &&
-                ACCEPTED_DIVERGENCES[file] === undefined
+                !existsSync(
+                    resolve(RUNTIME_ROOT, RENAMED[file]?.path ?? file)
+                ) && ACCEPTED_DIVERGENCES[file] === undefined
         )
+        // A rename mapping that points nowhere is itself a regression.
+        const missingRenameTargets = Object.entries(RENAMED)
+            .filter(
+                ([, moved]) => !existsSync(resolve(RUNTIME_ROOT, moved.path))
+            )
+            .map(([file]) => file)
 
+        expect(
+            missingRenameTargets,
+            'rename mapping points at a file that does not exist; fix the path or drop the mapping'
+        ).toEqual([])
         expect(
             missing,
             `deployment modules missing from the runtime tier; ` +
@@ -143,14 +232,17 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
     it('keeps the behaviour this tier was missing: builder and trigger registries', () => {
         expect(
             existsSync(
-                resolve(RUNTIME_ROOT, 'builders/builder-registry.service.ts')
+                resolve(
+                    RUNTIME_ROOT,
+                    'builders/builder-registry/builder-registry.service.ts'
+                )
             )
         ).toBe(true)
         expect(
             existsSync(
                 resolve(
                     RUNTIME_ROOT,
-                    'triggers/deployment-trigger-registry.service.ts'
+                    'triggers/deployment-trigger-registry/deployment-trigger-registry.service.ts'
                 )
             )
         ).toBe(true)
@@ -158,9 +250,9 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
 
     it('keeps a real rollback executor and calls it before recording success (DEPLOY-074)', () => {
         const workflow = read(
-            'services/deployment-execution-workflow.service.ts'
+            'services/deployment-execution-workflow/deployment-execution-workflow.service.ts'
         )
-        const service = read('services/deployment.service.ts')
+        const service = read('services/deployment/deployment.service.ts')
 
         expect(workflow).toContain('executeRollbackDeployment')
         expect(workflow).toContain('sealed release manifest')
@@ -175,11 +267,13 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
     })
 
     it('has no nginx fallback image left in the runtime paths it inherited', () => {
-        expect(read('services/deployment.service.ts')).not.toContain(
+        expect(read('services/deployment/deployment.service.ts')).not.toContain(
             'nginx:alpine'
         )
         expect(
-            read('services/deployment-execution-workflow.service.ts')
+            read(
+                'services/deployment-execution-workflow/deployment-execution-workflow.service.ts'
+            )
         ).not.toContain('nginx:alpine')
     })
 })
