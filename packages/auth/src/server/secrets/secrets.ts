@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 
 /**
  * Compares two secrets without leaking which byte differed, or how long the guess was.
@@ -18,8 +18,12 @@ export function secretsMatch(
         return false
     if (presented === undefined || presented === null) return false
 
+    // Keyed digest: fixed 32-byte length for timingSafeEqual, without hashing a
+    // password with a cheap bare digest.
     const digestOf = (value: string): Buffer =>
-        createHash('sha256').update(value, 'utf8').digest()
+        createHmac('sha256', 'deployer-secrets-match')
+            .update(value, 'utf8')
+            .digest()
     return timingSafeEqual(digestOf(presented), digestOf(expected))
 }
 

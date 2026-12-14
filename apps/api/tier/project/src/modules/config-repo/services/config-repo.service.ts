@@ -103,19 +103,19 @@ function compareUrlFor(
         .replace(/^git@([^:]+):/, 'https://$1/')
         .replace(/\.git$/, '')
         .replace(/\/$/, '')
-    if (!/^https?:\/\//.test(normalized)) return null
-    if (normalized.includes('github.com')) {
+    const provider = parseRemote(remoteUrl)?.provider
+    if (provider === 'github') {
         return `${normalized}/compare/${base}...${branch}?expand=1`
     }
-    if (normalized.includes('gitlab')) {
+    if (provider === 'gitlab') {
         return `${normalized}/-/compare/${base}...${branch}`
     }
-    if (normalized.includes('bitbucket.org')) {
+    if (provider === 'bitbucket') {
         return `${normalized}/branches/compare/${branch}..${base}`
     }
     // Everything else is treated as Gitea (the provider client's fallback);
     // its compare page is the honest no-token path for a pull-request publish.
-    if (parseRemote(remoteUrl)?.provider === 'gitea') {
+    if (provider === 'gitea') {
         return `${normalized}/compare/${base}...${branch}`
     }
     return null

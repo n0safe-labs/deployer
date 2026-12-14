@@ -332,7 +332,11 @@ function responseSummary(operation: ApiOperation): string {
 }
 
 function escapeCell(value: string): string {
-    return value.replace(/\|/gu, '\\|').replace(/\n+/gu, ' ').trim()
+    return value
+        .replace(/\\/gu, '\\\\')
+        .replace(/\|/gu, '\\|')
+        .replace(/\n+/gu, ' ')
+        .trim()
 }
 
 function parametersTable(sections: readonly Section[]): string {
