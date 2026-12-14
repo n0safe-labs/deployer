@@ -236,11 +236,10 @@ export default function PlatformHealthPage() {
                     )}
 
                     <p className="text-muted-foreground text-sm">
-                        This is also the public{' '}
-                        <span className="font-mono">/health/platform</span>{' '}
-                        answer the CLI reads. It requires no session: a
-                        readiness probe that answers 401 fails exactly when it
-                        is needed.
+                        This is the authenticated roll-up. Anonymous probes use
+                        the public{' '}
+                        <span className="font-mono">/health/status</span> answer
+                        instead.
                     </p>
                 </>
             )}

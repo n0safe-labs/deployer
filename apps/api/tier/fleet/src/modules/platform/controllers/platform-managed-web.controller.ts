@@ -5,7 +5,8 @@
  *
  * `state` stays public (like the HTML console it parallels): the URL must keep
  * answering logged-out, and the query doubles as the "is the web app down?"
- * fallback status. Every MUTATION is platform-administrator only — stopping the
+ * fallback status. It carries only the public shape; the reach points live on
+ * the admin-only `access` read. Every MUTATION is platform-administrator only — stopping the
  * web app or opening a tunnel is an administrative act, not a diagnostic read.
  * All logic delegates to PlatformManagedWebService through the `.effect()` boundary.
  */
@@ -31,12 +32,24 @@ export class PlatformManagedWebController {
         return procedure(platformContract.getManagedWebState)
             .use(
                 accessPublic(
-                    'the managed web URL must answer logged-out and doubles as the "is the web app down?" status'
+                    'the managed web URL must answer logged-out and doubles as the "is the web app down?" status; it carries only the public shape (no hostname, origin or tunnel)'
                 )
             )
             .effect(function* () {
                 const managedWeb = yield* PlatformManagedWebService
-                return yield* managedWeb.state()
+                return yield* managedWeb.publicState()
+            })
+    }
+
+    @Implement(platformContract.getManagedWebAccess)
+    access() {
+        return procedure(platformContract.getManagedWebAccess)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .use(requirePlatformRole(['superAdmin', 'admin']))
+            .effect(function* () {
+                const managedWeb = yield* PlatformManagedWebService
+                return yield* managedWeb.access()
             })
     }
 

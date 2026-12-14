@@ -4,14 +4,14 @@
 
 - **Bundle:** E10 (image-update detection with remove/prune preview; delivery console for the real push channels; public health surface limited to status and version).
 - **Worktree / branch:** `/Users/mathis/.local/share/opencode/worktree/dwave`, branch `dwave`.
-- **Commits:** none made by this bundle or its manager. The primary's E07 commit
-  `30ee3a87a` swept two dashboard service-config files that carried E10's
-  `runtimeImageUpdate` endpoint/hook (`apps/dashboard/src/domains/service-config/endpoints.ts`,
-  `apps/dashboard/src/domains/service-config/hooks/runtime-hooks.ts`); the rest of
-  E10 remains uncommitted. No push was made.
+- **Commits:** E10 is committed in three parts (`feat(images)`, `feat(delivery)`,
+  `feec5fa55` public health). The primary applied snippets 1 (BFF `health`
+  namespace) and 2 (dashboard health gate); this manager applied the remaining
+  snippets 3–6 (CLI, MCP, platform-health footer, managed-web split) on top. No
+  commit or push was made by the manager.
 - **Workers:** image (runtime/BFF/dashboard), delivery (email channel), health
-  (public status + authenticated roll-up). Disjoint paths; no schema/migration
-  slots claimed.
+  (public status + authenticated roll-up), follow-ups (CLI/MCP/footer and
+  managed-web). Disjoint paths; no schema/migration slots claimed.
 
 ## Tables and slots
 
@@ -227,131 +227,49 @@ return { kind: 'ok', state: (body as { status: string }).status }
 Update the comment's path/field names; `decideHealthGate`'s
 `state === 'unreachable'` comparison is unchanged.
 
-3. CLI `apps/cli/src/commands/client/ops.commands.ts` — `platform.health` now
-   needs a credential. Without one, read the public status and keep the exit
-   codes:
+3. CLI — **APPLIED** in `apps/cli/src/commands/client/ops.commands.ts`.
+   `platform.health` now needs a credential. Without one, the command GETs
+   `${apiUrl}/health/status` with a 5 s abort, validates with
+   `platformStatusSchema`, and maps `healthy`→0, `degraded`→4,
+   `unreachable`→5. A network/non-2xx/invalid-body failure is
+   `CliUnavailableError` (exit 5) naming the endpoint. `bff-client.ts` comments
+   now list `health.status` as public and `platform.health` as
+   credential-required. Spec: `apps/cli/src/__tests__/client-commands.spec.ts`.
 
-```ts
-const { client, credential, apiUrl } =
-    yield * bff.connect({ requireCredential: false })
-if (credential === null) {
-    const status =
-        yield *
-        Effect.promise(async () => {
-            const r = await fetch(`${apiUrl}/health/status`)
-            return (await r.json()) as {
-                status: 'healthy' | 'degraded' | 'unreachable'
-                version: string
-                commit: string | null
-                checkedAt: string
-            }
-        })
-    return {
-        data: status,
-        human: `Platform ${status.status}.`,
-        ...(status.status === 'healthy'
-            ? {}
-            : { exitCode: (status.status === 'unreachable' ? 5 : 4) as const }),
-    }
-}
-const health = yield * client.platform.health({}) // full roll-up with a credential
-```
+4. MCP — **APPLIED** in `apps/mcp/src/tools/system.ts` and
+   `apps/mcp/src/resources.ts`: the full roll-up when the token is accepted,
+   `bff.getJson('/health/status')` otherwise. `server.spec.ts` covers the 401 →
+   public-status fallback and still expects `/health/platform` first on success.
 
-4. MCP `apps/mcp/src/tools/system.ts` (and the `resources.ts` caller): keep the
-   full roll-up when the token is accepted, fall back to the public status
-   otherwise:
+5. Dashboard platform-health footer — **APPLIED**: the page now says this is
+   the authenticated roll-up and anonymous probes use `/health/status`.
 
-```ts
-try {
-    return await bff.getJson('/health/platform')
-} catch {
-    return bff.getJson('/health/status')
-}
-```
+6. **Managed-web split — APPLIED.**
 
-5. Dashboard platform-health page footer (`(app)/platform-health/page.tsx`)
-   currently says `/health/platform` is public and requires no session. Change it
-   to: “authenticated roll-up; anonymous probes use `/health/status`.”
+`packages/contracts/fleet/modules/platform/platform.contract.ts` now has
+`managedWebPublicStateOutputSchema` = `{enabled, external, supervisorState, healthy}`,
+`managedWebAccessOutputSchema` = `{webHostname, customOrigin, tunnel, detail}`,
+and `getManagedWebAccessContract` (read, `/platform/managed-web/access`).
+`getManagedWebStateContract` outputs the public schema; the mutations keep the
+full `managedWebStateOutputSchema`. `platformContract` registers
+`getManagedWebAccess`.
 
-6. **Managed-web split** (fleet is outside E10's edited paths; exact patch):
+The public route answers **exactly** `enabled`, `external`, `healthy`,
+`supervisorState` (sorted). `webHostname`, `customOrigin`, `tunnel` and `detail`
+are unreachable anonymously; the admin route requires
+`requireAuth + accessRequired(Settings.can('manage')) + requirePlatformRole(['superAdmin','admin'])`.
 
-`packages/contracts/fleet/modules/platform/platform.contract.ts`:
+The BFF `settings.nodeGet` now reads the public state, then the admin access
+read only when the public read succeeded, and merges `{...publicState, ...access}`
+only when both succeed. A refused access read leaves `managedWeb: null` and
+lands in `denied`; no reach point is invented for a non-admin.
 
-```ts
-export const managedWebPublicStateOutputSchema = z.object({
-    enabled: z.boolean(),
-    healthy: z.boolean().nullable(),
-    supervisorState: z.string().nullable(),
-    external: z.boolean(),
-})
-export type ManagedWebPublicState = z.infer<
-    typeof managedWebPublicStateOutputSchema
->
-
-export const managedWebAccessOutputSchema = z.object({
-    webHostname: z.string().min(1),
-    customOrigin: z.string().nullable(),
-    tunnel: managedWebTunnelIdentitySchema.nullable(),
-})
-export type ManagedWebAccess = z.infer<typeof managedWebAccessOutputSchema>
-
-// keep managedWebStateOutputSchema for admin mutations
-
-export const getManagedWebStateContract = standard
-    .zod(managedWebPublicStateOutputSchema, 'getManagedWebState')
-    .read()
-    .path('/platform/managed-web/state')
-    .input(z.object({}))
-    .output(managedWebPublicStateOutputSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
-
-export const getManagedWebAccessContract = standard
-    .zod(managedWebAccessOutputSchema, 'getManagedWebAccess')
-    .read()
-    .path('/platform/managed-web/access')
-    .input(z.object({}))
-    .output(managedWebAccessOutputSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
-```
-
-Add `getManagedWebAccess: getManagedWebAccessContract` to `platformContract`.
-
-`apps/api/tier/fleet/src/modules/platform/controllers/platform-managed-web.controller.ts`:
-
-```ts
-@Implement(platformContract.getManagedWebState)
-state() {
-    return procedure(platformContract.getManagedWebState)
-        .use(accessPublic('the managed web URL must answer logged-out and doubles as the "is the web app down?" status'))
-        .effect(function* () {
-            const managedWeb = yield* PlatformManagedWebService
-            return yield* managedWeb.publicState()
-        })
-}
-
-@Implement(platformContract.getManagedWebAccess)
-access() {
-    return procedure(platformContract.getManagedWebAccess)
-        .use(requireAuth())
-        .use(accessRequired(Settings.can('manage')))
-        .use(requirePlatformRole(['superAdmin', 'admin']))
-        .effect(function* () {
-            const managedWeb = yield* PlatformManagedWebService
-            return yield* managedWeb.access()
-        })
-}
-```
-
-`apps/api/tier/fleet/src/modules/platform/services/platform-managed-web.service.ts`
-add `publicState()` (`{enabled, healthy, supervisorState, external}`) and
-`access()` (`{webHostname, customOrigin, tunnel}`), both derived from the
-existing full `state()`. The BFF `settings.nodeGet` can then keep the full
-admin read (forwarding credentials) and non-admin readers must not receive the
-reach points. **Until this patch lands, the fleet public endpoint still
-publishes the reach points**; that is the one part of feature 3 E10 could not
-edit (fleet is outside its paths).
+Proof: `apps/api/tier/fleet/src/modules/platform/controllers/platform-managed-web.controller.spec.ts`
+asserts the anonymous key set exactly and the 401/403/admin cases;
+`apps/api/tier/fleet/src/e2e/authenticated-workflows/authenticated-routes.e2e-spec.ts`
+asserts the same key set over HTTP and the admin-only access route;
+`apps/api/tier/bff/src/modules/settings/services/node.service.spec.ts` proves the
+admin merge and the non-admin `managedWeb: null` + `denied` case.
 
 ## Degraded paths accepted
 
@@ -363,7 +281,6 @@ edit (fleet is outside its paths).
   shows the engine's answer after the confirmed run.
 - **Unused-image preview** uses engine-listed sizes; a null size refuses the
   whole preview rather than summing a guessed zero.
-- **Managed-web anonymous state** still needs the fleet patch above.
 - **Runtime whole-app type-check** is red from the pre-existing mid-refactor flat
   imports in `deployment.module.ts`/`deployment.controller.ts` and the
   `deployment.service.ts` cascade (197 errors). The E10 compare code itself has
@@ -379,33 +296,41 @@ edit (fleet is outside its paths).
 
 ## Commands actually run (manager + workers)
 
-| Command                                                                                                                                                        | Result                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `bun --bun vitest run src/modules/integrations/services/notifications.service.spec.ts src/modules/integrations/integrations.module.spec.ts` (BFF)              | 2 files, **11 passed**                                                                  |
-| `bun --bun vitest run src/domains/integrations/model.spec.ts` (dashboard)                                                                                      | 1 file, **16 passed**                                                                   |
-| `bun --bun vitest run src/modules/health/controllers/health.controller.spec.ts src/modules/health/controllers/health.access.spec.ts` (health)                  | 2 files, **17 passed**                                                                  |
-| `bun --bun vitest run src/modules/health/controllers/health.contract.spec.ts src/modules/health/services/health.service.spec.ts` (health)                      | 2 files, **6 passed**                                                                   |
-| `bun --bun vitest run src/modules/health/controllers/platform-health.controller.spec.ts src/modules/health/services/platform-health.service.spec.ts` (BFF)     | 2 files, **10 passed**                                                                  |
-| `bun --bun vitest run src/app/health/route.spec.ts` (dashboard)                                                                                                | 1 file, **3 passed**                                                                    |
-| `bun --bun vitest run src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.spec.ts` (runtime)                     | 1 file, **15 passed**                                                                   |
-| `bun --bun vitest run src/modules/service-runtime/services/service-runtime.service.spec.ts src/modules/service-runtime/service-runtime.contract.spec.ts` (BFF) | 2 files, **43 passed**                                                                  |
-| `bun --bun vitest run 'src/app/(app)/services/[serviceId]/runtime/_components/image-update-model.spec.ts'` (dashboard)                                         | 1 file, **7 passed**                                                                    |
-| `bun check --no-script` (BFF)                                                                                                                                  | **no type errors in 1,065 files**                                                       |
-| `bun check --no-script` (health tier)                                                                                                                          | **no type errors in 181 files**                                                         |
-| `bun check --no-script` (contracts/health)                                                                                                                     | **no type errors in 5 files**                                                           |
-| `bun check --no-script` (contracts/bff)                                                                                                                        | **no type errors in 97 files**                                                          |
-| `bun check --no-script <owned dashboard files>`                                                                                                                | **no type errors in 292 files**                                                         |
-| `bun check --no-script` (dashboard, whole app)                                                                                                                 | **no type errors in 1,916 files** (after the primary's `8b85f5054` count record)        |
-| `bun check --no-script <runtime compare/controller>`                                                                                                           | 197 pre-existing cascading errors from the mid-refactor; **0 in the new compare lines** |
-| `bun --bun scripts/check-access-requirements.ts`                                                                                                               | **OK** (every served procedure declares exactly one access middleware)                  |
-| `bun --bun scripts/check-dashboard-polling.ts`                                                                                                                 | **PASS**                                                                                |
-| `bun --bun scripts/check-package-subpath-imports.ts`                                                                                                           | **ok — 8,086 imports**                                                                  |
-| `bun --bun scripts/check-a11y-audit.ts`                                                                                                                        | **PASS**                                                                                |
-| `bun --bun scripts/check-abort-signal.ts`                                                                                                                      | **OK**                                                                                  |
-| `bun --bun scripts/check-contract-errors.ts`                                                                                                                   | **OK — 1,749 procedures**                                                               |
-| `bun --bun scripts/check-contract-implementations.ts`                                                                                                          | **OK — 1,721 procedures, 1 deferred**                                                   |
-| `bun --bun scripts/check-design-tokens.ts`                                                                                                                     | **FAIL — 4 findings, all in E03 environment clone/diff files**                          |
-| `bun fmt` on all 40 E10 files                                                                                                                                  | **0 changed, 40 unchanged**                                                             |
+| Command                                                                                                                                                                    | Result                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `bun --bun vitest run src/modules/integrations/services/notifications.service.spec.ts src/modules/integrations/integrations.module.spec.ts` (BFF)                          | 2 files, **11 passed**                                                                  |
+| `bun --bun vitest run src/domains/integrations/model.spec.ts` (dashboard)                                                                                                  | 1 file, **16 passed**                                                                   |
+| `bun --bun vitest run src/modules/health/controllers/health.controller.spec.ts src/modules/health/controllers/health.access.spec.ts` (health)                              | 2 files, **17 passed**                                                                  |
+| `bun --bun vitest run src/modules/health/controllers/health.contract.spec.ts src/modules/health/services/health.service.spec.ts` (health)                                  | 2 files, **6 passed**                                                                   |
+| `bun --bun vitest run src/modules/health/controllers/platform-health.controller.spec.ts src/modules/health/services/platform-health.service.spec.ts` (BFF)                 | 2 files, **10 passed**                                                                  |
+| `bun --bun vitest run src/app/health/route.spec.ts` (dashboard)                                                                                                            | 1 file, **3 passed**                                                                    |
+| `bun --bun vitest run src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.spec.ts` (runtime)                                 | 1 file, **15 passed**                                                                   |
+| `bun --bun vitest run src/modules/service-runtime/services/service-runtime.service.spec.ts src/modules/service-runtime/service-runtime.contract.spec.ts` (BFF)             | 2 files, **43 passed**                                                                  |
+| `bun --bun vitest run 'src/app/(app)/services/[serviceId]/runtime/_components/image-update-model.spec.ts'` (dashboard)                                                     | 1 file, **7 passed**                                                                    |
+| `bun check --no-script` (BFF)                                                                                                                                              | **no type errors in 1,065 files**                                                       |
+| `bun check --no-script` (health tier)                                                                                                                                      | **no type errors in 181 files**                                                         |
+| `bun check --no-script` (contracts/health)                                                                                                                                 | **no type errors in 5 files**                                                           |
+| `bun check --no-script` (contracts/bff)                                                                                                                                    | **no type errors in 97 files**                                                          |
+| `bun check --no-script <owned dashboard files>`                                                                                                                            | **no type errors in 292 files**                                                         |
+| `bun check --no-script` (dashboard, whole app)                                                                                                                             | **no type errors in 1,916 files** (after the primary's `8b85f5054` count record)        |
+| `bun check --no-script <runtime compare/controller>`                                                                                                                       | 197 pre-existing cascading errors from the mid-refactor; **0 in the new compare lines** |
+| `bun --bun scripts/check-access-requirements.ts`                                                                                                                           | **OK** (every served procedure declares exactly one access middleware)                  |
+| `bun --bun scripts/check-dashboard-polling.ts`                                                                                                                             | **PASS**                                                                                |
+| `bun --bun scripts/check-package-subpath-imports.ts`                                                                                                                       | **ok — 8,086 imports**                                                                  |
+| `bun --bun scripts/check-a11y-audit.ts`                                                                                                                                    | **PASS**                                                                                |
+| `bun --bun scripts/check-abort-signal.ts`                                                                                                                                  | **OK**                                                                                  |
+| `bun --bun scripts/check-contract-errors.ts`                                                                                                                               | **OK — 1,749 procedures**                                                               |
+| `bun --bun scripts/check-contract-implementations.ts`                                                                                                                      | **OK — 1,721 procedures, 1 deferred**                                                   |
+| `bun --bun vitest run src/modules/platform/services/platform-managed-web.service.spec.ts src/modules/platform/controllers/platform-managed-web.controller.spec.ts` (fleet) | 2 files, **14 passed** (anonymous key set, 401/403/admin)                               |
+| `bun --bun vitest run src/modules/settings/services/node.service.spec.ts` (BFF)                                                                                            | 1 file, **9 passed** (admin merge, non-admin denied)                                    |
+| `bun --bun vitest run src/__tests__/client-commands.spec.ts` (CLI)                                                                                                         | 1 file, **9 passed** (public status, exit 4/5, unavailable)                             |
+| `bun --bun vitest run src/server.spec.ts` (MCP)                                                                                                                            | 1 file, **20 passed** (401 → public fallback)                                           |
+| `bun check --no-script` (contracts/fleet)                                                                                                                                  | **no type errors in 50 files**                                                          |
+| `bun check --no-script` (CLI)                                                                                                                                              | **no type errors in 191 files**                                                         |
+| `bun check --no-script` (MCP)                                                                                                                                              | **no type errors in 32 files**                                                          |
+| `bun check --no-script` (fleet owned platform/e2e paths)                                                                                                                   | **0 errors in owned files**; 10 foreign errors in cluster/reachability files            |
+| `bun --bun scripts/check-design-tokens.ts`                                                                                                                                 | **FAIL — 4 findings, all in E03 environment clone/diff files**                          |
+| `bun fmt` on all E10 files                                                                                                                                                 | **0 changed, 15 unchanged** (follow-up set)                                             |
 
 ## Commit plan (primary)
 
@@ -421,12 +346,17 @@ edit (fleet is outside its paths).
    — health contract/controller/specs/fixtures, BFF `modules/health.ts` +
    controller/service/module/specs, dashboard `app/health/**`,
    `http-surface.spec.ts`.
-4. `docs(feature-wave): record E10 integration, snippets and degraded paths`
+4. `feat(platform): publish only the managed-web status, keep reach points admin-only`
+   — fleet platform contract/index/controller/service + controller spec/e2e,
+   BFF settings node service/spec.
+5. `feat(clients): read the public status when no credential is available`
+   — CLI health fallback + spec/comment, MCP tool/resource fallback + spec,
+   platform-health page footer.
+6. `docs(feature-wave): record E10 integration, snippets and degraded paths`
    — this file.
-5. Primary wiring (same merge, not a bundle commit): runtime deployment router
-   entry, BFF barrel `health` namespace, `WithHealthCheck` probe, CLI/MCP
-   callers, managed-web fleet split, and the unowned notifications page email
-   counts.
+7. Remaining primary wiring (same merge, not a bundle commit): runtime
+   deployment router entry, and the unowned notifications page `KINDS` email
+   line.
 
 Do **not** commit the gitignored `dist/types` rebuilds; rebuild them in the
 primary's type pass.

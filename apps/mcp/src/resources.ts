@@ -59,9 +59,15 @@ export const resources: readonly ResourceDefinition[] = [
         name: 'platform-health',
         title: 'Platform health',
         description:
-            'The platform readiness roll-up: state, services, ingress, engine and artifacts.',
+            'The full platform readiness roll-up when the configured token is accepted; otherwise the public platform status.',
         mimeType: 'application/json',
-        read: ({ sdk }) => sdk.platform.health({}),
+        read: async ({ sdk, bff }) => {
+            try {
+                return await sdk.platform.health({})
+            } catch {
+                return bff.getJson('/health/status')
+            }
+        },
     },
     {
         uri: 'deployer://platform/metrics',

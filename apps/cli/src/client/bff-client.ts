@@ -33,8 +33,9 @@ export type BffConnectOptions = {
     readonly apiUrl?: string
     readonly profile?: string
     /**
-     * `false` for the public procedures (`mesh.describe`, `platform.health`,
+     * `false` for the public procedures (`mesh.describe`, `health.status`,
      * `system.info`) a caller needs before it has a session.
+     * `platform.health` now needs a credential: it is the authenticated roll-up.
      */
     readonly requireCredential?: boolean
     readonly timeoutMs?: number
@@ -144,9 +145,10 @@ function mergeAuthHeaders(
 }
 
 /**
- * Unauthenticated reads (`platform.health`, `mesh.describe`) still need the
- * contract'd transport, but there is no token to give the SDK. The public
- * branches stay on the same oRPC link the SDK wraps.
+ * Unauthenticated reads (`mesh.describe`) still need the contract'd transport,
+ * but there is no token to give the SDK. The public branches stay on the same
+ * oRPC link the SDK wraps. `platform.health` needs a credential now; anonymous
+ * callers use the public `health.status` instead.
  */
 function publicEffectClient(
     apiUrl: string,

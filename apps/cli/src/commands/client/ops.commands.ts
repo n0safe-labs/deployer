@@ -2,9 +2,11 @@ import { Injectable } from '@nestjs/common'
 import { Effect } from 'effect'
 import z from 'zod/v4'
 
+import { platformStatusSchema } from '@deployer/bff-contracts/modules/health'
+
 import { BffClient } from '../../client/bff-client'
 import { Command } from '../../runtime/effect-command'
-import { CommandUsageError } from '../../runtime/errors'
+import { CliUnavailableError, CommandUsageError } from '../../runtime/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
 import type { CredentialStore } from '../../client/credential-store'
@@ -34,12 +36,47 @@ export class HealthCommand extends CliCommand<ClientRequirements> {
                 return yield* new CommandUsageError(parsed.error.issues)
             }
             const bff = yield* BffClient
-            const { client } = yield* bff.connect({ requireCredential: false })
-            const health = yield* client.platform.health({})
+            const { client, credential, apiUrl } = yield* bff.connect({
+                requireCredential: false,
+            })
+            if (credential !== null) {
+                const health = yield* client.platform.health({})
+                return {
+                    data: health,
+                    human: `Platform ${health.state}.`,
+                    ...(health.state === 'healthy'
+                        ? {}
+                        : { exitCode: 4 as const }),
+                }
+            }
+            const endpoint = `${apiUrl}/health/status`
+            const status = yield* Effect.tryPromise({
+                try: async () => {
+                    const response = await fetch(endpoint, {
+                        method: 'GET',
+                        signal: AbortSignal.timeout(5_000),
+                    })
+                    if (!response.ok) {
+                        throw new Error(
+                            `public platform status answered ${String(response.status)}`
+                        )
+                    }
+                    const body: unknown = await response.json()
+                    return platformStatusSchema.parse(body)
+                },
+                catch: () =>
+                    new CliUnavailableError(
+                        `Could not read the public platform status from ${endpoint}.`
+                    ),
+            })
             return {
-                data: health,
-                human: `Platform ${health.state}.`,
-                ...(health.state === 'healthy' ? {} : { exitCode: 4 as const }),
+                data: status,
+                human: `Platform ${status.status}.`,
+                ...(status.status === 'healthy'
+                    ? {}
+                    : status.status === 'degraded'
+                      ? { exitCode: 4 as const }
+                      : { exitCode: 5 as const }),
             }
         }).pipe(Effect.withSpan('cli.health.command'))
     }

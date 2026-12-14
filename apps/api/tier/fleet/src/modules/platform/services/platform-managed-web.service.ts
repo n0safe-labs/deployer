@@ -3,17 +3,21 @@ import { Context, Effect } from 'effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { ServiceUnavailableError } from '@n0safe-labs/errors'
 
-import { type ManagedWebState } from '@deployer/fleet-contracts'
+import {
+    type ManagedWebAccess,
+    type ManagedWebPublicState,
+    type ManagedWebState,
+} from '@deployer/fleet-contracts'
 import { platformTraefikContainerName } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'
 
 import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
-} from '@/modules/providers/dns/cloudflare/services/cloudflare-app.service'
+} from '@/modules/providers/dns/cloudflare/services/cloudflare-app/cloudflare-app.service'
 import {
     CloudflareTunnelService,
     type CloudflareTunnelServiceShape,
-} from '@/modules/providers/dns/cloudflare/services/cloudflare-tunnel.service'
+} from '@/modules/providers/dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service'
 
 import { FleetInvalid } from '../../../core/fleet.errors'
 import {
@@ -49,6 +53,18 @@ export type PlatformManagedWebServiceShape = {
     /** Full console state — the shared data model of both visuals. */
     readonly state: () => Effect.Effect<
         ManagedWebState,
+        unknown,
+        PlatformManagedWebRequirements
+    >
+    /** Anonymous-safe subset of `state()` — no reach points cross the public boundary. */
+    readonly publicState: () => Effect.Effect<
+        ManagedWebPublicState,
+        unknown,
+        PlatformManagedWebRequirements
+    >
+    /** Admin-only reach points of `state()`. */
+    readonly access: () => Effect.Effect<
+        ManagedWebAccess,
         unknown,
         PlatformManagedWebRequirements
     >
@@ -178,6 +194,40 @@ export class PlatformManagedWebService extends Context.Service<
                     healthy: supervisorState.healthy,
                     detail: supervisorState.detail,
                 } satisfies ManagedWebState
+            })
+        }
+
+        /** Anonymous-safe subset of `state()` — no reach points cross the public boundary. */
+        publicState(): Effect.Effect<
+            ManagedWebPublicState,
+            unknown,
+            PlatformManagedWebRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const full = yield* this.state()
+                return {
+                    enabled: full.enabled,
+                    external: full.external,
+                    supervisorState: full.supervisorState,
+                    healthy: full.healthy,
+                } satisfies ManagedWebPublicState
+            })
+        }
+
+        /** Admin-only reach points of `state()`. */
+        access(): Effect.Effect<
+            ManagedWebAccess,
+            unknown,
+            PlatformManagedWebRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const full = yield* this.state()
+                return {
+                    webHostname: full.webHostname,
+                    customOrigin: full.customOrigin,
+                    tunnel: full.tunnel,
+                    detail: full.detail,
+                } satisfies ManagedWebAccess
             })
         }
 

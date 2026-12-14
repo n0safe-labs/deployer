@@ -465,6 +465,28 @@ describe('read tools over a fake BFF', () => {
             projectId: null,
         })
     })
+
+    it('falls back to the public status when the authenticated roll-up is rejected', async () => {
+        const publicStatus = {
+            status: 'healthy',
+            version: '1.2.3',
+            commit: 'abc123',
+            checkedAt: '2026-12-14T00:00:00.000Z',
+        }
+        const { fetchImpl, calls } = recordingFetch((url) =>
+            url.pathname === '/health/platform'
+                ? jsonResponse({ message: 'unauthorized' }, 401)
+                : jsonResponse(publicStatus)
+        )
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const health = await callTool(server, 'deployer.health')
+        expect(health.isError).toBe(false)
+        expect(calls[0]?.url.pathname).toBe('/health/platform')
+        expect(calls[1]?.url.pathname).toBe('/health/status')
+        expect(health.structuredContent).toEqual(publicStatus)
+    })
 })
 
 describe('resources and prompts', () => {
