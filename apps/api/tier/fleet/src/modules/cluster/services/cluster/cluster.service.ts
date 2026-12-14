@@ -50,7 +50,11 @@ import {
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
-import { attempt, attemptSync, describeFailure } from '@deployer/shared/core/utils/effects'
+import {
+    attempt,
+    attemptSync,
+    describeFailure,
+} from '@deployer/shared/core/utils/effects'
 import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     IngressDnsPort,

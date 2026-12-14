@@ -15,10 +15,15 @@ import { ProviderSchemaController } from './provider-schema.controller'
 
 // Authentication is the shared middleware's concern; here it lets the call through so the rest of
 // the chain (Effect context, the `.effect()` boundary, error mapping) runs for real.
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', async () => {
-    const { os } = await import('@orpc/server')
-    return { requireAuth: () => os.$context().middleware(({ next }) => next()) }
-})
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    async () => {
+        const { os } = await import('@orpc/server')
+        return {
+            requireAuth: () => os.$context().middleware(({ next }) => next()),
+        }
+    }
+)
 
 /** The access middleware needs the resolved actor and a policy; `off` records the declaration without enforcing it. */
 const context = {

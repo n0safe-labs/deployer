@@ -28,6 +28,7 @@ paths = [
     '''apps/api/tier/runtime/src/modules/requests/requests\.capture\.spec\.ts''',
     '''packages/docker/src/engine/images/build\.spec\.ts''',
     # The refactor pair-folded these specs into directories; match either shape.
+    '''packages/docker/src/engine/images/build(/build)?\.spec\.ts''',
     '''packages/effect/infra/src/crypto/sync-secret-box(/sync-secret-box)?\.spec\.ts''',
     '''packages/schema/src/codecs(/__tests__)?/codec-registry\.spec\.ts''',
     '''packages/config/env/src(/__tests__)?/validate\.spec\.ts''',

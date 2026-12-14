@@ -241,8 +241,7 @@ function snapshot(controlAvailable: boolean): ClusterSnapshot {
     }
 }
 
-const die = (): Effect.Effect<never> =>
-    Effect.die(new Error('not under test'))
+const die = (): Effect.Effect<never> => Effect.die(new Error('not under test'))
 
 function fakeCluster(overrides: Partial<SwarmClusterShape>): SwarmClusterShape {
     return {

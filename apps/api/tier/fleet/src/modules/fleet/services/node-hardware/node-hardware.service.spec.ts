@@ -209,8 +209,8 @@ describe('NodeHardwareService read', () => {
     })
 
     it('leaves kernel, engineVersion, cpuModel and disk unknown with reasons for a remote node', async () => {
-        const probe = vi.fn(
-            (): Promise<HostFacts> => Promise.resolve(PROBE_FACTS)
+        const probe = vi.fn((): Promise<HostFacts> =>
+            Promise.resolve(PROBE_FACTS)
         )
         const h = harness({ infoNodeId: 'swarm-other', probe })
         const hardware = await h.run(h.service.read('node-1'))

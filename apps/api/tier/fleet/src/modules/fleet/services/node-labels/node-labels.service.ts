@@ -53,10 +53,7 @@ export type NodeLabelsServiceShape = {
         labels: readonly FleetNodeLabelPatchEntry[]
     }) => Effect.Effect<
         FleetNodeLabels,
-        | FleetNotFound
-        | FleetConflict
-        | FleetInvalid
-        | FleetUpstreamFailed,
+        FleetNotFound | FleetConflict | FleetInvalid | FleetUpstreamFailed,
         FleetDatabasePort | SwarmClusterPort | DockerEngine
     >
 }

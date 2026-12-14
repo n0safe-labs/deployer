@@ -16,6 +16,7 @@ import {
     Sun,
     SunMoon,
 } from 'lucide-react'
+import type { Route } from 'next'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -239,7 +240,8 @@ export function CommandMenu({
      */
     const go = (href: string) => {
         if (href !== pathname) startNavigation()
-        router.push(href)
+        // `href` comes from the route registry / palette model as a plain string.
+        router.push(href as Route)
     }
 
     /** Open a resource and record the opening; the write never blocks the navigation. */

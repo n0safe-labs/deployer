@@ -1,3 +1,4 @@
+import type { Route } from 'next'
 'use client'
 
 /**
@@ -114,7 +115,7 @@ function useNuqsAppRouterAdapter(): unstable_AdapterInterface {
                 if (options.scroll) window.scrollTo(0, 0)
                 // nuqs adapter builds an absolute same-origin URL (origin+pathname+query+hash, matches Route WithProtocol arm); dynamic library boundary.
                 if (!options.shallow)
-                    router.replace(url, { scroll: false })
+                    router.replace(url as Route, { scroll: false })
             })
         },
         [router, setSearchParams]

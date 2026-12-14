@@ -161,24 +161,22 @@ export class NodeHardwareServiceImpl implements NodeHardwareServiceShape {
             const swarmNodeId = row.swarmNodeId
             const cluster = yield* SwarmClusterPort
             const engine = yield* DockerEngine
-            const inspected = yield* cluster
-                .inspectSwarmNode(swarmNodeId)
-                .pipe(
-                    Effect.provideService(DockerEngine, engine),
-                    Effect.map((node): { found: DockerodeNodeSummary } => ({
-                        found: node,
-                    })),
-                    Effect.catchTag('DockerNotFound', (error) =>
-                        Effect.succeed({ missing: errorMessage(error) })
-                    ),
-                    Effect.catch((error: unknown) =>
-                        Effect.fail(
-                            new FleetUpstreamFailed({
-                                reason: `The engine could not inspect swarm node ${swarmNodeId}: ${errorMessage(error)}`,
-                            })
-                        )
+            const inspected = yield* cluster.inspectSwarmNode(swarmNodeId).pipe(
+                Effect.provideService(DockerEngine, engine),
+                Effect.map((node): { found: DockerodeNodeSummary } => ({
+                    found: node,
+                })),
+                Effect.catchTag('DockerNotFound', (error) =>
+                    Effect.succeed({ missing: errorMessage(error) })
+                ),
+                Effect.catch((error: unknown) =>
+                    Effect.fail(
+                        new FleetUpstreamFailed({
+                            reason: `The engine could not inspect swarm node ${swarmNodeId}: ${errorMessage(error)}`,
+                        })
                     )
                 )
+            )
             if ('missing' in inspected) {
                 return {
                     nodeId: row.nodeId,

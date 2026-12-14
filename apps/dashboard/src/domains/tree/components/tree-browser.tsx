@@ -311,7 +311,7 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
         if (row.group !== undefined)
             return groupHref(pathOfGroup(state, row.group.id))
         // Pre-existing groupless-row fallback: '' preserved as-is.
-        if (row.service === undefined) return ''
+        if (row.service === undefined) return '' as Route
         return serviceHref(state, row.service)
     }
 
