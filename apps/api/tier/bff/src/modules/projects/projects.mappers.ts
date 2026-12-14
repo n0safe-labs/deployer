@@ -75,21 +75,30 @@ export function toSummary(row: ProjectStatsRow): ProjectSummary {
     }
 }
 
-/** The screen's query becomes the project service's query; defaults are applied here. */
-export function toProjectListQuery(query: ProjectListQuery): ProjectListInput {
+/**
+ * The screen's query becomes the project service's query; defaults are applied here.
+ *
+ * `archived` always crosses as an equality filter (default `false`), so a bare
+ * list never shows archived projects and the archived view is an explicit opt-in.
+ */
+export function toProjectListQuery(
+    query: ProjectListQuery & { archived?: boolean }
+): ProjectListInput {
     const search = query.search?.trim() ?? ''
     return {
         limit: query.limit ?? 20,
         offset: query.offset ?? 0,
         sortBy: query.sortBy ?? 'updatedAt',
         sortDirection: query.sortDirection ?? 'desc',
-        ...(search === ''
-            ? {}
-            : {
-                  filter: {
-                      name: { operator: 'ilike' as const, value: search },
-                  },
-              }),
+        filter: {
+            archived: {
+                operator: 'eq' as const,
+                value: query.archived ?? false,
+            },
+            ...(search === ''
+                ? {}
+                : { name: { operator: 'ilike' as const, value: search } }),
+        },
     }
 }
 

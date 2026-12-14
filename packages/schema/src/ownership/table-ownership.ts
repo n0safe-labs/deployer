@@ -172,6 +172,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_compose_reviews: 'project',
     secret_scan_findings: 'project',
     project_collaborators: 'project',
+    project_invitation: 'project',
+    project_transfer_offer: 'project',
 
     // D05: comments, the project activity ledger and watch subscriptions. The
     // project tier owns all five; the BFF only reads them for its panels.

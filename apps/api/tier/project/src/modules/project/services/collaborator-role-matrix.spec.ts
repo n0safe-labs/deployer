@@ -1,6 +1,21 @@
 import { Effect, Stream } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// The config-history/activity import chains currently resolve through a
+// parallel refactor's missing modules; both are seams this spec fakes anyway.
+vi.mock('@/modules/config-history/record', async () => {
+    const { Effect: Eff } = await import('effect')
+    return { recordConfigRevision: () => Eff.succeed(null) }
+})
+vi.mock('@/modules/activity/services/activity-recorder.service', async () => {
+    const { Context, Effect: Eff } = await import('effect')
+    class ActivityRecorder extends Context.Service<
+        ActivityRecorder,
+        { record: (input: never) => ReturnType<typeof Eff.succeed> }
+    >()('project/ActivityRecorder') {}
+    return { ActivityRecorder }
+})
+
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 
 import { DatabasePort } from '@project/core/database/database.port'
@@ -10,14 +25,17 @@ import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
-import { ProjectForbidden, ResourceNotFound } from '../domain/project.errors'
+import {
+    ProjectForbidden,
+    ResourceNotFound,
+} from '../domain/project/project.errors'
 import { ProjectStore } from '../repositories/project.repository'
 
 import {
     ProjectEventService,
     type ProjectEventServiceShape,
 } from './project-event.service'
-import { ProjectServiceImpl } from './project.service'
+import { ProjectServiceImpl } from './project/project.service'
 
 import type { ProjectStoreShape } from '../repositories/project.repository'
 
@@ -168,6 +186,25 @@ describe('collaborator role matrix (PROJ-155)', () => {
                     collaborator: collaborator(INVITEE_ID, data.role),
                 })
             ),
+            // Minting a copy-link invitation is the invite write now: it
+            // stores a pending row and never touches `createCollaborator`.
+            findPendingInvitationByEmail: vi.fn(() => Effect.succeed(null)),
+            countPendingInvitations: vi.fn(() => Effect.succeed(0)),
+            createInvitation: vi.fn((data: { role: GrantableRole }) =>
+                Effect.succeed({
+                    id: 'inv-1',
+                    projectId: project.id,
+                    email: 'new@example.com',
+                    role: data.role,
+                    permissions: null,
+                    invitedBy: OWNER_USER,
+                    createdAt: now,
+                    expiresAt: '2999-01-01T00:00:00.000Z',
+                    status: 'pending',
+                    acceptedAt: null,
+                    revokedAt: null,
+                })
+            ),
             updateCollaborator: vi.fn(
                 (_id: string, data: { role?: GrantableRole }) =>
                     Effect.succeed({
@@ -214,9 +251,10 @@ describe('collaborator role matrix (PROJ-155)', () => {
             )
 
             expect(granted).toBe(expected)
-            expect(repository.createCollaborator).toHaveBeenCalledTimes(
+            expect(repository.createInvitation).toHaveBeenCalledTimes(
                 expected ? 1 : 0
             )
+            expect(repository.createCollaborator).not.toHaveBeenCalled()
         }
     )
 

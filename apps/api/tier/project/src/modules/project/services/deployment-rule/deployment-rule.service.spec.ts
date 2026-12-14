@@ -9,9 +9,9 @@ import {
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
-import { DeploymentRuleStore } from '../repositories/deployment-rule.repository'
-import { ProjectStore } from '../repositories/project.repository'
+} from '../../domain/project/project.errors'
+import { DeploymentRuleStore } from '../../repositories/deployment-rule.repository'
+import { ProjectStore } from '../../repositories/project.repository'
 
 import { DeploymentRuleServiceImpl } from './deployment-rule.service'
 

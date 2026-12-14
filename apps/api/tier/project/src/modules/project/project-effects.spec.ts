@@ -25,7 +25,7 @@ import {
     ProjectForbidden,
     ProjectInvalid,
     ResourceMissing,
-} from './domain/project.errors'
+} from './domain/project/project.errors'
 import { attempt, rule, toFailure } from './project-effects'
 import { ProjectInfraFailure } from './project.failures'
 

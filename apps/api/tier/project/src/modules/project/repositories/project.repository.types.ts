@@ -11,6 +11,8 @@ import type {
     environments,
     variableTemplates,
 } from '@deployer/schema/global/project/environment'
+import type { projectInvitations } from '@deployer/schema/global/project/invitation'
+import type { projectTransferOffers } from '@deployer/schema/global/project/transfer-offer'
 import type { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import type { z } from 'zod/v4'
@@ -24,6 +26,8 @@ export type PlanRow = typeof platformPlans.$inferSelect
 export type CollaboratorRow = typeof projectCollaborators.$inferSelect
 export type EnvironmentRow = typeof environments.$inferSelect
 export type TemplateRow = typeof variableTemplates.$inferSelect
+export type InvitationRow = typeof projectInvitations.$inferSelect
+export type TransferOfferRow = typeof projectTransferOffers.$inferSelect
 
 /** The canonical project role, derived from the contract. */
 export type ProjectRole = z.infer<typeof projectRoleSchema>
@@ -97,6 +101,26 @@ export type CollaboratorUpdateInput = Partial<{
     permissions: CollaboratorRow['permissions']
 }>
 
+/** A minted copy-link invitation: only the token HASH is stored, never the token. */
+export type InvitationCreateInput = {
+    projectId: string
+    email: string
+    role: ProjectRole
+    permissions?: InvitationRow['permissions']
+    tokenHash: string
+    invitedBy: string
+    expiresAt: Date
+}
+
+/** A proposed ownership hand-over with the preview frozen on the row. */
+export type TransferOfferCreateInput = {
+    projectId: string
+    fromUserId: string
+    toUserId: string
+    preview: Record<string, unknown>
+    expiresAt: Date
+}
+
 export type EnvironmentCreateInput = {
     projectId: string
     name: string
@@ -128,6 +152,18 @@ export type EnvironmentUpdateInput = Partial<{
     trigger: EnvironmentRow['trigger']
     description: string | null
     isActive: boolean
+    /** E03: the derived status column; pause writes `inactive`, resume restores. */
+    status: EnvironmentRow['status']
+    /** E03 pause stamp (see `environments.paused_at` in the schema). */
+    pausedAt: Date | null
+    pausedBy: string | null
+    /**
+     * The pre-pause `status` (`environments.paused_status`, the
+     * `environment_status` enum). Spelled out rather than indexed off the
+     * row until the schema dist types are rebuilt with the 0215 columns.
+     */
+    pausedStatus:
+        'healthy' | 'updating' | 'error' | 'pending' | 'inactive' | null
     requireApproval: boolean
     domainConfig: EnvironmentRow['domainConfig']
     deploymentConfig: EnvironmentRow['deploymentConfig']

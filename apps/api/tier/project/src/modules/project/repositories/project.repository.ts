@@ -6,9 +6,11 @@ import {
     count,
     desc,
     eq,
+    gt,
     gte,
     inArray,
     isNull,
+    lte,
     ne,
     notInArray,
     or,
@@ -31,6 +33,8 @@ import {
     variableTemplates,
     serviceEnvironments,
 } from '@deployer/schema/global/project/environment'
+import { projectInvitations } from '@deployer/schema/global/project/invitation'
+import { projectTransferOffers } from '@deployer/schema/global/project/transfer-offer'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
@@ -50,9 +54,11 @@ import { attempt, translateUniqueViolation } from '../project-effects'
 import {
     transformCollaborator,
     transformEnvironment,
+    transformInvitation,
     transformPlan,
     transformProject,
     transformTemplate,
+    transformTransferOffer,
 } from './project.repository.mappers'
 
 import type {
@@ -60,11 +66,13 @@ import type {
     CollaboratorUpdateInput,
     EnvironmentCreateInput,
     EnvironmentUpdateInput,
+    InvitationCreateInput,
     ProjectCreateInput,
     ProjectStats,
     ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
+    TransferOfferCreateInput,
 } from './project.repository.types'
 
 /**
@@ -120,6 +128,23 @@ function outboxRow(
     }
 }
 
+/**
+ * Live projects only: the archive stamp (`metadata.archivedAt`) is absent.
+ * This is the DEFAULT list condition — a bare list never shows an archived
+ * project; `archived: true` in the filter is the explicit opt-in.
+ */
+export const LIVE_PROJECTS_CONDITION = sql`${projects.metadata}->>'archivedAt' IS NULL`
+
+/**
+ * The `archived` list filter (`eq` on a boolean): `false` asks for live
+ * projects, `true` for archived ones. Reads the JSONB stamp, not a column.
+ */
+export function archivedFilterResolver({ value }: { value: boolean }) {
+    return value
+        ? sql`${projects.metadata}->>'archivedAt' IS NOT NULL`
+        : LIVE_PROJECTS_CONDITION
+}
+
 /** Drizzle implementation of the projects aggregate. No constructor DI: every method yields `DatabasePort`. */
 export class ProjectStoreImpl {
     // ========================================
@@ -144,10 +169,17 @@ export class ProjectStoreImpl {
                                 projects.organizationId,
                                 currentOrganizationId()
                             ),
+                            // Default exclusion: with no explicit `archived`
+                            // filter a list shows live projects only. When the
+                            // filter IS present the resolver below decides.
+                            input.filter?.archived
+                                ? undefined
+                                : LIVE_PROJECTS_CONDITION,
                             buildFilterCondition(input.filter, {
                                 id: projects.id,
                                 name: projects.name,
                                 ownerId: projects.ownerId,
+                                archived: archivedFilterResolver,
                                 memberId: ({ value }) =>
                                     or(
                                         eq(projects.ownerId, value),
@@ -262,7 +294,13 @@ export class ProjectStoreImpl {
                     .where(
                         and(
                             eq(projects.ownerId, ownerId),
-                            eq(projects.organizationId, currentOrganizationId())
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            ),
+                            // Plan inheritance on create reads LIVE projects:
+                            // an archived newest project must not set the plan.
+                            LIVE_PROJECTS_CONDITION
                         )
                     )
                     .orderBy(desc(projects.createdAt))
@@ -341,6 +379,10 @@ export class ProjectStoreImpl {
                         and(
                             eq(projects.ownerId, userId),
                             eq(projects.organizationId, currentOrganizationId())
+                            // NOT a list: this is the authorization set for
+                            // streams, so an archived project the caller can
+                            // still read stays in it. Hiding it here silenced
+                            // the activity stream of an archived project.
                         )
                     )
                 const shared = await db
@@ -1124,6 +1166,802 @@ export class ProjectStoreImpl {
     }
 
     // ========================================
+    // COPY-LINK INVITATIONS
+    // ========================================
+
+    /**
+     * Persist a minted invitation. Only `tokenHash` is stored — the raw
+     * token exists solely in the mint response. A lost race against the
+     * one-pending-per-(project, email) index is the service's
+     * already-pending conflict, reworded here.
+     */
+    createInvitation(data: InvitationCreateInput) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            // An EXPIRED pending row still occupies the partial unique index
+            // (`accepted_at`/`revoked_at` are null). Mark it revoked first, or
+            // the same address could never be invited again after a lapsed link.
+            yield* database.use((tx) =>
+                tx
+                    .update(projectInvitations)
+                    .set({ revokedAt: new Date(), revokedBy: data.invitedBy })
+                    .where(
+                        and(
+                            eq(projectInvitations.projectId, data.projectId),
+                            eq(projectInvitations.email, data.email),
+                            isNull(projectInvitations.acceptedAt),
+                            isNull(projectInvitations.revokedAt),
+                            lte(projectInvitations.expiresAt, new Date())
+                        )
+                    )
+            )
+            const inserted = yield* translateUniqueViolation(
+                database.use((tx) =>
+                    tx
+                        .insert(projectInvitations)
+                        .values({
+                            id: randomUUID(),
+                            projectId: data.projectId,
+                            email: data.email,
+                            role: data.role,
+                            permissions: data.permissions ?? null,
+                            tokenHash: data.tokenHash,
+                            invitedBy: data.invitedBy,
+                            expiresAt: data.expiresAt,
+                        })
+                        .returning()
+                )
+            ).pipe(
+                Effect.catchIf(
+                    (error): error is ProjectConflict =>
+                        error instanceof ProjectConflict,
+                    () =>
+                        Effect.fail(
+                            new ProjectConflict({
+                                reason: 'An invitation for this email is already pending for this project',
+                            })
+                        )
+                )
+            )
+            const [row] = inserted
+            if (!row)
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'Failed to create invitation',
+                    })
+                )
+            return transformInvitation(row)
+        })
+    }
+
+    /** Pending, unexpired invitations of a project (the list surface). */
+    findInvitationsByProject(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select()
+                    .from(projectInvitations)
+                    .where(
+                        and(
+                            eq(projectInvitations.projectId, projectId),
+                            isNull(projectInvitations.acceptedAt),
+                            isNull(projectInvitations.revokedAt),
+                            gt(projectInvitations.expiresAt, new Date())
+                        )
+                    )
+                    .orderBy(desc(projectInvitations.createdAt))
+                return rows.map(transformInvitation)
+            })
+        })
+    }
+
+    findInvitationById(projectId: string, invitationId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(projectInvitations)
+                    .where(
+                        and(
+                            eq(projectInvitations.id, invitationId),
+                            eq(projectInvitations.projectId, projectId)
+                        )
+                    )
+                    .limit(1)
+                return row ? transformInvitation(row) : null
+            })
+        })
+    }
+
+    /** The invitation a raw token resolves to (by its SHA-256 hash), or null. */
+    findInvitationByTokenHash(tokenHash: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(projectInvitations)
+                    .where(eq(projectInvitations.tokenHash, tokenHash))
+                    .limit(1)
+                return row ? transformInvitation(row) : null
+            })
+        })
+    }
+
+    /** The live pending invitation for an email on a project, if one exists. */
+    findPendingInvitationByEmail(projectId: string, email: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(projectInvitations)
+                    .where(
+                        and(
+                            eq(projectInvitations.projectId, projectId),
+                            eq(projectInvitations.email, email),
+                            isNull(projectInvitations.acceptedAt),
+                            isNull(projectInvitations.revokedAt),
+                            gt(projectInvitations.expiresAt, new Date())
+                        )
+                    )
+                    .limit(1)
+                return row ? transformInvitation(row) : null
+            })
+        })
+    }
+
+    /** Pending, unexpired invitations — each holds a seat against the plan cap. */
+    countPendingInvitations(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ value: count() })
+                    .from(projectInvitations)
+                    .where(
+                        and(
+                            eq(projectInvitations.projectId, projectId),
+                            isNull(projectInvitations.acceptedAt),
+                            isNull(projectInvitations.revokedAt),
+                            gt(projectInvitations.expiresAt, new Date())
+                        )
+                    )
+                return row?.value ?? 0
+            })
+        })
+    }
+
+    /** Revoke a still-pending invitation; the token stops resolving at once. */
+    revokeInvitation(invitationId: string, revokedBy: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(projectInvitations)
+                    .set({ revokedAt: new Date(), revokedBy })
+                    .where(
+                        and(
+                            eq(projectInvitations.id, invitationId),
+                            isNull(projectInvitations.acceptedAt),
+                            isNull(projectInvitations.revokedAt)
+                        )
+                    )
+                    .returning()
+                return row ? transformInvitation(row) : null
+            })
+        })
+    }
+
+    /** Stamp acceptance without touching membership (the project owner's own accept). */
+    markInvitationAccepted(invitationId: string, userId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(projectInvitations)
+                    .set({ acceptedAt: new Date(), acceptedBy: userId })
+                    .where(
+                        and(
+                            eq(projectInvitations.id, invitationId),
+                            isNull(projectInvitations.acceptedAt),
+                            isNull(projectInvitations.revokedAt)
+                        )
+                    )
+                    .returning()
+                return row ? transformInvitation(row) : null
+            })
+        })
+    }
+
+    /**
+     * Redeem an invitation in one transaction: lock the project row, re-check
+     * the invitation is still pending, recount seats (collaborators plus the
+     * OTHER pending invitations — this one converts, it does not add), insert
+     * the membership and stamp acceptance together. A caller who is already a
+     * collaborator simply has the invitation stamped.
+     */
+    acceptInvitation(input: {
+        invitationId: string
+        userId: string
+        seatLimit: number
+    }) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            return yield* database.transaction(
+                Effect.gen(function* () {
+                    const [found] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projectInvitations)
+                            .where(
+                                eq(projectInvitations.id, input.invitationId)
+                            )
+                            .limit(1)
+                    )
+                    if (!found) {
+                        return {
+                            ok: false as const,
+                            reason: 'missing' as const,
+                            projectId: null,
+                        }
+                    }
+                    const [project] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projects)
+                            .where(eq(projects.id, found.projectId))
+                            .for('update')
+                    )
+                    if (!project) {
+                        return {
+                            ok: false as const,
+                            reason: 'missing' as const,
+                            projectId: found.projectId,
+                        }
+                    }
+                    const [locked] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projectInvitations)
+                            .where(
+                                eq(projectInvitations.id, input.invitationId)
+                            )
+                            .for('update')
+                            .limit(1)
+                    )
+                    const invitation = locked ?? found
+                    const now = new Date()
+                    if (invitation.acceptedAt) {
+                        return {
+                            ok: false as const,
+                            reason: 'accepted' as const,
+                            projectId: invitation.projectId,
+                        }
+                    }
+                    if (invitation.revokedAt) {
+                        return {
+                            ok: false as const,
+                            reason: 'revoked' as const,
+                            projectId: invitation.projectId,
+                        }
+                    }
+                    if (invitation.expiresAt.getTime() <= now.getTime()) {
+                        return {
+                            ok: false as const,
+                            reason: 'expired' as const,
+                            projectId: invitation.projectId,
+                        }
+                    }
+                    if (project.metadata?.archivedAt) {
+                        return {
+                            ok: false as const,
+                            reason: 'archived' as const,
+                            projectId: invitation.projectId,
+                        }
+                    }
+
+                    const [existing] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        invitation.projectId
+                                    ),
+                                    eq(
+                                        projectCollaborators.userId,
+                                        input.userId
+                                    )
+                                )
+                            )
+                            .limit(1)
+                    )
+                    if (existing) {
+                        yield* database.use((tx) =>
+                            tx
+                                .update(projectInvitations)
+                                .set({
+                                    acceptedAt: now,
+                                    acceptedBy: input.userId,
+                                })
+                                .where(eq(projectInvitations.id, invitation.id))
+                        )
+                        return {
+                            ok: true as const,
+                            collaborator: transformCollaborator(existing),
+                        }
+                    }
+
+                    const [collaborators] = yield* database.use((tx) =>
+                        tx
+                            .select({ value: count() })
+                            .from(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        invitation.projectId
+                                    ),
+                                    ne(
+                                        projectCollaborators.userId,
+                                        project.ownerId
+                                    )
+                                )
+                            )
+                    )
+                    const [pending] = yield* database.use((tx) =>
+                        tx
+                            .select({ value: count() })
+                            .from(projectInvitations)
+                            .where(
+                                and(
+                                    eq(
+                                        projectInvitations.projectId,
+                                        invitation.projectId
+                                    ),
+                                    ne(projectInvitations.id, invitation.id),
+                                    isNull(projectInvitations.acceptedAt),
+                                    isNull(projectInvitations.revokedAt),
+                                    gt(projectInvitations.expiresAt, now)
+                                )
+                            )
+                    )
+                    if (
+                        (collaborators?.value ?? 0) + (pending?.value ?? 0) >=
+                        input.seatLimit
+                    ) {
+                        return {
+                            ok: false as const,
+                            reason: 'limit' as const,
+                            projectId: invitation.projectId,
+                        }
+                    }
+
+                    const [row] = yield* database.use((tx) =>
+                        tx
+                            .insert(projectCollaborators)
+                            .values({
+                                id: randomUUID(),
+                                projectId: invitation.projectId,
+                                userId: input.userId,
+                                role: invitation.role,
+                                permissions: invitation.permissions,
+                                invitedBy: invitation.invitedBy,
+                                invitedAt: now,
+                                acceptedAt: now,
+                                createdAt: now,
+                                updatedAt: now,
+                            })
+                            .onConflictDoNothing({
+                                target: [
+                                    projectCollaborators.projectId,
+                                    projectCollaborators.userId,
+                                ],
+                            })
+                            .returning()
+                    )
+                    if (!row) {
+                        return {
+                            ok: false as const,
+                            reason: 'duplicate' as const,
+                            projectId: invitation.projectId,
+                        }
+                    }
+                    yield* database.use((tx) =>
+                        tx
+                            .update(projectInvitations)
+                            .set({
+                                acceptedAt: now,
+                                acceptedBy: input.userId,
+                            })
+                            .where(eq(projectInvitations.id, invitation.id))
+                    )
+                    return {
+                        ok: true as const,
+                        collaborator: transformCollaborator(row),
+                    }
+                })
+            )
+        })
+    }
+
+    // ========================================
+    // OWNERSHIP TRANSFER OFFERS
+    // ========================================
+
+    /**
+     * Persist a proposed hand-over with its preview frozen. The partial
+     * unique index allows one pending offer per project, so a lost race is
+     * the service's `TRANSFER_PENDING` conflict, reworded here.
+     */
+    createTransferOffer(data: TransferOfferCreateInput) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const inserted = yield* translateUniqueViolation(
+                database.use((tx) =>
+                    tx
+                        .insert(projectTransferOffers)
+                        .values({
+                            id: randomUUID(),
+                            projectId: data.projectId,
+                            fromUserId: data.fromUserId,
+                            toUserId: data.toUserId,
+                            status: 'pending',
+                            preview: data.preview,
+                            expiresAt: data.expiresAt,
+                        })
+                        .returning()
+                )
+            ).pipe(
+                Effect.catchIf(
+                    (error): error is ProjectConflict =>
+                        error instanceof ProjectConflict,
+                    () =>
+                        Effect.fail(
+                            new ProjectConflict({
+                                reason: 'TRANSFER_PENDING: an ownership transfer is already pending for this project.',
+                            })
+                        )
+                )
+            )
+            const [row] = inserted
+            if (!row)
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'Failed to create transfer offer',
+                    })
+                )
+            return transformTransferOffer(row)
+        })
+    }
+
+    /** The project's pending offer row (expiry is the caller's to resolve). */
+    findPendingTransferOfferByProject(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(projectTransferOffers)
+                    .where(
+                        and(
+                            eq(projectTransferOffers.projectId, projectId),
+                            eq(projectTransferOffers.status, 'pending')
+                        )
+                    )
+                    .orderBy(desc(projectTransferOffers.createdAt))
+                    .limit(1)
+                return row ? transformTransferOffer(row) : null
+            })
+        })
+    }
+
+    findTransferOfferById(transferId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(projectTransferOffers)
+                    .where(eq(projectTransferOffers.id, transferId))
+                    .limit(1)
+                return row ? transformTransferOffer(row) : null
+            })
+        })
+    }
+
+    /** Resolve a still-pending offer (accepted is stamped by the accept transaction). */
+    resolveTransferOffer(
+        transferId: string,
+        status: 'declined' | 'cancelled' | 'expired',
+        resolvedBy: string
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(projectTransferOffers)
+                    .set({
+                        status,
+                        resolvedAt: new Date(),
+                        resolvedBy,
+                    })
+                    .where(
+                        and(
+                            eq(projectTransferOffers.id, transferId),
+                            eq(projectTransferOffers.status, 'pending')
+                        )
+                    )
+                    .returning()
+                return row ? transformTransferOffer(row) : null
+            })
+        })
+    }
+
+    /**
+     * Accept a transfer offer in one transaction: lock the project and the
+     * offer, re-prove every preview condition (target, pending, unexpired,
+     * owner unchanged, not archived, target still at maintainer rank), then
+     * move `ownerId` and both membership rows and stamp the offer accepted.
+     * An expired offer is lazily resolved to `expired` in the same lock.
+     */
+    acceptTransferOffer(transferId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            return yield* database.transaction(
+                Effect.gen(function* () {
+                    const [found] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projectTransferOffers)
+                            .where(eq(projectTransferOffers.id, transferId))
+                            .limit(1)
+                    )
+                    if (!found) {
+                        return {
+                            ok: false as const,
+                            reason: 'missing' as const,
+                            projectId: null,
+                        }
+                    }
+                    const [project] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projects)
+                            .where(eq(projects.id, found.projectId))
+                            .for('update')
+                    )
+                    if (!project) {
+                        return {
+                            ok: false as const,
+                            reason: 'missing' as const,
+                            projectId: found.projectId,
+                        }
+                    }
+                    const [locked] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projectTransferOffers)
+                            .where(eq(projectTransferOffers.id, transferId))
+                            .for('update')
+                            .limit(1)
+                    )
+                    const offer = locked ?? found
+                    const now = new Date()
+                    if (requesterId !== offer.toUserId) {
+                        return {
+                            ok: false as const,
+                            reason: 'not_target' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+                    if (offer.status !== 'pending') {
+                        return {
+                            ok: false as const,
+                            reason: 'not_pending' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+                    if (offer.expiresAt.getTime() <= now.getTime()) {
+                        yield* database.use((tx) =>
+                            tx
+                                .update(projectTransferOffers)
+                                .set({
+                                    status: 'expired',
+                                    resolvedAt: now,
+                                    resolvedBy: requesterId,
+                                })
+                                .where(eq(projectTransferOffers.id, offer.id))
+                        )
+                        return {
+                            ok: false as const,
+                            reason: 'expired' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+                    if (project.ownerId !== offer.fromUserId) {
+                        return {
+                            ok: false as const,
+                            reason: 'owner_changed' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+                    if (project.metadata?.archivedAt) {
+                        return {
+                            ok: false as const,
+                            reason: 'archived' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+                    const [target] = yield* database.use((tx) =>
+                        tx
+                            .select()
+                            .from(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        offer.projectId
+                                    ),
+                                    eq(
+                                        projectCollaborators.userId,
+                                        offer.toUserId
+                                    )
+                                )
+                            )
+                            .limit(1)
+                    )
+                    // Legacy spellings rank with their canonical successors.
+                    const rankOf = (role: string): number =>
+                        (
+                            ({
+                                member: 1,
+                                viewer: 1,
+                                deployer: 2,
+                                developer: 2,
+                                maintainer: 3,
+                                admin: 3,
+                                owner: 4,
+                            }) as Record<string, number>
+                        )[role] ?? 0
+                    if (!target || rankOf(target.role) < rankOf('maintainer')) {
+                        return {
+                            ok: false as const,
+                            reason: 'target_role_too_low' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+
+                    const [updated] = yield* database.use((tx) =>
+                        tx
+                            .update(projects)
+                            .set({
+                                ownerId: offer.toUserId,
+                                updatedAt: now,
+                            })
+                            .where(
+                                and(
+                                    eq(projects.id, offer.projectId),
+                                    eq(projects.ownerId, offer.fromUserId),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                            .returning()
+                    )
+                    if (!updated) {
+                        return {
+                            ok: false as const,
+                            reason: 'owner_changed' as const,
+                            projectId: offer.projectId,
+                        }
+                    }
+
+                    // Previous owner becomes `maintainer` (a hand-over is not
+                    // an eviction); the target's row becomes `owner`.
+                    yield* database.use((tx) =>
+                        tx
+                            .delete(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        offer.projectId
+                                    ),
+                                    eq(
+                                        projectCollaborators.userId,
+                                        offer.fromUserId
+                                    )
+                                )
+                            )
+                    )
+                    yield* database.use((tx) =>
+                        tx.insert(projectCollaborators).values({
+                            id: randomUUID(),
+                            projectId: offer.projectId,
+                            userId: offer.fromUserId,
+                            role: 'maintainer',
+                            permissions: null,
+                            invitedBy: offer.toUserId,
+                            invitedAt: now,
+                            acceptedAt: now,
+                            createdAt: now,
+                            updatedAt: now,
+                        })
+                    )
+                    const promoted = yield* database.use((tx) =>
+                        tx
+                            .update(projectCollaborators)
+                            .set({ role: 'owner', updatedAt: now })
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        offer.projectId
+                                    ),
+                                    eq(
+                                        projectCollaborators.userId,
+                                        offer.toUserId
+                                    )
+                                )
+                            )
+                            .returning({ id: projectCollaborators.id })
+                    )
+                    if (promoted.length === 0) {
+                        yield* database.use((tx) =>
+                            tx.insert(projectCollaborators).values({
+                                id: randomUUID(),
+                                projectId: offer.projectId,
+                                userId: offer.toUserId,
+                                role: 'owner',
+                                permissions: null,
+                                invitedBy: offer.fromUserId,
+                                invitedAt: now,
+                                acceptedAt: now,
+                                createdAt: now,
+                                updatedAt: now,
+                            })
+                        )
+                    }
+
+                    yield* database.use((tx) =>
+                        tx
+                            .update(projectTransferOffers)
+                            .set({
+                                status: 'accepted',
+                                resolvedAt: now,
+                                resolvedBy: requesterId,
+                            })
+                            .where(eq(projectTransferOffers.id, offer.id))
+                    )
+                    yield* database.use((tx) =>
+                        tx.insert(localEventOutbox).values(
+                            outboxRow('project.ownerTransferred', updated, {
+                                projectId: offer.projectId,
+                                previousOwnerId: offer.fromUserId,
+                                ownerId: offer.toUserId,
+                            })
+                        )
+                    )
+                    return {
+                        ok: true as const,
+                        projectId: offer.projectId,
+                        previousOwnerId: offer.fromUserId,
+                        ownerId: offer.toUserId,
+                    }
+                })
+            )
+        })
+    }
+
+    // ========================================
     // ENVIRONMENTS
     // ========================================
 
@@ -1424,7 +2262,14 @@ export class ProjectStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const updates: Partial<typeof environments.$inferInsert> = {
+                // The pause fields are spelled out until the schema dist
+                // types are rebuilt with the 0215 columns; the runtime
+                // schema already carries them.
+                const updates: Partial<typeof environments.$inferInsert> & {
+                    pausedAt?: Date | null
+                    pausedBy?: string | null
+                    pausedStatus?: EnvironmentUpdateInput['pausedStatus']
+                } = {
                     updatedAt: new Date(),
                 }
                 if (data.name !== undefined) {
@@ -1439,6 +2284,21 @@ export class ProjectStoreImpl {
                     updates.description = data.description
                 if (data.isActive !== undefined)
                     updates.isActive = data.isActive
+                if (data.status !== undefined) updates.status = data.status
+                // E03 pause stamp. A bare `isActive: true` through this generic
+                // writer is the legacy resume: clear the stamp in the same
+                // write so the `environments_active_paused_at_check` invariant
+                // (active ⇒ paused_at null) holds through either door. An
+                // explicit pausedAt/pausedBy/pausedStatus always wins.
+                if (data.pausedAt !== undefined)
+                    updates.pausedAt = data.pausedAt
+                else if (data.isActive === true) updates.pausedAt = null
+                if (data.pausedBy !== undefined)
+                    updates.pausedBy = data.pausedBy
+                else if (data.isActive === true) updates.pausedBy = null
+                if (data.pausedStatus !== undefined)
+                    updates.pausedStatus = data.pausedStatus
+                else if (data.isActive === true) updates.pausedStatus = null
                 if (data.domainConfig !== undefined)
                     updates.domainConfig = data.domainConfig
                 if (data.deploymentConfig !== undefined)
@@ -1742,6 +2602,21 @@ export class ProjectStoreImpl {
                     .select()
                     .from(user)
                     .where(eq(user.email, email))
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
+    /** The caller's own user row (accepting an invitation compares emails). */
+    findUserById(userId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(user)
+                    .where(eq(user.id, userId))
                     .limit(1)
                 return row ?? null
             })

@@ -30,26 +30,26 @@ import {
     templateTokens,
     type TemplateScope,
     type TemplateScopeValue,
-} from '../domain/dynamic-variable-template'
-import { resolveEnvironmentVariables } from '../domain/environment-variable-resolution'
+} from '../../domain/dynamic-variable-template/dynamic-variable-template'
+import { resolveEnvironmentVariables } from '../../domain/environment-variable-resolution/environment-variable-resolution'
 import {
     ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
-import { refuse, type AttemptFailure } from '../project-effects'
+} from '../../domain/project/project.errors'
+import { refuse, type AttemptFailure } from '../../project-effects'
 import {
     EnvironmentVariableStore,
     type EnvironmentDependencyEdge,
     type EnvironmentVariableRecord,
     type EnvServiceRecord,
-} from '../repositories/environment-variable.repository'
-import { ProjectStore } from '../repositories/project.repository'
+} from '../../repositories/environment-variable.repository'
+import { ProjectStore } from '../../repositories/project.repository'
 import {
     VariableGroupStore,
     type AttachedVariableGroup,
-} from '../repositories/variable-group.repository'
+} from '../../repositories/variable-group.repository'
 
 import {
     edgeTarget,
@@ -58,8 +58,8 @@ import {
     type EnvLayerEntry,
     type EnvLayers,
     type EnvResolveFailure,
-} from './env-resolver'
-import { assertProjectAccess } from './project-access'
+} from '../env-resolver/env-resolver'
+import { assertProjectAccess } from '../project-access'
 
 function failureMessage(failure: EnvResolveFailure): string {
     switch (failure.code) {

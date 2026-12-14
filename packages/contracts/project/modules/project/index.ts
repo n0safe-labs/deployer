@@ -1,12 +1,22 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import { projectArchiveContract } from './archive'
 import {
+    projectAcceptInvitationContract,
     projectGetCollaboratorsContract,
+    projectInvitationPreviewContract,
     projectInviteCollaboratorContract,
+    projectListInvitationsContract,
+    projectRevokeInvitationContract,
+    projectTransferAcceptContract,
+    projectTransferCancelContract,
+    projectTransferDeclineContract,
+    projectTransferOfferGetContract,
+    projectTransferOwnershipContract,
+    projectTransferPreviewContract,
     projectUpdateCollaboratorContract,
     projectRemoveCollaboratorContract,
-    projectTransferOwnershipContract,
 } from './collaborators'
 import {
     projectGetDeploymentConfigContract,
@@ -48,6 +58,14 @@ import {
     projectUpdateEnvironmentContract,
     projectDeleteEnvironmentContract,
     projectCloneEnvironmentContract,
+    projectCloneEnvironmentManifestContract,
+    projectClearEnvironmentMatrixOverrideContract,
+    projectGetEnvironmentMatrixContract,
+    projectGetEnvironmentPauseStateContract,
+    projectPauseEnvironmentContract,
+    projectResumeEnvironmentContract,
+    projectSetEnvironmentMatrixDefaultContract,
+    projectSetEnvironmentMatrixOverrideContract,
 } from './environments'
 import { projectFindByIdContract } from './findById'
 import { projectListContract } from './list'
@@ -56,6 +74,7 @@ import {
     projectUpdateNetworkContract,
 } from './network'
 import { projectSetPlanContract } from './plan'
+import { projectRestoreContract } from './restore'
 import {
     projectListServiceEnvironmentLinksContract,
     projectUpsertServiceEnvironmentLinkContract,
@@ -98,8 +117,23 @@ export const projectContract = oc
         inviteCollaborator: projectInviteCollaboratorContract,
         updateCollaborator: projectUpdateCollaboratorContract,
         removeCollaborator: projectRemoveCollaboratorContract,
-        // Ownership is a project-row fact, so a hand-over is its own operation.
+        // Copy-link invitations (E02): invite mints the token (returned
+        // once); the rest list/revoke pending rows or redeem a token.
+        listInvitations: projectListInvitationsContract,
+        revokeInvitation: projectRevokeInvitationContract,
+        previewInvitation: projectInvitationPreviewContract,
+        acceptInvitation: projectAcceptInvitationContract,
+        // Ownership is a project-row fact, so a hand-over is its own
+        // operation — as an offer the target accepts, never an instant move.
         transferOwnership: projectTransferOwnershipContract,
+        transferPreview: projectTransferPreviewContract,
+        getTransferOffer: projectTransferOfferGetContract,
+        acceptTransfer: projectTransferAcceptContract,
+        declineTransfer: projectTransferDeclineContract,
+        cancelTransfer: projectTransferCancelContract,
+        // Archive / restore (E02): `metadata.archivedAt`, not a column.
+        archiveProject: projectArchiveContract,
+        restoreProject: projectRestoreContract,
         // Environment management
         listEnvironments: projectListEnvironmentsContract,
         getEnvironment: projectGetEnvironmentContract,
@@ -107,6 +141,18 @@ export const projectContract = oc
         updateEnvironment: projectUpdateEnvironmentContract,
         deleteEnvironment: projectDeleteEnvironmentContract,
         cloneEnvironment: projectCloneEnvironmentContract,
+        cloneManifest: projectCloneEnvironmentManifestContract,
+        // Environment pause/resume (E03): is_active authority + pause stamp.
+        pauseEnvironment: projectPauseEnvironmentContract,
+        resumeEnvironment: projectResumeEnvironmentContract,
+        getEnvironmentPauseState: projectGetEnvironmentPauseStateContract,
+        // Override matrix (E03): one default + per-environment overrides.
+        getEnvironmentMatrix: projectGetEnvironmentMatrixContract,
+        setEnvironmentMatrixDefault: projectSetEnvironmentMatrixDefaultContract,
+        setEnvironmentMatrixOverride:
+            projectSetEnvironmentMatrixOverrideContract,
+        clearEnvironmentMatrixOverride:
+            projectClearEnvironmentMatrixOverrideContract,
         // Per-environment variables (project default < dependency < environment
         // < service < preview). Secrets stay refs; see EFF-258.
         listEnvironmentVariables: projectListEnvironmentVariablesContract,
@@ -171,6 +217,8 @@ export const projectContract = oc
 export type ProjectContract = typeof projectContract
 
 export * from './list'
+export * from './archive'
+export * from './restore'
 export * from './findById'
 export * from './create'
 export * from './update'

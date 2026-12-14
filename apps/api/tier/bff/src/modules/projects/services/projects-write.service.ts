@@ -6,6 +6,8 @@ import type {
     projectEnvironmentCreateInputSchema,
     projectEnvironmentUpdateInputSchema,
     projectInviteInputSchema,
+    projectInvitationCreateInputSchema,
+    projectOwnershipOfferInputSchema,
     projectCreateInputSchema,
     projectResourceConfigUpdateInputSchema,
     projectServiceCreateInputSchema,
@@ -278,6 +280,139 @@ class ProjectsWriteServiceImpl {
                 body: { userId },
             })
             return ACK
+        })
+    }
+
+    // ── E02 lifecycle: invitations, ownership offers, archive/restore ──────
+    // Each forwards the caller's credentials and returns the owner's answer
+    // untouched; the project service decides who may do any of these.
+
+    createInvitation(
+        projectId: string,
+        input: In<typeof projectInvitationCreateInputSchema>
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.inviteCollaborator({
+                params: { id: projectId },
+                body: { email: input.email, role: input.role },
+            })
+        })
+    }
+
+    listInvitations(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.listInvitations({
+                params: { id: projectId },
+            })
+        })
+    }
+
+    revokeInvitation(projectId: string, invitationId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.revokeInvitation({
+                params: { id: projectId, invitationId },
+            })
+        })
+    }
+
+    previewInvitation(token: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.previewInvitation({
+                params: { token },
+            })
+        })
+    }
+
+    acceptInvitation(token: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.acceptInvitation({
+                params: { token },
+            })
+        })
+    }
+
+    previewTransfer(projectId: string, userId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.transferPreview({
+                params: { id: projectId },
+                query: { userId },
+            })
+        })
+    }
+
+    createTransferOffer(
+        projectId: string,
+        input: In<typeof projectOwnershipOfferInputSchema>
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.transferOwnership({
+                params: { id: projectId },
+                body: {
+                    userId: input.userId,
+                    ...(input.note === undefined ? {} : { note: input.note }),
+                },
+            })
+        })
+    }
+
+    getTransferOffer(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.getTransferOffer({
+                params: { id: projectId },
+            })
+        })
+    }
+
+    acceptTransfer(transferId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.acceptTransfer({
+                params: { transferId },
+            })
+        })
+    }
+
+    declineTransfer(transferId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.declineTransfer({
+                params: { transferId },
+            })
+        })
+    }
+
+    cancelTransfer(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.cancelTransfer({
+                params: { id: projectId },
+            })
+        })
+    }
+
+    archiveProject(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.archiveProject({
+                params: { id: projectId },
+            })
+        })
+    }
+
+    restoreProject(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.restoreProject({
+                params: { id: projectId },
+            })
         })
     }
 

@@ -5,7 +5,7 @@ import { webhooks } from '@deployer/schema/global/project/deployment'
 
 import { DatabasePort } from '@project/core/database/database.port'
 
-import { ProjectConflict } from '../domain/project.errors'
+import { ProjectConflict } from '../domain/project/project.errors'
 import { attempt } from '../project-effects'
 
 // ---------------------------------------------------------------------------

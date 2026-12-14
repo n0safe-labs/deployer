@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
-import { ProjectInvalid } from '../domain/project.errors'
+import { ProjectInvalid } from '../domain/project/project.errors'
 import { EnvironmentVariableStore } from '../repositories/environment-variable.repository'
 import { ProjectStore } from '../repositories/project.repository'
 
-import { EnvironmentVariableServiceImpl } from './environment-variable.service'
+import { EnvironmentVariableServiceImpl } from './environment-variable/environment-variable.service'
 
 const PROJECT = '11111111-1111-4111-8111-111111111111'
 const ENVIRONMENT = '22222222-2222-4222-8222-222222222222'

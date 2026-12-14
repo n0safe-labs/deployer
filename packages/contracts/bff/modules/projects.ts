@@ -1,8 +1,23 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { projectResourceConfigSchema } from '@deployer/contracts-entities'
+import {
+    collaboratorSchema,
+    projectAssignableRoleSchema,
+    projectResourceConfigSchema,
+    projectSchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { projectArchiveOutputSchema } from '@deployer/project-contracts/modules/project/archive'
+import {
+    projectInvitationAcceptResultSchema,
+    projectInvitationIssuedSchema,
+    projectInvitationPreviewSchema,
+    projectInvitationSchema,
+    projectTransferOfferSchema,
+    projectTransferPreviewSchema,
+    projectTransferResultSchema,
+} from '@deployer/project-contracts/modules/project/collaborators/index'
 import {
     PROJECT_TRANSFER_LIMITS,
     PROJECT_TRANSFER_SCHEMA_VERSION,
@@ -28,6 +43,7 @@ import {
     projectDomainVerifiedSchema,
     projectListQuerySchema,
     projectListViewSchema,
+    type ProjectListQuery,
 } from './service-schemas'
 
 /**
@@ -74,6 +90,66 @@ export type {
 } from '@deployer/project-contracts/modules/project-transfer/index'
 
 /**
+ * E02 project lifecycle — copy-link invitations, ownership transfer as an
+ * offer, and archive/restore. The wire shapes are the project service's
+ * (`@deployer/project-contracts/modules/project/collaborators`, plus the
+ * archive output): the dashboard renders exactly what the owner minted,
+ * so the BFF re-exports them instead of keeping a second copy that drifts.
+ */
+export {
+    collaboratorSchema,
+    projectArchiveOutputSchema,
+    projectInvitationAcceptResultSchema,
+    projectInvitationIssuedSchema,
+    projectInvitationPreviewSchema,
+    projectInvitationSchema,
+    projectSchema,
+    projectTransferOfferSchema,
+    projectTransferPreviewSchema,
+    projectTransferResultSchema,
+}
+export type {
+    ProjectInvitation,
+    ProjectInvitationAcceptResult,
+    ProjectInvitationIssued,
+    ProjectInvitationPreview,
+    ProjectTransferOffer,
+    ProjectTransferPreview,
+    ProjectTransferResult,
+} from '@deployer/project-contracts/modules/project/collaborators/index'
+export type { ProjectArchiveOutput } from '@deployer/project-contracts/modules/project/archive'
+
+/** Minting an invitation: the invitee's email and the role it grants. */
+export const projectInvitationCreateInputSchema = z.object({
+    email: z.email(),
+    role: projectAssignableRoleSchema,
+})
+export type ProjectInvitationCreateInput = z.output<
+    typeof projectInvitationCreateInputSchema
+>
+
+/** Proposing an ownership transfer to an existing member, with an optional note. */
+export const projectOwnershipOfferInputSchema = z.object({
+    userId: z.string().min(1),
+    note: z.string().max(500).optional(),
+})
+export type ProjectOwnershipOfferInput = z.output<
+    typeof projectOwnershipOfferInputSchema
+>
+
+/**
+ * The list query plus the explicit archived opt-in. Default `false`, so a
+ * bare list never shows archived projects; the BFF forwards it as
+ * `filter.archived = { operator: 'eq', value }` to the project service.
+ */
+export const bffProjectListQuerySchema = projectListQuerySchema.extend({
+    archived: z.boolean().default(false),
+})
+export type BffProjectListQuery = ProjectListQuery & {
+    archived?: boolean
+}
+
+/**
  * Projects: the one thing the dashboard needs before it can create a real service.
  *
  * The tree group that carries a `projectId` is a real project. Without this route the
@@ -105,7 +181,7 @@ const projectDetailOps = standard.zod(projectDetailViewSchema, 'projectDetail')
 export const bffProjectListContract = projectListOps
     .list()
     .path('/projects')
-    .input((b) => b.query(projectListQuerySchema))
+    .input((b) => b.query(bffProjectListQuerySchema))
     .output(projectListViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -313,6 +389,256 @@ export const bffProjectTransferContract = oc.router({
     moveGroup: bffProjectTransferMoveGroupContract,
 })
 
+// ── E02 lifecycle: members, invitations, ownership, archive/restore ──────────
+// Paths are absolute (`/projects/...`) like the contracts above; the project
+// service's own routes are the same shapes below its `/projects` prefix (its
+// params are named `id` there, `projectId` here). Every procedure forwards to
+// the project service, which decides access — see the controller.
+
+const memberOps = standard.zod(collaboratorSchema, 'projectMember')
+const invitationOps = standard.zod(projectInvitationSchema, 'projectInvitation')
+const invitationIssuedOps = standard.zod(
+    projectInvitationIssuedSchema,
+    'projectInvitationIssued'
+)
+const invitationPreviewOps = standard.zod(
+    projectInvitationPreviewSchema,
+    'projectInvitationPreview'
+)
+const invitationAcceptOps = standard.zod(
+    projectInvitationAcceptResultSchema,
+    'projectInvitationAcceptResult'
+)
+const transferPreviewOps = standard.zod(
+    projectTransferPreviewSchema,
+    'projectTransferPreview'
+)
+const transferOfferOps = standard.zod(
+    projectTransferOfferSchema,
+    'projectTransferOffer'
+)
+const transferResultOps = standard.zod(
+    projectTransferResultSchema,
+    'projectTransferResult'
+)
+const archiveOps = standard.zod(projectArchiveOutputSchema, 'projectArchive')
+const restoredProjectOps = standard.zod(projectSchema, 'projectRestored')
+
+const successMessageSchema = z.object({
+    success: z.literal(true),
+    message: z.string(),
+})
+
+/** `GET /projects/{projectId}/members` — the project's collaborator rows. */
+export const bffProjectMembersListContract = memberOps
+    .list()
+    .path('/projects/{projectId}/members')
+    .input((b) =>
+        b.params((p) => p`/projects/${p('projectId', z.uuid())}/members`)
+    )
+    .output(z.object({ members: z.array(collaboratorSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const membersContract = oc.router({
+    list: bffProjectMembersListContract,
+})
+
+/** `POST /projects/{projectId}/invitations` — mint a copy-link invitation. */
+export const bffProjectInvitationsCreateContract = invitationIssuedOps
+    .create()
+    .path('/projects/{projectId}/invitations')
+    .input((b) =>
+        b
+            .params((p) => p`/projects/${p('projectId', z.uuid())}/invitations`)
+            .body(projectInvitationCreateInputSchema)
+    )
+    .output(projectInvitationIssuedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `GET /projects/{projectId}/invitations` — pending invitations (never a token). */
+export const bffProjectInvitationsListContract = invitationOps
+    .list()
+    .path('/projects/{projectId}/invitations')
+    .input((b) =>
+        b.params((p) => p`/projects/${p('projectId', z.uuid())}/invitations`)
+    )
+    .output(z.object({ invitations: z.array(projectInvitationSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `DELETE /projects/{projectId}/invitations/{invitationId}` — revoke one. */
+export const bffProjectInvitationsRevokeContract = invitationOps
+    .delete({ idFieldName: 'invitationId', idSchema: z.uuid() })
+    .path('/projects/{projectId}/invitations/{invitationId}')
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/projects/${p('projectId', z.uuid())}/invitations/${p('invitationId', z.uuid())}`
+        )
+    )
+    .output(successMessageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * `GET /projects/invitations/{token}` — what the link points at. Callable
+ * without a session: the token is the credential (controller: accessPublic).
+ */
+export const bffProjectInvitationsPreviewContract = invitationPreviewOps
+    .read({ idFieldName: 'token', idSchema: z.string().min(20) })
+    .path('/projects/invitations/{token}')
+    .input((b) =>
+        b.params(
+            (p) => p`/projects/invitations/${p('token', z.string().min(20))}`
+        )
+    )
+    .output(projectInvitationPreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `POST /projects/invitations/{token}/accept` — a signed-in holder joins. */
+export const bffProjectInvitationsAcceptContract = invitationAcceptOps
+    .create()
+    .path('/projects/invitations/{token}/accept')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/projects/invitations/${p('token', z.string().min(20))}/accept`
+            )
+            .body(z.object({}))
+    )
+    .output(projectInvitationAcceptResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const invitationsContract = oc.router({
+    create: bffProjectInvitationsCreateContract,
+    list: bffProjectInvitationsListContract,
+    revoke: bffProjectInvitationsRevokeContract,
+    preview: bffProjectInvitationsPreviewContract,
+    accept: bffProjectInvitationsAcceptContract,
+})
+
+/** `GET /projects/{projectId}/transfer/preview?userId=…` — what a transfer would do. */
+export const bffProjectOwnershipPreviewContract = transferPreviewOps
+    .read({ idFieldName: 'projectId', idSchema: z.uuid() })
+    .path('/projects/{projectId}/transfer/preview')
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/projects/${p('projectId', z.uuid())}/transfer/preview`
+            )
+            .query(z.object({ userId: z.string().min(1) }))
+    )
+    .output(projectTransferPreviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `POST /projects/{projectId}/transfer` — propose an ownership transfer. */
+export const bffProjectOwnershipOfferContract = transferOfferOps
+    .create()
+    .path('/projects/{projectId}/transfer')
+    .input((b) =>
+        b
+            .params((p) => p`/projects/${p('projectId', z.uuid())}/transfer`)
+            .body(projectOwnershipOfferInputSchema)
+    )
+    .output(projectTransferOfferSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `GET /projects/{projectId}/transfer` — the pending offer, if any. */
+export const bffProjectOwnershipGetContract = transferOfferOps
+    .read({ idFieldName: 'projectId', idSchema: z.uuid() })
+    .path('/projects/{projectId}/transfer')
+    .input((b) =>
+        b.params((p) => p`/projects/${p('projectId', z.uuid())}/transfer`)
+    )
+    .output(z.object({ offer: projectTransferOfferSchema.nullable() }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `POST /projects/transfers/{transferId}/accept` — the target accepts. */
+export const bffProjectOwnershipAcceptContract = transferResultOps
+    .create()
+    .path('/projects/transfers/{transferId}/accept')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/projects/transfers/${p('transferId', z.uuid())}/accept`
+            )
+            .body(z.object({}))
+    )
+    .output(projectTransferResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `POST /projects/transfers/{transferId}/decline` — the target declines. */
+export const bffProjectOwnershipDeclineContract = transferOfferOps
+    .create()
+    .path('/projects/transfers/{transferId}/decline')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/projects/transfers/${p('transferId', z.uuid())}/decline`
+            )
+            .body(z.object({}))
+    )
+    .output(successMessageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `DELETE /projects/{projectId}/transfer` — the owner cancels the offer. */
+export const bffProjectOwnershipCancelContract = transferOfferOps
+    .delete({ idFieldName: 'projectId', idSchema: z.uuid() })
+    .path('/projects/{projectId}/transfer')
+    .input((b) =>
+        b.params((p) => p`/projects/${p('projectId', z.uuid())}/transfer`)
+    )
+    .output(successMessageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const ownershipContract = oc.router({
+    preview: bffProjectOwnershipPreviewContract,
+    offer: bffProjectOwnershipOfferContract,
+    get: bffProjectOwnershipGetContract,
+    accept: bffProjectOwnershipAcceptContract,
+    decline: bffProjectOwnershipDeclineContract,
+    cancel: bffProjectOwnershipCancelContract,
+})
+
+/** `POST /projects/{projectId}/archive` — archive (reports what stopped). */
+export const bffProjectArchiveContract = archiveOps
+    .create()
+    .path('/projects/{projectId}/archive')
+    .input((b) =>
+        b
+            .params((p) => p`/projects/${p('projectId', z.uuid())}/archive`)
+            .body(z.object({}))
+    )
+    .output(projectArchiveOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** `POST /projects/{projectId}/restore` — bring an archived project back. */
+export const bffProjectRestoreContract = restoredProjectOps
+    .create()
+    .path('/projects/{projectId}/restore')
+    .input((b) =>
+        b
+            .params((p) => p`/projects/${p('projectId', z.uuid())}/restore`)
+            .body(z.object({}))
+    )
+    .output(projectSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const projectsContract = oc.router({
     list: bffProjectListContract,
     get: projectGetContract,
@@ -322,6 +648,11 @@ export const projectsContract = oc.router({
     removeDomain: projectRemoveDomainContract,
     resourceConfig: resourceConfigContract,
     transfer: bffProjectTransferContract,
+    members: membersContract,
+    invitations: invitationsContract,
+    ownership: ownershipContract,
+    archive: bffProjectArchiveContract,
+    restore: bffProjectRestoreContract,
 })
 
 export type ProjectsContract = typeof projectsContract

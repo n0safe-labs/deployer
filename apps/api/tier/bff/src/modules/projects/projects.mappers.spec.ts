@@ -13,21 +13,34 @@ import {
 } from './projects.mappers'
 
 describe('toProjectListQuery', () => {
-    it('applies the defaults and omits an empty search', () => {
+    it('applies the defaults, omits an empty search, and hides archived projects', () => {
         expect(toProjectListQuery({ search: '  ' })).toEqual({
             limit: 20,
             offset: 0,
             sortBy: 'updatedAt',
             sortDirection: 'desc',
+            filter: { archived: { operator: 'eq', value: false } },
         })
     })
 
-    it('turns a search into a name filter', () => {
+    it('turns a search into a name filter alongside the archived filter', () => {
         expect(
             toProjectListQuery({ search: 'api', sortBy: 'name' })
         ).toMatchObject({
             sortBy: 'name',
-            filter: { name: { operator: 'ilike', value: 'api' } },
+            filter: {
+                archived: { operator: 'eq', value: false },
+                name: { operator: 'ilike', value: 'api' },
+            },
+        })
+    })
+
+    it('opts into archived rows only when asked', () => {
+        expect(toProjectListQuery({ archived: true }).filter).toEqual({
+            archived: { operator: 'eq', value: true },
+        })
+        expect(toProjectListQuery({ archived: false }).filter).toEqual({
+            archived: { operator: 'eq', value: false },
         })
     })
 })

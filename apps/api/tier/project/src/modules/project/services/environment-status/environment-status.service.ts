@@ -1,9 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import { ResourceNotFound } from '../domain/project.errors'
-import { ProjectStore } from '../repositories/project.repository'
+import { ResourceNotFound } from '../../domain/project/project.errors'
+import { ProjectStore } from '../../repositories/project.repository'
 
-import { assertProjectAccess } from './project-access'
+import { assertProjectAccess } from '../project-access'
 
 export type EnvironmentHealthStatus =
     'healthy' | 'updating' | 'error' | 'pending' | 'inactive'

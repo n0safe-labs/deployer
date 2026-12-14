@@ -23,7 +23,7 @@ import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
-} from '../domain/project.errors'
+} from '../domain/project/project.errors'
 import { attempt, refuse } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
 

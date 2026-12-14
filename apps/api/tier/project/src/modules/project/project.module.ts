@@ -29,7 +29,7 @@ import { GroupDomainModule } from '@/modules/group/group.module'
 import { GroupAccessService } from '@/modules/group/services/group-access.service'
 import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
-import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
+import { PreviewTopologyService } from '@/modules/service/services/preview-topology/preview-topology.service'
 
 import {
     EnvironmentScopeLive,
@@ -44,15 +44,22 @@ import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
+import { EnvironmentCloneController } from './controllers/environment-clone.controller'
+import { EnvironmentMatrixController } from './controllers/environment-matrix.controller'
+import { EnvironmentPauseController } from './controllers/environment-pause.controller'
 import { ProjectController } from './controllers/project.controller'
 import { DeploymentRuleStore } from './repositories/deployment-rule.repository'
 import { EnvironmentVariableStore } from './repositories/environment-variable.repository'
 import { ProjectStore } from './repositories/project.repository'
 import { VariableGroupStore } from './repositories/variable-group.repository'
 import { WebhookStore } from './repositories/webhook.repository'
-import { DeploymentRuleService } from './services/deployment-rule.service'
-import { EnvironmentStatusService } from './services/environment-status.service'
-import { EnvironmentVariableService } from './services/environment-variable.service'
+import { DeploymentRuleService } from './services/deployment-rule/deployment-rule.service'
+import { EnvironmentCloneSecretReferenceRepository } from './services/environment-clone/environment-clone-secret-reference.repository'
+import { EnvironmentCloneService } from './services/environment-clone/environment-clone.service'
+import { EnvironmentMatrixService } from './services/environment-matrix/environment-matrix.service'
+import { EnvironmentPauseService } from './services/environment-pause/environment-pause.service'
+import { EnvironmentStatusService } from './services/environment-status/environment-status.service'
+import { EnvironmentVariableService } from './services/environment-variable/environment-variable.service'
 import {
     PROJECT_EVENT_REGISTRATION,
     registerProjectEventAdapter,
@@ -62,9 +69,9 @@ import {
     ProjectEventServiceImpl,
 } from './services/project-event.service'
 import { ProjectNetworkService } from './services/project-network.service'
-import { ProjectService } from './services/project.service'
-import { VariableGroupService } from './services/variable-group.service'
-import { WebhookService } from './services/webhook.service'
+import { ProjectService } from './services/project/project.service'
+import { VariableGroupService } from './services/variable-group/variable-group.service'
+import { WebhookService } from './services/webhook/webhook.service'
 
 /**
  * Projects: the aggregate an operator creates first — its collaborators,
@@ -85,7 +92,13 @@ export class ProjectDomainModule extends createModuleContext(
             ConfigHistoryModule,
             GroupDomainModule,
         ],
-        controllers: [ProjectController, GroupAccessController],
+        controllers: [
+            ProjectController,
+            GroupAccessController,
+            EnvironmentPauseController,
+            EnvironmentCloneController,
+            EnvironmentMatrixController,
+        ],
         providers: [
             effectHostProvider(),
             // The access middleware's scope plugins (`AUTHZ-017`): `live` because this service owns the rows.
@@ -159,6 +172,22 @@ export class ProjectDomainModule extends createModuleContext(
             },
             { provide: WebhookStore, useValue: WebhookStore.live },
             { provide: ProjectService, useValue: ProjectService.live },
+            {
+                provide: EnvironmentPauseService,
+                useValue: EnvironmentPauseService.live,
+            },
+            {
+                provide: EnvironmentCloneService,
+                useValue: EnvironmentCloneService.live,
+            },
+            {
+                provide: EnvironmentCloneSecretReferenceRepository,
+                useValue: EnvironmentCloneSecretReferenceRepository.live,
+            },
+            {
+                provide: EnvironmentMatrixService,
+                useValue: EnvironmentMatrixService.live,
+            },
             {
                 provide: EnvironmentVariableService,
                 useValue: EnvironmentVariableService.live,

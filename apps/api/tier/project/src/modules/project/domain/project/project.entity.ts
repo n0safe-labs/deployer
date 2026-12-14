@@ -246,6 +246,34 @@ export const projectRules = {
     },
 
     /**
+     * Archiving and restoring are the OWNER's alone, for the same reason as
+     * {@link projectRules.assertCanDelete}: a maintainer administers the
+     * project but may not hide it (`metadata.archivedAt`) from every default
+     * list or bring it back.
+     */
+    assertCanArchive(
+        project: Pick<Project, 'ownerId' | 'id'>,
+        actorId: string
+    ): void {
+        if (project.ownerId !== actorId) {
+            throw new ForbiddenError(
+                'Only the project owner can archive or restore the project',
+                'archive',
+                `project:${project.id}`
+            )
+        }
+    },
+
+    /**
+     * Authority rank of a role (`member` < `deployer` < `maintainer` <
+     * `owner`): the `maintainer` floor an ownership-transfer target must
+     * meet is stated against this order, not a re-typed role list.
+     */
+    roleRank(role: ProjectRole): number {
+        return ROLE_RANK[role]
+    },
+
+    /**
      * The target IS the project's owner, checked before any row is loaded.
      *
      * {@link projectRules.assertNotOwnerMembership} needs a stored row, so an
