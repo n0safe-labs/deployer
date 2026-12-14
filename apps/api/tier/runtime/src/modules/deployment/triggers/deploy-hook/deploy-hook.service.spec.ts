@@ -9,29 +9,29 @@ import {
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
+} from '../../../../core/runtime.errors'
 
-import { DeployHookTriggerSource } from './deploy-hook-trigger.source'
+import { DeployHookTriggerSource } from '../deploy-hook-trigger.source'
 import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
-import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
+import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
-} from './deployment-trigger-registry.service'
+} from '../deployment-trigger-registry/deployment-trigger-registry.service'
 import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
-} from './deployment-trigger.ports'
+} from '../deployment-trigger.ports'
 import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventStoreRequirements,
-} from './trigger-event.store'
+} from '../trigger-event/trigger-event.store'
 
 type Ports = {
     lookup: { findServiceDeployHook: ReturnType<typeof vi.fn> }

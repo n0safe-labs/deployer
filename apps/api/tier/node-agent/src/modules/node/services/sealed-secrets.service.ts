@@ -14,13 +14,16 @@ import {
     type SealedRecipient,
 } from '@deployer/shared/core/modules/secrets/sealed-box'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store/agent-store'
 import {
     WIREGUARD_PRIVATE_KEY_SECRET,
     WIREGUARD_PUBLIC_KEY_SECRET,
-} from '../../../network/overlay'
-import { nextStamp, stampOf } from '../../mesh/rules/roster-clock'
-import { NodeAgents } from '../../mesh/services/node-agents.service'
+} from '../../../network/overlay/overlay'
+import { nextStamp, stampOf } from '../../mesh/rules/roster-clock/roster-clock'
+import { NodeAgents } from '../../mesh/services/node-agents/node-agents.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 import { SettingSigner } from '../../mesh/services/setting-signer.service'
 import {

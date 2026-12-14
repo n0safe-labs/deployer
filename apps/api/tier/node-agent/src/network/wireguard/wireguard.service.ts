@@ -2,13 +2,13 @@ import { writeFile } from 'node:fs/promises'
 
 import { Context, Effect } from 'effect'
 
-import { HostCommands } from './host-commands.port'
+import { HostCommands } from '../host-commands.port'
 import {
     MESH_INTERFACE_MTU,
     parseWireguardDump,
     type WireguardDump,
 } from './wireguard'
-import { WireguardPaths } from './wireguard-paths.port'
+import { WireguardPaths } from '../wireguard-paths.port'
 import { WireguardCommandError } from './wireguard.errors'
 
 export type WireguardDriverShape = {

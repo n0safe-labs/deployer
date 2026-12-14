@@ -8,11 +8,11 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 import {
     RunbookRepository,
     type RunbookRepositoryRequirements,
-} from '../repositories/runbook.repository'
-import { RunbookDispatchPort } from '../runbook.ports'
-import { planRunbookScheduleTick } from '../runbook.rules'
+} from '../../repositories/runbook.repository'
+import { RunbookDispatchPort } from '../../runbook.ports'
+import { planRunbookScheduleTick } from '../../runbook.rules'
 
-import { RunbookService } from './runbook.service'
+import { RunbookService } from '../runbook/runbook.service'
 
 /**
  * The schedule trigger's clock.

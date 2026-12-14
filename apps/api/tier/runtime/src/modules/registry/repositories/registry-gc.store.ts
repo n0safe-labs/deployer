@@ -15,7 +15,7 @@ import {
 } from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
-import type { RegistryGcReferences } from '../registry-gc.policy'
+import type { RegistryGcReferences } from '../registry-gc/registry-gc.policy'
 
 /**
  * The durable inputs and output of a registry GC run.

@@ -15,8 +15,8 @@ import {
     MESH_WEBSOCKET_PATH,
 } from '@deployer/node-agent-contracts'
 
-import { declaredAddresses } from '../network/endpoint-discovery'
-import { DEFAULT_WIREGUARD_PORT } from '../network/overlay'
+import { declaredAddresses } from '../network/endpoint-discovery/endpoint-discovery'
+import { DEFAULT_WIREGUARD_PORT } from '../network/overlay/overlay'
 
 /**
  * The agent's environment, and it is DEV-ONLY.

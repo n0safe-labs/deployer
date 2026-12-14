@@ -21,7 +21,7 @@ import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 
 import { toManagedDatabase } from './managed-database.repository'
 
-import type { PitrConfigRecord } from '../pitr.rules'
+import type { PitrConfigRecord } from '../pitr/pitr.rules'
 
 type ConfigRow = typeof databasePitrConfig.$inferSelect
 type BaseBackupRow = typeof databaseBaseBackups.$inferSelect

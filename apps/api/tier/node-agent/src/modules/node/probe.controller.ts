@@ -7,7 +7,7 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { serveMeshPeer } from '../../core/orpc/serve'
 
-import { NodeProbe } from './services/node-probe.service'
+import { NodeProbe } from './services/node-probe/node-probe.service'
 
 const probe = nodeAgentContract.probe
 

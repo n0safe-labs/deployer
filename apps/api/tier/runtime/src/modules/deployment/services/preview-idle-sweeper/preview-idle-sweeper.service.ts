@@ -4,16 +4,16 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     isInsideAutoSleepWindow,
     parseAutoSleepSchedule,
-} from './auto-sleep-window'
+} from '../auto-sleep-window/auto-sleep-window'
 import {
     DeploymentPreviewService,
     type DeploymentPreviewRequirements,
-} from './deployment-preview.service'
+} from '../deployment-preview.service'
 
 /** The platform default for how long a preview may sit unused. */
 function defaultIdleTimeoutSeconds(): number {

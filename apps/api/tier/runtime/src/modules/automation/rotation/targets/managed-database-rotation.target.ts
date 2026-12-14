@@ -9,7 +9,7 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 
-import { managedDatabaseTargetServiceName } from '../../../database/managed-database.rules'
+import { managedDatabaseTargetServiceName } from '../../../database/managed-database/managed-database.rules'
 
 import {
     managedDatabasePasswordCommand,

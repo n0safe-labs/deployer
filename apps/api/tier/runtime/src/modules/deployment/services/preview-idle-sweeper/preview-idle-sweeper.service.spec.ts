@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
-import { DeploymentPreviewService } from './deployment-preview.service'
-import { DeploymentService } from './deployment.service'
+import { DeploymentPreviewService } from '../deployment-preview.service'
+import { DeploymentService } from '../deployment/deployment.service'
 import { PreviewIdleSweeper } from './preview-idle-sweeper.service'
 
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'

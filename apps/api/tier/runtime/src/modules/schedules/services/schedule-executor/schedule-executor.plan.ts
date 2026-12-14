@@ -1,12 +1,12 @@
 import { platformOverlayForPrefix } from '@deployer/docker'
 
-import { resolveContainerImage } from '../../runners/base/container-image.guard'
+import { resolveContainerImage } from '../../../runners/base/container-image.guard'
 import {
     sanitizeEnvironmentVariables,
     sanitizeStartupCommand,
-} from '../../runners/docker/docker-runner.helpers'
+} from '../../../runners/docker/docker-runner.helpers'
 
-import type { ResolvedDeploymentSettings } from '../../deployment/services/deployment-request-resolution'
+import type { ResolvedDeploymentSettings } from '../../../deployment/services/deployment-request-resolution/deployment-request-resolution'
 
 /**
  * A schedule → the exact one-shot containers it runs, in order.

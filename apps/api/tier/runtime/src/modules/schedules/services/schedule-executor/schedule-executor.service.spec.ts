@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DockerodeTaskSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
-import { ServiceScheduleRepository } from '../repositories/service-schedule.repository'
+import { RegistryCredentials } from '../../../runners/registry-credentials.service'
+import { ServiceScheduleRepository } from '../../repositories/service-schedule.repository'
 
 import {
     ScheduleExecutor,

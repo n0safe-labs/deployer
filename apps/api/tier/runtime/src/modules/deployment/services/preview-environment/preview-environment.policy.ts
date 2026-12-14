@@ -2,7 +2,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { PreviewEnvOverlayStrategy } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 
-import { RuntimeForbidden } from '../../../core/runtime.errors'
+import { RuntimeForbidden } from '../../../../core/runtime.errors'
 
 /**
  * DEPLOY-105 / DEPLOY-106: the preview environment is the SAME service run with a

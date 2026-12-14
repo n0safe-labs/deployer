@@ -12,7 +12,7 @@ import {
 import { attachMeshWebSocket, type MeshWebSocket } from '@deployer/mesh-server'
 import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
-import type { AgentLoadShape } from '@/modules/mesh/services/agent-load.service'
+import type { AgentLoadShape } from '@/modules/mesh/services/agent-load/agent-load.service'
 
 import {
     adminClient,

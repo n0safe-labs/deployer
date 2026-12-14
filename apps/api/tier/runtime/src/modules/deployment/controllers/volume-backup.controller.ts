@@ -5,7 +5,7 @@ import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { serviceVolumeContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { VolumeBackupService } from '../services/volume-backup.service'
+import { VolumeBackupService } from '../services/volume-backup/volume-backup.service'
 
 import { callerId, platformRoleOf } from './requester'
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { signLease } from '../rules/lease-token'
-import { LEASE_SECRET, meshFixture } from '../testing/mesh.fixtures'
+import { signLease } from '../../rules/lease-token/lease-token'
+import { LEASE_SECRET, meshFixture } from '../../testing/mesh.fixtures'
 
 import { AccessChecks } from './access-checks.service'
 

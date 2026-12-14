@@ -11,16 +11,19 @@ import type { CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modu
 
 import { DockerEntityDomainService } from './docker-entity-domain.service'
 import { entityDebug } from './docker-entity-orchestrator.service'
-import { coerceStreamChunk, type EntityChunkLog } from './entity-chunks'
+import {
+    coerceStreamChunk,
+    type EntityChunkLog,
+} from './entity-chunks/entity-chunks'
 import {
     buildStreamFilter,
     eventMatchesFilter,
     poolKeyFor,
     type EntityFilterInput,
-} from './entity-stream-rules'
+} from './entity-stream-rules/entity-stream-rules'
 
-import type { DockerEntityCacheService } from './docker-entity-cache.service'
-import type { DockerRuntimeEventsStreamShape } from '../../../common/events/docker-runtime-events-stream.service'
+import type { DockerEntityCacheService } from './docker-entity-cache/docker-entity-cache.service'
+import type { DockerRuntimeEventsStreamShape } from '../../../common/events/docker-runtime-events-stream/docker-runtime-events-stream.service'
 
 /** The entity event stream a handler returns. */
 export type DockerEntityStreamsShape = {

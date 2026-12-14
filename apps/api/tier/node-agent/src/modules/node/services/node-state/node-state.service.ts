@@ -14,10 +14,13 @@ import {
     withLegacyDefaults,
 } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
-import { NodeIdentity } from '../../mesh/services/node-identity.service'
-import { secretInventoryOf } from '../secret-inventory'
-import { SecretRotationRefused } from '../secret-rotation.errors'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
+import { NodeIdentity } from '../../../mesh/services/node-identity.service'
+import { secretInventoryOf } from '../../secret-inventory'
+import { SecretRotationRefused } from '../../secret-rotation.errors'
 
 /** The stored node config is not a config this agent wrote: refuse it rather than serve a half-understood node. */
 export class NodeConfigUnreadable extends domainError(

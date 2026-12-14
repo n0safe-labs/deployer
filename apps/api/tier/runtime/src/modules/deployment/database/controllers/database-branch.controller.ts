@@ -11,7 +11,7 @@ import {
     RuntimeForbidden,
     RuntimeInvalid,
 } from '../../../../core/runtime.errors'
-import { ManagedDatabaseService } from '../../../database/services/managed-database.service'
+import { ManagedDatabaseService } from '../../../database/services/managed-database/managed-database.service'
 import { DatabaseBranchService } from '../services/database-branch.service'
 
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const

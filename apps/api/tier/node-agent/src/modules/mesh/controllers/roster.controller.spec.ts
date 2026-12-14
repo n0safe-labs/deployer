@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { AgentStore } from '../../../local/agent-store'
-import { ROSTER_AUTHORITY_SETTING } from '../rules/roster-authority'
+import { AgentStore } from '../../../local/agent-store/agent-store'
+import { ROSTER_AUTHORITY_SETTING } from '../rules/roster-authority/roster-authority'
 import { meshFixture } from '../testing/mesh.fixtures'
 
 import { RosterController } from './roster.controller'

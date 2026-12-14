@@ -12,7 +12,7 @@ import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { ProjectRegistryController } from './controllers/project-registry.controller'
 import { RegistryController } from './controllers/registry.controller'
-import { ProjectRegistryCredentials } from './project-registry-credentials'
+import { ProjectRegistryCredentials } from './project-registry-credentials/project-registry-credentials'
 import { EmbeddedRegistryStore } from './repositories/embedded-registry.store'
 import { ProjectRegistryCredentialStore } from './repositories/project-registry-credential.store'
 import { ProjectRegistryImageLedger } from './repositories/project-registry-image-ledger.store'

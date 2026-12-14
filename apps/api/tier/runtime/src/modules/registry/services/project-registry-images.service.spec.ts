@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { ProjectRegistryCredentials } from '../project-registry-credentials'
+import { ProjectRegistryCredentials } from '../project-registry-credentials/project-registry-credentials'
 import { ProjectRegistryImageLedger } from '../repositories/project-registry-image-ledger.store'
 import { ProjectRegistryScanStore } from '../repositories/project-registry-scan.store'
 import { ProjectRegistryOciClient } from './project-registry-oci.client'

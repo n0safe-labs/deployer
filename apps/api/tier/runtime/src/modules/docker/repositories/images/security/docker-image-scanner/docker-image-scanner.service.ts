@@ -26,7 +26,7 @@ import {
     parseGrypeVulnerabilities,
     parseTrivyVulnerabilities,
     splitScannerOutputLines,
-} from './scanner-output'
+} from '../scanner-output/scanner-output'
 
 import type {
     ResolvedImageSecurityScan,

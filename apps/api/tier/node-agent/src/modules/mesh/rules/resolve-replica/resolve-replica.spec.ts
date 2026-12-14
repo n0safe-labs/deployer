@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { resolveReplica } from './resolve-replica'
 
-import type { ReplicaRecord } from './replica-record'
+import type { ReplicaRecord } from '../replica-record'
 
 const NOW = 1_000
 

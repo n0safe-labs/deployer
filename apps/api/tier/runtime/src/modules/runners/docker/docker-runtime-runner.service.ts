@@ -17,9 +17,9 @@ import {
 } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
-import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
+import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
     canaryControlAction,
     canaryObservationProblem,
@@ -31,7 +31,7 @@ import {
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
-} from '../base/service-healthcheck'
+} from '../base/service-healthcheck/service-healthcheck'
 import {
     WorkloadEgress,
     type WorkloadEgressRequest,

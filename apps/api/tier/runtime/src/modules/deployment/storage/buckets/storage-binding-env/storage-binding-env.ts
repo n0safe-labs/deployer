@@ -1,6 +1,6 @@
-import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
-import type { DeploymentStorageBinding } from '../base/storage-provider.interface'
+import type { DeploymentStorageBinding } from '../../base/storage-provider.interface'
 
 /**
  * What a runner does with an object-store storage binding.

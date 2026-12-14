@@ -2,8 +2,8 @@ import { Context, Effect } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import type { DeploymentServiceShape } from '../../deployment/services/deployment.service'
-import type { RunbookExecutorShape } from './services/runbook-executor.service'
+import type { DeploymentServiceShape } from '../../deployment/services/deployment/deployment.service'
+import type { RunbookExecutorShape } from './services/runbook-executor/runbook-executor.service'
 
 /**
  * What the runbook executor needs from the deployment core.

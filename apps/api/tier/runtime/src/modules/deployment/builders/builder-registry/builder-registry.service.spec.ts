@@ -1,22 +1,22 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import { BuilderRegistry } from './builder-registry.service'
-import { isBuilderUnavailable } from './builder-unavailable.error'
-import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
-import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
-import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
-import { StaticSiteBuilderStrategy } from './strategies/static-site-builder.strategy'
+import { isBuilderUnavailable } from '../builder-unavailable.error'
+import { BuildpackFamilyBuilderStrategy } from '../strategies/buildpack-family-builder.strategy'
+import { DockerComposeBuilderStrategy } from '../strategies/docker-compose-builder/docker-compose-builder.strategy'
+import { DockerfileBuilderStrategy } from '../strategies/dockerfile-builder.strategy'
+import { StaticSiteBuilderStrategy } from '../strategies/static-site-builder/static-site-builder.strategy'
 import {
     NIXPACKS,
     PACK,
     RAILPACK,
     type Toolchain,
-} from './strategies/toolchain'
+} from '../strategies/toolchain/toolchain'
 
-import type { BuilderStrategy } from './base/builder-strategy.interface'
+import type { BuilderStrategy } from '../base/builder-strategy.interface'
 
 const strategy = (builderType: string, available = true): BuilderStrategy => ({
     builderType,

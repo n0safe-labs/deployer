@@ -14,7 +14,7 @@ import type {
 import type { StorageBucketView } from '@deployer/runtime-contracts/modules/storage-buckets'
 
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
-import { safeBucketErrorText } from '../../deployment/storage/buckets/bucket.rules'
+import { safeBucketErrorText } from '../../deployment/storage/buckets/bucket/bucket.rules'
 import { ObjectStorageConfigPort } from '../../deployment/storage/buckets/object-storage-config.port'
 import { ObjectStorageUnavailable } from '../../deployment/storage/buckets/object-storage-unavailable.error'
 import { StorageBucketService } from '../../deployment/storage/buckets/storage-bucket.service'
@@ -27,7 +27,7 @@ import {
     type StorageProductTransportShape,
 } from '../storage-product.ports'
 
-import type { ObjectStorageConfig } from '../../deployment/storage/buckets/object-storage.config'
+import type { ObjectStorageConfig } from '../../deployment/storage/buckets/object-storage/object-storage.config'
 
 const encoder = new TextEncoder()
 

@@ -12,7 +12,7 @@ import {
     type DeploymentJobFailLedgerInput,
     type DeploymentJobHeartbeatLedgerInput,
     type DeploymentJobLedgerShape,
-} from '../deployment-job-ledger'
+} from '../deployment-job-ledger/deployment-job-ledger'
 
 const LIVE_STATUSES: readonly DeploymentJobAttempt['status'][] = [
     'queued',

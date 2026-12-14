@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { MeshDirectGrant } from '@deployer/node-agent-contracts'
 
-import { signLease } from '../rules/lease-token'
+import { signLease } from '../rules/lease-token/lease-token'
 
 import { MeshClock } from './mesh-clock.service'
 

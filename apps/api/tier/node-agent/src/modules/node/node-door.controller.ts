@@ -9,15 +9,15 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { requireNodeDoor } from '../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../core/orpc/serve'
-import { WireguardTick } from '../../network/wireguard-tick.service'
+import { WireguardTick } from '../../network/wireguard-tick/wireguard-tick.service'
 import { recordAudit } from '../mesh/services/audit-record'
 import { NodeIdentity } from '../mesh/services/node-identity.service'
 
 import { ImageDistribution } from './services/image-distribution.service'
-import { NodeLabels } from './services/node-labels.service'
-import { NodeSettings } from './services/node-settings.service'
-import { NodeState } from './services/node-state.service'
-import { NodeStatus } from './services/node-status.service'
+import { NodeLabels } from './services/node-labels/node-labels.service'
+import { NodeSettings } from './services/node-settings/node-settings.service'
+import { NodeState } from './services/node-state/node-state.service'
+import { NodeStatus } from './services/node-status/node-status.service'
 import { SealedSecrets } from './services/sealed-secrets.service'
 
 const node = nodeAgentContract.node

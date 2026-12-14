@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { BitbucketPushTriggerSource } from './bitbucket-push-trigger.source'
-import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
 
 const PROJECT_URL = 'https://bitbucket.org/acme/app'
 const COMMIT = 'da1560886d4f094c3e6c9ef40349f7d38b5d27d7'

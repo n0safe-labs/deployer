@@ -16,7 +16,7 @@ import { DockerSwarmDataController } from './controllers/docker-swarm-data.contr
 import { DockerController } from './controllers/docker.controller'
 import { DockerCleanupModule } from './domains/cleanup/docker-cleanup.module'
 import { DockerContainersModule } from './domains/containers/docker-containers.module'
-import { ContainerTenancy } from './domains/containers/runtime/container-tenancy'
+import { ContainerTenancy } from './domains/containers/runtime/container-tenancy/container-tenancy'
 import { DockerEntityModule } from './domains/entity/docker-entity.module'
 import { DockerImagesModule } from './domains/images/docker-images.module'
 import { DockerRuntimeModule } from './domains/runtime/docker-runtime.module'

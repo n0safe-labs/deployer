@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { SupplyChainPolicy } from '@deployer/contracts-entities'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import {
     ImageSupplyChain,

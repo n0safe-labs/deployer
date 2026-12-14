@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-import type { RegistryPushConfig } from './registry-config'
+import type { RegistryPushConfig } from '../registry-config'
 
 /**
  * DEPLOY-050 — where a build's cache is stored and how a repeat build of the same

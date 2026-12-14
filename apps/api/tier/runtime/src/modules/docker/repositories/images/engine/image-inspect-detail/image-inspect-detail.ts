@@ -15,10 +15,10 @@ import {
     normalizeImageDigest,
     parseRegistryAndRepository,
     resolvePrimaryImageTag,
-} from './docker-image-identity'
-import { toStringArray } from './docker-image-reference'
+} from '../docker-image-identity'
+import { toStringArray } from '../docker-image-reference/docker-image-reference'
 
-import type { ResolvedImageSecurityScan } from '../security/docker-image-scanner.types'
+import type { ResolvedImageSecurityScan } from '../../security/docker-image-scanner/docker-image-scanner.types'
 
 /** Who the engine says this image is: its id, tags, digests and the registry/repository they imply. */
 export type InspectedImageIdentity = {

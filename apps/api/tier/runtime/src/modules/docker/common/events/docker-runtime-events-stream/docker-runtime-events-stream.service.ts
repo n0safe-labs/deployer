@@ -5,7 +5,7 @@ import { AppLogger } from '@n0safe-labs/logger'
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerError } from '@deployer/docker'
 
-import type { DockerRuntimeMeshRelayService } from '../mesh/docker-runtime-mesh-relay.service'
+import type { DockerRuntimeMeshRelayService } from '../../mesh/docker-runtime-mesh-relay.service'
 
 /** The mesh's runtime events as one stream. */
 export type DockerRuntimeEventsStreamShape = {

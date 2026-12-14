@@ -7,7 +7,7 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     storageBindingEnvironment,
     storageBindingLabels,
-} from '../../deployment/storage/buckets/storage-binding-env'
+} from '../../deployment/storage/buckets/storage-binding-env/storage-binding-env'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
 import type { RuntimeExecutionInput } from '../runtime-runner.interface'

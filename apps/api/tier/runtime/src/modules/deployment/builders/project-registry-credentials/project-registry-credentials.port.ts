@@ -6,8 +6,8 @@ import {
     type RegistryCredential,
 } from '@deployer/docker'
 
-import type { RuntimeDb } from '../../../core/database/runtime-db'
-import type { RuntimeDatabasePort } from '../../../core/database/runtime-db'
+import type { RuntimeDb } from '../../../../core/database/runtime-db'
+import type { RuntimeDatabasePort } from '../../../../core/database/runtime-db'
 
 /**
  * C05 — per-PROJECT registry credentials, as consumed by the builder.

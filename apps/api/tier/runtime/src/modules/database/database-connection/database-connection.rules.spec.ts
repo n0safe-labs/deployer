@@ -7,7 +7,7 @@ import {
 import {
     databaseConnectionString,
     databaseConnectionTemplate,
-} from './managed-database.rules'
+} from '../managed-database/managed-database.rules'
 
 const INPUT = {
     host: 'db-acme-orders',

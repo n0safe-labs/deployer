@@ -9,7 +9,7 @@ import {
     toSwarmPlacement,
 } from '@deployer/swarm'
 
-import { requireObjectStoreBindingMetadata } from '../../deployment/storage/buckets/storage-binding-env'
+import { requireObjectStoreBindingMetadata } from '../../deployment/storage/buckets/storage-binding-env/storage-binding-env'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
 import type { RuntimeExecutionInput } from '../runtime-runner.interface'

@@ -18,7 +18,7 @@ import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runti
 type ActivityRequirements =
     DockerRuntimeActivities | DockerRuntimeActivitiesRequirements
 
-import type { DockerRuntimeEventsStreamShape } from './docker-runtime-events-stream.service'
+import type { DockerRuntimeEventsStreamShape } from './docker-runtime-events-stream/docker-runtime-events-stream.service'
 import type { DockerRuntimeActivitiesRequirements } from '../../repositories/runtime/docker-runtime-activities'
 
 /**

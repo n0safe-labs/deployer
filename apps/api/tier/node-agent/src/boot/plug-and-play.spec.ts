@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
-import { openAgentStore } from '@/local/agent-store'
+import { openAgentStore } from '@/local/agent-store/agent-store'
 
 import {
     adminClient,

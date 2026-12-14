@@ -1,17 +1,17 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { MeteringRepositoryPort } from './metering.ports'
+import { MeteringRepositoryPort } from '../metering.ports'
 import {
     MeteringRollupService,
     type MeteringRollupShape,
-} from './services/metering-rollup.service'
+} from './metering-rollup.service'
 
 import type {
     MeteringRepositoryShape,
     MeteringRollup,
     MeteringSample,
-} from './metering.types'
+} from '../metering.types'
 
 const HOUR = 60 * 60 * 1000
 const NOW = new Date('2026-01-01T12:20:00.000Z')

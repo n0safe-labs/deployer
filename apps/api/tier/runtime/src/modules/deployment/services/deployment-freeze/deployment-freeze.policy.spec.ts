@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY } from './deployment-approval.policy'
+import { DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY } from '../deployment-approval/deployment-approval.policy'
 import {
     evaluateFreezePolicy,
     isFreezeWindowActive,

@@ -25,11 +25,11 @@ import { managedDatabases } from '@deployer/schema/global/runtime/managed-databa
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../../core/database/runtime-db'
+} from '../../../../../core/database/runtime-db'
 import {
     MANAGED_DATABASE_OVERLAY,
     managedDatabaseServiceName,
-} from '../../../database/managed-database.rules'
+} from '../../../../database/managed-database/managed-database.rules'
 
 import type { CleanupProtectedResources } from './docker-cleanup.policy'
 

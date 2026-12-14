@@ -35,15 +35,15 @@ import {
 } from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     servicePatchesInvalidReason,
     summarizeServicePatches,
     type AppliedServicePatch,
-} from '../builders/service-patches'
+} from '../../builders/service-patches/service-patches'
 
-import { resolveSecurityScanPolicy } from './deployment-security-scan.policy'
-import { resolveSupplyChainPolicy } from './deployment-supply-chain.policy'
+import { resolveSecurityScanPolicy } from '../deployment-security-scan/deployment-security-scan.policy'
+import { resolveSupplyChainPolicy } from '../deployment-supply-chain.policy'
 
 /**
  * DEPLOY-002: the deployment request is resolved from the SAVED service, not from the

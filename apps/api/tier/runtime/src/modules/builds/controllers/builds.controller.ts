@@ -7,12 +7,12 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'
 
-import { BuildCapabilitiesService } from '../build-capabilities.service'
+import { BuildCapabilitiesService } from '../build-capabilities/build-capabilities.service'
 import {
     BUILDS_READ_SCOPE_REASON,
     BuildsService,
     type BuildsAccess,
-} from '../builds.service'
+} from '../builds/builds.service'
 
 /**
  * Capabilities carry no project scope (builder/SBOM/provenance/registry

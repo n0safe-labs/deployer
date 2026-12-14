@@ -22,7 +22,7 @@ import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.modul
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { DeploymentDomainModule } from '../deployment/deployment.module'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
-import { DeploymentService } from '../deployment/services/deployment.service'
+import { DeploymentService } from '../deployment/services/deployment/deployment.service'
 import { RunnersDomainModule } from '../runners/runners.module'
 import { RunnerEnvPort } from '../runners/runners.ports'
 
@@ -37,20 +37,20 @@ import {
     DEPLOYMENT_SCHEDULE_LOOP,
     DeploymentScheduleScheduler,
     startDeploymentScheduleScheduler,
-} from './services/deployment-schedule-scheduler.service'
-import { ScheduleExecutor } from './services/schedule-executor.service'
-import { ServiceScheduleRunner } from './services/service-schedule-runner.service'
+} from './services/deployment-schedule-scheduler/deployment-schedule-scheduler.service'
+import { ScheduleExecutor } from './services/schedule-executor/schedule-executor.service'
+import { ServiceScheduleRunner } from './services/service-schedule-runner/service-schedule-runner.service'
 import {
     SERVICE_SCHEDULE_LOOP,
     ServiceScheduleScheduler,
     startServiceScheduleScheduler,
-} from './services/service-schedule-scheduler.service'
+} from './services/service-schedule-scheduler/service-schedule-scheduler.service'
 import {
     SCHEDULE_WAKEUP_LISTENER,
     startScheduleWakeupListener,
 } from './services/service-schedule-wakeup.listener'
 import { ServiceScheduleWakeup } from './services/service-schedule-wakeup.service'
-import { ServiceScheduleService } from './services/service-schedule.service'
+import { ServiceScheduleService } from './services/service-schedule/service-schedule.service'
 
 /**
  * Scheduled one-shot workloads of a service, and the release-policy schedule clock.

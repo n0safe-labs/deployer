@@ -1,16 +1,16 @@
 import { Context, Effect } from 'effect'
 
-import { AgentStore } from '../local/agent-store'
-import { AgentLoad } from '../modules/mesh/services/agent-load.service'
-import { NodeAgents } from '../modules/mesh/services/node-agents.service'
+import { AgentStore } from '../local/agent-store/agent-store'
+import { AgentLoad } from '../modules/mesh/services/agent-load/agent-load.service'
+import { NodeAgents } from '../modules/mesh/services/node-agents/node-agents.service'
 import {
     type RelayCounters,
     RelayMetrics,
 } from '../modules/mesh/services/relay-metrics.service'
-import { DockerEngine } from '../network/doors/docker-engine'
+import { DockerEngine } from '../network/doors/docker-engine/docker-engine'
 import { HostCommands } from '../network/host-commands.port'
 import { WireguardPaths } from '../network/wireguard-paths.port'
-import { WireguardDriver } from '../network/wireguard.service'
+import { WireguardDriver } from '../network/wireguard/wireguard.service'
 
 import {
     AgentMetrics,

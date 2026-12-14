@@ -12,37 +12,37 @@ import { nodeAgentLog } from '@/observability/log'
 
 import { requireNodeDoor } from '../../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../../core/orpc/serve'
-import { AgentStore } from '../../../local/agent-store'
-import { readJoinTokenClaims } from '../../../local/join-token'
-import { ROTATION_GRACE_MS } from '../../../local/swarm-credential'
+import { AgentStore } from '../../../local/agent-store/agent-store'
+import { readJoinTokenClaims } from '../../../local/join-token/join-token'
+import { ROTATION_GRACE_MS } from '../../../local/swarm-credential/swarm-credential'
 import {
     OVERLAY_SELF_SECRET,
     RELAY_FRESH_LINKS_SECRET,
     parseFreshLinks,
     parseOverlaySelf,
-} from '../../../network/overlay'
-import { NodeLabels } from '../../node/services/node-labels.service'
-import { NodeState } from '../../node/services/node-state.service'
+} from '../../../network/overlay/overlay'
+import { NodeLabels } from '../../node/services/node-labels/node-labels.service'
+import { NodeState } from '../../node/services/node-state/node-state.service'
 import { MeshNotAuthorized, MeshQuorumNotReached } from '../mesh.errors'
-import { settingWriterCapability } from '../rules/replicated-setting'
-import { nextStamp, stampOf } from '../rules/roster-clock'
+import { settingWriterCapability } from '../rules/replicated-setting/replicated-setting'
+import { nextStamp, stampOf } from '../rules/roster-clock/roster-clock'
 import { isSecretSettingKey } from '../rules/roster-settings'
 import { recordAudit } from '../services/audit-record'
-import { AuditTrail } from '../services/audit-trail.service'
-import { CredentialRotation } from '../services/credential-rotation.service'
-import { FleetSecrets } from '../services/fleet-secrets.service'
-import { JoinTokens } from '../services/join-tokens.service'
+import { AuditTrail } from '../services/audit-trail/audit-trail.service'
+import { CredentialRotation } from '../services/credential-rotation/credential-rotation.service'
+import { FleetSecrets } from '../services/fleet-secrets/fleet-secrets.service'
+import { JoinTokens } from '../services/join-tokens/join-tokens.service'
 import { MeshClock } from '../services/mesh-clock.service'
-import { NodeAgents } from '../services/node-agents.service'
+import { NodeAgents } from '../services/node-agents/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
-import { PlatformSecretOps } from '../services/platform-secret-ops.service'
+import { PlatformSecretOps } from '../services/platform-secret-ops/platform-secret-ops.service'
 import { RosterAuthority } from '../services/roster-authority.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
-} from '../services/roster-gossip.service'
-import { RosterQuorum } from '../services/roster-quorum.service'
+} from '../services/roster-gossip/roster-gossip.service'
+import { RosterQuorum } from '../services/roster-quorum/roster-quorum.service'
 import { SettingSigner } from '../services/setting-signer.service'
 
 const roster = nodeAgentContract.roster

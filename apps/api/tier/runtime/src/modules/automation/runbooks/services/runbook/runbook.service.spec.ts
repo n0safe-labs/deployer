@@ -10,12 +10,12 @@ import type {
 import {
     RuntimeConflict,
     RuntimeForbidden,
-} from '../../../../core/runtime.errors'
+} from '../../../../../core/runtime.errors'
 import {
     RunbookRepository,
     type RunbookRepositoryShape,
-} from '../repositories/runbook.repository'
-import { RunbookDispatchPort } from '../runbook.ports'
+} from '../../repositories/runbook.repository'
+import { RunbookDispatchPort } from '../../runbook.ports'
 
 import { RunbookService } from './runbook.service'
 

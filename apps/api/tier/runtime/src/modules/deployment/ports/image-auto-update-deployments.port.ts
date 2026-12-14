@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { DeploymentServiceShape } from './services/deployment.service'
+import type { DeploymentServiceShape } from '../services/deployment/deployment.service'
 
 /**
  * FEAT-069: what the image auto-updater asks of the deployment core.

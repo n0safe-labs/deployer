@@ -23,7 +23,7 @@ import {
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../../core/runtime.errors'
+} from '../../../../../core/runtime.errors'
 import {
     approvalGate,
     buildRunSummary,
@@ -36,13 +36,13 @@ import {
     RUNBOOK_WRITE_ROLES,
     runbookWarning,
     validateScheduleTrigger,
-} from '../runbook.rules'
-import { RunbookDispatchPort } from '../runbook.ports'
+} from '../../runbook.rules'
+import { RunbookDispatchPort } from '../../runbook.ports'
 import {
     RunbookRepository,
     type RunbookActionInput,
     type RunbookRepositoryRequirements,
-} from '../repositories/runbook.repository'
+} from '../../repositories/runbook.repository'
 
 /**
  * Runbook management and the trigger/approval state machine.

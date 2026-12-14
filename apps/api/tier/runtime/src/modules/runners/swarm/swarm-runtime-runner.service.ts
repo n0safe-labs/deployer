@@ -39,13 +39,13 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import {
     storageBindingEnvironment,
     storageBindingLabels,
-} from '../../deployment/storage/buckets/storage-binding-env'
+} from '../../deployment/storage/buckets/storage-binding-env/storage-binding-env'
 import { resolveContainerImage } from '../base/container-image.guard'
-import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
+import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
     canaryControlAction,
     canaryObservationProblem,
@@ -57,7 +57,7 @@ import {
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
-} from '../base/service-healthcheck'
+} from '../base/service-healthcheck/service-healthcheck'
 import {
     WorkloadEgress,
     type WorkloadEgressRequest,

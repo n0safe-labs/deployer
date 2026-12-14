@@ -17,8 +17,8 @@ import { ObjectStorageUnavailable } from './object-storage-unavailable.error'
 import { StorageBucketRepository } from './storage-bucket.repository'
 import { StorageBucketService } from './storage-bucket.service'
 
-import type { BucketCredentialIssuer } from './minio-admin.client'
-import type { ObjectStorageConfig } from './object-storage.config'
+import type { BucketCredentialIssuer } from './minio-admin/minio-admin.client'
+import type { ObjectStorageConfig } from './object-storage/object-storage.config'
 import type {
     StorageBucketCredentialRecord,
     StorageBucketListFilter,

@@ -31,7 +31,7 @@ import {
     isLoopbackHost,
     plaintextPeerDoorAllowed,
     resolvePeerDoorBind,
-} from './network/peer-door'
+} from './network/peer-door/peer-door'
 import { MeshTransportService } from './transport/mesh-transport.service'
 
 /** The port comes from the shared catalog, so the agent listens where everything else addresses it. */

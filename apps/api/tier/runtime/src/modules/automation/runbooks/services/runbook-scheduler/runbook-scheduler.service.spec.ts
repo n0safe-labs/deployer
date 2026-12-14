@@ -6,12 +6,15 @@ import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/databas
 import {
     RunbookRepository,
     type RunbookRepositoryShape,
-} from '../repositories/runbook.repository'
+} from '../../repositories/runbook.repository'
 
 import { RunbookScheduler } from './runbook-scheduler.service'
-import { RunbookService, type RunbookServiceShape } from './runbook.service'
+import {
+    RunbookService,
+    type RunbookServiceShape,
+} from '../runbook/runbook.service'
 
-import type { RunbookScheduleInputRow } from '../repositories/runbook.repository'
+import type { RunbookScheduleInputRow } from '../../repositories/runbook.repository'
 
 const ORG = '00000000-0000-0000-0000-000000000001'
 const OLD = new Date('2020-01-01T00:00:00.000Z')

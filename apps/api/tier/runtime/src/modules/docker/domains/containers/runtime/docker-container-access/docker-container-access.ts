@@ -27,15 +27,15 @@ import {
     pollSnapshot,
     streamLogs,
     streamProcessLogs,
-} from './container-streams'
+} from '../container-streams/container-streams'
 import {
     DockerContainerOps,
     type DockerContainerOpsShape,
-} from './docker-container-ops'
+} from '../docker-container-ops/docker-container-ops'
 import {
     DockerTerminalSessions,
     type DockerTerminalSessionsShape,
-} from './docker-terminal-sessions'
+} from '../docker-terminal-sessions'
 import {
     MESH_FIRST_RESPONSE,
     firstResponse,
@@ -45,11 +45,11 @@ import {
     streamMeshSnapshots,
     streamMeshTerminalEvents,
     withMeshFallback,
-} from './mesh-fallback'
+} from '../mesh-fallback/mesh-fallback'
 
-import type { FileMutationAck } from './container-file-ops'
-import type { DockerNodeMesh } from '../mesh/docker-node-mesh'
-import type { DockerContainerTerminalOpenResult } from '../mesh/node-mesh-types'
+import type { FileMutationAck } from '../container-file-ops'
+import type { DockerNodeMesh } from '../../mesh/docker-node-mesh'
+import type { DockerContainerTerminalOpenResult } from '../../mesh/node-mesh-types'
 
 /** The mesh calls that reach the node owning a container; a Promise-based Nest provider until the mesh moves. */
 export class ContainerAccessMeshPort extends Context.Service<

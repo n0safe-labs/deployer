@@ -22,8 +22,8 @@ import {
     isRunInFlight,
     SETUP_ALREADY_RUNNING,
 } from '@/modules/setup-health/setup-run'
-import { installRunsInOrchestrator } from '@/modules/setup-install/install-job.config'
-import { localInstallPayloadOf } from '@/modules/setup-install/install-job.payload'
+import { installRunsInOrchestrator } from '@/modules/setup-install/install-job/install-job.config'
+import { localInstallPayloadOf } from '@/modules/setup-install/install-job/install-job.payload'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { MeshOnboardingService } from './mesh-onboarding.service'

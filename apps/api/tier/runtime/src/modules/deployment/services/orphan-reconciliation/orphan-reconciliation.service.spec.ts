@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import { OrphanReconciliationService } from './orphan-reconciliation.service'
 

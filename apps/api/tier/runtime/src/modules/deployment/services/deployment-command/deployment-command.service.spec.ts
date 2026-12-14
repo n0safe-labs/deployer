@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 
-import { RegistryCredentials } from '../../runners/registry-credentials.service'
-import { RunnerEnvPort } from '../../runners/runners.ports'
+import { RegistryCredentials } from '../../../runners/registry-credentials.service'
+import { RunnerEnvPort } from '../../../runners/runners.ports'
 
 import { DeploymentCommand } from './deployment-command.service'
 

@@ -22,9 +22,9 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { managedDatabasePasswordCommand } from '../../automation/rotation/rotation.rules'
-import { backupChecksum, openBackup } from '../backup.rules'
+} from '../../../../core/runtime.errors'
+import { managedDatabasePasswordCommand } from '../../../automation/rotation/rotation.rules'
+import { backupChecksum, openBackup } from '../../backup/backup.rules'
 import {
     databaseEngineOfImage,
     databaseHealthStatusOf,
@@ -36,26 +36,26 @@ import {
     parseDatabaseConnectionStats,
     parseRestoreProbeCount,
     resizeBoundsViolation,
-} from '../database-lifecycle.rules'
+} from '../../database-lifecycle/database-lifecycle.rules'
 import {
     buildManagedDatabaseSpec,
     managedDatabaseTargetServiceName,
-} from '../managed-database.rules'
-import { DatabaseDependencyStore } from '../repositories/database-dependency.repository'
-import { DatabaseOperationStore } from '../repositories/database-operation.repository'
-import { HaStore } from '../repositories/ha.repository'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
-import { PitrStore } from '../repositories/pitr.repository'
+} from '../../managed-database/managed-database.rules'
+import { DatabaseDependencyStore } from '../../repositories/database-dependency.repository'
+import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
+import { HaStore } from '../../repositories/ha.repository'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
+import { PitrStore } from '../../repositories/pitr.repository'
 
 import {
     DatabaseBackupService,
     databaseBackupRoot,
-} from './database-backup.service'
+} from '../database-backup.service'
 import {
     ManagedDatabaseService,
     activePublicPort,
     generatePassword,
-} from './managed-database.service'
+} from '../managed-database/managed-database.service'
 
 export type ManagedDatabaseLifecycleServiceShape =
     ManagedDatabaseLifecycleServiceImpl

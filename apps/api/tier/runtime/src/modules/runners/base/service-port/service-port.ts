@@ -1,4 +1,4 @@
-import type { RuntimeExecutionInput } from '../runtime-runner.interface'
+import type { RuntimeExecutionInput } from '../../runtime-runner.interface'
 
 /**
  * The container port a non-Docker runner publishes as its Service/route port.

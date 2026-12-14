@@ -6,22 +6,22 @@ import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 
 import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
-} from './deployment-trigger-registry.service'
+} from '../deployment-trigger-registry/deployment-trigger-registry.service'
 import {
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
-} from './deployment-trigger.ports'
+} from '../deployment-trigger.ports'
 import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventInput,
     type DeploymentTriggerEventStoreRequirements,
-} from './trigger-event.store'
+} from '../trigger-event/trigger-event.store'
 
 const event = { provider: 'github', eventName: 'push', payload: {} }
 

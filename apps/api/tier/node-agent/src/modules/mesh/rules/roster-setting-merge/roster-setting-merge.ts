@@ -5,7 +5,7 @@ import {
     compareStamps,
     stampDrift,
     stampOf,
-} from './roster-clock'
+} from '../roster-clock/roster-clock'
 
 /**
  * Whether a gossiped setting may replace the one this node holds (NET-076).

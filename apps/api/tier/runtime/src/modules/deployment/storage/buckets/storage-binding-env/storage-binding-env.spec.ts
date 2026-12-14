@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
 import {
     readObjectStoreBindingMetadata,
@@ -10,7 +10,7 @@ import {
     storageBindingLabels,
 } from './storage-binding-env'
 
-import type { DeploymentStorageBinding } from '../base/storage-provider.interface'
+import type { DeploymentStorageBinding } from '../../base/storage-provider.interface'
 
 const BUCKET_ID = '11111111-1111-4111-8111-111111111111'
 

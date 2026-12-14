@@ -57,7 +57,7 @@ export type DeploymentScalePreviewShape = {
 export class DeploymentScalePreviewService extends Context.Service<
     DeploymentScalePreviewService,
     DeploymentScalePreviewShape
->('runtime/DeploymentScalePreviewService') {
+>()('runtime/DeploymentScalePreviewService') {
     static readonly live = class DeploymentScalePreviewServiceImpl implements DeploymentScalePreviewShape {
         preview(
             input: DeploymentScalePreviewInput

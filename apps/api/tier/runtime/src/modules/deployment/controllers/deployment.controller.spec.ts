@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
-import { DeploymentService } from '../services/deployment.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
 
 import { DeploymentController } from './deployment.controller'
 

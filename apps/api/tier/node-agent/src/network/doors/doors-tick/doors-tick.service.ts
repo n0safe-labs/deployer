@@ -5,18 +5,21 @@ import { primaryLanAddress } from '@deployer/node-agent-container'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreError } from '../../local/agent-store'
-import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../overlay'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store/agent-store'
+import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../overlay/overlay'
 
-import { DoorConverger } from './door-converger'
-import { DoorImage, parseNodeDoorsSetting } from './doors.setting'
+import { DoorConverger } from '../door-converger/door-converger'
+import { DoorImage, parseNodeDoorsSetting } from '../doors/doors.setting'
 import {
     NODE_DOORS_SETTING_KEY,
     type AgentDoorView,
     type NodeDoorsSetting,
-} from './doors.types'
+} from '../doors/doors.types'
 
-import type { DockerEngine } from './docker-engine'
+import type { DockerEngine } from '../docker-engine/docker-engine'
 
 /**
  * Where a door may bind: the overlay address this node published, and the one LAN address a joiner-facing door can use.

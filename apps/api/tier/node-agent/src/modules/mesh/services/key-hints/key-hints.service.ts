@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { MeshClock } from './mesh-clock.service'
+import { MeshClock } from '../mesh-clock.service'
 
 export type KeyHintsShape = {
     readonly remember: (

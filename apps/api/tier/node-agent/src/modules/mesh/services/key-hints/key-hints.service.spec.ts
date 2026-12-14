@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { KeyHints } from './key-hints.service'
-import { MeshClock } from './mesh-clock.service'
+import { MeshClock } from '../mesh-clock.service'
 
 import type { KeyHintsShape } from './key-hints.service'
 

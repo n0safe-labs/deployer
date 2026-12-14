@@ -1,12 +1,12 @@
 import { Effect, PubSub } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { RuntimeNotFound } from '../../../../../core/runtime.errors'
+import { RuntimeNotFound } from '../../../../../../core/runtime.errors'
 
-import { TERMINAL_SESSION_IDLE_TIMEOUT_MS } from './container-runtime-helpers'
+import { TERMINAL_SESSION_IDLE_TIMEOUT_MS } from '../container-runtime-helpers/container-runtime-helpers'
 import { TerminalSessionManager } from './docker-terminal-session-manager'
 
-import type { TerminalSession } from './container-runtime-helpers'
+import type { TerminalSession } from '../container-runtime-helpers/container-runtime-helpers'
 
 /** The manager's timer is the behaviour under test; a session stub is enough to drive it. */
 const session = (): TerminalSession => ({

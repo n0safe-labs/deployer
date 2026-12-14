@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { DeploymentRepository } from './repositories/deployment.repository'
+import type { DeploymentRepository } from '../repositories/deployment.repository'
 
 /**
  * The two rows a health probe reads and writes (`36 §4.5`).

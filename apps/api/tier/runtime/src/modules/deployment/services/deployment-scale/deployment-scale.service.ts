@@ -577,7 +577,7 @@ export function gatherScaleGuardrailFacts(input: {
 export class DeploymentScaleService extends Context.Service<
     DeploymentScaleService,
     DeploymentScaleShape
->('runtime/DeploymentScaleService') {
+>()('runtime/DeploymentScaleService') {
     static readonly live = class DeploymentScaleServiceImpl implements DeploymentScaleShape {
         scale(
             input: DeploymentScaleInput

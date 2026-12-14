@@ -8,7 +8,7 @@ import type {
 } from '@deployer/runtime-contracts'
 import { DATABASE_IMPORT_MAX_BYTES } from '@deployer/runtime-contracts'
 
-import { MANAGED_DATABASE_OVERLAY } from './managed-database.rules'
+import { MANAGED_DATABASE_OVERLAY } from '../managed-database/managed-database.rules'
 
 /** The temp mount inside the one-shot import container. */
 export const DATABASE_IMPORT_MOUNT_PATH = '/import'

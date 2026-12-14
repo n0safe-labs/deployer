@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import {
     buildExitCodeOf,
     classifyBuildFailure,
     errorMessageOf,
 } from './build-failure'
-import { BuilderToolFailed } from './builder-tool-failed.error'
-import { builderUnavailable } from './builder-unavailable.error'
+import { BuilderToolFailed } from '../builder-tool-failed.error'
+import { builderUnavailable } from '../builder-unavailable.error'
 
 describe('build failure classification', () => {
     it('extracts the real child-process exit code when the error names one', () => {

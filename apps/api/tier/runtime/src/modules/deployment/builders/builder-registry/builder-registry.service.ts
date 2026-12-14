@@ -2,14 +2,14 @@ import { Context, Effect } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import {
     builderUnavailable,
     type BuilderUnavailable,
-} from './builder-unavailable.error'
+} from '../builder-unavailable.error'
 
-import type { BuilderStrategy } from './base/builder-strategy.interface'
+import type { BuilderStrategy } from '../base/builder-strategy.interface'
 
 /**
  * Multi-provider token for builder strategies.

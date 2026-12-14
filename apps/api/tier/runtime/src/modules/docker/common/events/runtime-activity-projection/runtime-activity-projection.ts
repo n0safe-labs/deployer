@@ -7,7 +7,7 @@ import type {
     DockerRuntimeActivitySeverity,
 } from '@deployer/contracts-entities'
 
-import type { SwarmActivityEnrichment } from './swarm-activity-enricher.service'
+import type { SwarmActivityEnrichment } from '../swarm-activity-enricher/swarm-activity-enricher.service'
 
 /**
  * Pure projection of a `DockerRuntimeEvent` into a

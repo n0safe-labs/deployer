@@ -13,9 +13,9 @@ import {
     type DeployableConfigSnapshot,
     type ResolvedDeploymentSettings,
     type SavedServiceConfig,
-} from './deployment-request-resolution'
-import { resolveSupplyChainPolicy } from './deployment-supply-chain.policy'
-import { applySettingsToSavedService } from './settings-to-service-config'
+} from '../deployment-request-resolution/deployment-request-resolution'
+import { resolveSupplyChainPolicy } from '../deployment-supply-chain.policy'
+import { applySettingsToSavedService } from '../settings-to-service-config/settings-to-service-config'
 
 /**
  * Predict a settings change from the specification the deployment would ACTUALLY run

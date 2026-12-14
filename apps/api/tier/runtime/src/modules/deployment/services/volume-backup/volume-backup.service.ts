@@ -25,20 +25,20 @@ import {
     safeBackupRemoteError,
     volumeBackupListPrefix,
     volumeBackupObjectKeys,
-} from '../../../core/backup/backup-destination.rules'
+} from '../../../../core/backup/backup-destination/backup-destination.rules'
 import {
     BackupDestination,
     type BackupDestinationKind,
     type BackupDestinationShape,
-} from '../../../core/backup/backup-destination.service'
-import { unencryptedBackupEncryptionSidecar } from '../../../core/backup/backup-encryption.rules'
-import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
+} from '../../../../core/backup/backup-destination/backup-destination.service'
+import { unencryptedBackupEncryptionSidecar } from '../../../../core/backup/backup-encryption/backup-encryption.rules'
+import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { ServiceVolumeAccessPort } from '../deployment.ports'
+} from '../../../../core/runtime.errors'
+import { ServiceVolumeAccessPort } from '../../ports/deployment.ports'
 
 import { VolumeBackupConfigPort } from './volume-backup.ports'
 import {

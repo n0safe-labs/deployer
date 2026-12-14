@@ -26,14 +26,14 @@ import {
     ContainersLocalPort,
     ContainersMeshPort,
     DockerContainerResolution,
-} from './orchestration/docker-container-resolution'
+} from './orchestration/docker-container-resolution/docker-container-resolution'
 import { DockerContainersOrchestratorService } from './orchestration/docker-containers-orchestrator.service'
-import { DockerContainers } from './orchestration/docker-containers.service'
+import { DockerContainers } from './orchestration/docker-containers/docker-containers.service'
 import {
     ContainerAccessMeshPort,
     DockerContainerAccess,
-} from './runtime/docker-container-access'
-import { DockerContainerOps } from './runtime/docker-container-ops'
+} from './runtime/docker-container-access/docker-container-access'
+import { DockerContainerOps } from './runtime/docker-container-ops/docker-container-ops'
 import { containerStreamsOver } from './runtime/docker-container-streams'
 import { DockerTerminalSessions } from './runtime/docker-terminal-sessions'
 

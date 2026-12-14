@@ -22,12 +22,12 @@ import {
     type BuildArtifactInsert,
     type BuildAttemptTerminalState,
     type BuildFailureStage,
-} from '../../builds/attempt-ledger'
-import { buildLogHub } from '../../builds/build-log-hub'
+} from '../../builds/attempt-ledger/attempt-ledger'
+import { buildLogHub } from '../../builds/build-log-hub/build-log-hub'
 import {
     BuildLogPipeline,
     type BuildLogChunkPayload,
-} from '../../builds/build-log-pipeline'
+} from '../../builds/build-log-pipeline/build-log-pipeline'
 
 type RuntimeDbHandle = Context.Service.Shape<typeof RuntimeDb>
 

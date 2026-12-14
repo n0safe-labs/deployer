@@ -14,7 +14,7 @@ import { Duration, Effect, Schedule, Stream } from 'effect'
 
 import type { DockerContainerLogEntry } from '@deployer/contracts-entities'
 
-import { logMatchesProcess } from './container-runtime-helpers'
+import { logMatchesProcess } from '../container-runtime-helpers/container-runtime-helpers'
 
 export const DEFAULT_REFRESH_INTERVAL_MS = 1_000
 export const DEFAULT_LOG_TAIL = 300

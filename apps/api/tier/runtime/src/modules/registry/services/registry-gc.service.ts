@@ -8,7 +8,7 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     planRegistryBlobGc,
     type RegistryManifestDescriptor,
-} from '../registry-gc.policy'
+} from '../registry-gc/registry-gc.policy'
 import {
     RegistryGcStore,
     type RegistryGcStoreRequirements,

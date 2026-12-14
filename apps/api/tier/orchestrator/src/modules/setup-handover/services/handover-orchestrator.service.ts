@@ -29,11 +29,11 @@ import {
     localInstallPayloadOf,
     resolveInstallDatabaseUrl,
     type LocalInstallPayload,
-} from '@/modules/setup-install/install-job.payload'
+} from '@/modules/setup-install/install-job/install-job.payload'
 import type {
     InstallJobResult,
     InstallJobService,
-} from '@/modules/setup-install/install-job.service'
+} from '@/modules/setup-install/install-job/install-job.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import type { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'

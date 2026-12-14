@@ -26,7 +26,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { RUNBOOK_PLATFORM_ROLES } from '../runbook.rules'
-import { RunbookService } from '../services/runbook.service'
+import { RunbookService } from '../services/runbook/runbook.service'
 
 /**
  * Project membership is decided beside the data (`SEC-010`): this service cannot

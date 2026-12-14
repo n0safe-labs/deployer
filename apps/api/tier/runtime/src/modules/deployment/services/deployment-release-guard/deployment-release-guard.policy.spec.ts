@@ -7,7 +7,7 @@ import {
     releaseGuardMetadata,
 } from './deployment-release-guard.policy'
 
-import type { FreezePolicyDecision } from './deployment-freeze.policy'
+import type { FreezePolicyDecision } from '../deployment-freeze/deployment-freeze.policy'
 
 const freeze = (
     overrides: Partial<FreezePolicyDecision> = {}

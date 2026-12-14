@@ -12,7 +12,7 @@ import {
     meshNodeContract,
 } from '@deployer/node-agent-contracts'
 
-import { openAgentStore } from '@/local/agent-store'
+import { openAgentStore } from '@/local/agent-store/agent-store'
 
 import { type BootedAgent, bootAgent, removeDataDir } from './boot-agent'
 

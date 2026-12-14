@@ -19,31 +19,34 @@ import type {
 import type { DbError } from '@deployer/effect-infra'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
     referencedQueueJobPayload,
-} from '../services/environment-references'
+} from '../../services/environment-references/environment-references'
 
 import {
     DeploymentJobConflict,
     type DeploymentJobLedgerShape,
-} from './deployment-job-ledger'
+} from '../deployment-job-ledger/deployment-job-ledger'
 import {
     LIVE_PROJECT_JOB_TYPES,
     projectConcurrencyConflict,
     resolveGlobalConcurrency,
     resolveProjectConcurrencyLimit,
     type ProjectConcurrencySnapshot,
-} from './deployment-queue-concurrency'
-import { InMemoryDeploymentJobLedger } from './repositories/in-memory-deployment-job-ledger'
+} from '../deployment-queue-concurrency/deployment-queue-concurrency'
+import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
 
-import type { DeploymentQueueEventService } from './deployment-queue-event.service'
+import type { DeploymentQueueEventService } from '../deployment-queue-event.service'
 import type {
     DeploymentQueueRepositoryShape,
     QueueListFilters,
-} from './repositories/deployment-queue.repository'
+} from '../repositories/deployment-queue.repository'
 
 type QueueListOutput = {
     items: DeploymentQueueJob[]

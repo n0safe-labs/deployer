@@ -11,12 +11,12 @@ import type { DeploymentQueueJob } from '@deployer/contracts-entities'
 import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
 
-import { BuilderGitPort } from '../builders/builders.ports'
-import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { BuilderGitPort } from '../../builders/builders.ports'
+import { DeploymentArtifactBuilder } from '../../builders/deployment-artifact-builder/deployment-artifact-builder.service'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
-import { PROJECT_CONCURRENCY_ENV } from './deployment-queue-concurrency'
-import { DeploymentJobConflict } from './deployment-job-ledger'
+import { PROJECT_CONCURRENCY_ENV } from '../deployment-queue-concurrency/deployment-queue-concurrency'
+import { DeploymentJobConflict } from '../deployment-job-ledger/deployment-job-ledger'
 import {
     DeploymentQueueWorker,
     isLostLease,

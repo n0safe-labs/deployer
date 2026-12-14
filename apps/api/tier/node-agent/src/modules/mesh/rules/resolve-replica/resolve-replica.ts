@@ -1,4 +1,4 @@
-import type { ReplicaRecord, Resolution, ResolveQuery } from './replica-record'
+import type { ReplicaRecord, Resolution, ResolveQuery } from '../replica-record'
 
 /** FNV-1a, 32 bit: stable across processes, which is what rendezvous hashing needs. */
 function hash(text: string): number {

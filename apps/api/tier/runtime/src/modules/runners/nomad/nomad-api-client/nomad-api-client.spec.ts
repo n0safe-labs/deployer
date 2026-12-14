@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { run } from '../testing'
+import { run } from '../../testing'
 
 import { NomadApiClient } from './nomad-api-client'
 import {
     resolveNomadClusterConfig,
     type NomadEnvKey,
-} from './nomad-cluster-config'
+} from '../nomad-cluster-config'
 
 function envOf(values: Partial<Record<NomadEnvKey, string>>) {
     return {

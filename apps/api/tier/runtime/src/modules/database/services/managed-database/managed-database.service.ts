@@ -14,8 +14,8 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { buildDatabaseConnectionHelper } from '../database-connection.rules'
+} from '../../../../core/runtime.errors'
+import { buildDatabaseConnectionHelper } from '../../database-connection/database-connection.rules'
 import {
     MANAGED_DATABASE_OVERLAY,
     buildManagedDatabaseSpec,
@@ -23,10 +23,10 @@ import {
     managedDatabaseServiceName,
     managedDatabaseTargetServiceName,
     managedDatabaseVolumeName,
-} from '../managed-database.rules'
-import { DatabaseOperationStore } from '../repositories/database-operation.repository'
-import { HaStore } from '../repositories/ha.repository'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+} from '../../managed-database/managed-database.rules'
+import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
+import { HaStore } from '../../repositories/ha.repository'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
 export type ManagedDatabaseServiceShape = ManagedDatabaseServiceImpl
 

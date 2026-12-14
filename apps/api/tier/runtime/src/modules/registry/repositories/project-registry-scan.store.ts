@@ -8,7 +8,7 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-import type { StoredScanRow } from '../project-registry-images.policy'
+import type { StoredScanRow } from '../project-registry-images/project-registry-images.policy'
 
 /**
  * The EXISTING scanner's stored verdict, read by normalized identifier.

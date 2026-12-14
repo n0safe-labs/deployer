@@ -6,7 +6,7 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import {
     databaseImportContainerName,
     databaseImportVolumeName,
-} from '../database-import.rules'
+} from '../database-import/database-import.rules'
 import {
     DATABASE_IMPORT_INTERRUPTED,
     DatabaseImportStore,

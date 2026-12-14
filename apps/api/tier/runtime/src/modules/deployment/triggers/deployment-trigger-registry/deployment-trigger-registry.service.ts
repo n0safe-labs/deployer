@@ -2,13 +2,13 @@ import { Context, Effect } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import type {
     DeploymentTriggerEvent,
     DeploymentTriggerSource,
-} from './base/deployment-trigger-source.interface'
-import type { TriggerServiceLinkPort } from './deployment-trigger.ports'
+} from '../base/deployment-trigger-source.interface'
+import type { TriggerServiceLinkPort } from '../deployment-trigger.ports'
 
 /** What the sources read while they run. */
 export type TriggerSourceServices = TriggerServiceLinkPort

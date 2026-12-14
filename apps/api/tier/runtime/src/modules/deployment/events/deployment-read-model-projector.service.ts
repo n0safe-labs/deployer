@@ -9,7 +9,7 @@ import { attempt } from '../../../core/effects'
 import type {
     DeploymentLogsPort,
     ProjectorOutboxPort,
-} from '../deployment.ports'
+} from '../ports/deployment.ports'
 
 export type DeploymentReadModelProjection = {
     deploymentId: string

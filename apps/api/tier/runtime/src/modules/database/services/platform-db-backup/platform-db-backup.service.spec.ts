@@ -12,25 +12,25 @@ import {
 import {
     BackupDestination,
     BackupDestinationError,
-} from '../../../core/backup/backup-destination.service'
+} from '../../../../core/backup/backup-destination/backup-destination.service'
 import {
     decryptBackupArchive,
     encryptBackupArchive,
     resolveBackupEncryption,
-} from '../../../core/backup/backup-encryption.rules'
-import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
+} from '../../../../core/backup/backup-encryption/backup-encryption.rules'
+import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
 import {
     RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
+} from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { PlatformDbBackupConfigPort } from '../../platform-db-backup/platform-db-backup.ports'
 import {
     type PlatformDbBackupMetadata,
     type PlatformDbConnection,
-} from '../platform-db-backup.rules'
+} from '../../platform-db-backup/platform-db-backup.rules'
 
 import { PlatformDbBackupService } from './platform-db-backup.service'
 

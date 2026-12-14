@@ -1,6 +1,6 @@
 import type { DockerFileEntry } from '@deployer/contracts-entities'
 
-import { parseListEntry } from './container-runtime-helpers'
+import { parseListEntry } from './container-runtime-helpers/container-runtime-helpers'
 
 export type FileMutationAck = { readonly ok: true; readonly timestamp: string }
 

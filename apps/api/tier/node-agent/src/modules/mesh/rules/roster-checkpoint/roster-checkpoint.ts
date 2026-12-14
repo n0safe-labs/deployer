@@ -7,7 +7,7 @@ import {
     type RosterCheckpointBody,
 } from '@deployer/node-agent-contracts'
 
-import { compareStamps, stampOf } from './roster-clock'
+import { compareStamps, stampOf } from '../roster-clock/roster-clock'
 
 /**
  * Signed roster checkpoints (NET-076).

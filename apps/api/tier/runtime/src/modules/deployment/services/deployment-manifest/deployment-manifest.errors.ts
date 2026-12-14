@@ -1,4 +1,4 @@
-import { RuntimeConflict } from '../../../core/runtime.errors'
+import { RuntimeConflict } from '../../../../core/runtime.errors'
 
 /**
  * C02 — typed refusals for a sealed release manifest.

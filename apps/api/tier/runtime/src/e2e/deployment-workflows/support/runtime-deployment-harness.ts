@@ -14,29 +14,29 @@ import type { SharedApiRuntimeContext } from '@/e2e/runtime'
 import {
     DeploymentArtifactBuilder,
     type DeploymentArtifactBuilderShape,
-} from '@/modules/deployment/builders/deployment-artifact-builder.service'
+} from '@/modules/deployment/builders/deployment-artifact-builder/deployment-artifact-builder.service'
 import {
     DeploymentQueueLifecycle,
     type DeploymentQueueLifecycleShape,
-} from '@/modules/deployment/queue/deployment-queue-lifecycle.service'
+} from '@/modules/deployment/queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 import {
     DeploymentQueueReconciliation,
     type DeploymentQueueReconciliationShape,
-} from '@/modules/deployment/queue/deployment-queue-reconciliation.service'
+} from '@/modules/deployment/queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service'
 import { DeploymentRepository } from '@/modules/deployment/repositories/deployment.repository'
 import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
-} from '@/modules/deployment/services/deployment-execution-workflow.service'
+} from '@/modules/deployment/services/deployment-execution-workflow/deployment-execution-workflow.service'
 import {
     buildReleaseManifest,
     type ResolvedDeploymentSettings,
-} from '@/modules/deployment/services/deployment-request-resolution'
-import { DEFAULT_SECURITY_SCAN_POLICY } from '@/modules/deployment/services/deployment-security-scan.policy'
+} from '@/modules/deployment/services/deployment-request-resolution/deployment-request-resolution'
+import { DEFAULT_SECURITY_SCAN_POLICY } from '@/modules/deployment/services/deployment-security-scan/deployment-security-scan.policy'
 import {
     DeploymentService,
     type DeploymentServiceShape,
-} from '@/modules/deployment/services/deployment.service'
+} from '@/modules/deployment/services/deployment/deployment.service'
 
 import { createDeploymentCompleteStrategyContext } from './deployment-complete-strategy-context'
 

@@ -33,7 +33,7 @@ import type { GlobalDatabase } from '@deployer/shared/core/modules/database/serv
 import type {
     ProjectLiveCount,
     ProjectLiveJobCount,
-} from '../deployment-queue-concurrency'
+} from '../deployment-queue-concurrency/deployment-queue-concurrency'
 
 type JobRow = typeof deploymentQueueJobs.$inferSelect
 type DeadLetterRow = typeof deploymentDeadLetterJobs.$inferSelect

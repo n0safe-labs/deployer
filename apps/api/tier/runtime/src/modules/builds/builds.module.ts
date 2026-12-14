@@ -7,20 +7,20 @@ import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { BuildServersModule } from '../build-servers/build-servers.module'
 import { RegistryCredentials } from '../runners/registry-credentials.service'
-import { BuilderRegistry } from '../deployment/builders/builder-registry.service'
+import { BuilderRegistry } from '../deployment/builders/builder-registry/builder-registry.service'
 import { BuildpackFamilyBuilderStrategy } from '../deployment/builders/strategies/buildpack-family-builder.strategy'
-import { DockerComposeBuilderStrategy } from '../deployment/builders/strategies/docker-compose-builder.strategy'
+import { DockerComposeBuilderStrategy } from '../deployment/builders/strategies/docker-compose-builder/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from '../deployment/builders/strategies/dockerfile-builder.strategy'
-import { StaticSiteBuilderStrategy } from '../deployment/builders/strategies/static-site-builder.strategy'
+import { StaticSiteBuilderStrategy } from '../deployment/builders/strategies/static-site-builder/static-site-builder.strategy'
 import {
     NIXPACKS,
     PACK,
     RAILPACK,
-} from '../deployment/builders/strategies/toolchain'
+} from '../deployment/builders/strategies/toolchain/toolchain'
 
-import { BuildCapabilitiesService } from './build-capabilities.service'
+import { BuildCapabilitiesService } from './build-capabilities/build-capabilities.service'
 import { BuildsController } from './controllers/builds.controller'
-import { BuildsService } from './builds.service'
+import { BuildsService } from './builds/builds.service'
 
 /**
  * C05 — the build ledger's read surface and its capability probe.

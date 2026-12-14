@@ -17,7 +17,7 @@ import {
 import {
     DeploymentService,
     type DeploymentServiceShape,
-} from '@/modules/deployment/services/deployment.service'
+} from '@/modules/deployment/services/deployment/deployment.service'
 
 import {
     createDeploymentCompleteStrategyContext,

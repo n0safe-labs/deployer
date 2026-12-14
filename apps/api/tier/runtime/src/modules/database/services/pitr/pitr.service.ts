@@ -20,13 +20,13 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../../core/runtime.errors'
+} from '../../../../core/runtime.errors'
 import {
     DATABASE_DATA_PATHS,
     MANAGED_DATABASE_OVERLAY,
     buildManagedDatabaseSpec,
     managedDatabaseTargetServiceName,
-} from '../managed-database.rules'
+} from '../../managed-database/managed-database.rules'
 import {
     PITR_EXTRACT_SCRIPT,
     PITR_WAL_ARCHIVE_PATH,
@@ -52,15 +52,15 @@ import {
     walSegmentName,
     type PitrArchiverState,
     type PitrConfigRecord,
-} from '../pitr.rules'
-import { PitrStore } from '../repositories/pitr.repository'
+} from '../../pitr/pitr.rules'
+import { PitrStore } from '../../repositories/pitr.repository'
 
-import { ManagedDatabaseService } from './managed-database.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 import type {
     PitrConfigPatch,
     PitrDatabaseRecord,
-} from '../repositories/pitr.repository'
+} from '../../repositories/pitr.repository'
 
 export type PitrServiceShape = PitrServiceImpl
 

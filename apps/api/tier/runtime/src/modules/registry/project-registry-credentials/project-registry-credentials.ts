@@ -11,16 +11,19 @@ import { registries } from '@deployer/schema/global/fleet/registries'
 import { projectRegistryCredentials } from '@deployer/schema/global/runtime/project-registry-credential'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
-} from '../../core/runtime.errors'
+} from '../../../core/runtime.errors'
 import {
     ProjectRegistryCredentialStore,
     type ProjectRegistryCredentialRecord,
-} from './repositories/project-registry-credential.store'
+} from '../repositories/project-registry-credential.store'
 
 /**
  * C05 / FEAT-041 — per-project push/pull credentials.

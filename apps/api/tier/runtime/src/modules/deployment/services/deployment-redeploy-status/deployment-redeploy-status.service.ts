@@ -17,19 +17,19 @@ import type { PlatformRole } from '@deployer/auth'
 import type { RedeployStatus } from '@deployer/runtime-contracts/modules/deployment/redeploy'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
 
-import { attempt } from '../../../core/effects'
-import { RuntimeNotFound } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { attempt } from '../../../../core/effects'
+import { RuntimeNotFound } from '../../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
     diffDeployableConfig,
     hashDeployableConfig,
     hashEnvironmentVariables,
     resolveDeploymentRequest,
-} from './deployment-request-resolution'
-import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
-import { DeploymentService } from './deployment.service'
-import { applySettingsToSavedService } from './settings-to-service-config'
+} from '../deployment-request-resolution/deployment-request-resolution'
+import { evaluateDeploymentTriggerPolicy } from '../deployment-trigger/deployment-trigger.policy'
+import { DeploymentService } from '../deployment/deployment.service'
+import { applySettingsToSavedService } from '../settings-to-service-config/settings-to-service-config'
 
 export type DeploymentRedeployStatusInput = {
     serviceId: string

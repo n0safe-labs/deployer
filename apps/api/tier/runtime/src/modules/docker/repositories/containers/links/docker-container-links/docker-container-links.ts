@@ -11,13 +11,13 @@ import {
     assembleContainerLinks,
     inclusionOf,
     withoutLinks,
-} from './container-link-assembly'
-import { DockerContainerLinksLookup } from './docker-container-links-lookup.repository'
+} from '../container-link-assembly/container-link-assembly'
+import { DockerContainerLinksLookup } from '../docker-container-links-lookup.repository'
 
 import type {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+} from '../../../../../../core/database/runtime-db'
 
 export type DockerContainerLinksShape = {
     /**

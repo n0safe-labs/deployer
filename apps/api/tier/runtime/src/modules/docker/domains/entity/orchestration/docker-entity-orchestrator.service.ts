@@ -19,7 +19,7 @@ import {
     buildInspectChunk,
     buildListChunks,
     type EntityChunkLog,
-} from './entity-chunks'
+} from './entity-chunks/entity-chunks'
 
 import type { DockerEntityStreamsShape } from './docker-entity-streams'
 

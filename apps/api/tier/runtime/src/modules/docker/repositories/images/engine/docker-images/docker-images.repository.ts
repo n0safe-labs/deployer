@@ -14,11 +14,11 @@ import {
     normalizeImageDigest,
     parseRegistryAndRepository,
     resolvePrimaryImageTag,
-} from './docker-image-identity'
+} from '../docker-image-identity'
 import {
     buildImageInspectCandidates,
     buildImageInspectCandidatesFromImageList,
-} from './docker-image-reference'
+} from '../docker-image-reference/docker-image-reference'
 
 /** No image the engine knows matches this reference. */
 export class ImageNotFound extends Data.TaggedError('ImageNotFound')<{

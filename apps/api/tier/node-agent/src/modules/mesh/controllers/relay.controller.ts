@@ -8,7 +8,7 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { parseTraceparent } from '../../../observability/trace'
 import { MeshNotAuthorized } from '../mesh.errors'
-import { MeshRelay, relayEvents } from '../services/relay.service'
+import { MeshRelay, relayEvents } from '../services/relay/relay.service'
 
 /**
  * One header off the CALL's request, whichever transport handed it over.

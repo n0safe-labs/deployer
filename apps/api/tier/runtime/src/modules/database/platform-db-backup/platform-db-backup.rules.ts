@@ -11,7 +11,7 @@ import {
 import {
     backupEncryptionSidecarSchema,
     unencryptedBackupEncryptionSidecar,
-} from '../../core/backup/backup-encryption.rules'
+} from '../../../core/backup/backup-encryption/backup-encryption.rules'
 
 import type Docker from 'dockerode'
 

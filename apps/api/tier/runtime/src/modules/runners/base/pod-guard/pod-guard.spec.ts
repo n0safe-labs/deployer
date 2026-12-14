@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import { assertSingleContainerRunnerSupportsPod } from './pod-guard'
 
-import type { RuntimeExecutionInput } from '../runtime-runner.interface'
+import type { RuntimeExecutionInput } from '../../runtime-runner.interface'
 
 const input = (
     options: NonNullable<RuntimeExecutionInput['runtimeRunnerOptions']>

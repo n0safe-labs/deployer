@@ -26,7 +26,7 @@ import {
     DockerEngine,
     type DockerEngineShape,
     type DockerNetworkSummary,
-} from '../doors/docker-engine'
+} from '../doors/docker-engine/docker-engine'
 import { HostCommands } from '../host-commands.port'
 
 import {

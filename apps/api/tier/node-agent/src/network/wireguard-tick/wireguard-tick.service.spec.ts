@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentOverlay } from '@deployer/node-agent-contracts'
 
-import { AgentStore, agentStoreOver } from '../local/agent-store'
-import { NodeAgents } from '../modules/mesh/services/node-agents.service'
-import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
-import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
-import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
+import { AgentStore, agentStoreOver } from '../../local/agent-store/agent-store'
+import { NodeAgents } from '../../modules/mesh/services/node-agents/node-agents.service'
+import { NodeIdentity } from '../../modules/mesh/services/node-identity.service'
+import { RelayMetrics } from '../../modules/mesh/services/relay-metrics.service'
+import { AdvertisedAddress } from '../../modules/mesh/services/roster-gossip/roster-gossip.service'
 
-import { HostCommands } from './host-commands.port'
+import { HostCommands } from '../host-commands.port'
 import {
     MESH_REVOKED_SECRET,
     OVERLAY_PREFIX_LENGTH,
@@ -22,9 +22,9 @@ import {
     overlayAddressFor,
     parseOverlaySelf,
     settleOverlayAddress,
-} from './overlay'
-import { RelayForwarder } from './relay-forwarder'
-import { RELAY_MTU, relayPortFor } from './relay-plan'
+} from '../overlay/overlay'
+import { RelayForwarder } from '../relay-forwarder/relay-forwarder'
+import { RELAY_MTU, relayPortFor } from '../relay-plan/relay-plan'
 
 // No real interface on the test host: the LAN source is decided by each case.
 const lan = vi.hoisted(() => ({ addresses: [] as string[] }))
@@ -44,17 +44,22 @@ const stun = vi.hoisted(() => ({
     } | null,
 }))
 vi.mock('./endpoint-discovery', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('./endpoint-discovery')>()),
+    ...(await importOriginal<
+        typeof import('../endpoint-discovery/endpoint-discovery')
+    >()),
     discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
 }))
 
-import { WireguardPaths } from './wireguard-paths.port'
+import { WireguardPaths } from '../wireguard-paths.port'
 import {
     OverlaySettings,
     WireguardTick,
     type WireguardConvergence,
 } from './wireguard-tick.service'
-import { WireguardDriver, type WireguardDriverShape } from './wireguard.service'
+import {
+    WireguardDriver,
+    type WireguardDriverShape,
+} from '../wireguard/wireguard.service'
 
 const PEER: AgentOverlay = {
     wireguardKey: 'PEERKEY',

@@ -8,7 +8,7 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../../core/database/runtime-db'
-import { tolerateMissingScanTable } from '../security/tolerate-missing-scan-table'
+import { tolerateMissingScanTable } from '../security/tolerate-missing-scan-table/tolerate-missing-scan-table'
 
 import { planAliveLifecycle } from './image-lifecycle-plan'
 

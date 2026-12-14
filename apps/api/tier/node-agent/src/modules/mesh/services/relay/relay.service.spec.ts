@@ -10,12 +10,12 @@ import {
     redirectTo,
 } from '@deployer/node-agent-contracts'
 
-import { verifyLease } from '../rules/lease-token'
+import { verifyLease } from '../../rules/lease-token/lease-token'
 import {
     LEASE_SECRET,
     meshFixture,
     replicaRecord,
-} from '../testing/mesh.fixtures'
+} from '../../testing/mesh.fixtures'
 
 import { MeshRelay, relayEvents } from './relay.service'
 

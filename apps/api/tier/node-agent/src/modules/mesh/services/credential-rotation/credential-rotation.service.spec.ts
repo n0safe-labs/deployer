@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore } from '../../../local/agent-store'
-import { meshFixture, LEASE_SECRET } from '../testing/mesh.fixtures'
+import { AgentStore } from '../../../../local/agent-store/agent-store'
+import { meshFixture, LEASE_SECRET } from '../../testing/mesh.fixtures'
 
 import { CredentialRotation } from './credential-rotation.service'
 

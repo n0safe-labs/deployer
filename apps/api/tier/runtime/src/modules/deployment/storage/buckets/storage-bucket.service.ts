@@ -42,7 +42,7 @@ import {
     validateLifecycleRules,
     validatePresignInput,
     validateRetentionDays,
-} from './bucket.rules'
+} from './bucket/bucket.rules'
 import { ObjectStorageConfigPort } from './object-storage-config.port'
 import { ObjectStorageUnavailable } from './object-storage-unavailable.error'
 import {
@@ -52,7 +52,7 @@ import {
     type StorageBucketRepositoryShape,
 } from './storage-bucket.repository'
 
-import type { ObjectStorageConfig } from './object-storage.config'
+import type { ObjectStorageConfig } from './object-storage/object-storage.config'
 
 export type StorageBucketError =
     | RuntimeInvalid

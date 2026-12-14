@@ -1,4 +1,4 @@
-import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /** One `environment_variables` row, narrowed to what the runtime needs. */
 export type DynamicEnvironmentRow = {

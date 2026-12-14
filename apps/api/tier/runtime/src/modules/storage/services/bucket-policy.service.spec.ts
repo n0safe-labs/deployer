@@ -36,7 +36,7 @@ import {
     type BucketPolicyServiceShape,
 } from './bucket-policy.service'
 
-import type { ObjectStorageConfig } from '../../deployment/storage/buckets/object-storage.config'
+import type { ObjectStorageConfig } from '../../deployment/storage/buckets/object-storage/object-storage.config'
 
 const NOW = new Date('2026-12-13T00:00:00.000Z')
 const BUCKET_ID = '11111111-1111-4111-8111-111111111111'

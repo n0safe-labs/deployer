@@ -6,12 +6,15 @@ import type {
     JoinAdmissionResult,
 } from '@deployer/node-agent-contracts'
 
-import { signJoinToken, type JoinTokenClaims } from '../../../local/join-token'
-import { SwarmCredential } from '../../../local/swarm-credential'
-import { meshFixture } from '../testing/mesh.fixtures'
+import {
+    signJoinToken,
+    type JoinTokenClaims,
+} from '../../../../local/join-token/join-token'
+import { SwarmCredential } from '../../../../local/swarm-credential/swarm-credential'
+import { meshFixture } from '../../testing/mesh.fixtures'
 
 import { JoinTokens } from './join-tokens.service'
-import { RosterGossip } from './roster-gossip.service'
+import { RosterGossip } from '../roster-gossip/roster-gossip.service'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 

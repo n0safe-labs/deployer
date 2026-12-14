@@ -1,13 +1,13 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { HostCommands } from './host-commands.port'
+import { HostCommands } from '../host-commands.port'
 import {
     MESH_INTERFACE_MTU,
     parseWireguardDump,
     renderWireguardConfig,
 } from './wireguard'
-import { WireguardPaths } from './wireguard-paths.port'
+import { WireguardPaths } from '../wireguard-paths.port'
 import { WireguardCommandError } from './wireguard.errors'
 import { WireguardDriver } from './wireguard.service'
 

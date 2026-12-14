@@ -1,16 +1,16 @@
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { RunnerEnvPort } from '../runners.ports'
-import { provideTo, run } from '../testing'
+import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { RunnerEnvPort } from '../../runners.ports'
+import { provideTo, run } from '../../testing'
 
 import { NomadRuntimeRunner } from './nomad-runtime-runner.service'
 
 import type {
     RuntimeExecutionInput,
     ServiceHealthCheckConfig,
-} from '../runtime-runner.interface'
+} from '../../runtime-runner.interface'
 
 const healthCheck: ServiceHealthCheckConfig = {
     path: '/health',

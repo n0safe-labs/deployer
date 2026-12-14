@@ -6,7 +6,7 @@ import { DockerEngine } from '@deployer/docker'
 import {
     DockerImagesRepository,
     ImageNotFound,
-} from './docker-images.repository'
+} from '../docker-images/docker-images.repository'
 import {
     buildImageInspectDetail,
     containersUsingImage,

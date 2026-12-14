@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo, run } from '../../../runners/testing'
-import { DeploymentStreamsPort } from '../../deployment.ports'
+import { DeploymentStreamsPort } from '../../ports/deployment.ports'
 
 import { DeploymentStreamOrchestratorService } from './deployment-stream-orchestrator.service'
 

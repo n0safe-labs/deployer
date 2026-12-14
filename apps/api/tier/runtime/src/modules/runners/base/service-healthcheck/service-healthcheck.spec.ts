@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { resolveWorkloadHealthcheck } from './service-healthcheck'
 
-import type { ServiceHealthCheckConfig } from '../runtime-runner.interface'
+import type { ServiceHealthCheckConfig } from '../../runtime-runner.interface'
 
 const base = (): ServiceHealthCheckConfig => ({
     path: '/health',

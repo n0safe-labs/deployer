@@ -1,13 +1,13 @@
 import { Effect } from 'effect'
 
-import { createImageCacheTag } from '../deployment-artifact-builder.service'
+import { createImageCacheTag } from '../deployment-artifact-builder/deployment-artifact-builder.service'
 
 import type {
     BuilderStrategy,
     BuilderStrategyContext,
     BuilderStrategyFailure,
 } from '../base/builder-strategy.interface'
-import type { RegistryPublisher } from '../registry-publisher'
+import type { RegistryPublisher } from '../registry-publisher/registry-publisher'
 
 /**
  * `PublishedBuilderStrategy` — the artifact's last mile: build, seed the cache,

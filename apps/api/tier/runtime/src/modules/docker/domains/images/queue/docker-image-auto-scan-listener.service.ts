@@ -12,7 +12,7 @@ import {
     resolveScanConcurrencyCeiling,
 } from '../../../services/scan-concurrency'
 
-import type { DockerRuntimeEventsStreamShape } from '../../../common/events/docker-runtime-events-stream.service'
+import type { DockerRuntimeEventsStreamShape } from '../../../common/events/docker-runtime-events-stream/docker-runtime-events-stream.service'
 import type { DockerRuntimeMeshRelayService } from '../../../common/mesh/docker-runtime-mesh-relay.service'
 import type { DockerImageSecurityRepository } from '../../../repositories/images/security/docker-image-security.repository'
 import type { DockerNodeMesh } from '../../containers/mesh/docker-node-mesh'

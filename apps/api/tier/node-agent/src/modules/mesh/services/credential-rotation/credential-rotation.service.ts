@@ -4,16 +4,19 @@ import { Context, Effect, Option } from 'effect'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 import {
     ROTATION_GRACE_MS,
     SwarmCredential,
     type Rotation,
-} from '../../../local/swarm-credential'
+} from '../../../../local/swarm-credential/swarm-credential'
 
-import { NodeAgents } from './node-agents.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
 
-import type { AgentLinkFactory } from './agent-link-factory.service'
+import type { AgentLinkFactory } from '../agent-link-factory.service'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 const ROTATE_PATH = ['roster', 'rotate']

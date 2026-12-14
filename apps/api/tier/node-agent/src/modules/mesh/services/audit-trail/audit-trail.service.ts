@@ -8,7 +8,10 @@ import {
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 import {
     auditCheckpointOf,
     auditEventHash,
@@ -17,10 +20,10 @@ import {
     auditSignatureValid,
     type AuditEntryBody,
     verifyAuditTrail,
-} from '../rules/audit-event'
+} from '../../rules/audit-event/audit-event'
 
-import { NodeIdentity } from './node-identity.service'
-import { SettingSigner } from './setting-signer.service'
+import { NodeIdentity } from '../node-identity.service'
+import { SettingSigner } from '../setting-signer.service'
 
 export type AuditEntryInput = {
     readonly kind: RosterEventKind

@@ -31,4 +31,4 @@ export const BITBUCKET_CODE_PROVIDER_REGISTRATION = {
     provider: BitbucketSourceProvider,
 } as const
 
-export { BitbucketPushTriggerSource } from '../../../deployment/triggers/bitbucket-push-trigger.source'
+export { BitbucketPushTriggerSource } from '../../../deployment/triggers/bitbucket-push-trigger/bitbucket-push-trigger.source'

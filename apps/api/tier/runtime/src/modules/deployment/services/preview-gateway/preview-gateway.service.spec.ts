@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import { PreviewGatewayService } from './preview-gateway.service'
 

@@ -1,9 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import { SwarmCredential } from '../../../local/swarm-credential'
-import { verifyLease } from '../rules/lease-token'
+import { SwarmCredential } from '../../../../local/swarm-credential/swarm-credential'
+import { verifyLease } from '../../rules/lease-token/lease-token'
 
-import { MeshClock } from './mesh-clock.service'
+import { MeshClock } from '../mesh-clock.service'
 
 export type AccessChecksShape = {
     /**

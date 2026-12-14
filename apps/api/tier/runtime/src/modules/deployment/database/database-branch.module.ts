@@ -12,8 +12,8 @@ import { DatabaseOperationStore } from '../../database/repositories/database-ope
 import { HaStore } from '../../database/repositories/ha.repository'
 import { ManagedDatabaseStore } from '../../database/repositories/managed-database.repository'
 import { PitrStore } from '../../database/repositories/pitr.repository'
-import { ManagedDatabaseService } from '../../database/services/managed-database.service'
-import { PitrService } from '../../database/services/pitr.service'
+import { ManagedDatabaseService } from '../../database/services/managed-database/managed-database.service'
+import { PitrService } from '../../database/services/pitr/pitr.service'
 
 import { DatabaseBranchController } from './controllers/database-branch.controller'
 import { DatabaseBranchStore } from './repositories/database-branch.repository'

@@ -1,7 +1,7 @@
 import { Context } from 'effect'
 
 import type { DeploymentRepository } from '../repositories/deployment.repository'
-import type { DeploymentServiceShape } from '../services/deployment.service'
+import type { DeploymentServiceShape } from '../services/deployment/deployment.service'
 
 /**
  * What the trigger sources and event-triggered deployments depend on, as Effect ports over

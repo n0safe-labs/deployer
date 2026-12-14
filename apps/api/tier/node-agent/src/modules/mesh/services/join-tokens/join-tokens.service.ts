@@ -10,7 +10,10 @@ import {
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../../local/agent-store/agent-store'
 import {
     decodeJoinToken,
     hasJoinTokenSignature,
@@ -19,31 +22,31 @@ import {
     readJoinTokenClaims,
     signJoinToken,
     verifyJoinToken,
-} from '../../../local/join-token'
+} from '../../../../local/join-token/join-token'
 import {
     SwarmCredential,
     type SwarmCredentialShape,
-} from '../../../local/swarm-credential'
-import { WireguardTick } from '../../../network/wireguard-tick.service'
-import { MeshJoinRejected } from '../mesh.errors'
-import { DEFAULT_OPERATOR_SCOPE, normalizeScope } from '../rules/admission'
+} from '../../../../local/swarm-credential/swarm-credential'
+import { WireguardTick } from '../../../../network/wireguard-tick/wireguard-tick.service'
+import { MeshJoinRejected } from '../../mesh.errors'
+import { DEFAULT_OPERATOR_SCOPE, normalizeScope } from '../../rules/admission'
 
-import { MeshClock } from './mesh-clock.service'
-import { NodeIdentity } from './node-identity.service'
+import { MeshClock } from '../mesh-clock.service'
+import { NodeIdentity } from '../node-identity.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
-} from './roster-gossip.service'
+} from '../roster-gossip/roster-gossip.service'
 
-import type { AgentLinkFactory } from './agent-link-factory.service'
-import type { MeshDirectory } from './directory.service'
-import type { NodeAgents } from './node-agents.service'
-import type { PendingSeeds } from './pending-seeds.service'
-import type { RosterAuthority } from './roster-authority.service'
-import type { GossipDeps } from './roster-gossip.service'
-import type { NodeLabels } from '../../node/services/node-labels.service'
-import type { MeshDirectoryRepository } from '../repositories/directory.repository'
+import type { AgentLinkFactory } from '../agent-link-factory.service'
+import type { MeshDirectory } from '../directory/directory.service'
+import type { NodeAgents } from '../node-agents/node-agents.service'
+import type { PendingSeeds } from '../pending-seeds.service'
+import type { RosterAuthority } from '../roster-authority.service'
+import type { GossipDeps } from '../roster-gossip/roster-gossip.service'
+import type { NodeLabels } from '../../../node/services/node-labels/node-labels.service'
+import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 
 type Deps =
     | AgentStore

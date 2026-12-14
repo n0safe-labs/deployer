@@ -4,7 +4,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-import { InstallJobService } from './install-job.service'
+import { InstallJobService } from './install-job/install-job.service'
 
 /**
  * The one-shot install job (setup v2, phase B).

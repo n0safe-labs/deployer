@@ -21,7 +21,7 @@ import {
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../../core/database/runtime-db'
+} from '../../../../../core/database/runtime-db'
 
 import { normalizeCleanupPolicy } from './docker-cleanup.policy'
 

@@ -27,20 +27,20 @@ import {
     ContainersLocalPort,
     ContainersMeshPort,
     DockerContainerResolution,
-} from '../../containers/orchestration/docker-container-resolution'
+} from '../../containers/orchestration/docker-container-resolution/docker-container-resolution'
 import {
     DockerImages,
     DockerImageCatalogPort,
 } from '../../images/orchestration/docker-images.service'
 
-import { DockerEntityCachePort } from './docker-entity-cache.port'
+import { DockerEntityCachePort } from './docker-entity-cache/docker-entity-cache.port'
 import {
     buildEventChunk,
     buildRemovedChunk,
     fingerprintEtag,
     isRemovalAction,
     wrapAsEntity,
-} from './entity-stream-rules'
+} from './entity-stream-rules/entity-stream-rules'
 
 /** How long a cached entity list is served before it is fetched again. */
 const LIST_TTL_MS = 2_000

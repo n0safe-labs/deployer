@@ -2,12 +2,12 @@ import { Context, Effect, Option } from 'effect'
 
 import { type MeshCosignOutput } from '@deployer/node-agent-contracts'
 
-import { NodeAgents } from './node-agents.service'
-import { RosterAuthority } from './roster-authority.service'
-import { GossipSettings } from './roster-gossip.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { RosterAuthority } from '../roster-authority.service'
+import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
-import type { AgentLinkFactory } from './agent-link-factory.service'
-import type { AgentStore } from '../../../local/agent-store'
+import type { AgentLinkFactory } from '../agent-link-factory.service'
+import type { AgentStore } from '../../../../local/agent-store/agent-store'
 
 const COSIGN_PATH = ['roster', 'cosign']
 /** A quorum is a handful of members; asking more than this would turn one revoke into a broadcast. */

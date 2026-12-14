@@ -16,11 +16,11 @@ import {
     nextCronRun,
     planRetention,
     sealBackup,
-} from '../backup.rules'
-import { databaseDumpCommand } from '../managed-database.rules'
+} from '../backup/backup.rules'
+import { databaseDumpCommand } from '../managed-database/managed-database.rules'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 
-import { ManagedDatabaseService } from './managed-database.service'
+import { ManagedDatabaseService } from './managed-database/managed-database.service'
 
 export type DatabaseBackupServiceShape = DatabaseBackupServiceImpl
 

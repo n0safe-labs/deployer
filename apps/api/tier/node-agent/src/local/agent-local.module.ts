@@ -14,12 +14,15 @@ import {
     resolveDataDir,
 } from '../config/node-agent.env'
 import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
-import { NodeLabels } from '../modules/node/services/node-labels.service'
-import { NodeSettings } from '../modules/node/services/node-settings.service'
-import { NodeState } from '../modules/node/services/node-state.service'
+import { NodeLabels } from '../modules/node/services/node-labels/node-labels.service'
+import { NodeSettings } from '../modules/node/services/node-settings/node-settings.service'
+import { NodeState } from '../modules/node/services/node-state/node-state.service'
 
-import { AgentStore, openAgentStore } from './agent-store'
-import { SwarmCredential, swarmCredentialFrom } from './swarm-credential'
+import { AgentStore, openAgentStore } from './agent-store/agent-store'
+import {
+    SwarmCredential,
+    swarmCredentialFrom,
+} from './swarm-credential/swarm-credential'
 
 type Config = ConfigService<NodeAgentEnv, true>
 

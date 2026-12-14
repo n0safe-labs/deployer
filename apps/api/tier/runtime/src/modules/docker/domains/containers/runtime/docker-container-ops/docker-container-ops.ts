@@ -22,22 +22,22 @@ import type {
     DockerContainerWriteFileBodyInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { buildFileListing, type FileMutationAck } from './container-file-ops'
+import { buildFileListing, type FileMutationAck } from '../container-file-ops'
 import {
     parseContainerLogEntries,
     parseContainerProcesses,
     parseStreamedLogEntry,
-} from './container-ops-parsing'
+} from '../container-ops-parsing/container-ops-parsing'
 import {
     escapeShellArg,
     logMatchesProcess,
     normalizeContainerPath,
-} from './container-runtime-helpers'
+} from '../container-runtime-helpers/container-runtime-helpers'
 import {
     DEFAULT_LOG_TAIL,
     type LogsCollector,
     type LogsFollower,
-} from './container-streams'
+} from '../container-streams/container-streams'
 
 const toSeconds = (date: Date | undefined) =>
     date ? Math.max(0, Math.floor(date.getTime() / 1_000)) : undefined

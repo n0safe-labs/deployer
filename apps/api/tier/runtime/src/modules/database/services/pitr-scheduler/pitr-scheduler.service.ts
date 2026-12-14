@@ -1,8 +1,8 @@
 import { Context, Effect, Result } from 'effect'
 
-import { PitrStore } from '../repositories/pitr.repository'
+import { PitrStore } from '../../repositories/pitr.repository'
 
-import { PitrService } from './pitr.service'
+import { PitrService } from '../pitr/pitr.service'
 
 export type PitrSchedulerShape = PitrSchedulerImpl
 

@@ -7,16 +7,16 @@ import { parse, stringify } from 'yaml'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import { attempt } from '../../../../core/effects'
-import { RuntimeInvalid } from '../../../../core/runtime.errors'
-import { builderUnavailable } from '../builder-unavailable.error'
+import { attempt } from '../../../../../core/effects'
+import { RuntimeInvalid } from '../../../../../core/runtime.errors'
+import { builderUnavailable } from '../../builder-unavailable.error'
 
-import { findExecutableOnPath } from './toolchain'
+import { findExecutableOnPath } from '../toolchain/toolchain'
 
 import type {
     BuilderStrategy,
     BuilderStrategyContext,
-} from '../base/builder-strategy.interface'
+} from '../../base/builder-strategy.interface'
 
 /** The CLI `engine.build.compose` spawns on this host; there is no remote compose build. */
 export const DOCKER_COMPOSE_CLI = 'docker'

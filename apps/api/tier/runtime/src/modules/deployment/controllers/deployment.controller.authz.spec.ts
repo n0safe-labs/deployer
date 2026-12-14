@@ -13,7 +13,7 @@ import {
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
-import { DeploymentService } from '../services/deployment.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
 
 import { DeploymentController } from './deployment.controller'
 

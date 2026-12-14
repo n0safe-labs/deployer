@@ -3,7 +3,7 @@ import type { DockerodeImageSummary } from '@deployer/contracts-entities'
 import {
     normalizeImageRegistrySegment,
     normalizeImageRepositoryPath,
-} from './docker-image-identity'
+} from '../docker-image-identity'
 
 /**
  * How an image is referred to: ids, digests and the candidate references used to find it in the engine. Pure.

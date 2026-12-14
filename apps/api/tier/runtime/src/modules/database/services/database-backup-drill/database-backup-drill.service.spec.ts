@@ -10,12 +10,12 @@ import { DockerEngine, type ExecResult } from '@deployer/docker'
 import type { DatabaseBackupExecutionDetail } from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
-import { provideTo } from '../../runners/testing'
-import { backupChecksum, sealBackup } from '../backup.rules'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+import { provideTo } from '../../../runners/testing'
+import { backupChecksum, sealBackup } from '../../backup/backup.rules'
+import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
 import { DatabaseBackupDrillService } from './database-backup-drill.service'
-import { ManagedDatabaseService } from './managed-database.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 const SECRET = 'a-restore-drill-secret-long-enough'
 const NOW = new Date('2026-12-08T12:00:00.000Z')

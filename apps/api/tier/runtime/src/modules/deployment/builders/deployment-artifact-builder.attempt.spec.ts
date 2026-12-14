@@ -20,12 +20,12 @@ import { GithubCredentials } from '../../providers/code/github/services/github-c
 import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 
-import { BuilderRegistry } from './builder-registry.service'
+import { BuilderRegistry } from './builder-registry/builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
 import {
     DeploymentArtifactBuilder,
     type BuildArtifactInput,
-} from './deployment-artifact-builder.service'
+} from './deployment-artifact-builder/deployment-artifact-builder.service'
 
 import type { BuilderStrategy } from './base/builder-strategy.interface'
 

@@ -2,7 +2,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { watchPathsMatch } from '@deployer/contracts-entities'
 
-import type { DeploymentRefusalCode } from '../../../core/runtime.errors'
+import type { DeploymentRefusalCode } from '../../../../core/runtime.errors'
 
 /**
  * DEPLOY-008/DEPLOY-096: whether a trigger may deploy at all.

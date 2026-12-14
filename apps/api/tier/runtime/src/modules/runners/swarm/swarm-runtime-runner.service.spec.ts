@@ -11,7 +11,7 @@ import {
     RuntimeDb,
 } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { WorkloadEgress } from '../egress/workload-egress.service'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'

@@ -9,7 +9,7 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { RunnerEnvPort } from '../../runners.ports'
-import { KubernetesApiClient } from '../kubernetes-api-client'
+import { KubernetesApiClient } from '../kubernetes-api-client/kubernetes-api-client'
 import {
     kubernetesClusterEnvDefaults,
     mergeKubernetesClusterConfig,

@@ -6,11 +6,11 @@ import type {
     MeshNodeSecret,
 } from '@deployer/node-agent-contracts'
 
-import { NodeState } from '../../node/services/node-state.service'
+import { NodeState } from '../../../node/services/node-state/node-state.service'
 
 import { FleetSecrets } from './fleet-secrets.service'
-import { NodeAgents } from './node-agents.service'
-import { GossipSettings } from './roster-gossip.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
 const secret = (fingerprint: string | null): MeshNodeSecret => ({
     id: 'platform',

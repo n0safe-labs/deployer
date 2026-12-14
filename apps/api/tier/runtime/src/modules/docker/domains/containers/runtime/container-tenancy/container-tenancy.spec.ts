@@ -14,7 +14,7 @@ import {
     runWithTenant,
 } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { RuntimeDatabasePort } from '../../../../../core/database/runtime-db'
+import { RuntimeDatabasePort } from '../../../../../../core/database/runtime-db'
 
 import { ContainerTenancy } from './container-tenancy'
 

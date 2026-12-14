@@ -5,26 +5,26 @@ import type { AgentInfo, MeshRosterView } from '@deployer/node-agent-contracts'
 
 import { nodeAgentLog } from '@/observability/log'
 
-import { AgentStore } from '../../../local/agent-store'
+import { AgentStore } from '../../../../local/agent-store/agent-store'
 import {
     MESH_REVOKED_SECRET,
     OVERLAY_SELF_SECRET,
-} from '../../../network/overlay'
-import { NodeLabels } from '../../node/services/node-labels.service'
-import { verifyCheckpoint } from '../rules/roster-checkpoint'
-import { nextStamp } from '../rules/roster-clock'
+} from '../../../../network/overlay/overlay'
+import { NodeLabels } from '../../../node/services/node-labels/node-labels.service'
+import { verifyCheckpoint } from '../../rules/roster-checkpoint/roster-checkpoint'
+import { nextStamp } from '../../rules/roster-clock/roster-clock'
 import {
     meshFixture,
     replicaRecord,
     LEASE_SECRET,
-} from '../testing/mesh.fixtures'
+} from '../../testing/mesh.fixtures'
 
-import { MeshDirectory } from './directory.service'
-import { NodeAgents } from './node-agents.service'
-import { PendingSeeds } from './pending-seeds.service'
-import { RosterCheckpoints } from './roster-checkpoints.service'
+import { MeshDirectory } from '../directory/directory.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { PendingSeeds } from '../pending-seeds.service'
+import { RosterCheckpoints } from '../roster-checkpoints.service'
 import { RosterGossip } from './roster-gossip.service'
-import { SettingSigner } from './setting-signer.service'
+import { SettingSigner } from '../setting-signer.service'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 

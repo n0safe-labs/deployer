@@ -1,14 +1,14 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeConflict } from '../../../core/runtime.errors'
-import { provideTo } from '../../runners/testing'
-import { PitrStore } from '../repositories/pitr.repository'
+import { RuntimeConflict } from '../../../../core/runtime.errors'
+import { provideTo } from '../../../runners/testing'
+import { PitrStore } from '../../repositories/pitr.repository'
 
 import { PitrScheduler } from './pitr-scheduler.service'
-import { PitrService } from './pitr.service'
+import { PitrService } from '../pitr/pitr.service'
 
-import type { PitrConfigRecord } from '../pitr.rules'
+import type { PitrConfigRecord } from '../../pitr/pitr.rules'
 
 const NOW = new Date('2026-12-07T12:00:00.000Z')
 

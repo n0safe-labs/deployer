@@ -4,7 +4,7 @@ import {
     DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY,
     breakGlassAuditEvent,
     type DeploymentBreakGlassAuditEvent,
-} from './deployment-approval.policy'
+} from '../deployment-approval/deployment-approval.policy'
 
 /**
  * Release freeze windows, kept pure.

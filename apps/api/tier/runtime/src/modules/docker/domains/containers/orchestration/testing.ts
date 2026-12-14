@@ -6,7 +6,7 @@ import {
     DockerContainerResolution,
     type DockerContainerResolutionPorts,
     type DockerContainerResolutionShape,
-} from './docker-container-resolution'
+} from './docker-container-resolution/docker-container-resolution'
 
 type PromiseResolution = {
     listContainers?: (...args: never[]) => unknown

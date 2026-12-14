@@ -13,7 +13,7 @@ import {
     scannerCacheBind,
     scannerCacheEnvironment,
 } from './docker-image-scanner.service'
-import { parseTrivyVulnerabilities } from './scanner-output'
+import { parseTrivyVulnerabilities } from '../scanner-output/scanner-output'
 
 import type {
     ScannerExecutionConfig,

@@ -7,16 +7,19 @@ import {
 } from '@deployer/docker'
 import type { BuildCapabilities } from '@deployer/runtime-contracts/modules/builds'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
-import { BuildServerConfigStore } from '../build-servers/build-server.store'
-import { BuilderRegistry } from '../deployment/builders/builder-registry.service'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
+import { BuildServerConfigStore } from '../../build-servers/build-server.store'
+import { BuilderRegistry } from '../../deployment/builders/builder-registry/builder-registry.service'
 import {
     probeSbomTool,
     type SbomToolProbe,
-} from '../deployment/builders/image-supply-chain'
-import { registryPushConfig } from '../deployment/builders/registry-config'
-import { sbomManualCommand } from './build-provenance'
-import { RegistryCredentials } from '../runners/registry-credentials.service'
+} from '../../deployment/builders/image-supply-chain/image-supply-chain'
+import { registryPushConfig } from '../../deployment/builders/registry-config'
+import { sbomManualCommand } from '../build-provenance'
+import { RegistryCredentials } from '../../runners/registry-credentials.service'
 
 /** The binary/mechanism each registered builder kind needs on this node. */
 const BUILDER_TOOLS: Readonly<Record<string, string | null>> = {

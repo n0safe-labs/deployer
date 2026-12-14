@@ -4,12 +4,15 @@ import { Context, Effect } from 'effect'
 
 import type { MeshSetting } from '@deployer/node-agent-contracts'
 
-import { AgentStore, type AgentStoreError } from '../../../local/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store/agent-store'
 import {
     generateSettingKeyPair,
     signSetting,
     type SignedSettingContent,
-} from '../rules/replicated-setting'
+} from '../rules/replicated-setting/replicated-setting'
 
 /** This node's Ed25519 setting keypair, generated on first use and kept in the node's own store. */
 const PRIVATE_KEY_SECRET = 'setting.signing.private'

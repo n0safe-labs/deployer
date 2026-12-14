@@ -2,19 +2,22 @@ import { Context, Effect } from 'effect'
 
 import { isAgentDraining } from '@deployer/mesh-client'
 
-import { AgentStore, type AgentStoreError } from '../local/agent-store'
-import { NodeAgents } from '../modules/mesh/services/node-agents.service'
-import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
-import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
-import { AdvertisedAddress } from '../modules/mesh/services/roster-gossip.service'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../local/agent-store/agent-store'
+import { NodeAgents } from '../../modules/mesh/services/node-agents/node-agents.service'
+import { NodeIdentity } from '../../modules/mesh/services/node-identity.service'
+import { RelayMetrics } from '../../modules/mesh/services/relay-metrics.service'
+import { AdvertisedAddress } from '../../modules/mesh/services/roster-gossip/roster-gossip.service'
 
 import {
     type ReflexiveCandidate,
     chooseEndpoint,
     discoverReflexiveEndpoint,
     judgeDeclaredAddresses,
-} from './endpoint-discovery'
-import { lanAddresses } from './host-addresses'
+} from '../endpoint-discovery/endpoint-discovery'
+import { lanAddresses } from '../host-addresses/host-addresses'
 import {
     MESH_REVOKED_SECRET,
     OVERLAY_PREFIX_LENGTH,
@@ -27,19 +30,23 @@ import {
     type OverlayAdmission,
     type OverlaySelf,
     admitOverlayAddress,
-} from './overlay'
-import { RelayForwarder } from './relay-forwarder'
-import { RELAY_MTU, chooseRelay, relayedEndpoint } from './relay-plan'
+} from '../overlay/overlay'
+import { RelayForwarder } from '../relay-forwarder/relay-forwarder'
+import {
+    RELAY_MTU,
+    chooseRelay,
+    relayedEndpoint,
+} from '../relay-plan/relay-plan'
 import {
     freshHandshakeKeys,
     renderWireguardConfig,
     type PlannedPeer,
-} from './wireguard'
-import { WireguardDriver } from './wireguard.service'
+} from '../wireguard/wireguard'
+import { WireguardDriver } from '../wireguard/wireguard.service'
 
-import type { HostCommands } from './host-commands.port'
-import type { WireguardPaths } from './wireguard-paths.port'
-import type { WireguardCommandError } from './wireguard.errors'
+import type { HostCommands } from '../host-commands.port'
+import type { WireguardPaths } from '../wireguard-paths.port'
+import type { WireguardCommandError } from '../wireguard/wireguard.errors'
 
 /** Where this node's WireGuard listener answers: deployment configuration, not node state. */
 export class OverlaySettings extends Context.Service<

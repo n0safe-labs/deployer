@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { isMissingScanTableError } from './scan-storage'
+import { isMissingScanTableError } from '../scan-storage/scan-storage'
 
 let warned = false
 

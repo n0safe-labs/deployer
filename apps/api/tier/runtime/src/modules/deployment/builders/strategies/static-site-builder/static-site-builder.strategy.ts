@@ -5,12 +5,12 @@ import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
 import type {
     BuilderStrategy,
     BuilderStrategyContext,
-} from '../base/builder-strategy.interface'
+} from '../../base/builder-strategy.interface'
 
 export const STATIC_SITE_DOCKERFILE = 'Dockerfile.deployer.static'
 export const STATIC_SITE_NGINX_CONF = 'nginx.deployer.static.conf'

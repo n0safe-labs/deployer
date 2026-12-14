@@ -16,8 +16,8 @@ import {
     type nodeAgentContract,
 } from '@deployer/node-agent-contracts'
 
-import type { AgentLoadShape } from '@/modules/mesh/services/agent-load.service'
-import type { NodeAgentsShape } from '@/modules/mesh/services/node-agents.service'
+import type { AgentLoadShape } from '@/modules/mesh/services/agent-load/agent-load.service'
+import type { NodeAgentsShape } from '@/modules/mesh/services/node-agents/node-agents.service'
 import type { MeshTransportService } from '@/transport/mesh-transport.service'
 
 import type { INestApplication } from '@nestjs/common'

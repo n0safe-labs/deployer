@@ -10,11 +10,11 @@ import {
     type ServiceSchedule,
     type ScheduleTickInput,
     type ServiceScheduleRun,
-} from '../repositories/service-schedule.repository'
+} from '../../repositories/service-schedule.repository'
 
-import { ServiceScheduleRunner } from './service-schedule-runner.service'
+import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
 import { ServiceScheduleScheduler } from './service-schedule-scheduler.service'
-import { ServiceScheduleWakeup } from './service-schedule-wakeup.service'
+import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
 const MINUTE = 60_000
 /** Mirrors the scheduler's bounded safety wake. */

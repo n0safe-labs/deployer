@@ -14,7 +14,7 @@ import {
 } from '@deployer/shared/e2e-harness/shared-api-runtime'
 import { createSharedSetupOrpcClient as createSharedSetupOrpcClientRaw } from '@deployer/shared/e2e-harness/shared-api-runtime'
 
-import { DeploymentQueueWorker } from '@/modules/deployment/queue/deployment-queue.worker.service'
+import { DeploymentQueueWorker } from '@/modules/deployment/queue/deployment-queue/deployment-queue.worker.service'
 
 import { seedNodeConfigPlugin } from './support/node-config-seed'
 

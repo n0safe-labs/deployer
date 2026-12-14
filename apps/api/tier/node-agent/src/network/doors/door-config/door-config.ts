@@ -20,7 +20,7 @@ import {
     type DoorLane,
     type NodeDoorsSetting,
     doorContainerName,
-} from './doors.types'
+} from '../doors/doors.types'
 
 export type DoorPlan = {
     readonly lane: DoorLane

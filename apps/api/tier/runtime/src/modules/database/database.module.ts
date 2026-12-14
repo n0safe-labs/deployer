@@ -19,8 +19,8 @@ import { DatabaseController } from './controllers/database.controller'
 import { HaController } from './controllers/ha.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
-import { PlatformDbBackupConfig } from './platform-db-backup.config'
-import { PlatformDbBackupConfigPort } from './platform-db-backup.ports'
+import { PlatformDbBackupConfig } from './platform-db-backup/platform-db-backup.config'
+import { PlatformDbBackupConfigPort } from './platform-db-backup/platform-db-backup.ports'
 import { DatabaseDependencyStore } from './repositories/database-dependency.repository'
 import { DatabaseImportStore } from './repositories/database-import.repository'
 import { DatabaseOperationStore } from './repositories/database-operation.repository'
@@ -30,22 +30,22 @@ import { PitrStore } from './repositories/pitr.repository'
 import {
     DatabaseBackupDrillScheduler,
     DatabaseBackupDrillService,
-} from './services/database-backup-drill.service'
+} from './services/database-backup-drill/database-backup-drill.service'
 import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
 import { DatabaseImportJobs } from './services/database-import-jobs.service'
-import { DatabaseImportService } from './services/database-import.service'
+import { DatabaseImportService } from './services/database-import/database-import.service'
 import { DatabasePreDeploySnapshotService } from './services/database-pre-deploy-snapshot.service'
-import { HaReconciler } from './services/ha-reconciler.service'
-import { HaService } from './services/ha.service'
-import { ManagedDatabaseLifecycleService } from './services/managed-database-lifecycle.service'
-import { ManagedDatabaseService } from './services/managed-database.service'
-import { PitrScheduler } from './services/pitr-scheduler.service'
-import { PitrService } from './services/pitr.service'
-import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler.service'
-import { PlatformDbBackupService } from './services/platform-db-backup.service'
+import { HaReconciler } from './services/ha-reconciler/ha-reconciler.service'
+import { HaService } from './services/ha/ha.service'
+import { ManagedDatabaseLifecycleService } from './services/managed-database-lifecycle/managed-database-lifecycle.service'
+import { ManagedDatabaseService } from './services/managed-database/managed-database.service'
+import { PitrScheduler } from './services/pitr-scheduler/pitr-scheduler.service'
+import { PitrService } from './services/pitr/pitr.service'
+import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler/platform-db-backup-scheduler.service'
+import { PlatformDbBackupService } from './services/platform-db-backup/platform-db-backup.service'
 
 /**
  * Managed databases (FEAT-006), their scheduled backups (FEAT-012) and the

@@ -29,13 +29,21 @@ function makeAccess(
     )
     const assertProjectAccess =
         options.assertProjectAccess ??
-        vi.fn(() => Effect.succeed({ id: PROJECT_ID, ownerId: 'owner-1' }))
+        vi.fn(() => Effect.succeed({
+                id: PROJECT_ID,
+                ownerId: 'owner-1',
+                archivedAt: null,
+            }))
     const projectAccess = {
         assertProjectAccess,
     } as unknown as ProjectAccessShape
     const projectAccessRepository: ProjectAccessRepositoryShape = {
         findProjectById: vi.fn(() =>
-            Effect.succeed({ id: PROJECT_ID, ownerId: 'owner-1' })
+            Effect.succeed({
+                id: PROJECT_ID,
+                ownerId: 'owner-1',
+                archivedAt: null,
+            })
         ),
         findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),
     }

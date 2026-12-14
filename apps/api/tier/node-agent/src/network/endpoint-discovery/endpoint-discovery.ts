@@ -2,13 +2,13 @@ import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import { lookup } from 'node:dns/promises'
 
-import { overlayEndpoint } from './overlay'
+import { overlayEndpoint } from '../overlay/overlay'
 import {
     STUN_TRANSACTION_ID_LENGTH,
     decodeBindingResponse,
     encodeBindingRequest,
     type StunMappedAddress,
-} from './stun'
+} from '../stun/stun'
 
 /**
  * Where this node advertises that its WireGuard listener answers.

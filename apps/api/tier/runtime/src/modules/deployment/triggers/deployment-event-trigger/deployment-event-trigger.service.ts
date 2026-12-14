@@ -9,13 +9,13 @@ import type { DeploymentStatus } from '@deployer/runtime-contracts/modules/deplo
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
-} from './deployment-trigger-registry.service'
-import { SystemDeploymentsPort } from './deployment-trigger.ports'
+} from '../deployment-trigger-registry/deployment-trigger-registry.service'
+import { SystemDeploymentsPort } from '../deployment-trigger.ports'
 import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventInput,
     type DeploymentTriggerEventStoreRequirements,
-} from './trigger-event.store'
+} from '../trigger-event/trigger-event.store'
 
 export type DeploymentEventTriggerResult =
     | { dispatched: true; sourceId: string; deploymentId: string; reason: null }

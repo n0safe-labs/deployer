@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { DeploymentServiceShape } from './services/deployment.service'
+import type { DeploymentServiceShape } from '../services/deployment/deployment.service'
 
 /**
  * The project-access decisions a service-volume operation needs.

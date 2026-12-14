@@ -11,7 +11,7 @@ import { DockerCommonModule } from '../../common/docker-common.module'
 import {
     DockerRuntimeEventsStreamService,
     type DockerRuntimeEventsStreamShape,
-} from '../../common/events/docker-runtime-events-stream.service'
+} from '../../common/events/docker-runtime-events-stream/docker-runtime-events-stream.service'
 import { DockerRuntimeMeshRelayService } from '../../common/mesh/docker-runtime-mesh-relay.service'
 import { DockerRuntimeStreamOrchestratorService } from '../../common/runtime/docker-runtime-stream-orchestrator.service'
 import { DockerRepositoriesModule } from '../../repositories/docker-repositories.module'

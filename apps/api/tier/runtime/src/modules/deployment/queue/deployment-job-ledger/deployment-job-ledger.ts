@@ -6,7 +6,7 @@ import type { DbError, DbShape } from '@deployer/effect-infra'
 import { deploymentJobs } from '@deployer/schema/global/runtime/deployment-job'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { RuntimeConflict } from '../../../core/runtime.errors'
+import { RuntimeConflict } from '../../../../core/runtime.errors'
 
 /** Every state one claim can be in. Terminal states are never updated again. */
 export type DeploymentJobStatus =

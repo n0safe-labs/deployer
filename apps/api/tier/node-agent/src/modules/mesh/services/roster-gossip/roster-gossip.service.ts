@@ -14,7 +14,7 @@ import {
     DEFAULT_AGENT_TTL_MS,
     DEFAULT_CALL_TIMEOUT_MS,
     DEFAULT_GOSSIP_FANOUT,
-} from '../../../config/node-agent.env'
+} from '../../../../config/node-agent.env'
 import {
     AgentStore,
     type AgentStoreShape,
@@ -22,55 +22,55 @@ import {
     type StoredJoinTokenRejection,
     type StoredSetting,
     type AgentStoreError,
-} from '../../../local/agent-store'
+} from '../../../../local/agent-store/agent-store'
 import {
     SwarmCredential,
     type SwarmCredentialShape,
-} from '../../../local/swarm-credential'
+} from '../../../../local/swarm-credential/swarm-credential'
 import {
     MESH_REVOKED_SECRET,
     OVERLAY_SELF_SECRET,
     RELAY_FRESH_LINKS_SECRET,
     parseFreshLinks,
     parseOverlaySelf,
-} from '../../../network/overlay'
-import { traceHeaders, withSpan } from '../../../observability/trace'
+} from '../../../../network/overlay/overlay'
+import { traceHeaders, withSpan } from '../../../../observability/trace'
 import {
     NodeLabels,
     type NodeLabelsShape,
-} from '../../node/services/node-labels.service'
-import { admissionActive } from '../rules/admission'
-import { verifyReplicatedSetting } from '../rules/replicated-setting'
-import { blockEntryAuthorized } from '../rules/roster-authority'
+} from '../../../node/services/node-labels/node-labels.service'
+import { admissionActive } from '../../rules/admission'
+import { verifyReplicatedSetting } from '../../rules/replicated-setting/replicated-setting'
+import { blockEntryAuthorized } from '../../rules/roster-authority/roster-authority'
 import {
     checkpointContradictions,
     checkpointFence,
-} from '../rules/roster-checkpoint'
-import { decideSettingMerge } from '../rules/roster-setting-merge'
+} from '../../rules/roster-checkpoint/roster-checkpoint'
+import { decideSettingMerge } from '../../rules/roster-setting-merge/roster-setting-merge'
 import {
     isSecretSettingKey,
     rosterSecretsKeepLocal,
-} from '../rules/roster-settings'
+} from '../../rules/roster-settings'
 
 import {
     AgentLinkFactory,
     type AgentLinkFactoryShape,
-} from './agent-link-factory.service'
-import { AuditTrail } from './audit-trail.service'
-import { MeshDirectory } from './directory.service'
-import { MeshClock } from './mesh-clock.service'
+} from '../agent-link-factory.service'
+import { AuditTrail } from '../audit-trail/audit-trail.service'
+import { MeshDirectory } from '../directory/directory.service'
+import { MeshClock } from '../mesh-clock.service'
 import {
     NodeAgents,
     type KnownAgent,
     type NodeAgentsShape,
-} from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
-import { PendingSeeds } from './pending-seeds.service'
-import { RosterAuthority } from './roster-authority.service'
-import { RosterCheckpoints } from './roster-checkpoints.service'
-import { SettingSigner } from './setting-signer.service'
+} from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
+import { PendingSeeds } from '../pending-seeds.service'
+import { RosterAuthority } from '../roster-authority.service'
+import { RosterCheckpoints } from '../roster-checkpoints.service'
+import { SettingSigner } from '../setting-signer.service'
 
-import type { MeshDirectoryRepository } from '../repositories/directory.repository'
+import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 
 export type SeedResult = {
     /** The seed answered. */

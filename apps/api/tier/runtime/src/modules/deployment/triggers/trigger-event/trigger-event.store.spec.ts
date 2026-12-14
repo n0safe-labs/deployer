@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
     RuntimeDatabasePort,
     RuntimeDb,
-} from '../../../core/database/runtime-db'
+} from '../../../../core/database/runtime-db'
 
 import { DeploymentTriggerEventStore } from './trigger-event.store'
 

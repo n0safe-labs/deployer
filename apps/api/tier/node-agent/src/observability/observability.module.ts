@@ -11,23 +11,23 @@ import {
 
 import { type NodeAgentEnv, wireguardEnabled } from '../config/node-agent.env'
 import { AgentLocalModule } from '../local/agent-local.module'
-import { SwarmCredential } from '../local/swarm-credential'
+import { SwarmCredential } from '../local/swarm-credential/swarm-credential'
 import { meshBootOverrides } from '../modules/mesh/mesh.boot-overrides'
 import {
     AgentLinkFactory,
     agentLinkFactoryOver,
 } from '../modules/mesh/services/agent-link-factory.service'
-import { AgentLoad } from '../modules/mesh/services/agent-load.service'
-import { NodeAgents } from '../modules/mesh/services/node-agents.service'
+import { AgentLoad } from '../modules/mesh/services/agent-load/agent-load.service'
+import { NodeAgents } from '../modules/mesh/services/node-agents/node-agents.service'
 import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
 import {
     DockerEngine,
     DockerSocket,
     SocketDockerEngine,
-} from '../network/doors/docker-engine'
+} from '../network/doors/docker-engine/docker-engine'
 import { HostCommands } from '../network/host-commands.port'
 import { WireguardPaths } from '../network/wireguard-paths.port'
-import { WireguardDriver } from '../network/wireguard.service'
+import { WireguardDriver } from '../network/wireguard/wireguard.service'
 
 import { AgentMetrics } from './agent-metrics.service'
 import { NodeMetrics } from './node-metrics.service'

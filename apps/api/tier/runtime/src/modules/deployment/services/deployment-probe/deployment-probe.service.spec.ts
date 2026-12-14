@@ -5,7 +5,7 @@ import type { SafeHttpShape } from '@deployer/effect-infra'
 import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 
-import { DeploymentProbePort } from '../deployment.ports'
+import { DeploymentProbePort } from '../../ports/deployment.ports'
 
 import { DeploymentProbeService } from './deployment-probe.service'
 

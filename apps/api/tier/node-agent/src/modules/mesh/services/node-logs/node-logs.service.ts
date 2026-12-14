@@ -6,15 +6,15 @@ import {
     DockerEngine,
     type ContainerLogSummary,
     type DockerEngineError,
-} from '../../../network/doors/docker-engine'
-import { MeshLogForwardFailed, MeshNoNode } from '../mesh.errors'
+} from '../../../../network/doors/docker-engine/docker-engine'
+import { MeshLogForwardFailed, MeshNoNode } from '../../mesh.errors'
 
-import { AgentLinkFactory } from './agent-link-factory.service'
-import { NodeAgents } from './node-agents.service'
-import { NodeIdentity } from './node-identity.service'
-import { RelaySettings } from './relay-settings.service'
+import { AgentLinkFactory } from '../agent-link-factory.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
+import { NodeIdentity } from '../node-identity.service'
+import { RelaySettings } from '../relay-settings.service'
 
-import type { LogFrame } from '../../../network/doors/log-frames'
+import type { LogFrame } from '../../../../network/doors/log-frames/log-frames'
 
 /** Where the peer router mounts this procedure: the same path on every agent. */
 const STREAM_PATH = ['logs', 'stream']

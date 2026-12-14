@@ -7,7 +7,7 @@ import {
     resolveTriggeredEnvironment,
     type TriggerSelector,
     type TriggeredEnvironment,
-} from '../services/environment-trigger.resolution'
+} from '../services/environment-trigger/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
 

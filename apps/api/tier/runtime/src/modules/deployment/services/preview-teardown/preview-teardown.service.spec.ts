@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine, DockerNotFound } from '@deployer/docker'
 
-import { DeploymentRepositoryPort } from '../deployment.ports'
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import { PreviewTeardownService } from './preview-teardown.service'
 

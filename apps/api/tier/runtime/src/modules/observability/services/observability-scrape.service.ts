@@ -7,7 +7,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 
 import { attempt } from '../../../core/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
-import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
+import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 
 /** Anyone who may read the service may see its scrape descriptor. */
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const

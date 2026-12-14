@@ -20,7 +20,7 @@ import { DeploymentService } from '../deployment/deployment.service'
 
 /**
  * The real DeploymentService module's own relative imports are stale after
- * the services/ move at this branch tip (e.g. '../../../core/effects' from
+ * the services/ move at this branch tip (e.g. '../../../../core/effects' from
  * services/deployment/), so loading it here fails before any test runs.
  * Mock it with a tag registered under the same Effect service identifier
  * ('runtime/DeploymentService'); the scale service yields exactly that tag,

@@ -9,7 +9,7 @@ import {
     matchString,
     paginate,
     sortItems,
-} from '../shared/list-query'
+} from '../../../../shared/docker/list-query'
 
 export function listRuntimeActivityEntities(
     entities: readonly DockerRuntimeActivityEntity[],
