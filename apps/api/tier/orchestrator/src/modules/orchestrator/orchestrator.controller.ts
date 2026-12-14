@@ -10,7 +10,7 @@ import {
 import { PLATFORM_MANAGED_WEB_SUPERVISOR_ID } from '@deployer/platform-supervisors'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 
-import { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
+import { ProvisioningService } from '../provisioning/provisioning.service'
 
 import { OrchestratorService } from './orchestrator.service'
 import { PlatformServicesService } from './platform-services.service'

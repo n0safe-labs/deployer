@@ -9,6 +9,22 @@ was retired; paths and compose files are the tier's.
 enforces it). Apps reach it as `@deployer/shared/...`; the BFF also maps `@/core/*`, `@/config/*`
 and `@/auth` to it in its tsconfig and vitest config.
 
+## Structure
+
+```
+src/
+  auth.ts        pinned entry — `@deployer/shared/auth`
+  config/        pinned entry — `@deployer/shared/config/*`
+  core/<scope>/  one folder per shared concern: `authz/`, `modules/`, `observability/`, `orpc/`
+  server/        shared server wiring — bootstrap, oRPC host, health — `@deployer/shared/server`
+  e2e-harness/   `@deployer/shared/e2e-harness/*`
+```
+
+- No flat files at `src/` root beyond the pinned entries above: a new module goes in the `core/<scope>/` that owns it, not next to `auth.ts`.
+- **Shared-once:** a concept already here must not be copied into a tier. The same concept in two tiers is a defect — lift it into `core/<scope>/` and import it.
+- A test spec stays beside its subject; split into a pair folder (`<name>/<name>.ts` + `<name>.spec.ts`) once a dir passes ~4 unrelated pairs.
+- Placement rules: [`docs/architecture/19-file-structure.md`](../../../docs/architecture/19-file-structure.md).
+
 ## Supervised / compose-managed platform services
 
 Platform services (global Postgres, Redis, local SQLite, Traefik, the public edge connector, the
@@ -118,7 +134,7 @@ orchestrator for the supervisor state and converge action through
   which is what makes sharing the SQLite volume safe with no lock.
 - Compose-managed declarations and the `MANAGED_*_ENABLED` wiring live in the compose files per
   profile: `infra/docker/compose/docker-compose.services.dev.yml` (compose-managed)
-  and `docker-compose.prod.yml` (platform-owned).
+  and `infra/docker/compose/docker-compose.prod.yml` (platform-owned).
   Shared networks and volumes are centralised there.
 - Full model: `apps/doc/content-archive/docs-v1/deployment/api-centric-deployment-architecture.mdx`
   ("Compose-managed platform services", "WireGuard: private mesh overlay", "Database service

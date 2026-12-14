@@ -3,10 +3,11 @@ import { Effect, Result } from 'effect'
 
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import type { UpgradeRepository } from '../upgrade/upgrade.repository'
 
 import { deployedEnvSeed } from './deployed-release'
+
 import type { ServiceDatabaseProvisioner } from './service-database'
+import type { UpgradeRepository } from '../upgrade/upgrade.repository'
 
 /**
  * Service database convergence at boot, BEFORE the gate can open.

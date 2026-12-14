@@ -436,14 +436,14 @@ describe('deployedEnvSeed', () => {
             keys.map((key) => [key, process.env[key]] as const)
         )
         try {
-            for (const key of keys) delete process.env[key]
+            for (const key of keys) Reflect.deleteProperty(process.env, key)
             for (const [key, value] of Object.entries(values)) {
-                if (value !== undefined) process.env[key] = value
+                process.env[key] = value
             }
             run()
         } finally {
             for (const [key, value] of saved) {
-                if (value === undefined) delete process.env[key]
+                if (value === undefined) Reflect.deleteProperty(process.env, key)
                 else process.env[key] = value
             }
         }

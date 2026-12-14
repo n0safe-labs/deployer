@@ -5,7 +5,7 @@ import { deploymentStatusSchema } from '@deployer/contracts-entities'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { OBSERVABILITY_ENV_DEFAULTS } from '../../observability/observability.env'
-import { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics.clients.port'
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     MetricStoreRepository,
     type FinishIngestInput,

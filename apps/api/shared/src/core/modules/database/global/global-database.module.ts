@@ -1,4 +1,3 @@
-import { defineRelations } from 'drizzle-orm'
 /**
  * GlobalDatabaseModule — Provides GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_CONNECTION, and GlobalDatabaseService.
  *
@@ -29,6 +28,7 @@ import { defineRelations } from 'drizzle-orm'
  */
 
 import { Logger } from '@nestjs/common'
+import { defineRelations } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Context } from 'effect'
 import { Client, Pool } from 'pg'
@@ -61,8 +61,8 @@ import {
 import { LocalDatabaseModule } from '../local/local-database.module'
 
 import { DatabasePoolMetricsService } from './database-pool-metrics/database-pool-metrics.service'
-import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle/global-database-lifecycle.service'
 import { GlobalDatabaseService } from './global-database/global-database.service'
+import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle/global-database-lifecycle.service'
 import { resolveProcessDatabaseUrl } from './process-database-url'
 import { ServiceMigrationBootstrap } from './service-migration-bootstrap'
 

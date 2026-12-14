@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-14T01:06:18.472Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/builds-flatten-plan.json",
+  "workspace": "apps/api/tier/runtime",
+  "rewriteScope": "workspace",
+  "movesPlanned": 3,
+  "movesApplied": [
+    "apps/api/tier/runtime/src/modules/builds/builds/builds.repository.ts -> apps/api/tier/runtime/src/modules/builds/builds.repository.ts",
+    "apps/api/tier/runtime/src/modules/builds/builds/builds.service.spec.ts -> apps/api/tier/runtime/src/modules/builds/builds.service.spec.ts",
+    "apps/api/tier/runtime/src/modules/builds/builds/builds.service.ts -> apps/api/tier/runtime/src/modules/builds/builds.service.ts"
+  ],
+  "summary": {
+    "filesScanned": 873,
+    "specifiersScanned": 5487,
+    "filesRewritten": 4,
+    "totalRewrites": 7,
+    "byKind": {
+      "import-declaration": 7
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 3
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/runtime/src/modules/builds/builds.module.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/builds/builds.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "./builds/builds.service",
+          "to": "./builds.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/builds/builds.repository.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/builds/builds/builds.repository.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../attempt-ledger/attempt-ledger",
+          "to": "./attempt-ledger/attempt-ledger"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/builds/builds.service.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/builds/builds/builds.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../../core/database/runtime-db",
+          "to": "../../core/database/runtime-db"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../../core/runtime.errors",
+          "to": "../../core/runtime.errors"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../build-log-hub/build-log-hub",
+          "to": "./build-log-hub/build-log-hub"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../build-provenance",
+          "to": "./build-provenance"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/builds/controllers/builds.controller.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/builds/controllers/builds.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../builds/builds.service",
+          "to": "../builds.service"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": [
+    {
+      "file": "apps/api/tier/runtime/src/authz-declarations.spec.ts",
+      "line": 25,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/runtime/src/contract-surface.spec.ts",
+      "line": 89,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/deployment/builders/project-registry-credentials/project-registry-credentials.port.ts",
+      "line": 66,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    }
+  ]
+}

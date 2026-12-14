@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
+import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
 
 /**
  * What the source providers need and have no Effect version of yet: the shared git service.

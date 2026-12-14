@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { listServiceMigrations } from '@deployer/schema'
 
 import { MigrationFailedError } from './global-migrations'
-
 import {
     ServiceMigrationsMissingError,
     appliedServiceMigrations,
@@ -136,10 +135,7 @@ describe('applyServiceMigrations', () => {
             pool,
             migrate: (_db, config) => {
                 folders.push(
-                    String(
-                        (config as { migrationsFolder: string })
-                            .migrationsFolder
-                    )
+                    (config as { migrationsFolder: string }).migrationsFolder
                 )
                 log.push('<migrate>')
                 return Promise.resolve()

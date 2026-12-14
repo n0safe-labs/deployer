@@ -7,10 +7,6 @@ import type { NodeConfigRow } from '@deployer/node-state'
 import type { DeployedReleaseRow } from '@deployer/schema/local'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-import type {
-    SaveDeployedReleaseInput,
-    UpgradeRepository,
-} from '../upgrade/upgrade.repository'
 import {
     ServiceReleaseError,
     type ServiceDatabaseProvisionerShape,
@@ -19,6 +15,11 @@ import {
     ServiceDatabaseBootstrap,
     shouldBootstrapServiceDatabases,
 } from './service-database-bootstrap'
+
+import type {
+    SaveDeployedReleaseInput,
+    UpgradeRepository,
+} from '../upgrade/upgrade.repository'
 
 const adminUrl = 'postgresql://admin@global-db:5432/postgres'
 
@@ -29,7 +30,7 @@ const existingRelease = {
         { name: 'health', version: '1.0.0', image: 'registry.example/health:1.0.0' },
     ],
     updatedAt: '2026-01-01T00:00:00.000Z',
-} as DeployedReleaseRow
+}
 
 const nodeRow = (setupState: NodeConfigRow['setupState']): NodeConfigRow =>
     ({ setupState }) as unknown as NodeConfigRow
@@ -55,6 +56,7 @@ const fakeProvisioner = (input: FakeInput) => {
             }),
         ensure: () => Effect.void,
         migrate: () => Effect.void,
+        foreignTables: () => Effect.void,
         bootstrap: (): ReturnType<
             ServiceDatabaseProvisionerShape['bootstrap']
         > => {
@@ -99,7 +101,7 @@ const fakeRepository = (input: FakeInput) => {
                           ...existingRelease,
                           releaseVersion: value.releaseVersion,
                           servicesJson: [...value.services],
-                      } as DeployedReleaseRow)
+                      })
             )
         },
     } as unknown as UpgradeRepository['Service']
@@ -129,13 +131,13 @@ const withEnv = async (
     for (const key of Object.keys(vars)) previous.set(key, process.env[key])
     try {
         for (const [key, value] of Object.entries(vars)) {
-            if (value === undefined) delete process.env[key]
+            if (value === undefined) Reflect.deleteProperty(process.env, key)
             else process.env[key] = value
         }
         await run()
     } finally {
         for (const [key, value] of previous) {
-            if (value === undefined) delete process.env[key]
+            if (value === undefined) Reflect.deleteProperty(process.env, key)
             else process.env[key] = value
         }
     }

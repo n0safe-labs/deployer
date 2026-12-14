@@ -21,9 +21,9 @@ real "this node cannot join" signal.
 
 ## Network and secrets
 
-- `network/wireguard.errors.ts`, `wireguard-paths.port.ts` and
-  `host-commands.port.ts` are separate on purpose. Keep one class per file and
-  do not re-merge the driver with its ports.
+- `network/wireguard/wireguard.errors.ts`, `network/wireguard-paths.port.ts`
+  and `network/host-commands.port.ts` are separate on purpose. Keep one class
+  per file and do not re-merge the driver with its ports.
 - The plaintext peer-door mode is a documented production gap; it is for a LAN
   or a trusted dev box only. Do not disable the TLS/identity checks to make a
   local connection work.

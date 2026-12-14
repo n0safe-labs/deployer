@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "api-reorg-plan",
+  "workspace": "apps/api/tier/node-agent",
+  "moves": [
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors/doors.setting.spec.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors.setting.spec.ts"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors/doors.setting.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors.setting.ts"
+    },
+    {
+      "from": "apps/api/tier/node-agent/src/network/doors/doors/doors.types.ts",
+      "to": "apps/api/tier/node-agent/src/network/doors/doors.types.ts"
+    }
+  ]
+}

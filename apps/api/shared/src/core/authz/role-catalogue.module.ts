@@ -18,12 +18,12 @@ import { PlatformSecret } from '../modules/auth/orpc/secrets'
 import { BackgroundDatabasePort } from '../modules/database/storage'
 
 import { installAuthzSettings, installMfaPolicy } from './access-policy/access-policy'
-import { PermissionStoreService } from './permission-store.service'
 import { selectPermissionStore } from './permission-store-source'
+import { PermissionStoreService } from './permission-store.service'
 import { installRoleSnapshot } from './role-catalog/role-catalog'
 
-import type { PlatformSecretShape } from '../modules/auth/orpc/secrets'
 import type { ServiceClientShape } from '../../server/service-client/service-client'
+import type { PlatformSecretShape } from '../modules/auth/orpc/secrets'
 
 /** How stale a permission snapshot may be before it is reloaded (`SEC-055`, ≤30 s). */
 const REFRESH_INTERVAL_MS = 30_000

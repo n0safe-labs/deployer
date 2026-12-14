@@ -8,7 +8,7 @@ import {
 } from '@deployer/orchestrator'
 
 import type { OrchestratorShape } from './orchestrator.service'
-import type { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
+import type { ProvisioningService } from '../provisioning/provisioning.service'
 
 const DEFAULT_INTERVAL_MS = 2_000
 

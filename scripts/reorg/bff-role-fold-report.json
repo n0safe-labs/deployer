@@ -1,0 +1,717 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-14T01:07:05.509Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/bff-role-fold-plan.json",
+  "workspace": "apps/api/tier/bff",
+  "rewriteScope": "workspace",
+  "movesPlanned": 23,
+  "movesApplied": [
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.errors.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.errors.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.mappers.spec.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.mappers.spec.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.mappers.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.mappers.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.ports.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.ports.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.source.spec.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.source.spec.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.source.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.source.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.updates.spec.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.updates.spec.ts",
+    "apps/api/tier/bff/src/modules/upgrade/upgrade/upgrade.updates.ts -> apps/api/tier/bff/src/modules/upgrade/domain/upgrade.updates.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.access-check.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.access-check.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.access.spec.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.access.spec.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.access.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.access.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.clients.port.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.clients.port.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.model.spec.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.model.spec.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.model.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.model.ts",
+    "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics/platform-metrics.read-outcome.ts -> apps/api/tier/bff/src/modules/platform-metrics/domain/platform-metrics.read-outcome.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-catalog.service.ts -> apps/api/tier/bff/src/modules/services/service-catalog.service.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-compose-review.service.ts -> apps/api/tier/bff/src/modules/services/service-compose-review.service.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-history.service.spec.ts -> apps/api/tier/bff/src/modules/services/service-history.service.spec.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-history.service.ts -> apps/api/tier/bff/src/modules/services/service-history.service.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-import.service.ts -> apps/api/tier/bff/src/modules/services/service-import.service.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-list.service.spec.ts -> apps/api/tier/bff/src/modules/services/service-list.service.spec.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-list.service.ts -> apps/api/tier/bff/src/modules/services/service-list.service.ts",
+    "apps/api/tier/bff/src/modules/services/services/service-ports.service.ts -> apps/api/tier/bff/src/modules/services/service-ports.service.ts"
+  ],
+  "summary": {
+    "filesScanned": 669,
+    "specifiersScanned": 3634,
+    "filesRewritten": 29,
+    "totalRewrites": 60,
+    "byKind": {
+      "import-declaration": 60
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 2
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/bff/src/modules/alerts/alerts.module.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/alerts/alerts.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics/platform-metrics.clients.port",
+          "to": "../platform-metrics/domain/platform-metrics.clients.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/alerts/services/alert-evaluation.service.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/alerts/services/alert-evaluation.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics/platform-metrics.clients.port",
+          "to": "../../platform-metrics/domain/platform-metrics.clients.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/alerts/services/alert-evaluation.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/alerts/services/alert-evaluation.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 57,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics/platform-metrics.clients.port",
+          "to": "../../platform-metrics/domain/platform-metrics.clients.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/controllers/metric-dashboards.controller.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/controllers/metric-dashboards.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.access",
+          "to": "../domain/platform-metrics.access"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/controllers/metric-query.controller.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/controllers/metric-query.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.access",
+          "to": "../domain/platform-metrics.access"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/controllers/platform-metrics-summary.controller.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/controllers/platform-metrics-summary.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.access",
+          "to": "../domain/platform-metrics.access"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/controllers/platform-metrics.controller.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/controllers/platform-metrics.controller.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.access-check",
+          "to": "../domain/platform-metrics.access-check"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.model",
+          "to": "../domain/platform-metrics.model"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/controllers/trace-explorer.controller.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/controllers/trace-explorer.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.access",
+          "to": "../domain/platform-metrics.access"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics.background.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics.background.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "./platform-metrics/platform-metrics.clients.port",
+          "to": "./domain/platform-metrics.clients.port"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "./platform-metrics/platform-metrics.model",
+          "to": "./domain/platform-metrics.model"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics.module.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/platform-metrics.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "./platform-metrics/platform-metrics.clients.port",
+          "to": "./domain/platform-metrics.clients.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/repositories/platform-metrics.repository.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/repositories/platform-metrics.repository.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.model",
+          "to": "../domain/platform-metrics.model"
+        },
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "../platform-metrics/platform-metrics.model",
+          "to": "../domain/platform-metrics.model"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/services/metric-sampler/metric-sampler.service.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/services/metric-sampler/metric-sampler.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.clients.port",
+          "to": "../../domain/platform-metrics.clients.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/services/metric-sampler/metric-sampler.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/services/metric-sampler/metric-sampler.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.clients.port",
+          "to": "../../domain/platform-metrics.clients.port"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/services/platform-metrics/platform-metrics.service.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/services/platform-metrics/platform-metrics.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.clients.port",
+          "to": "../../domain/platform-metrics.clients.port"
+        },
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.model",
+          "to": "../../domain/platform-metrics.model"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/platform-metrics/services/platform-metrics/platform-metrics.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/platform-metrics/services/platform-metrics/platform-metrics.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.model",
+          "to": "../../domain/platform-metrics.model"
+        },
+        {
+          "line": 35,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.clients.port",
+          "to": "../../domain/platform-metrics.clients.port"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics.read-outcome",
+          "to": "../../domain/platform-metrics.read-outcome"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/services.controller.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services.controller.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./services/service-catalog.service",
+          "to": "./service-catalog.service"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./services/service-compose-review.service",
+          "to": "./service-compose-review.service"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "./services/service-history.service",
+          "to": "./service-history.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "./services/service-import.service",
+          "to": "./service-import.service"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "./services/service-list.service",
+          "to": "./service-list.service"
+        },
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "./services/service-ports.service",
+          "to": "./service-ports.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/services.module.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services.module.ts",
+      "rewrites": 6,
+      "byKind": {
+        "import-declaration": 6
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "./services/service-catalog.service",
+          "to": "./service-catalog.service"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./services/service-compose-review.service",
+          "to": "./service-compose-review.service"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./services/service-history.service",
+          "to": "./service-history.service"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./services/service-import.service",
+          "to": "./service-import.service"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./services/service-list.service",
+          "to": "./service-list.service"
+        },
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "./services/service-ports.service",
+          "to": "./service-ports.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-catalog.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-catalog.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../repositories/service-catalog.repository",
+          "to": "./repositories/service-catalog.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-compose-review.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-compose-review.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../projects/projects.errors",
+          "to": "../projects/projects.errors"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../shared/screen-read/services/screen-read.service",
+          "to": "../../shared/screen-read/services/screen-read.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-history.service.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-history.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../services.errors",
+          "to": "./services.errors"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-history.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-history.service.ts",
+      "rewrites": 5,
+      "byKind": {
+        "import-declaration": 5
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../../projects/projects.errors",
+          "to": "../projects/projects.errors"
+        },
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "../../projects/projects.mappers",
+          "to": "../projects/projects.mappers"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../settings/read-outcome",
+          "to": "../settings/read-outcome"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../../../shared/screen-read/services/screen-read.service",
+          "to": "../../shared/screen-read/services/screen-read.service"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../services.errors",
+          "to": "./services.errors"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-list.service.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-list.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../../projects/services/projects-read.service",
+          "to": "../projects/services/projects-read.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../../../shared/screen-read/services/screen-read.service",
+          "to": "../../shared/screen-read/services/screen-read.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-list.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-list.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../projects/projects.mappers",
+          "to": "../projects/projects.mappers"
+        },
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../../projects/services/projects-read.service",
+          "to": "../projects/services/projects-read.service"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../../shared/screen-read/services/screen-read.service",
+          "to": "../../shared/screen-read/services/screen-read.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/services/service-ports.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/services/services/service-ports.service.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../projects/projects.errors",
+          "to": "../projects/projects.errors"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../settings/read-outcome",
+          "to": "../settings/read-outcome"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../../../shared/screen-read/services/screen-read.service",
+          "to": "../../shared/screen-read/services/screen-read.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/upgrade/services/upgrade.preflight.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/upgrade/services/upgrade.preflight.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.updates",
+          "to": "../domain/upgrade.updates"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/upgrade/services/upgrade.service.spec.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/upgrade/services/upgrade.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.errors",
+          "to": "../domain/upgrade.errors"
+        },
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.ports",
+          "to": "../domain/upgrade.ports"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/upgrade/services/upgrade.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/upgrade/services/upgrade.service.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.errors",
+          "to": "../domain/upgrade.errors"
+        },
+        {
+          "line": 28,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.mappers",
+          "to": "../domain/upgrade.mappers"
+        },
+        {
+          "line": 34,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.ports",
+          "to": "../domain/upgrade.ports"
+        },
+        {
+          "line": 40,
+          "kind": "import-declaration",
+          "from": "../upgrade/upgrade.updates",
+          "to": "../domain/upgrade.updates"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/upgrade/upgrade.module.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/upgrade/upgrade.module.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./upgrade/upgrade.ports",
+          "to": "./domain/upgrade.ports"
+        },
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "./upgrade/upgrade.source",
+          "to": "./domain/upgrade.source"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/bff/src/modules/usage/services/usage.service.ts",
+      "fromFile": "apps/api/tier/bff/src/modules/usage/services/usage.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "../../platform-metrics/platform-metrics/platform-metrics.model",
+          "to": "../../platform-metrics/domain/platform-metrics.model"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": [
+    {
+      "file": "apps/api/tier/bff/src/authz-declarations.spec.ts",
+      "line": 24,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/bff/src/orpc/http-surface.spec.ts",
+      "line": 80,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    }
+  ]
+}

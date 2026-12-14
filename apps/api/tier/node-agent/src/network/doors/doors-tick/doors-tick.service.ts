@@ -9,12 +9,12 @@ import { AgentStore, type AgentStoreError } from '../../../local/agent-store/age
 import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../overlay/overlay'
 
 import { DoorConverger } from '../door-converger/door-converger'
-import { DoorImage, parseNodeDoorsSetting } from '../doors/doors.setting'
+import { DoorImage, parseNodeDoorsSetting } from '../doors.setting'
 import {
     NODE_DOORS_SETTING_KEY,
     type AgentDoorView,
     type NodeDoorsSetting,
-} from '../doors/doors.types'
+} from '../doors.types'
 
 import type { DockerEngine } from '../docker-engine/docker-engine'
 

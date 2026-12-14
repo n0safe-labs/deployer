@@ -12,7 +12,7 @@ import type {
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent, type Actor } from '@deployer/shared/core/utils/actor.utils'
-import { AuditService } from '@identity/modules/audit/audit/audit.service'
+import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {
     OrganizationConflict,

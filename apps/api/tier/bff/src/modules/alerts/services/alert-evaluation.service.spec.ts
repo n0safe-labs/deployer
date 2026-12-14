@@ -12,7 +12,7 @@ import {
 } from '@deployer/shared/core/modules/notifications/index'
 import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/index'
 
-import { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics/platform-metrics.clients.port'
+import { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
 

@@ -40,8 +40,8 @@ import {
     LocalEventOutboxRepository,
     type LocalEventOutboxRepositoryShape,
 } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
-import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
-import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
+import { GitModule } from '@deployer/shared/core/modules/git/git.module'
+import { GitService } from '@deployer/shared/core/modules/git/services/git.service'
 // The release guard reads the SAME maintenance rows the notifications module owns.
 // Importing the repository (not the notifications module) keeps the outbox consumer
 // and digest worker from being registered a second time in this process.

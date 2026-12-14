@@ -103,7 +103,7 @@ export class MigrationsHealthIndicator extends Context.Service<
 
                 if (expected !== undefined && applied < expected) {
                     return check.down({
-                        message: `${expected - applied} migration(s) still pending (${applied} of ${expected} applied)`,
+                        message: `${String(expected - applied)} migration(s) still pending (${String(applied)} of ${String(expected)} applied)`,
                         hint: 'the orchestrator migrates this database: wait for it, or read its log if it stays down',
                         latencyMs,
                     })

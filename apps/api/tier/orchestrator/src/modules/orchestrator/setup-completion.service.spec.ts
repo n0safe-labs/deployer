@@ -7,15 +7,20 @@ import type {
 } from '@deployer/node-state'
 import type { DeployedReleaseRow } from '@deployer/schema/local'
 
-import type {
-    SaveDeployedReleaseInput,
-    UpgradeRepository,
-} from '../upgrade/upgrade.repository'
+import {
+    ServiceReleaseError,
+    type ServiceDatabaseProvisionerShape,
+} from '../service-release/service-database'
 
 import {
     SetupCompletionService,
     SetupStateNotPersisted,
 } from './setup-completion.service'
+
+import type {
+    SaveDeployedReleaseInput,
+    UpgradeRepository,
+} from '../upgrade/upgrade.repository'
 
 const row = {
     id: 'row-id',
@@ -38,11 +43,13 @@ const existingRelease = {
         },
     ],
     updatedAt: '2026-01-01T00:00:00.000Z',
-} as DeployedReleaseRow
+}
 
 type MakeOptions = {
     readonly existingRelease?: DeployedReleaseRow | null
     readonly saveFails?: boolean
+    readonly selected?: readonly 'health'[]
+    readonly bootstrapFailure?: ServiceReleaseError
 }
 
 function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
@@ -50,6 +57,7 @@ function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
         Effect.succeed({ ...row, ...(data as object) })
     )
     const saved: SaveDeployedReleaseInput[] = []
+    const calls = { bootstrap: 0 }
     const nodeRepository = {
         find: () => Effect.succeed(stored),
         upsert,
@@ -65,14 +73,37 @@ function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
                           ...existingRelease,
                           releaseVersion: value.releaseVersion,
                           servicesJson: [...value.services],
-                      } as DeployedReleaseRow)
+                      })
             )
         },
     } as unknown as UpgradeRepository['Service']
+    const provisioner = {
+        selected: () => Effect.succeed(options.selected ?? []),
+        adminDatabaseUrl: () => Effect.succeed(null),
+        ensure: () => Effect.void,
+        migrate: () => Effect.void,
+        foreignTables: () => Effect.void,
+        bootstrap: (): ReturnType<
+            ServiceDatabaseProvisionerShape['bootstrap']
+        > => {
+            calls.bootstrap += 1
+            if (options.bootstrapFailure !== undefined)
+                return Effect.fail(options.bootstrapFailure)
+            return Effect.succeed({
+                skipped: options.selected === undefined,
+                services: options.selected ?? [],
+            })
+        },
+    } satisfies ServiceDatabaseProvisionerShape
     return {
-        service: new SetupCompletionService.live(nodeRepository, repository),
+        service: new SetupCompletionService.live(
+            nodeRepository,
+            repository,
+            provisioner
+        ),
         upsert,
         saved,
+        calls,
     }
 }
 
@@ -85,13 +116,13 @@ const withEnv = async (
     for (const key of Object.keys(vars)) previous.set(key, process.env[key])
     try {
         for (const [key, value] of Object.entries(vars)) {
-            if (value === undefined) delete process.env[key]
+            if (value === undefined) Reflect.deleteProperty(process.env, key)
             else process.env[key] = value
         }
         await run()
     } finally {
         for (const [key, value] of previous) {
-            if (value === undefined) delete process.env[key]
+            if (value === undefined) Reflect.deleteProperty(process.env, key)
             else process.env[key] = value
         }
     }
@@ -208,5 +239,41 @@ describe('SetupCompletionService', () => {
             expect(upsert).toHaveBeenCalled()
             expect(saved).toHaveLength(1)
         })
+    })
+
+    it('converges split service databases once on a fresh install', async () => {
+        const { service, calls } = make(row, { selected: ['health'] })
+
+        await expect(run(service.markDone())).resolves.toBeUndefined()
+        expect(calls.bootstrap).toBe(1)
+    })
+
+    it('resolves when bootstrap skips a shared database install', async () => {
+        const { service, calls } = make(row)
+
+        await expect(run(service.markDone())).resolves.toBeUndefined()
+        expect(calls.bootstrap).toBe(1)
+    })
+
+    it('fails markDone when split service database convergence fails', async () => {
+        const { service, upsert } = make(row, {
+            selected: ['health'],
+            bootstrapFailure: new ServiceReleaseError({
+                code: 'UPGRADE_SERVICE_DB_SETUP_FAILED',
+                service: 'health',
+                reason: 'role creation failed (SQLSTATE 42501)',
+            }),
+        })
+
+        const error: unknown = await run(service.markDone()).catch(
+            (failure: unknown) => failure
+        )
+
+        expect(error).toBeInstanceOf(SetupStateNotPersisted)
+        if (error instanceof SetupStateNotPersisted)
+            expect(error.reason).toMatch(
+                /UPGRADE_SERVICE_DB_SETUP_FAILED for health.*42501/
+            )
+        expect(upsert).toHaveBeenCalled()
     })
 })

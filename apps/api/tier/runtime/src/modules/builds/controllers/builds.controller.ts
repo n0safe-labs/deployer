@@ -12,7 +12,7 @@ import {
     BUILDS_READ_SCOPE_REASON,
     BuildsService,
     type BuildsAccess,
-} from '../builds/builds.service'
+} from '../builds.service'
 
 /**
  * Capabilities carry no project scope (builder/SBOM/provenance/registry

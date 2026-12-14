@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 
+import {
+    DockerEngine,
+    type ContainerLogOptions,
+    type ContainerLogSummary,
+    type DockerEngineShape,
+} from '../../../network/doors/docker-engine/docker-engine'
 import { MeshNoReplica } from '../../mesh/mesh.errors'
 import {
     MeshDirectoryRepository,
@@ -20,6 +26,8 @@ import {
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 
 import { RuntimeService } from './runtime.service'
+
+import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 
 const FIXED_NOW = 1_700_000_000_000
 const FAR_FUTURE = 4_102_444_800_000
@@ -99,14 +107,76 @@ const fakeRepository = (
 
 const fakeClock: MeshClockShape = { now: () => FIXED_NOW }
 
-/** Provides all four requirements `resolve`/`list` declare. */
+const frame = (stream: LogFrame['stream'], line: string): LogFrame => ({
+    stream,
+    line,
+})
+
+async function* framesOf(
+    ...values: readonly LogFrame[]
+): AsyncGenerator<LogFrame> {
+    // Async to match the engine's streamed iterator.
+    await Promise.resolve()
+    for (const value of values) yield value
+}
+
+type LogCall = {
+    readonly id: string
+    readonly options: ContainerLogOptions
+}
+
+/** The engine fake: only `listContainers` and `containerLogs` carry behaviour. */
+const engineOver = (
+    options: {
+        readonly containers?: readonly ContainerLogSummary[]
+        readonly framesById?: Readonly<Record<string, readonly LogFrame[]>>
+        readonly logCalls?: LogCall[]
+    } = {}
+): DockerEngineShape => ({
+    inspectContainer: () => Effect.succeed(null),
+    listContainers: () => Effect.succeed([...(options.containers ?? [])]),
+    containerLogs: (id, logOptions) => {
+        options.logCalls?.push({ id, options: logOptions ?? {} })
+        return Effect.succeed(framesOf(...(options.framesById?.[id] ?? [])))
+    },
+    execInContainer: () =>
+        Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
+    swarmNodeId: () => Effect.succeed(null),
+    listNetworks: () => Effect.succeed([]),
+    listServices: () => Effect.succeed([]),
+    listTasks: () => Effect.succeed([]),
+    createContainer: () => Effect.succeed(''),
+    startContainer: () => Effect.void,
+    removeContainer: () => Effect.void,
+    imageExists: () => Effect.succeed(false),
+    pullImage: () => Effect.void,
+    networkExists: () => Effect.succeed(false),
+    findPortHolder: () => Effect.succeed(null),
+})
+
+const container = (
+    overrides: Partial<ContainerLogSummary> = {}
+): ContainerLogSummary => ({
+    id: 'c1',
+    names: ['svc-api.1.abc'],
+    labels: { 'deployer.deployment_id': 'dep-1' },
+    running: true,
+    ...overrides,
+})
+
+/** Provides every requirement the service declares, including the engine. */
 const run = <A, E>(
     records: readonly ReplicaRecord[],
     effect: Effect.Effect<
         A,
         E,
-        MeshDirectory | MeshDirectoryRepository | NodeIdentity | MeshClock
-    >
+        | MeshDirectory
+        | MeshDirectoryRepository
+        | NodeIdentity
+        | MeshClock
+        | DockerEngine
+    >,
+    docker: DockerEngineShape = engineOver()
 ) =>
     Effect.runPromise(
         effect.pipe(
@@ -116,7 +186,8 @@ const run = <A, E>(
                 fakeRepository(records)
             ),
             Effect.provideService(NodeIdentity, { nodeId: 'node-a' }),
-            Effect.provideService(MeshClock, fakeClock)
+            Effect.provideService(MeshClock, fakeClock),
+            Effect.provideService(DockerEngine, docker)
         )
     )
 
@@ -139,7 +210,7 @@ describe('RuntimeService', () => {
             protocolVersion: 1,
             minProtocolVersion: 1,
             maxProtocolVersion: 1,
-            features: ['identity', 'discovery'],
+            features: ['identity', 'discovery', 'logs'],
         })
     })
 
@@ -260,5 +331,161 @@ describe('RuntimeService', () => {
                 },
             ],
         })
+    })
+
+    it('merges containers, sorts ascending, keeps the last limit and reports truncation', async () => {
+        const page = await run(
+            [],
+            new RuntimeService.live().logs('dep-1', { limit: 3 }),
+            engineOver({
+                containers: [
+                    container({ id: 'c1', names: ['one'] }),
+                    container({ id: 'c2', names: ['two'] }),
+                ],
+                framesById: {
+                    c1: [
+                        frame('stdout', '2026-01-01T00:00:00.000Z first'),
+                        frame('stdout', '2026-01-01T00:00:02.000Z third'),
+                    ],
+                    c2: [
+                        frame('stdout', '2026-01-01T00:00:01.000Z second'),
+                        frame('stderr', '2026-01-01T00:00:03.000Z fourth'),
+                    ],
+                },
+            })
+        )
+
+        expect(page.truncated).toBe(true)
+        expect(page.lines.map((line) => line.text)).toEqual([
+            'second',
+            'third',
+            'fourth',
+        ])
+        expect(page.lines.map((line) => line.containerId)).toEqual([
+            'c2',
+            'c1',
+            'c2',
+        ])
+    })
+
+    it('reads only the caller deployment and answers empty without reading logs', async () => {
+        const logCalls: LogCall[] = []
+        const engine = engineOver({
+            containers: [
+                container({ id: 'c1' }),
+                container({
+                    id: 'c2',
+                    labels: { 'deployer.deployment_id': 'dep-2' },
+                }),
+                container({ id: 'c3', labels: {} }),
+            ],
+            framesById: {
+                c1: [frame('stdout', 'mine')],
+                c2: [frame('stdout', 'not mine')],
+            },
+            logCalls,
+        })
+
+        const page = await run(
+            [],
+            new RuntimeService.live().logs('dep-1', { limit: 10 }),
+            engine
+        )
+        expect(page.truncated).toBe(false)
+        expect(page.lines.map((line) => line.containerId)).toEqual(['c1'])
+        expect(logCalls.map((call) => call.id)).toEqual(['c1'])
+
+        const empty = await run(
+            [],
+            new RuntimeService.live().logs('dep-missing', { limit: 10 }),
+            engine
+        )
+        expect(empty).toEqual({ lines: [], truncated: false })
+        expect(logCalls.map((call) => call.id)).toEqual(['c1'])
+    })
+
+    it('passes the tail, timestamps and epoch-seconds since to the engine', async () => {
+        const logCalls: LogCall[] = []
+
+        await run(
+            [],
+            new RuntimeService.live().logs('dep-1', {
+                limit: 7,
+                since: new Date('2026-01-01T00:00:00.999Z'),
+            }),
+            engineOver({ containers: [container()], logCalls })
+        )
+
+        expect(logCalls).toEqual([
+            {
+                id: 'c1',
+                options: {
+                    tail: 7,
+                    timestamps: true,
+                    since: '1767225600',
+                },
+            },
+        ])
+    })
+
+    it('derives level from text and stream from the engine framing', async () => {
+        const page = await run(
+            [],
+            new RuntimeService.live().logs('dep-1', { limit: 10 }),
+            engineOver({
+                containers: [container({ names: [] })],
+                framesById: {
+                    c1: [
+                        frame('stderr', 'WARN slow'),
+                        frame('stdout', 'error: boom'),
+                        frame('stdout', 'ready'),
+                    ],
+                },
+            })
+        )
+
+        expect(page.lines.map((line) => [line.stream, line.level])).toEqual([
+            ['stderr', 'warn'],
+            ['stdout', 'error'],
+            ['stdout', 'info'],
+        ])
+        // No names on the engine summary: the contract still names the
+        // container, falling back to its id.
+        expect(page.lines.every((line) => line.containerName === 'c1')).toBe(
+            true
+        )
+    })
+
+    it('uses the engine timestamp when present and the read time otherwise', async () => {
+        const before = Date.now()
+        const page = await run(
+            [],
+            new RuntimeService.live().logs('dep-1', { limit: 10 }),
+            engineOver({
+                containers: [container()],
+                framesById: {
+                    c1: [
+                        frame(
+                            'stdout',
+                            '2026-05-05T05:05:05.123456789Z stamped'
+                        ),
+                        frame('stdout', 'unstamped'),
+                    ],
+                },
+            })
+        )
+        const after = Date.now()
+
+        const stamped = page.lines.find((line) => line.text === 'stamped')
+        const plain = page.lines.find((line) => line.text === 'unstamped')
+        expect(stamped?.at).toBe('2026-05-05T05:05:05.123Z')
+        const plainAt = Date.parse(plain?.at ?? '')
+        expect(plainAt).toBeGreaterThanOrEqual(before)
+        expect(plainAt).toBeLessThanOrEqual(after)
+        // The engine-stamped line sorts before the read-time fallback.
+        expect(page.lines.map((line) => line.text)).toEqual([
+            'stamped',
+            'unstamped',
+        ])
     })
 })

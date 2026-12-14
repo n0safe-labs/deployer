@@ -5,10 +5,10 @@ import { from } from 'rxjs'
 import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
 
 import { EnvService } from '../../config/env/env.service'
+import { authzBootReadiness } from '../../core/authz/boot-invariant'
 import { GLOBAL_DATABASE_POOL } from '../../core/modules/database/database-connection'
 import { expectedServiceMigrations } from '../../core/modules/database/migrations/service-migrations'
 import { LocalEventOutboxDispatcherService } from '../../core/modules/events/outbox/local-event-outbox-dispatcher.service'
-import { authzBootReadiness } from '../../core/authz/boot-invariant'
 
 import {
     HealthRegistry,

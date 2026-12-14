@@ -30,11 +30,7 @@ import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/l
 
 import { OrchestratorService } from '../orchestrator/orchestrator.service'
 import { PlatformServicesService } from '../orchestrator/platform-services.service'
-import { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
-import type {
-    TierImageOverrides,
-    TierVersionOverrides,
-} from '../provisioning/services-tier-provisioner/services-tier-provisioner.service'
+import { ProvisioningService } from '../provisioning/provisioning.service'
 import {
     deployedEnvSeed,
     isNoOpTarget,
@@ -47,7 +43,7 @@ import {
     type ReleaseImage,
     type ServiceTarget,
 } from '../service-release/deployed-release'
-import type { ServiceDatabaseProvisioner } from '../service-release/service-database'
+
 
 import {
     UpgradeConflict,
@@ -58,6 +54,11 @@ import {
 } from './upgrade.errors'
 import { UpgradeRepository, type UpgradeRunRow } from './upgrade.repository'
 
+import type {
+    TierImageOverrides,
+    TierVersionOverrides,
+} from '../provisioning/services-tier-provisioner/services-tier-provisioner.service'
+import type { ServiceDatabaseProvisioner } from '../service-release/service-database'
 import type { z } from 'zod/v4'
 
 type OrchestratorUpgradePlan = z.output<typeof orchestratorUpgradePlanContract>
@@ -692,6 +693,17 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                     }
                     snapshot = merged
                 }
+
+                // Cross-service reads (postgres_fdw) point at databases the loop
+                // above created; converge them before the final snapshot.
+                const foreign = yield* this.foreignTablesStep()
+                if (!foreign.ok) {
+                    return yield* this.fail(
+                        afterReplace,
+                        'UPGRADE_SERVICE_DB_FDW_FAILED',
+                        `Cross-service foreign tables could not be prepared: ${foreign.reason}`
+                    )
+                }
             } else {
                 const selected = yield* this.splitServicesFor(existing)
                 for (const target of targets) {
@@ -723,6 +735,15 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                             `Service '${target.name}' migrations did not apply: ${migrated.reason}`
                         )
                     }
+                }
+
+                const foreign = yield* this.foreignTablesStep()
+                if (!foreign.ok) {
+                    return yield* this.fail(
+                        afterReplace,
+                        'UPGRADE_SERVICE_DB_FDW_FAILED',
+                        `Cross-service foreign tables could not be prepared: ${foreign.reason}`
+                    )
                 }
 
                 const healthy = yield* this.waitForTier()
@@ -974,6 +995,14 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                     snapshot = merged
                 }
 
+                // Same convergence in reverse: the restored images read the
+                // same shared tables, so their foreign servers must exist.
+                const foreign = yield* this.foreignTablesStep()
+                if (!foreign.ok)
+                    failures.push(
+                        `cross-service foreign tables could not be prepared: ${foreign.reason}`
+                    )
+
                 // The final snapshot also carries services the loop skipped
                 // (the orchestrator) and any that were already previous.
                 if (failures.length === 0) {
@@ -1067,6 +1096,22 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                 step === 'ensure'
                     ? this.serviceDatabase.ensure(service)
                     : this.serviceDatabase.migrate(service),
+                {
+                    onFailure: (error) => ({
+                        ok: false as const,
+                        reason: upgradeReason(error),
+                    }),
+                    onSuccess: () => ({ ok: true as const }),
+                }
+            )
+        })
+    }
+
+    /** Cross-service reads: converge `postgres_fdw` for every split service. */
+    private foreignTablesStep(): Effect.Effect<Verdict, UpgradeFailure> {
+        return Effect.gen({ self: this }, function* () {
+            return yield* Effect.match(
+                this.serviceDatabase.foreignTables(),
                 {
                     onFailure: (error) => ({
                         ok: false as const,

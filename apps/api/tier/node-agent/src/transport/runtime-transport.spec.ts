@@ -360,7 +360,7 @@ describe('runtime transport', () => {
                 protocolVersion: 1,
                 minProtocolVersion: 1,
                 maxProtocolVersion: 1,
-                features: ['identity', 'discovery'],
+                features: ['identity', 'discovery', 'logs'],
             })
         })
 
@@ -424,6 +424,15 @@ describe('runtime transport', () => {
             expect(await httpStatusOf(limitedClient.discovery.list({}))).toBe(
                 403
             )
+        })
+
+        // The successful read is covered at the service level: this boot has
+        // no Docker daemon, so the scope gate must refuse before any engine
+        // call is attempted. `fullToken` deliberately lacks `logs.read`.
+        it('rejects logs for the full token with 403 RuntimeHttpError before any Docker call', async () => {
+            expect(
+                await httpStatusOf(client.logs.query({ query: { limit: 10 } }))
+            ).toBe(403)
         })
     })
 

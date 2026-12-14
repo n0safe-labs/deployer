@@ -53,7 +53,15 @@ export class AuthzCatalogueController {
                     assignments: [...(catalogue.assignments ?? [])],
                     modes: catalogue.modes,
                     killSwitch: catalogue.killSwitch,
-                    mfaPolicy: catalogue.mfaPolicy ?? null,
+                    mfaPolicy:
+                        catalogue.mfaPolicy === undefined ||
+                        catalogue.mfaPolicy === null
+                            ? null
+                            : {
+                                  ...catalogue.mfaPolicy,
+                                  roles: [...catalogue.mfaPolicy.roles],
+                                  projects: [...catalogue.mfaPolicy.projects],
+                              },
                 }
             })
     }

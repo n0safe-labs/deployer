@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-14T01:13:20.203Z",
+  "workspace": "apps/dashboard",
+  "dirFilter": "apps/dashboard/src/domains/tree/components/settings",
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 1,
+    "dirsQualifying": 1,
+    "pairsInQualifyingDirs": 3,
+    "moves": 6
+  },
+  "directCounts": {
+    "apps/dashboard/src/domains/tree/components/settings": {
+      "before": 13,
+      "after": 7,
+      "moved": 6,
+      "pairs": 3
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/describe-state.spec.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/describe-state/describe-state.spec.ts",
+      "prefix": "describe-state",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'describe-state' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/describe-state.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/describe-state/describe-state.ts",
+      "prefix": "describe-state",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'describe-state' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/lock-impact.spec.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/lock-impact/lock-impact.spec.ts",
+      "prefix": "lock-impact",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'lock-impact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/lock-impact.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/lock-impact/lock-impact.ts",
+      "prefix": "lock-impact",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'lock-impact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/pages.spec.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/pages/pages.spec.ts",
+      "prefix": "pages",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'pages' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/pages.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/pages/pages.ts",
+      "prefix": "pages",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'pages' has >=1 complete pair"
+    }
+  ]
+}

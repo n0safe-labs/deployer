@@ -13,7 +13,7 @@ import {
 
 import { platformAuditEventFromDomainEvent } from './platform-audit-events/platform-audit-events'
 
-import type { AuditServiceShape } from './audit/audit.service'
+import type { AuditServiceShape } from './audit.service'
 
 export const PLATFORM_AUDIT_CONSUMER_NAME = 'audit.platform-events'
 

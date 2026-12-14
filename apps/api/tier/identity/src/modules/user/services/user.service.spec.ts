@@ -15,7 +15,7 @@ import { capabilitiesOfRole, platformRoleRank } from '@deployer/auth/authz'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
-import { AuditService } from '@identity/modules/audit/audit/audit.service'
+import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 

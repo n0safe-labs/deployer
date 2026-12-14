@@ -11,13 +11,13 @@ import type {
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
-import { UpgradeConfirmationRequired } from '../upgrade/upgrade.errors'
+import { UpgradeConfirmationRequired } from '../domain/upgrade.errors'
 import {
     UpgradeBackupClientsPort,
     UpgradeClientsPort,
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
-} from '../upgrade/upgrade.ports'
+} from '../domain/upgrade.ports'
 
 import { UpgradePreflightService } from './upgrade.preflight'
 import { UpgradeService } from './upgrade.service'
@@ -28,10 +28,15 @@ const PLAN = {
     targetVersion: '2.0.0',
     imageSource: 'registry' as const,
     images: [
-        { key: 'bff', ref: 'registry.example/deployer/bff@sha256:aaaa' },
+        {
+            key: 'bff',
+            ref: 'registry.example/deployer/bff@sha256:aaaa',
+            version: null,
+        },
         {
             key: 'runtime',
             ref: 'registry.example/deployer/runtime@sha256:bbbb',
+            version: null,
         },
     ],
 }

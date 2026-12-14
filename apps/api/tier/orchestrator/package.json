@@ -12,6 +12,7 @@
         "start": "bun --bun src/main.ts",
         "dev": "bun --bun --watch src/main.ts",
         "test": "bun --bun vitest run",
+        "test:service-db:integration": "bun --bun vitest run src/modules/service-release/service-database.integration.spec.ts",
         "build": "bun --bun run type-check",
         "prod": "bun --bun src/main.ts",
         "lint:fix": "bun lint --no-script --fix --type-aware",

@@ -1,0 +1,333 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-14T01:09:53.646Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/shared-git-flatten-plan.json",
+  "workspace": "apps/api/shared",
+  "rewriteScope": "apps-api",
+  "movesPlanned": 11,
+  "movesApplied": [
+    "apps/api/shared/src/core/modules/git/git/docs/ARCHITECTURE.md -> apps/api/shared/src/core/modules/git/docs/ARCHITECTURE.md",
+    "apps/api/shared/src/core/modules/git/git/docs/README.md -> apps/api/shared/src/core/modules/git/docs/README.md",
+    "apps/api/shared/src/core/modules/git/git/errors.ts -> apps/api/shared/src/core/modules/git/errors.ts",
+    "apps/api/shared/src/core/modules/git/git/git.module.ts -> apps/api/shared/src/core/modules/git/git.module.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git-clone.spec.ts -> apps/api/shared/src/core/modules/git/services/git-clone.spec.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git-credential/git-credential.spec.ts -> apps/api/shared/src/core/modules/git/services/git-credential/git-credential.spec.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git-credential/git-credential.ts -> apps/api/shared/src/core/modules/git/services/git-credential/git-credential.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git-input/git-input.spec.ts -> apps/api/shared/src/core/modules/git/services/git-input/git-input.spec.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git-input/git-input.ts -> apps/api/shared/src/core/modules/git/services/git-input/git-input.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git.service.spec.ts -> apps/api/shared/src/core/modules/git/services/git.service.spec.ts",
+    "apps/api/shared/src/core/modules/git/git/services/git.service.ts -> apps/api/shared/src/core/modules/git/services/git.service.ts"
+  ],
+  "summary": {
+    "filesScanned": 3212,
+    "specifiersScanned": 19238,
+    "filesRewritten": 13,
+    "totalRewrites": 17,
+    "byKind": {
+      "export-declaration": 2,
+      "import-declaration": 15
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 2,
+    "nonLiteralImports": 7
+  },
+  "files": [
+    {
+      "file": "apps/api/shared/src/core/modules/git/git/index.ts",
+      "fromFile": "apps/api/shared/src/core/modules/git/git/index.ts",
+      "rewrites": 2,
+      "byKind": {
+        "export-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 2,
+          "kind": "export-declaration",
+          "from": "./git.module",
+          "to": "../git.module"
+        },
+        {
+          "line": 3,
+          "kind": "export-declaration",
+          "from": "./services/git.service",
+          "to": "../services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/fleet/src/core/ports/git.port.ts",
+      "fromFile": "apps/api/tier/fleet/src/core/ports/git.port.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/deployment/builders/builders.ports.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/deployment/builders/builders.ports.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/deployment/deployment.module.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/deployment/deployment.module.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 43,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/git.module",
+          "to": "@deployer/shared/core/modules/git/git.module"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue/deployment-queue.worker.service.spec.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue/deployment-queue.worker.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/code/bitbucket/services/bitbucket-credentials.service.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/code/bitbucket/services/bitbucket-credentials.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git-credential/git-credential",
+          "to": "@deployer/shared/core/modules/git/services/git-credential/git-credential"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/code/gitea/services/gitea-credentials.service.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/code/gitea/services/gitea-credentials.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git-credential/git-credential",
+          "to": "@deployer/shared/core/modules/git/services/git-credential/git-credential"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/code/github/services/github-credentials.service.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/code/github/services/github-credentials.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git-credential/git-credential",
+          "to": "@deployer/shared/core/modules/git/services/git-credential/git-credential"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/code/github/services/github-source-provider.service.spec.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/code/github/services/github-source-provider.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git-credential/git-credential",
+          "to": "@deployer/shared/core/modules/git/services/git-credential/git-credential"
+        },
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/code/gitlab/services/gitlab-credentials.service.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/code/gitlab/services/gitlab-credentials.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git-credential/git-credential",
+          "to": "@deployer/shared/core/modules/git/services/git-credential/git-credential"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/code/shared/code-provider-conformance.spec.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/code/shared/code-provider-conformance.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/providers/providers.ports.ts",
+      "fromFile": "apps/api/tier/runtime/src/modules/providers/providers.ports.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "@deployer/shared/core/modules/git/git/services/git.service",
+          "to": "@deployer/shared/core/modules/git/services/git.service"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [
+    {
+      "file": "apps/api/tier/health/src/modules/service-health-probe/services/service-health-targets.service.ts",
+      "line": 6,
+      "specifier": "../../status-check-targets/status-check-targets.service",
+      "kind": "import-declaration",
+      "resolvedKind": "relative"
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/analytics/controllers/analytics.controller.spec.ts",
+      "line": 40,
+      "specifier": "@identity/core/orpc/serve",
+      "kind": "vi-mock",
+      "resolvedKind": "alias"
+    }
+  ],
+  "nonLiteralImports": [
+    {
+      "file": "apps/api/tier/bff/src/authz-declarations.spec.ts",
+      "line": 24,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/bff/src/orpc/http-surface.spec.ts",
+      "line": 80,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/fleet/src/contract-surface.spec.ts",
+      "line": 79,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/project/src/contract-surface.spec.ts",
+      "line": 79,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/runtime/src/authz-declarations.spec.ts",
+      "line": 25,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/runtime/src/contract-surface.spec.ts",
+      "line": 89,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    },
+    {
+      "file": "apps/api/tier/runtime/src/modules/deployment/builders/project-registry-credentials/project-registry-credentials.port.ts",
+      "line": 66,
+      "kind": "dynamic-import",
+      "note": "non-literal first argument"
+    }
+  ]
+}

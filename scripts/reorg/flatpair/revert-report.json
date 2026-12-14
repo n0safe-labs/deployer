@@ -1,0 +1,1457 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-14T01:22:54.680Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/flatpair/revert-plan.json",
+  "workspace": "apps/dashboard",
+  "rewriteScope": "workspace",
+  "movesPlanned": 38,
+  "movesApplied": [
+    "apps/dashboard/src/domains/infra/core/selection/selection.spec.ts -> apps/dashboard/src/domains/infra/core/selection.spec.ts",
+    "apps/dashboard/src/domains/infra/core/selection/selection.ts -> apps/dashboard/src/domains/infra/core/selection.ts",
+    "apps/dashboard/src/domains/infra/core/tree/tree.spec.ts -> apps/dashboard/src/domains/infra/core/tree.spec.ts",
+    "apps/dashboard/src/domains/infra/core/tree/tree.ts -> apps/dashboard/src/domains/infra/core/tree.ts",
+    "apps/dashboard/src/domains/insights/promotion-gate/promotion-gate.spec.ts -> apps/dashboard/src/domains/insights/promotion-gate.spec.ts",
+    "apps/dashboard/src/domains/insights/promotion-gate/promotion-gate.ts -> apps/dashboard/src/domains/insights/promotion-gate.ts",
+    "apps/dashboard/src/domains/network/zones/models/export-format/export-format.spec.ts -> apps/dashboard/src/domains/network/zones/models/export-format.spec.ts",
+    "apps/dashboard/src/domains/network/zones/models/export-format/export-format.ts -> apps/dashboard/src/domains/network/zones/models/export-format.ts",
+    "apps/dashboard/src/domains/network/zones/models/presets/presets.spec.ts -> apps/dashboard/src/domains/network/zones/models/presets.spec.ts",
+    "apps/dashboard/src/domains/network/zones/models/presets/presets.ts -> apps/dashboard/src/domains/network/zones/models/presets.ts",
+    "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.spec.ts -> apps/dashboard/src/domains/network/zones/models/zone-model.spec.ts",
+    "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.ts -> apps/dashboard/src/domains/network/zones/models/zone-model.ts",
+    "apps/dashboard/src/domains/services-index/overview-status/overview-status.spec.ts -> apps/dashboard/src/domains/services-index/overview-status.spec.ts",
+    "apps/dashboard/src/domains/services-index/overview-status/overview-status.ts -> apps/dashboard/src/domains/services-index/overview-status.ts",
+    "apps/dashboard/src/domains/settings/format/format.spec.ts -> apps/dashboard/src/domains/settings/format.spec.ts",
+    "apps/dashboard/src/domains/settings/format/format.ts -> apps/dashboard/src/domains/settings/format.ts",
+    "apps/dashboard/src/domains/settings/impersonation/impersonation.spec.ts -> apps/dashboard/src/domains/settings/impersonation.spec.ts",
+    "apps/dashboard/src/domains/settings/impersonation/impersonation.ts -> apps/dashboard/src/domains/settings/impersonation.ts",
+    "apps/dashboard/src/domains/source/models/detect/detect.spec.ts -> apps/dashboard/src/domains/source/models/detect.spec.ts",
+    "apps/dashboard/src/domains/source/models/detect/detect.ts -> apps/dashboard/src/domains/source/models/detect.ts",
+    "apps/dashboard/src/domains/source/models/release-plan/release-plan.spec.ts -> apps/dashboard/src/domains/source/models/release-plan.spec.ts",
+    "apps/dashboard/src/domains/source/models/release-plan/release-plan.ts -> apps/dashboard/src/domains/source/models/release-plan.ts",
+    "apps/dashboard/src/domains/source/models/rules/rules.spec.ts -> apps/dashboard/src/domains/source/models/rules.spec.ts",
+    "apps/dashboard/src/domains/source/models/rules/rules.ts -> apps/dashboard/src/domains/source/models/rules.ts",
+    "apps/dashboard/src/domains/source/models/runner/runner.spec.ts -> apps/dashboard/src/domains/source/models/runner.spec.ts",
+    "apps/dashboard/src/domains/source/models/runner/runner.ts -> apps/dashboard/src/domains/source/models/runner.ts",
+    "apps/dashboard/src/domains/source/models/variables/variables.spec.ts -> apps/dashboard/src/domains/source/models/variables.spec.ts",
+    "apps/dashboard/src/domains/source/models/variables/variables.ts -> apps/dashboard/src/domains/source/models/variables.ts",
+    "apps/dashboard/src/lib/api/api-outage/api-outage.spec.ts -> apps/dashboard/src/lib/api/api-outage.spec.ts",
+    "apps/dashboard/src/lib/api/api-outage/api-outage.ts -> apps/dashboard/src/lib/api/api-outage.ts",
+    "apps/dashboard/src/lib/api/api-proxy/api-proxy.spec.ts -> apps/dashboard/src/lib/api/api-proxy.spec.ts",
+    "apps/dashboard/src/lib/api/api-proxy/api-proxy.ts -> apps/dashboard/src/lib/api/api-proxy.ts",
+    "apps/dashboard/src/lib/nav/navigation-progress/navigation-progress.spec.ts -> apps/dashboard/src/lib/nav/navigation-progress.spec.ts",
+    "apps/dashboard/src/lib/nav/navigation-progress/navigation-progress.ts -> apps/dashboard/src/lib/nav/navigation-progress.ts",
+    "apps/dashboard/src/lib/offline/cache/cache.spec.ts -> apps/dashboard/src/lib/offline/cache.spec.ts",
+    "apps/dashboard/src/lib/offline/cache/cache.ts -> apps/dashboard/src/lib/offline/cache.ts",
+    "apps/dashboard/src/lib/offline/policy/policy.spec.ts -> apps/dashboard/src/lib/offline/policy.spec.ts",
+    "apps/dashboard/src/lib/offline/policy/policy.ts -> apps/dashboard/src/lib/offline/policy.ts"
+  ],
+  "summary": {
+    "filesScanned": 1660,
+    "specifiersScanned": 6540,
+    "filesRewritten": 77,
+    "totalRewrites": 103,
+    "byKind": {
+      "import-declaration": 103
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 0
+  },
+  "files": [
+    {
+      "file": "apps/dashboard/src/app/(app)/approvals/_components/approval-decision-sheet.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/approvals/_components/approval-decision-sheet.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/lib/offline/policy/policy",
+          "to": "@/lib/offline/policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/approvals/_components/approval-sheet.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/approvals/_components/approval-sheet.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 37,
+          "kind": "import-declaration",
+          "from": "@/lib/offline/policy/policy",
+          "to": "@/lib/offline/policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/network/providers/[providerId]/domains/page.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/network/providers/[providerId]/domains/page.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "@/domains/network/zones/models/zone-model/zone-model",
+          "to": "@/domains/network/zones/models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/network/providers/[providerId]/zones/[zoneId]/page.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/network/providers/[providerId]/zones/[zoneId]/page.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "@/domains/network/zones/models/zone-model/zone-model",
+          "to": "@/domains/network/zones/models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/network/providers/[providerId]/zones/page.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/network/providers/[providerId]/zones/page.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "@/domains/network/zones/models/zone-model/zone-model",
+          "to": "@/domains/network/zones/models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/services/[serviceId]/page.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/services/[serviceId]/page.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 62,
+          "kind": "import-declaration",
+          "from": "@/domains/services-index/overview-status/overview-status",
+          "to": "@/domains/services-index/overview-status"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/settings/account/_components/impersonation-banner.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/settings/account/_components/impersonation-banner.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "@/domains/settings/impersonation/impersonation",
+          "to": "@/domains/settings/impersonation"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/settings/account/_components/panels/profile-panel.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/settings/account/_components/panels/profile-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "@/domains/settings/format/format",
+          "to": "@/domains/settings/format"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/settings/account/_components/panels/sessions-panel.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/settings/account/_components/panels/sessions-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "@/domains/settings/format/format",
+          "to": "@/domains/settings/format"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/settings/account/_components/panels/two-factor-panel.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/settings/account/_components/panels/two-factor-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "@/domains/settings/format/format",
+          "to": "@/domains/settings/format"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/settings/account/page.tsx",
+      "fromFile": "apps/dashboard/src/app/(app)/settings/account/page.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "@/domains/settings/impersonation/impersonation",
+          "to": "@/domains/settings/impersonation"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/(app)/settings/node/_components/config/config-model.ts",
+      "fromFile": "apps/dashboard/src/app/(app)/settings/node/_components/config/config-model.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "@/domains/settings/format/format",
+          "to": "@/domains/settings/format"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/app/api/[...path]/route.ts",
+      "fromFile": "apps/dashboard/src/app/api/[...path]/route.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "@/lib/api/api-proxy/api-proxy",
+          "to": "@/lib/api/api-proxy"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "@/lib/api/api-proxy/api-proxy",
+          "to": "@/lib/api/api-proxy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/components/providers/providers.tsx",
+      "fromFile": "apps/dashboard/src/components/providers/providers.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/lib/api/api-outage/api-outage",
+          "to": "@/lib/api/api-outage"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/components/pwa/pwa-runtime.tsx",
+      "fromFile": "apps/dashboard/src/components/pwa/pwa-runtime.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "@/lib/offline/cache/cache",
+          "to": "@/lib/offline/cache"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/components/shell/command-menu.tsx",
+      "fromFile": "apps/dashboard/src/components/shell/command-menu.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "@/lib/nav/navigation-progress/navigation-progress",
+          "to": "@/lib/nav/navigation-progress"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/components/shell/navigation-progress.tsx",
+      "fromFile": "apps/dashboard/src/components/shell/navigation-progress.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "@/lib/nav/navigation-progress/navigation-progress",
+          "to": "@/lib/nav/navigation-progress"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/components/shell/use-go-to-keys.ts",
+      "fromFile": "apps/dashboard/src/components/shell/use-go-to-keys.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "@/lib/nav/navigation-progress/navigation-progress",
+          "to": "@/lib/nav/navigation-progress"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/ai/components/provider-panel.tsx",
+      "fromFile": "apps/dashboard/src/domains/ai/components/provider-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/lib/offline/policy/policy",
+          "to": "@/lib/offline/policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/ai/components/suggestion-panel.tsx",
+      "fromFile": "apps/dashboard/src/domains/ai/components/suggestion-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "@/lib/offline/policy/policy",
+          "to": "@/lib/offline/policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/ai/models.ts",
+      "fromFile": "apps/dashboard/src/domains/ai/models.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "@/lib/offline/policy/policy",
+          "to": "@/lib/offline/policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/infra/components/infra-group-actions.tsx",
+      "fromFile": "apps/dashboard/src/domains/infra/components/infra-group-actions.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../core/selection/selection",
+          "to": "../core/selection"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/infra/components/infra-service-inspector.tsx",
+      "fromFile": "apps/dashboard/src/domains/infra/components/infra-service-inspector.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 29,
+          "kind": "import-declaration",
+          "from": "../core/selection/selection",
+          "to": "../core/selection"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/infra/components/infra-side-panel.tsx",
+      "fromFile": "apps/dashboard/src/domains/infra/components/infra-side-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 27,
+          "kind": "import-declaration",
+          "from": "../core/selection/selection",
+          "to": "../core/selection"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/infra/core/selection.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/infra/core/selection/selection.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../../types",
+          "to": "../types"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/infra/core/tree.ts",
+      "fromFile": "apps/dashboard/src/domains/infra/core/tree/tree.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "../../types",
+          "to": "../types"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../../types",
+          "to": "../types"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/insights/components/promote-release.tsx",
+      "fromFile": "apps/dashboard/src/domains/insights/components/promote-release.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../promotion-gate/promotion-gate",
+          "to": "../promotion-gate"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/insights/hooks.ts",
+      "fromFile": "apps/dashboard/src/domains/insights/hooks.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "./promotion-gate/promotion-gate",
+          "to": "./promotion-gate"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/domains/domain-model.ts",
+      "fromFile": "apps/dashboard/src/domains/network/domains/domain-model.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../zones/models/zone-model/zone-model",
+          "to": "../zones/models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/domains/use-domains.ts",
+      "fromFile": "apps/dashboard/src/domains/network/domains/use-domains.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../zones/models/zone-model/zone-model",
+          "to": "../zones/models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/hooks/use-zones.ts",
+      "fromFile": "apps/dashboard/src/domains/network/zones/hooks/use-zones.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/import/import-parse.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/network/zones/import/import-parse.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../models/export-format/export-format",
+          "to": "../models/export-format"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/import/import-parse.ts",
+      "fromFile": "apps/dashboard/src/domains/network/zones/import/import-parse.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/import/import-plan.ts",
+      "fromFile": "apps/dashboard/src/domains/network/zones/import/import-plan.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/models/zone-model.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../../../tree/core/types",
+          "to": "../../../tree/core/types"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/models/zone-model.ts",
+      "fromFile": "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.ts",
+      "rewrites": 4,
+      "byKind": {
+        "import-declaration": 4
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../../../tree/core/path",
+          "to": "../../../tree/core/path"
+        },
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../../../../tree/settings-previews/settings",
+          "to": "../../../tree/settings-previews/settings"
+        },
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../../../core/records",
+          "to": "../../core/records"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../../../../tree/core/types",
+          "to": "../../../tree/core/types"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/panels/records-panel.tsx",
+      "fromFile": "apps/dashboard/src/domains/network/zones/panels/records-panel.tsx",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "../models/export-format/export-format",
+          "to": "../models/export-format"
+        },
+        {
+          "line": 53,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/panels/small-parts.tsx",
+      "fromFile": "apps/dashboard/src/domains/network/zones/panels/small-parts.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/panels/zone-header.tsx",
+      "fromFile": "apps/dashboard/src/domains/network/zones/panels/zone-header.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/panels/zones-table.tsx",
+      "fromFile": "apps/dashboard/src/domains/network/zones/panels/zones-table.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/sheets/bulk-proxy-sheet.tsx",
+      "fromFile": "apps/dashboard/src/domains/network/zones/sheets/bulk-proxy-sheet.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/network/zones/sheets/record-sheet.tsx",
+      "fromFile": "apps/dashboard/src/domains/network/zones/sheets/record-sheet.tsx",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 38,
+          "kind": "import-declaration",
+          "from": "../models/presets/presets",
+          "to": "../models/presets"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "../models/zone-model/zone-model",
+          "to": "../models/zone-model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/settings/hooks.ts",
+      "fromFile": "apps/dashboard/src/domains/settings/hooks.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "./format/format",
+          "to": "./format"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/build-editor.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/build-editor.tsx",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 23,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/detect/detect",
+          "to": "@/domains/source/models/detect"
+        },
+        {
+          "line": 46,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/variables/variables",
+          "to": "@/domains/source/models/variables"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/change-runner-sheet.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/change-runner-sheet.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "../models/runner/runner",
+          "to": "../models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/pipeline-strip.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/pipeline-strip.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/runner/runner",
+          "to": "@/domains/source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/release-plan-list.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/release-plan-list.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 6,
+          "kind": "import-declaration",
+          "from": "../models/release-plan/release-plan",
+          "to": "../models/release-plan"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/rules-editor.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/rules-editor.tsx",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 42,
+          "kind": "import-declaration",
+          "from": "../models/rules/rules",
+          "to": "../models/rules"
+        },
+        {
+          "line": 45,
+          "kind": "import-declaration",
+          "from": "../models/runner/runner",
+          "to": "../models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/runner-editor.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/runner-editor.tsx",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "../models/rules/rules",
+          "to": "../models/rules"
+        },
+        {
+          "line": 26,
+          "kind": "import-declaration",
+          "from": "../models/runner/runner",
+          "to": "../models/runner"
+        },
+        {
+          "line": 32,
+          "kind": "import-declaration",
+          "from": "../models/variables/variables",
+          "to": "../models/variables"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/components/source-editor.tsx",
+      "fromFile": "apps/dashboard/src/domains/source/components/source-editor.tsx",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/detect/detect",
+          "to": "@/domains/source/models/detect"
+        },
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/rules/rules",
+          "to": "@/domains/source/models/rules"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/model.ts",
+      "fromFile": "apps/dashboard/src/domains/source/model.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "./models/runner/runner",
+          "to": "./models/runner"
+        },
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "./models/rules/rules",
+          "to": "./models/rules"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/detect.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/detect/detect.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../runner/runner",
+          "to": "./runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/detect.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/detect/detect.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        },
+        {
+          "line": 2,
+          "kind": "import-declaration",
+          "from": "../runner/runner",
+          "to": "./runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/release-plan.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/release-plan/release-plan.spec.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../topology/core/seed",
+          "to": "../../topology/core/seed"
+        },
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        },
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../../topology/core/types",
+          "to": "../../topology/core/types"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/release-plan.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/release-plan/release-plan.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        },
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../../topology/core/types",
+          "to": "../../topology/core/types"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/rules.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/rules/rules.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/rules.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/rules/rules.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/variables.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/variables/variables.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        },
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../runner/runner",
+          "to": "./runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/source/models/variables.ts",
+      "fromFile": "apps/dashboard/src/domains/source/models/variables/variables.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 1,
+          "kind": "import-declaration",
+          "from": "../../model",
+          "to": "../model"
+        },
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../runner/runner",
+          "to": "./runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/compose-review.tsx",
+      "fromFile": "apps/dashboard/src/domains/topology/components/compose-review.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/detect/detect",
+          "to": "@/domains/source/models/detect"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/create-service/component-form.tsx",
+      "fromFile": "apps/dashboard/src/domains/topology/components/create-service/component-form.tsx",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 24,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/detect/detect",
+          "to": "@/domains/source/models/detect"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/rules/rules",
+          "to": "@/domains/source/models/rules"
+        },
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/variables/variables",
+          "to": "@/domains/source/models/variables"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/create-service/create-service-sheet.tsx",
+      "fromFile": "apps/dashboard/src/domains/topology/components/create-service/create-service-sheet.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/rules/rules",
+          "to": "@/domains/source/models/rules"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/create-service/group-defaults.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/components/create-service/group-defaults.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/runner/runner",
+          "to": "@/domains/source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/create-service/steps/launch-step.tsx",
+      "fromFile": "apps/dashboard/src/domains/topology/components/create-service/steps/launch-step.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/detect/detect",
+          "to": "@/domains/source/models/detect"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/create-service/use-create-service-volumes.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/components/create-service/use-create-service-volumes.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/rules/rules",
+          "to": "@/domains/source/models/rules"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/components/service-components-panel.tsx",
+      "fromFile": "apps/dashboard/src/domains/topology/components/service-components-panel.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@/domains/source/models/runner/runner",
+          "to": "@/domains/source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/compose/compose.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/compose/compose.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../source/models/detect/detect",
+          "to": "../../source/models/detect"
+        },
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/core/model.spec.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/core/model.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 4,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/core/state.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/core/state.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        },
+        {
+          "line": 44,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/core/types.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/core/types.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 20,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/create/create-draft.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/create/create-draft.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "../../source/models/rules/rules",
+          "to": "../../source/models/rules"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        },
+        {
+          "line": 22,
+          "kind": "import-declaration",
+          "from": "../../source/models/variables/variables",
+          "to": "../../source/models/variables"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/create/create.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/create/create.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 31,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/topology/create/manifest.ts",
+      "fromFile": "apps/dashboard/src/domains/topology/create/manifest.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 8,
+          "kind": "import-declaration",
+          "from": "../../source/models/runner/runner",
+          "to": "../../source/models/runner"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/domains/tree/hooks/use-tree-graph.ts",
+      "fromFile": "apps/dashboard/src/domains/tree/hooks/use-tree-graph.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "@/domains/infra/core/tree/tree",
+          "to": "@/domains/infra/core/tree"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/lib/nav/app-link.tsx",
+      "fromFile": "apps/dashboard/src/lib/nav/app-link.tsx",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "@/lib/nav/navigation-progress/navigation-progress",
+          "to": "@/lib/nav/navigation-progress"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/lib/offline/use-online.ts",
+      "fromFile": "apps/dashboard/src/lib/offline/use-online.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./policy/policy",
+          "to": "./policy"
+        }
+      ]
+    },
+    {
+      "file": "apps/dashboard/src/lib/offline/use-sw-message.ts",
+      "fromFile": "apps/dashboard/src/lib/offline/use-sw-message.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "./cache/cache",
+          "to": "./cache"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": []
+}

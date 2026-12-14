@@ -3,8 +3,6 @@ import { statfs } from 'node:fs/promises'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Pool } from 'pg'
-
 // `statfs` delegates to the real one unless a test overrides it, so the unreadable-path
 // case stays real while the free-space case does not depend on how full this machine is.
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -17,6 +15,8 @@ import { DiskHealthIndicator } from '../indicators/disk.indicator'
 import { MemoryHealthIndicator } from '../indicators/memory.indicator'
 import { MigrationsHealthIndicator } from '../indicators/migrations.indicator'
 import { RedisHealthIndicator } from '../indicators/redis.indicator'
+
+import type { Pool } from 'pg'
 
 /** The status a result reports for its own key. */
 function statusOf(result: Record<string, { status: string }>): string {

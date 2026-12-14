@@ -54,7 +54,7 @@ import {
     type AlertRuleWithConditions,
 } from '../repositories/alert-evaluator.repository'
 
-import type { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics/platform-metrics.clients.port'
+import type { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 
 /** The default tick: every minute is fast enough to page and cheap for the DB. */

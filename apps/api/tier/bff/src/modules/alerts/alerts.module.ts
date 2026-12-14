@@ -20,7 +20,7 @@ import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.module'
-import { PlatformMetricsClientsPort } from '../platform-metrics/platform-metrics/platform-metrics.clients.port'
+import { PlatformMetricsClientsPort } from '../platform-metrics/domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../platform-metrics/services/platform-metrics/platform-metrics.service'
 

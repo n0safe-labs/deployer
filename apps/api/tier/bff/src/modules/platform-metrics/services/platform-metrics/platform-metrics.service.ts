@@ -31,13 +31,13 @@ import {
     type RawEngineNode,
     type RawRecentDeployment,
     type RawRegistryServer,
-} from '../../platform-metrics/platform-metrics.model'
-import { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics.clients.port'
+} from '../../domain/platform-metrics.model'
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     attemptSource,
     newPlatformMetricOutcomes,
     skippedSource,
-} from '../../platform-metrics/platform-metrics.read-outcome'
+} from '../../domain/platform-metrics.read-outcome'
 import { PlatformMetricsRepository } from '../../repositories/platform-metrics.repository'
 
 /**

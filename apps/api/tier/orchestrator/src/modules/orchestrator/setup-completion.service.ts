@@ -1,10 +1,12 @@
-import { Cause, Context, Effect } from 'effect'
+import { Cause, Context, Effect, Result } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import { deployedEnvSeed } from '../service-release/deployed-release'
+
+import type { ServiceDatabaseProvisioner } from '../service-release/service-database'
 import type { UpgradeRepository } from '../upgrade/upgrade.repository'
 
 /**
@@ -51,7 +53,8 @@ export class SetupCompletionService extends Context.Service<
     static readonly live = class implements SetupCompletionShape {
         constructor(
             private readonly nodeConfig: NodeConfigRepositoryShape,
-            private readonly repository: UpgradeRepository['Service']
+            private readonly repository: UpgradeRepository['Service'],
+            private readonly provisioner: ServiceDatabaseProvisioner['Service']
         ) {}
 
         markDone(
@@ -96,6 +99,7 @@ export class SetupCompletionService extends Context.Service<
                     )
 
                 yield* this.seedDeployedRelease()
+                yield* this.convergeServiceDatabases()
             }).pipe(Effect.asVoid)
         }
 
@@ -134,6 +138,30 @@ export class SetupCompletionService extends Context.Service<
                     yield* Effect.logWarning(
                         'deployed release seed not recorded; the next boot or upgrade records it'
                     )
+            })
+        }
+
+        /**
+         * Converge split service databases before setup completes. `bootstrap`
+         * treats "nothing selected" as a skip; a real failure must keep the
+         * handover from releasing a tier against schemas that do not exist.
+         */
+        private convergeServiceDatabases(): Effect.Effect<
+            void,
+            SetupStateNotPersisted
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const result = yield* Effect.result(
+                    this.provisioner.bootstrap()
+                )
+                if (Result.isFailure(result)) {
+                    const error = result.failure
+                    return yield* Effect.fail(
+                        new SetupStateNotPersisted({
+                            reason: `could not prepare split service databases (${error.code}${error.service === undefined ? '' : ` for ${error.service}`}): ${error.message}`,
+                        })
+                    )
+                }
             })
         }
     }

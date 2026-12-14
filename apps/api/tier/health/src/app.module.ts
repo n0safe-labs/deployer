@@ -21,6 +21,7 @@ import {
 } from '@deployer/shared/server'
 
 import { HealthDomainModule } from './modules/health/health.module'
+import { ServiceHealthProbeModule } from './modules/service-health-probe/service-health-probe.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -79,6 +80,10 @@ export class HealthServiceModule extends createModuleContext({
         ServiceClientModule.forRoot(),
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.platform }),
         ServiceHealthModule,
+        // The shared `ServiceHealthModule` above is liveness/readiness (`/health`, `/health/ready`);
+        // this one is the probe RUNNER: it writes health checks, keeps the sweep ledger and
+        // publishes transition alerts. Both are imported because they answer different questions.
+        ServiceHealthProbeModule,
         // The real probes: Terminus indicators with a streaming registry. Declared
         // `database`, matching the dependencies this process actually gates on
         // (`DEPENDENCIES.database`). A `redis` probe here would report this service down

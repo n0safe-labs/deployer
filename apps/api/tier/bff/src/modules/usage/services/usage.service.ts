@@ -21,7 +21,7 @@ import {
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IncidentService } from '../../inbox/services/incident/incident.service'
-import { toPlatformSloSummary } from '../../platform-metrics/platform-metrics/platform-metrics.model'
+import { toPlatformSloSummary } from '../../platform-metrics/domain/platform-metrics.model'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import {

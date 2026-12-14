@@ -38,15 +38,15 @@ const fakeClient = (input: {
 }): { readonly client: SqlClient; readonly queries: Query[] } => {
     const queries: Query[] = []
     const client: SqlClient = {
-        query: async (sql, params) => {
+        query: (sql, params) => {
             queries.push({ sql, params })
             const failure = input.failOn?.get(sql)
-            if (failure !== undefined) throw failure
+            if (failure !== undefined) return Promise.reject(failure)
             if (sql.startsWith('SELECT 1 FROM pg_roles'))
-                return { rows: input.roles }
+                return Promise.resolve({ rows: input.roles })
             if (sql.startsWith('SELECT 1 FROM pg_database'))
-                return { rows: input.databases }
-            return { rows: [] }
+                return Promise.resolve({ rows: input.databases })
+            return Promise.resolve({ rows: [] })
         },
     }
     return { client, queries }
@@ -224,20 +224,28 @@ describe('ensureServiceDatabase', () => {
 })
 
 describe('planServiceDatabaseBootstrap', () => {
-    it('plans the selected database owners in catalog order', () => {
+    it('plans the selected ready database owners in catalog order', () => {
         expect(
             planServiceDatabaseBootstrap({
                 selected: ['health'],
                 hasMigrations: () => true,
             })
         ).toEqual({ ok: true, services: ['health'] })
+    })
 
-        expect(
-            planServiceDatabaseBootstrap({
-                selected: ['identity', 'health'],
-                hasMigrations: () => true,
-            })
-        ).toEqual({ ok: true, services: ['health', 'identity'] })
+    it('refuses a service whose split path still needs shared platform/session data', () => {
+        const result = planServiceDatabaseBootstrap({
+            selected: ['identity'],
+            hasMigrations: () => true,
+        })
+
+        expect(result).toMatchObject({
+            ok: false,
+            code: 'UPGRADE_SERVICE_DB_NOT_READY',
+            service: 'identity',
+        })
+        if (result.ok) return
+        expect(result.reason).toContain('health')
     })
 
     it('is empty when no service is selected', () => {
@@ -258,19 +266,19 @@ describe('planServiceDatabaseBootstrap', () => {
         ).toEqual({ ok: true, services: [] })
     })
 
-    it('fails naming the selected service with no migrations', () => {
+    it('fails naming the selected ready service with no migrations', () => {
         const result = planServiceDatabaseBootstrap({
-            selected: ['identity'],
-            hasMigrations: (service) => service !== 'identity',
+            selected: ['health'],
+            hasMigrations: () => false,
         })
 
         expect(result).toMatchObject({
             ok: false,
             code: 'UPGRADE_SERVICE_MIGRATION_MISSING',
-            service: 'identity',
+            service: 'health',
         })
         if (result.ok) return
-        expect(result.reason).toContain('identity')
+        expect(result.reason).toContain('health')
     })
 })
 

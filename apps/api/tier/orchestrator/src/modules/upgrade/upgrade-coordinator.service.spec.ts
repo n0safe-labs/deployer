@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { DbService } from '@deployer/env'
 import type { DockerEngineShape } from '@deployer/docker'
+import type { DbService } from '@deployer/env'
 import type { NodeConfigRow } from '@deployer/node-state'
 import type { OrchestratorServices } from '@deployer/orchestrator-contracts'
 import type { PlatformServiceName } from '@deployer/release'
@@ -15,7 +15,7 @@ import {
 
 import { testEnvService } from '@/test-support/env'
 
-import { TierProvisioningFailed } from '../provisioning/provisioning/provisioning.errors'
+import { TierProvisioningFailed } from '../provisioning/provisioning.errors'
 
 import { UpgradeCoordinator } from './upgrade-coordinator.service'
 
@@ -27,7 +27,7 @@ import type {
 import type { NewUpgradeRun } from './upgrade.repository'
 import type { OrchestratorService } from '../orchestrator/orchestrator.service'
 import type { PlatformServicesService } from '../orchestrator/platform-services.service'
-import type { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
+import type { ProvisioningService } from '../provisioning/provisioning.service'
 import type {
     TierImageOverrides,
     TierVersionOverrides,
@@ -163,6 +163,7 @@ function makeServiceDatabase(selected: readonly DbService[] = []) {
         selected: () => Effect.succeed(selected),
         ensure,
         migrate,
+        foreignTables: () => Effect.void,
         bootstrap,
         adminDatabaseUrl: () => Effect.succeed(null),
     } satisfies ServiceDatabaseProvisionerShape

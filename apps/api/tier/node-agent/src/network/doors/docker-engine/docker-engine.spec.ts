@@ -214,4 +214,15 @@ describe('SocketDockerEngine', () => {
             run(engine().findPortHolder('10.0.0.5', 8080))
         ).resolves.toBe('door')
     })
+
+    it('forwards the timestamps option to the engine', async () => {
+        const logs = vi.fn().mockResolvedValue(Buffer.alloc(0))
+        docker.client.getContainer.mockReturnValue({ logs })
+
+        await run(engine().containerLogs('api', { timestamps: true }))
+
+        expect(logs).toHaveBeenCalledWith(
+            expect.objectContaining({ timestamps: true })
+        )
+    })
 })

@@ -12,13 +12,13 @@ import {
 
 import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
 import { AuditRetentionRepository } from './audit-retention/audit-retention.repository'
-import { AuditRepository } from './audit/audit.repository'
-import { AuditService } from './audit/audit.service'
+import { AuditRepository } from './audit.repository'
+import { AuditService } from './audit.service'
 import { AuditController } from './controllers/audit.controller'
 import { DenialAuditInstaller } from './denial-audit.installer'
 import { registerPlatformAuditConsumer } from './platform-audit.consumer'
 
-import type { AuditServiceShape } from './audit/audit.service'
+import type { AuditServiceShape } from './audit.service'
 
 const platformAuditConsumer = Symbol('identity/PlatformAuditConsumer')
 

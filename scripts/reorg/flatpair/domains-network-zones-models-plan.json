@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "kind": "api-reorg-pair-fold",
+  "generatedAt": "2026-12-14T01:13:21.673Z",
+  "workspace": "apps/dashboard",
+  "dirFilter": "apps/dashboard/src/domains/network/zones/models",
+  "config": {
+    "leaveDirFragments": [
+      "bff/src/modules/ai",
+      "runtime/src/modules/webhooks",
+      "runtime/src/modules/requests",
+      "bff/src/modules/platform-audit/services",
+      "runtime/src/modules/build-servers",
+      "runtime/src/modules/secrets-providers",
+      "orchestrator/src/modules/orchestrator",
+      "fleet/src/modules/enrollment"
+    ],
+    "skipDirNames": [
+      "controllers",
+      "__tests__",
+      "e2e",
+      "testing"
+    ],
+    "hardExclusionsAtSrcRoot": [
+      "main.ts",
+      "app.module.ts",
+      "bff.module.ts"
+    ],
+    "scopeOverrides": [
+      {
+        "dir": "src/modules/setup-install",
+        "prefix": "install-job",
+        "subdir": "install-job"
+      }
+    ]
+  },
+  "summary": {
+    "dirsScanned": 1,
+    "dirsQualifying": 1,
+    "pairsInQualifyingDirs": 3,
+    "moves": 6
+  },
+  "directCounts": {
+    "apps/dashboard/src/domains/network/zones/models": {
+      "before": 7,
+      "after": 1,
+      "moved": 6,
+      "pairs": 3
+    }
+  },
+  "moves": [
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/export-format.spec.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/export-format/export-format.spec.ts",
+      "prefix": "export-format",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'export-format' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/export-format.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/export-format/export-format.ts",
+      "prefix": "export-format",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'export-format' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/presets.spec.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/presets/presets.spec.ts",
+      "prefix": "presets",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'presets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/presets.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/presets/presets.ts",
+      "prefix": "presets",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'presets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/zone-model.spec.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.spec.ts",
+      "prefix": "zone-model",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'zone-model' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/zone-model.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.ts",
+      "prefix": "zone-model",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'zone-model' has >=1 complete pair"
+    }
+  ]
+}

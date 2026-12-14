@@ -7,9 +7,9 @@ import { AgentStore, type AgentStoreShape } from '../../../local/agent-store/age
 
 import { DoorConverger, type DoorConvergerShape } from '../door-converger/door-converger'
 import { DoorAddresses, DoorsTick } from './doors-tick.service'
-import { DoorImage } from '../doors/doors.setting'
+import { DoorImage } from '../doors.setting'
 
-import type { NodeDoorsSetting } from '../doors/doors.types'
+import type { NodeDoorsSetting } from '../doors.types'
 
 const SETTING: NodeDoorsSetting = {
     image: 'nginx:1.27-alpine',

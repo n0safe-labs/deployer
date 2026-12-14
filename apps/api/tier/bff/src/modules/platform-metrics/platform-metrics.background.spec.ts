@@ -6,7 +6,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { runWithServiceAuth } from '@/clients/service-auth-context'
 
-import { PlatformMetricsClientsPort } from './platform-metrics/platform-metrics.clients.port'
+import { PlatformMetricsClientsPort } from './domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from './repositories/platform-metrics.repository'
 import {
     BACKGROUND_CREDENTIAL_MISSING,
@@ -18,7 +18,7 @@ import type {
     RawDeploymentCounts,
     RawInventoryCounts,
     RawQueueCounts,
-} from './platform-metrics/platform-metrics.model'
+} from './domain/platform-metrics.model'
 import type { PlatformMetricsRepositoryShape } from './repositories/platform-metrics.repository'
 
 const NOW = Date.parse('2030-06-01T12:00:00.000Z')

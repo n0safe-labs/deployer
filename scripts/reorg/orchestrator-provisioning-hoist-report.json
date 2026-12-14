@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-14T01:06:09.149Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/orchestrator-provisioning-hoist-plan.json",
+  "workspace": "apps/api/tier/orchestrator",
+  "rewriteScope": "workspace",
+  "movesPlanned": 3,
+  "movesApplied": [
+    "apps/api/tier/orchestrator/src/modules/provisioning/provisioning/provisioning.errors.ts -> apps/api/tier/orchestrator/src/modules/provisioning/provisioning.errors.ts",
+    "apps/api/tier/orchestrator/src/modules/provisioning/provisioning/provisioning.service.spec.ts -> apps/api/tier/orchestrator/src/modules/provisioning/provisioning.service.spec.ts",
+    "apps/api/tier/orchestrator/src/modules/provisioning/provisioning/provisioning.service.ts -> apps/api/tier/orchestrator/src/modules/provisioning/provisioning.service.ts"
+  ],
+  "summary": {
+    "filesScanned": 113,
+    "specifiersScanned": 768,
+    "filesRewritten": 8,
+    "totalRewrites": 11,
+    "byKind": {
+      "import-declaration": 11
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 0,
+    "nonLiteralImports": 0
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.controller.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.service",
+          "to": "../provisioning/provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.module.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.module.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.service",
+          "to": "../provisioning/provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/orchestrator/phase-runner.spec.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/orchestrator/phase-runner.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 10,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.errors",
+          "to": "../provisioning/provisioning.errors"
+        },
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.service",
+          "to": "../provisioning/provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/orchestrator/phase-runner.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/orchestrator/phase-runner.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.service",
+          "to": "../provisioning/provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning.service.spec.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning/provisioning.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "../api-service-provisioner/api-service-provisioner.service",
+          "to": "./api-service-provisioner/api-service-provisioner.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning.service.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning/provisioning.service.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 5,
+          "kind": "import-declaration",
+          "from": "../api-service-provisioner/api-service-provisioner.service",
+          "to": "./api-service-provisioner/api-service-provisioner.service"
+        },
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../services-tier-provisioner/services-tier-provisioner.service",
+          "to": "./services-tier-provisioner/services-tier-provisioner.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/upgrade/upgrade-coordinator.service.spec.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/upgrade/upgrade-coordinator.service.spec.ts",
+      "rewrites": 2,
+      "byKind": {
+        "import-declaration": 2
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.errors",
+          "to": "../provisioning/provisioning.errors"
+        },
+        {
+          "line": 30,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.service",
+          "to": "../provisioning/provisioning.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/orchestrator/src/modules/upgrade/upgrade-coordinator.service.ts",
+      "fromFile": "apps/api/tier/orchestrator/src/modules/upgrade/upgrade-coordinator.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 33,
+          "kind": "import-declaration",
+          "from": "../provisioning/provisioning/provisioning.service",
+          "to": "../provisioning/provisioning.service"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [],
+  "nonLiteralImports": []
+}

@@ -10,10 +10,12 @@ import {
     apiServiceName,
     apiServicePort,
     DB_SERVICES,
+    resolveServiceDbUrl,
     serviceDbModeFor,
     type ApiEnv,
     type ApiServiceName,
     type DbService,
+    type ManagedGlobalDbEnv,
 } from '@deployer/env'
 import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 import {
@@ -572,13 +574,34 @@ class ServicesTierProvisionerImpl {
             env.push(`SERVICE_DB_MODE=${dbMode}`)
             if (dbMode === 'split') {
                 env.push(`DB_SERVICE=${app.bareName}`)
-                // The explicit URL WINS over the derived one inside the app, so an
-                // operator's override travels; like the password it is THIS service's.
-                const url =
-                    process.env[
-                        `SERVICE_DB_${app.bareName.toUpperCase()}_URL`
-                    ]?.trim() ?? ''
-                if (url !== '') env.push(`SERVICE_DB_URL=${url}`)
+                // A swarm task inherits NONE of this process's `MANAGED_GLOBAL_DB_*`,
+                // so an app deriving its own URL falls back to `global-db:5432` — a
+                // host that does not resolve from the task. Resolve it HERE: the
+                // explicit `SERVICE_DB_<SVC>_URL` wins when set, otherwise THIS
+                // service's own password builds it against the deployment's server.
+                // A missing password throws by design (SEC-020): then no URL travels
+                // and the service fails by its own key, never an invented password.
+                const managedGlobal: ManagedGlobalDbEnv = {
+                    enabled: this.env.get('MANAGED_GLOBAL_DB_ENABLED'),
+                    url: this.env.get('MANAGED_GLOBAL_DB_URL'),
+                    host: this.env.get('MANAGED_GLOBAL_DB_HOST'),
+                    port: this.env.get('MANAGED_GLOBAL_DB_PORT'),
+                    user: this.env.get('MANAGED_GLOBAL_DB_USER'),
+                    password: this.env.get('MANAGED_GLOBAL_DB_PASSWORD'),
+                    name: this.env.get('MANAGED_GLOBAL_DB_NAME'),
+                    image: this.env.get('MANAGED_GLOBAL_DB_IMAGE'),
+                }
+                let url: string | null = null
+                try {
+                    url = resolveServiceDbUrl(
+                        app.bareName,
+                        { ...process.env },
+                        managedGlobal
+                    )
+                } catch {
+                    // Absent password: no URL is emitted for this service.
+                }
+                if (url !== null) env.push(`SERVICE_DB_URL=${url}`)
                 const password =
                     process.env[
                         `SERVICE_DB_${app.bareName.toUpperCase()}_PASSWORD`

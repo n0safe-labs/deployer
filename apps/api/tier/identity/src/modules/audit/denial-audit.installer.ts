@@ -9,7 +9,7 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 import { setDenialSink } from '@identity/core/orpc/denial'
 
-import { AuditService, type AuditServiceShape } from './audit/audit.service'
+import { AuditService, type AuditServiceShape } from './audit.service'
 
 /**
  * Records every refusal an authorized caller received (`SEC-068`).

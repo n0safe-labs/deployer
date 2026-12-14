@@ -12,7 +12,7 @@ import {
 import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { AuditService } from '@identity/modules/audit/audit/audit.service'
+import { AuditService } from '@identity/modules/audit/audit.service'
 import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 

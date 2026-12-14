@@ -24,7 +24,7 @@ import {
     type ObservabilityEnv,
 } from '../../observability/observability.env'
 import { seriesKeyOf } from '../../observability/observability.model'
-import { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics.clients.port'
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     MetricStoreRepository,
     type MetricSampleWrite,

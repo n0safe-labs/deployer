@@ -7,7 +7,7 @@ import {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
-import { PlatformMetricsClientsPort } from '../../platform-metrics/platform-metrics.clients.port'
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../../repositories/platform-metrics.repository'
 
 import { PlatformMetricsService } from './platform-metrics.service'
@@ -21,7 +21,7 @@ import type {
     RawQueueCounts,
     RawRecentDeployment,
     RawRegistryServer,
-} from '../../platform-metrics/platform-metrics.model'
+} from '../../domain/platform-metrics.model'
 import type { PlatformMetricsRepositoryShape } from '../../repositories/platform-metrics.repository'
 
 const NOW = Date.parse('2030-06-01T12:00:00.000Z')

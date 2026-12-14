@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "kind": "api-reorg-plan",
+  "workspace": "apps/dashboard",
+  "summary": {
+    "moves": 54,
+    "dirs": 11
+  },
+  "moves": [
+    {
+      "from": "apps/dashboard/src/domains/infra/core/selection.spec.ts",
+      "to": "apps/dashboard/src/domains/infra/core/selection/selection.spec.ts",
+      "prefix": "selection",
+      "dir": "apps/dashboard/src/domains/infra/core",
+      "reason": "pair-fold: dir has >=2 pairs; group 'selection' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/infra/core/selection.ts",
+      "to": "apps/dashboard/src/domains/infra/core/selection/selection.ts",
+      "prefix": "selection",
+      "dir": "apps/dashboard/src/domains/infra/core",
+      "reason": "pair-fold: dir has >=2 pairs; group 'selection' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/infra/core/tree.spec.ts",
+      "to": "apps/dashboard/src/domains/infra/core/tree/tree.spec.ts",
+      "prefix": "tree",
+      "dir": "apps/dashboard/src/domains/infra/core",
+      "reason": "pair-fold: dir has >=2 pairs; group 'tree' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/infra/core/tree.ts",
+      "to": "apps/dashboard/src/domains/infra/core/tree/tree.ts",
+      "prefix": "tree",
+      "dir": "apps/dashboard/src/domains/infra/core",
+      "reason": "pair-fold: dir has >=2 pairs; group 'tree' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/insights/model.spec.ts",
+      "to": "apps/dashboard/src/domains/insights/model/model.spec.ts",
+      "prefix": "model",
+      "dir": "apps/dashboard/src/domains/insights",
+      "reason": "pair-fold: dir has >=2 pairs; group 'model' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/insights/model.ts",
+      "to": "apps/dashboard/src/domains/insights/model/model.ts",
+      "prefix": "model",
+      "dir": "apps/dashboard/src/domains/insights",
+      "reason": "pair-fold: dir has >=2 pairs; group 'model' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/insights/promotion-gate.spec.ts",
+      "to": "apps/dashboard/src/domains/insights/promotion-gate/promotion-gate.spec.ts",
+      "prefix": "promotion-gate",
+      "dir": "apps/dashboard/src/domains/insights",
+      "reason": "pair-fold: dir has >=2 pairs; group 'promotion-gate' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/insights/promotion-gate.ts",
+      "to": "apps/dashboard/src/domains/insights/promotion-gate/promotion-gate.ts",
+      "prefix": "promotion-gate",
+      "dir": "apps/dashboard/src/domains/insights",
+      "reason": "pair-fold: dir has >=2 pairs; group 'promotion-gate' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/export-format.spec.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/export-format/export-format.spec.ts",
+      "prefix": "export-format",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'export-format' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/export-format.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/export-format/export-format.ts",
+      "prefix": "export-format",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'export-format' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/presets.spec.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/presets/presets.spec.ts",
+      "prefix": "presets",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'presets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/presets.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/presets/presets.ts",
+      "prefix": "presets",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'presets' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/zone-model.spec.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.spec.ts",
+      "prefix": "zone-model",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'zone-model' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/network/zones/models/zone-model.ts",
+      "to": "apps/dashboard/src/domains/network/zones/models/zone-model/zone-model.ts",
+      "prefix": "zone-model",
+      "dir": "apps/dashboard/src/domains/network/zones/models",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'zone-model' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/services-index/model.spec.ts",
+      "to": "apps/dashboard/src/domains/services-index/model/model.spec.ts",
+      "prefix": "model",
+      "dir": "apps/dashboard/src/domains/services-index",
+      "reason": "pair-fold: dir has >=2 pairs; group 'model' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/services-index/model.ts",
+      "to": "apps/dashboard/src/domains/services-index/model/model.ts",
+      "prefix": "model",
+      "dir": "apps/dashboard/src/domains/services-index",
+      "reason": "pair-fold: dir has >=2 pairs; group 'model' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/services-index/overview-status.spec.ts",
+      "to": "apps/dashboard/src/domains/services-index/overview-status/overview-status.spec.ts",
+      "prefix": "overview-status",
+      "dir": "apps/dashboard/src/domains/services-index",
+      "reason": "pair-fold: dir has >=2 pairs; group 'overview-status' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/services-index/overview-status.ts",
+      "to": "apps/dashboard/src/domains/services-index/overview-status/overview-status.ts",
+      "prefix": "overview-status",
+      "dir": "apps/dashboard/src/domains/services-index",
+      "reason": "pair-fold: dir has >=2 pairs; group 'overview-status' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/settings/format.spec.ts",
+      "to": "apps/dashboard/src/domains/settings/format/format.spec.ts",
+      "prefix": "format",
+      "dir": "apps/dashboard/src/domains/settings",
+      "reason": "pair-fold: dir has >=2 pairs; group 'format' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/settings/format.ts",
+      "to": "apps/dashboard/src/domains/settings/format/format.ts",
+      "prefix": "format",
+      "dir": "apps/dashboard/src/domains/settings",
+      "reason": "pair-fold: dir has >=2 pairs; group 'format' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/settings/impersonation.spec.ts",
+      "to": "apps/dashboard/src/domains/settings/impersonation/impersonation.spec.ts",
+      "prefix": "impersonation",
+      "dir": "apps/dashboard/src/domains/settings",
+      "reason": "pair-fold: dir has >=2 pairs; group 'impersonation' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/settings/impersonation.ts",
+      "to": "apps/dashboard/src/domains/settings/impersonation/impersonation.ts",
+      "prefix": "impersonation",
+      "dir": "apps/dashboard/src/domains/settings",
+      "reason": "pair-fold: dir has >=2 pairs; group 'impersonation' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/detect.spec.ts",
+      "to": "apps/dashboard/src/domains/source/models/detect/detect.spec.ts",
+      "prefix": "detect",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'detect' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/detect.ts",
+      "to": "apps/dashboard/src/domains/source/models/detect/detect.ts",
+      "prefix": "detect",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'detect' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/release-plan.spec.ts",
+      "to": "apps/dashboard/src/domains/source/models/release-plan/release-plan.spec.ts",
+      "prefix": "release-plan",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'release-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/release-plan.ts",
+      "to": "apps/dashboard/src/domains/source/models/release-plan/release-plan.ts",
+      "prefix": "release-plan",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'release-plan' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/rules.spec.ts",
+      "to": "apps/dashboard/src/domains/source/models/rules/rules.spec.ts",
+      "prefix": "rules",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/rules.ts",
+      "to": "apps/dashboard/src/domains/source/models/rules/rules.ts",
+      "prefix": "rules",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'rules' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/runner.spec.ts",
+      "to": "apps/dashboard/src/domains/source/models/runner/runner.spec.ts",
+      "prefix": "runner",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/runner.ts",
+      "to": "apps/dashboard/src/domains/source/models/runner/runner.ts",
+      "prefix": "runner",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'runner' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/variables.spec.ts",
+      "to": "apps/dashboard/src/domains/source/models/variables/variables.spec.ts",
+      "prefix": "variables",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'variables' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/source/models/variables.ts",
+      "to": "apps/dashboard/src/domains/source/models/variables/variables.ts",
+      "prefix": "variables",
+      "dir": "apps/dashboard/src/domains/source/models",
+      "reason": "pair-fold: dir has 5 pairs (>=3); group 'variables' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/describe-state.spec.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/describe-state/describe-state.spec.ts",
+      "prefix": "describe-state",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'describe-state' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/describe-state.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/describe-state/describe-state.ts",
+      "prefix": "describe-state",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'describe-state' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/lock-impact.spec.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/lock-impact/lock-impact.spec.ts",
+      "prefix": "lock-impact",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'lock-impact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/lock-impact.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/lock-impact/lock-impact.ts",
+      "prefix": "lock-impact",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'lock-impact' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/pages.spec.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/pages/pages.spec.ts",
+      "prefix": "pages",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'pages' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/domains/tree/components/settings/pages.ts",
+      "to": "apps/dashboard/src/domains/tree/components/settings/pages/pages.ts",
+      "prefix": "pages",
+      "dir": "apps/dashboard/src/domains/tree/components/settings",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'pages' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/api/api-outage.spec.ts",
+      "to": "apps/dashboard/src/lib/api/api-outage/api-outage.spec.ts",
+      "prefix": "api-outage",
+      "dir": "apps/dashboard/src/lib/api",
+      "reason": "pair-fold: dir has >=2 pairs; group 'api-outage' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/api/api-outage.ts",
+      "to": "apps/dashboard/src/lib/api/api-outage/api-outage.ts",
+      "prefix": "api-outage",
+      "dir": "apps/dashboard/src/lib/api",
+      "reason": "pair-fold: dir has >=2 pairs; group 'api-outage' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/api/api-proxy.spec.ts",
+      "to": "apps/dashboard/src/lib/api/api-proxy/api-proxy.spec.ts",
+      "prefix": "api-proxy",
+      "dir": "apps/dashboard/src/lib/api",
+      "reason": "pair-fold: dir has >=2 pairs; group 'api-proxy' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/api/api-proxy.ts",
+      "to": "apps/dashboard/src/lib/api/api-proxy/api-proxy.ts",
+      "prefix": "api-proxy",
+      "dir": "apps/dashboard/src/lib/api",
+      "reason": "pair-fold: dir has >=2 pairs; group 'api-proxy' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/nav/navigation-progress.spec.ts",
+      "to": "apps/dashboard/src/lib/nav/navigation-progress/navigation-progress.spec.ts",
+      "prefix": "navigation-progress",
+      "dir": "apps/dashboard/src/lib/nav",
+      "reason": "pair-fold: dir has >=2 pairs; group 'navigation-progress' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/nav/navigation-progress.ts",
+      "to": "apps/dashboard/src/lib/nav/navigation-progress/navigation-progress.ts",
+      "prefix": "navigation-progress",
+      "dir": "apps/dashboard/src/lib/nav",
+      "reason": "pair-fold: dir has >=2 pairs; group 'navigation-progress' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/offline/cache.spec.ts",
+      "to": "apps/dashboard/src/lib/offline/cache/cache.spec.ts",
+      "prefix": "cache",
+      "dir": "apps/dashboard/src/lib/offline",
+      "reason": "pair-fold: dir has >=2 pairs; group 'cache' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/offline/cache.ts",
+      "to": "apps/dashboard/src/lib/offline/cache/cache.ts",
+      "prefix": "cache",
+      "dir": "apps/dashboard/src/lib/offline",
+      "reason": "pair-fold: dir has >=2 pairs; group 'cache' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/offline/policy.spec.ts",
+      "to": "apps/dashboard/src/lib/offline/policy/policy.spec.ts",
+      "prefix": "policy",
+      "dir": "apps/dashboard/src/lib/offline",
+      "reason": "pair-fold: dir has >=2 pairs; group 'policy' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/lib/offline/policy.ts",
+      "to": "apps/dashboard/src/lib/offline/policy/policy.ts",
+      "prefix": "policy",
+      "dir": "apps/dashboard/src/lib/offline",
+      "reason": "pair-fold: dir has >=2 pairs; group 'policy' has a complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/middlewares/utils/matcher.spec.ts",
+      "to": "apps/dashboard/src/middlewares/utils/matcher/matcher.spec.ts",
+      "prefix": "matcher",
+      "dir": "apps/dashboard/src/middlewares/utils",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'matcher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/middlewares/utils/matcher.ts",
+      "to": "apps/dashboard/src/middlewares/utils/matcher/matcher.ts",
+      "prefix": "matcher",
+      "dir": "apps/dashboard/src/middlewares/utils",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'matcher' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/middlewares/utils/redirects.spec.ts",
+      "to": "apps/dashboard/src/middlewares/utils/redirects/redirects.spec.ts",
+      "prefix": "redirects",
+      "dir": "apps/dashboard/src/middlewares/utils",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'redirects' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/middlewares/utils/redirects.ts",
+      "to": "apps/dashboard/src/middlewares/utils/redirects/redirects.ts",
+      "prefix": "redirects",
+      "dir": "apps/dashboard/src/middlewares/utils",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'redirects' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/middlewares/utils/stackMiddlewares.spec.ts",
+      "to": "apps/dashboard/src/middlewares/utils/stackMiddlewares/stackMiddlewares.spec.ts",
+      "prefix": "stackMiddlewares",
+      "dir": "apps/dashboard/src/middlewares/utils",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'stackMiddlewares' has >=1 complete pair"
+    },
+    {
+      "from": "apps/dashboard/src/middlewares/utils/stackMiddlewares.ts",
+      "to": "apps/dashboard/src/middlewares/utils/stackMiddlewares/stackMiddlewares.ts",
+      "prefix": "stackMiddlewares",
+      "dir": "apps/dashboard/src/middlewares/utils",
+      "reason": "pair-fold: dir has 3 pairs (>=3); group 'stackMiddlewares' has >=1 complete pair"
+    }
+  ]
+}

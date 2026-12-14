@@ -10,10 +10,10 @@ import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
 import { ApiServiceProvisioner } from '../provisioning/api-service-provisioner/api-service-provisioner.service'
-import { ProvisioningService } from '../provisioning/provisioning/provisioning.service'
+import { ProvisioningService } from '../provisioning/provisioning.service'
 import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner/services-tier-provisioner.service'
-import { ServiceDatabaseBootstrap } from '../service-release/service-database-bootstrap'
 import { ServiceDatabaseProvisioner } from '../service-release/service-database'
+import { ServiceDatabaseBootstrap } from '../service-release/service-database-bootstrap'
 import { UpgradeCoordinator } from '../upgrade/upgrade-coordinator.service'
 import { UpgradeController } from '../upgrade/upgrade.controller'
 import { UpgradeRepository } from '../upgrade/upgrade.repository'
@@ -154,9 +154,19 @@ export class OrchestratorDomainModule extends createModuleContext(
                 provide: SetupCompletionService,
                 useFactory: (
                     nodeConfig: LocalNodeConfig['Service'],
-                    repository: UpgradeRepository['Service']
-                ) => new SetupCompletionService.live(nodeConfig, repository),
-                inject: [LocalNodeConfig, UpgradeRepository],
+                    repository: UpgradeRepository['Service'],
+                    provisioner: ServiceDatabaseProvisioner['Service']
+                ) =>
+                    new SetupCompletionService.live(
+                        nodeConfig,
+                        repository,
+                        provisioner
+                    ),
+                inject: [
+                    LocalNodeConfig,
+                    UpgradeRepository,
+                    ServiceDatabaseProvisioner,
+                ],
             },
             {
                 provide: PlatformServicesService,

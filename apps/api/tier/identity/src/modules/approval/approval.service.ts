@@ -10,7 +10,7 @@ import {
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actionHash } from '@identity/core/utils/action-hash'
-import { AuditService } from '@identity/modules/audit/audit/audit.service'
+import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import {

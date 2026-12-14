@@ -1,0 +1,502 @@
+{
+  "version": 1,
+  "kind": "api-reorg-apply-report",
+  "generatedAt": "2026-12-14T01:05:54.990Z",
+  "dryRun": false,
+  "plan": "scripts/reorg/identity-audit-flatten-plan.json",
+  "workspace": "apps/api/tier/identity",
+  "rewriteScope": "workspace",
+  "movesPlanned": 3,
+  "movesApplied": [
+    "apps/api/tier/identity/src/modules/audit/audit/audit.repository.ts -> apps/api/tier/identity/src/modules/audit/audit.repository.ts",
+    "apps/api/tier/identity/src/modules/audit/audit/audit.service.spec.ts -> apps/api/tier/identity/src/modules/audit/audit.service.spec.ts",
+    "apps/api/tier/identity/src/modules/audit/audit/audit.service.ts -> apps/api/tier/identity/src/modules/audit/audit.service.ts"
+  ],
+  "summary": {
+    "filesScanned": 174,
+    "specifiersScanned": 1114,
+    "filesRewritten": 28,
+    "totalRewrites": 30,
+    "byKind": {
+      "import-declaration": 30
+    },
+    "unresolvedShared": 0,
+    "unresolvedBffTrap": 0,
+    "unresolvedOther": 1,
+    "nonLiteralImports": 0
+  },
+  "files": [
+    {
+      "file": "apps/api/tier/identity/src/e2e/module-workflows/module-happy-path-workflows.e2e-spec.ts",
+      "fromFile": "apps/api/tier/identity/src/e2e/module-workflows/module-happy-path-workflows.e2e-spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 51,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/api-key/api-key.rotate-scheduled.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/api-key/api-key.rotate-scheduled.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/api-key/api-key.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/api-key/api-key.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/api-key/api-key.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/api-key/api-key.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/approval/approval.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/approval/approval.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 14,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/approval/approval.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/approval/approval.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 13,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/audit/audit.module.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/audit/audit.module.ts",
+      "rewrites": 3,
+      "byKind": {
+        "import-declaration": 3
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "./audit/audit.repository",
+          "to": "./audit.repository"
+        },
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./audit/audit.service",
+          "to": "./audit.service"
+        },
+        {
+          "line": 21,
+          "kind": "import-declaration",
+          "from": "./audit/audit.service",
+          "to": "./audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/audit/audit.repository.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/audit/audit/audit.repository.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "../platform-audit-events/platform-audit-events",
+          "to": "./platform-audit-events/platform-audit-events"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/audit/controllers/audit.controller.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/audit/controllers/audit.controller.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "../audit/audit.service",
+          "to": "../audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/audit/denial-audit.installer.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/audit/denial-audit.installer.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "./audit/audit.service",
+          "to": "./audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/audit/platform-audit-events/platform-audit-events.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/audit/platform-audit-events/platform-audit-events.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 3,
+          "kind": "import-declaration",
+          "from": "../audit/audit.repository",
+          "to": "../audit.repository"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/audit/platform-audit.consumer.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/audit/platform-audit.consumer.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "./audit/audit.service",
+          "to": "./audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/organization/services/organization-invitation.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/organization/services/organization-invitation.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 19,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/organization/services/organization-invitation.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/organization/services/organization-invitation.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/organization/services/organization.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/organization/services/organization.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/organization/services/organization.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/organization/services/organization.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/role/invitations/invitation.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/role/invitations/invitation.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/role/invitations/invitation.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/role/invitations/invitation.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/role/role.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/role/role.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/role/role.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/role/role.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 41,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/scim/scim-token.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/scim/scim-token.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 9,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/scim/scim.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/scim/scim.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 7,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/scim/scim.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/scim/scim.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 12,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/sso/sso.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/sso/sso.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 16,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/user/services/grants.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/user/services/grants.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 17,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/user/services/grants.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/user/services/grants.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 11,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/user/services/user.service.spec.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/user/services/user.service.spec.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 18,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    },
+    {
+      "file": "apps/api/tier/identity/src/modules/user/services/user.service.ts",
+      "fromFile": "apps/api/tier/identity/src/modules/user/services/user.service.ts",
+      "rewrites": 1,
+      "byKind": {
+        "import-declaration": 1
+      },
+      "edits": [
+        {
+          "line": 15,
+          "kind": "import-declaration",
+          "from": "@identity/modules/audit/audit/audit.service",
+          "to": "@identity/modules/audit/audit.service"
+        }
+      ]
+    }
+  ],
+  "unresolvedShared": [],
+  "unresolvedBffTrap": [],
+  "unresolvedOther": [
+    {
+      "file": "apps/api/tier/identity/src/modules/analytics/controllers/analytics.controller.spec.ts",
+      "line": 40,
+      "specifier": "@identity/core/orpc/serve",
+      "kind": "vi-mock",
+      "resolvedKind": "alias"
+    }
+  ],
+  "nonLiteralImports": []
+}

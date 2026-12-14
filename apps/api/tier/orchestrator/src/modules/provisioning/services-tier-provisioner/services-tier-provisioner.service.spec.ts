@@ -754,12 +754,14 @@ describe('ServicesTierProvisioner', () => {
             expect(dbEntries(envOf('svc-health'))).toEqual([
                 'SERVICE_DB_MODE=split',
                 'DB_SERVICE=health',
+                'SERVICE_DB_URL=postgresql://health:health-pw@global-db:5432/health_db',
                 'SERVICE_DB_PASSWORD=health-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
             expect(dbEntries(envOf('svc-project'))).toEqual([
                 'SERVICE_DB_MODE=split',
                 'DB_SERVICE=project',
+                'SERVICE_DB_URL=postgresql://project:project-pw@global-db:5432/project_db',
                 'SERVICE_DB_PASSWORD=project-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
@@ -820,9 +822,10 @@ describe('ServicesTierProvisioner', () => {
             expect(dbEntries(envOf('svc-identity'))).toEqual([
                 'SERVICE_DB_MODE=split',
                 'DB_SERVICE=identity',
+                'SERVICE_DB_URL=postgresql://identity:identity-pw@global-db:5432/identity_db',
                 'SERVICE_DB_PASSWORD=identity-pw',
             ])
-            // Selected with no credential: named, but no password is invented.
+            // Selected with no credential: named, but no password and no URL are invented.
             expect(dbEntries(envOf('svc-project'))).toEqual([
                 'SERVICE_DB_MODE=split',
                 'DB_SERVICE=project',
@@ -857,16 +860,47 @@ describe('ServicesTierProvisioner', () => {
                 'SERVICE_DB_PASSWORD=health-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
-            // Selected with only a password: no URL, and certainly not health's.
+            // Selected with its own password: its OWN URL, never health's.
             expect(dbEntries(envOf('svc-project'))).toEqual([
                 'SERVICE_DB_MODE=split',
                 'DB_SERVICE=project',
+                'SERVICE_DB_URL=postgresql://project:project-pw@global-db:5432/project_db',
                 'SERVICE_DB_PASSWORD=project-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
             expect(envOf('svc-project')).not.toContain(
                 'SERVICE_DB_URL=postgresql://health@db/health_db'
             )
+            expect(dbEntries(envOf('svc-identity'))).toEqual([
+                'SERVICE_DB_MODE=shared',
+            ])
+        })
+
+        it('builds the selected URL from the deployment global server, not the task default', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_MODE: 'shared',
+                    SERVICE_DB_HEALTH_MODE: 'split',
+                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
+                    SERVICE_DB_HEALTH_URL: undefined,
+                    SERVICE_DB_PROJECT_MODE: 'split',
+                    SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
+                    SERVICE_DB_PROJECT_URL: undefined,
+                    SERVICE_DB_IDENTITY_MODE: undefined,
+                    SERVICE_DB_IDENTITY_URL: undefined,
+                    SERVICE_DB_FLEET_MODE: undefined,
+                    SERVICE_DB_RUNTIME_MODE: undefined,
+                },
+                () => schedule({ MANAGED_GLOBAL_DB_HOST: 'db.internal' })
+            )
+
+            const healthUrl =
+                'SERVICE_DB_URL=postgresql://health:health-pw@db.internal:5432/health_db'
+            expect(envOf('svc-health')).toContain(healthUrl)
+            expect(envOf('svc-project')).toContain(
+                'SERVICE_DB_URL=postgresql://project:project-pw@db.internal:5432/project_db'
+            )
+            expect(envOf('svc-project')).not.toContain(healthUrl)
             expect(dbEntries(envOf('svc-identity'))).toEqual([
                 'SERVICE_DB_MODE=shared',
             ])

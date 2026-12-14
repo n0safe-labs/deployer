@@ -9,7 +9,7 @@ import { accessRequired, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Audit } from '../access/audit.resource'
-import { AuditService } from '../audit/audit.service'
+import { AuditService } from '../audit.service'
 
 /**
  * The auth audit log's read surface (`AUTH-029`).

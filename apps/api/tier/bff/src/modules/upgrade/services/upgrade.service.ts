@@ -20,24 +20,24 @@ import {
     UpgradeBackupFailed,
     UpgradeBackupNotVerified,
     UpgradeConfirmationRequired,
-} from '../upgrade/upgrade.errors'
+} from '../domain/upgrade.errors'
 import {
     toUpgradePlan,
     toUpgradeStatus,
     upgradeSteps,
-} from '../upgrade/upgrade.mappers'
+} from '../domain/upgrade.mappers'
 import {
     UpgradeBackupClientsPort,
     UpgradeClientsPort,
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
-} from '../upgrade/upgrade.ports'
+} from '../domain/upgrade.ports'
 import {
     buildUpgradeUpdates,
     findUpgradeTargetRelease,
     type UpgradeSourceDocument,
     type UpgradeSourceFailure,
-} from '../upgrade/upgrade.updates'
+} from '../domain/upgrade.updates'
 
 import { UpgradePreflightService } from './upgrade.preflight'
 
@@ -167,7 +167,12 @@ class UpgradeServiceImpl {
         readonly currentVersion: string | null
         readonly documents: readonly UpgradeSourceDocument[]
         readonly planImages:
-            readonly { readonly key: string; readonly ref: string }[] | null
+            | readonly {
+                  readonly key: string
+                  readonly ref: string
+                  readonly version?: string
+              }[]
+            | null
         readonly checkedAt: string
     }): Effect.Effect<
         UpgradePreflight,
@@ -185,7 +190,14 @@ class UpgradeServiceImpl {
                 currentVersion: input.currentVersion,
                 targetVersion: input.targetVersion ?? release?.version ?? null,
                 targetRelease: release,
-                planImages: input.planImages,
+                planImages:
+                    input.planImages === null
+                        ? null
+                        : input.planImages.map((image) => ({
+                              key: image.key,
+                              ref: image.ref,
+                              version: image.version ?? null,
+                          })),
                 checkedAt: input.checkedAt,
             })
         })

@@ -87,7 +87,7 @@ export function mintWorkloadToken(
         deployment: claims.deploymentId,
         project: claims.projectId,
         environment: claims.environment,
-        scopes: ['identity', 'discovery'],
+        scopes: ['identity', 'discovery', 'logs.read'],
         iat: nowSeconds,
         exp: nowSeconds + WORKLOAD_TOKEN_TTL_SECONDS,
     }

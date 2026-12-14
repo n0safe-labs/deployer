@@ -20,6 +20,7 @@ import {
 } from '@deployer/nest-effect'
 import {
     runtimeDiscoveryContract,
+    runtimeLogsContract,
     runtimeMetaContract,
 } from '@deployer/runtime-app-contracts'
 
@@ -47,6 +48,7 @@ import type { AnyRouter } from '@orpc/server'
 export const runtimeAppContract = oc.router({
     meta: runtimeMetaContract,
     discovery: runtimeDiscoveryContract,
+    logs: runtimeLogsContract,
 })
 
 /** The implemented router token: the controller procedures, assembled below. */
@@ -122,6 +124,9 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
                     discovery: {
                         resolve: controller.resolve(),
                         list: controller.list(),
+                    },
+                    logs: {
+                        query: controller.logs(),
                     },
                 }
                 return router

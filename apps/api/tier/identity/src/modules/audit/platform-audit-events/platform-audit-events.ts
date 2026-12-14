@@ -1,6 +1,6 @@
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import type { NewAuditEvent } from '../audit/audit.repository'
+import type { NewAuditEvent } from '../audit.repository'
 
 /**
  * The platform actions the audit viewer reads (`OBS-073`).
