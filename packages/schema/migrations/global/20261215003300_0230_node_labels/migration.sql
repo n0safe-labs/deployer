@@ -4,7 +4,7 @@
 -- fleet read model can show labels when the engine inventory is unavailable.
 -- See packages/schema/src/global/fleet/cluster.ts, which declares the same columns.
 
-ALTER TABLE "cluster_nodes" ADD COLUMN "labels" jsonb;
+ALTER TABLE "cluster_nodes" ADD COLUMN IF NOT EXISTS "labels" jsonb;
 --> statement-breakpoint
 
-ALTER TABLE "cluster_nodes" ADD COLUMN "labels_updated_at" timestamp;
+ALTER TABLE "cluster_nodes" ADD COLUMN IF NOT EXISTS "labels_updated_at" timestamp;

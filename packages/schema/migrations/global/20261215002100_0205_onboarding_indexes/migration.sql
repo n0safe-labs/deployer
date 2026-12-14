@@ -10,11 +10,19 @@
 -- rule impossible to miss when reviewing either table's history.
 
 ALTER TABLE "onboarding_progress"
+    DROP CONSTRAINT IF EXISTS "onboarding_progress_completed_at_check";
+--> statement-breakpoint
+
+ALTER TABLE "onboarding_progress"
     ADD CONSTRAINT "onboarding_progress_completed_at_check"
     CHECK (
         ("status" = 'completed' AND "completed_at" IS NOT NULL)
         OR ("status" <> 'completed' AND "completed_at" IS NULL)
     );
+--> statement-breakpoint
+
+ALTER TABLE "health_sweep_runs"
+    DROP CONSTRAINT IF EXISTS "health_sweep_runs_finished_check";
 --> statement-breakpoint
 
 ALTER TABLE "health_sweep_runs"

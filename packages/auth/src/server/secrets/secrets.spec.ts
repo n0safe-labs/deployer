@@ -20,7 +20,7 @@ describe('secretsMatch', () => {
     })
 
     it('rejects a guess of a different length without throwing', () => {
-        // `timingSafeEqual` throws on unequal buffer lengths; hashing first is what makes this a `false`.
+        // `timingSafeEqual` throws on unequal buffer lengths; padding first is what makes this a `false`.
         expect(secretsMatch('', 'dev-fallback-key')).toBe(false)
         expect(secretsMatch('a'.repeat(4096), 'dev-fallback-key')).toBe(false)
     })
