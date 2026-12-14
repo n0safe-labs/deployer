@@ -40,6 +40,12 @@ import {
     deploymentReconcileOrphansContract,
     deploymentScaleContract,
 } from './crud'
+import {
+    deploymentCompareContract,
+    deploymentRedeployContract,
+    deploymentRedeployPlanContract,
+    deploymentTimelineContract,
+} from './depth'
 import { deploymentScalePreviewContract } from './scale'
 import { deploymentDeployHookContract } from './deploy-hook'
 import { deploymentDryRunContract } from './dry-run'
@@ -49,7 +55,10 @@ import {
     deploymentGetExecutionCheckpointContract,
     deploymentResumeExecutionContract,
 } from './execution'
-import { deploymentCheckImageAutoUpdateContract } from './image-auto-update'
+import {
+    deploymentCheckImageAutoUpdateContract,
+    deploymentCompareImageUpdateContract,
+} from './image-auto-update'
 import {
     deploymentEmitNodeLifecycleEventContract,
     deploymentListNodeLifecycleEventsContract,
@@ -152,6 +161,11 @@ export const deploymentContract = oc
         // declared here so the param route cannot capture it.
         dryRun: deploymentDryRunContract,
         checkImageAutoUpdate: deploymentCheckImageAutoUpdateContract,
+        compareImageUpdate: deploymentCompareImageUpdateContract,
+        timeline: deploymentTimelineContract,
+        compare: deploymentCompareContract,
+        redeployPlan: deploymentRedeployPlanContract,
+        redeploy: deploymentRedeployContract,
         trigger: deploymentTriggerContract,
         triggerFromEvent: deploymentTriggerFromEventContract,
         uploadBundle: deploymentUploadBundleContract,

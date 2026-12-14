@@ -158,7 +158,7 @@ export const probeDevSessionCapabilityContract = probeOps
     .build()
 
 export const devSessionsContract = oc
-    .meta(openapi({ tags: ['Dev sessions'], prefix: '/dev-sessions' }))
+    .meta(openapi({ tags: ['Dev sessions'] }))
     .router({
         startDevSession: startDevSessionContract,
         stopDevSession: stopDevSessionContract,

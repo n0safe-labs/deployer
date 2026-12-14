@@ -16,12 +16,6 @@ import {
     deploymentSettingsImpactContract,
 } from '@deployer/runtime-contracts'
 import type { DeploymentDeployHookInput } from '@deployer/runtime-contracts/modules/deployment/deploy-hook'
-import {
-    deploymentCompareContract,
-    deploymentRedeployContract,
-    deploymentRedeployPlanContract,
-    deploymentTimelineContract,
-} from '@deployer/runtime-contracts/modules/deployment/depth'
 import { deploymentImageUpdateRouter } from '@deployer/runtime-contracts/modules/deployment/image-auto-update'
 import {
     requireAuth,
@@ -826,9 +820,9 @@ export class DeploymentController {
      * E04: the node-step timeline of one attempt — recorded stages carry their
      * evidence, the rest say why nothing was recorded.
      */
-    @Implement(deploymentTimelineContract)
+    @Implement(deploymentContract.timeline)
     getDeploymentTimeline() {
-        return procedure(deploymentTimelineContract)
+        return procedure(deploymentContract.timeline)
             .use(requireAuth())
             .use(accessDeferred(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
@@ -843,9 +837,9 @@ export class DeploymentController {
     }
 
     /** E04: two attempts of one service compared stage by stage; both ids are scoped. */
-    @Implement(deploymentCompareContract)
+    @Implement(deploymentContract.compare)
     compareDeploymentTimelines() {
-        return procedure(deploymentCompareContract)
+        return procedure(deploymentContract.compare)
             .use(requireAuth())
             .use(accessDeferred(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
@@ -868,9 +862,9 @@ export class DeploymentController {
     }
 
     /** E04: what a redeploy from the recorded source would reuse/rebuild — or why it refuses. */
-    @Implement(deploymentRedeployPlanContract)
+    @Implement(deploymentContract.redeployPlan)
     getRedeploySourcePlan() {
-        return procedure(deploymentRedeployPlanContract)
+        return procedure(deploymentContract.redeployPlan)
             .use(requireAuth())
             .use(accessDeferred(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
@@ -889,9 +883,9 @@ export class DeploymentController {
     }
 
     /** E04: queue a fresh attempt from the recorded source (pinned commit or stored upload). */
-    @Implement(deploymentRedeployContract)
+    @Implement(deploymentContract.redeploy)
     redeployFromSource() {
-        return procedure(deploymentRedeployContract)
+        return procedure(deploymentContract.redeploy)
             .use(requireAuth())
             .use(accessDeferred(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {

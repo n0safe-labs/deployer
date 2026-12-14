@@ -6,9 +6,11 @@ import { describe, expect, it } from 'vitest'
 
 import {
     buildServerContract,
+    buildsContract,
     databaseContract,
     deploymentContract,
     deploymentPeerContract,
+    devSessionsContract,
     embeddedRegistryContract,
     kubernetesClusterContract,
     logDrainContract,
@@ -17,6 +19,7 @@ import {
     platformDbBackupContract,
     previewGatewayStateContract,
     previewGatewayWakeContract,
+    projectRegistryContract,
     runtimeImpactContract,
     runbookContract,
     secretRotationContract,
@@ -47,6 +50,9 @@ import {
  */
 const contract = oc.router({
     buildServers: buildServerContract,
+    builds: buildsContract,
+    devSessions: devSessionsContract,
+    projectRegistry: projectRegistryContract,
     deployment: deploymentContract,
     metering: meteringContract,
     logDrains: logDrainContract,
@@ -77,6 +83,9 @@ const contract = oc.router({
 
 /** Procedures the contract promises and this service does not implement yet. */
 const KNOWN_GAPS: readonly string[] = []
+
+/** Routes the service serves with no contract yet. Each entry is a decision with a reason. */
+const KNOWN_UNCONTRACTED: readonly string[] = []
 
 const controllerFiles = (
     readdirSync(import.meta.dirname, { recursive: true }) as string[]
@@ -128,6 +137,6 @@ describe('the runtime service contract surface', () => {
         expect(
             extra,
             'a served route the contract dropped: its client can no longer reach it'
-        ).toEqual([])
+        ).toEqual([...KNOWN_UNCONTRACTED].sort())
     })
 })

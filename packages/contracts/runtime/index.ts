@@ -33,12 +33,14 @@ import { oc } from '@orpc/contract'
 
 import { platformDbBackupContract } from './modules/backups'
 import { buildServerContract } from './modules/build-servers'
+import { buildsContract } from './modules/builds'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
     serviceVolumeContract,
 } from './modules/deployment'
 import { dockerContract } from './modules/docker'
+import { devSessionsContract } from './modules/dev-sessions'
 import { kubernetesClusterContract } from './modules/kubernetes-clusters'
 import { runbookContract } from './modules/automation'
 import { secretRotationContract } from './modules/secret-rotation'
@@ -48,7 +50,10 @@ import { logDrainContract } from './modules/log-drains'
 import { meteringContract } from './modules/metering'
 import { logsContract } from './modules/logs'
 import { observabilityContract } from './modules/observability'
-import { embeddedRegistryContract } from './modules/registry'
+import {
+    embeddedRegistryContract,
+    projectRegistryContract,
+} from './modules/registry'
 import { requestsContract } from './modules/requests'
 import { webhookContract } from './modules/webhooks'
 import { secretsProviderContract } from './modules/secrets-providers'
@@ -77,6 +82,9 @@ export const runtimeContract: {
     serviceVolumes: typeof serviceVolumeContract
     backups: typeof platformDbBackupContract
     buildServers: typeof buildServerContract
+    builds: typeof buildsContract
+    devSessions: typeof devSessionsContract
+    projectRegistry: typeof projectRegistryContract
     requests: typeof requestsContract
     webhooks: typeof webhookContract
     secretsProviders: typeof secretsProviderContract
@@ -98,6 +106,9 @@ export const runtimeContract: {
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,
     buildServers: buildServerContract,
+    builds: buildsContract,
+    devSessions: devSessionsContract,
+    projectRegistry: projectRegistryContract,
     requests: requestsContract,
     webhooks: webhookContract,
     secretsProviders: secretsProviderContract,
