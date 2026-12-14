@@ -31,10 +31,11 @@ import {
  * exercises the real classification and fallback code. The production path is the
  * default (`nodeHttpsRequest`); nothing in the service or scheduler is mocked to test it.
  *
- * ── WHY `rejectUnauthorized: false` ─────────────────────────────────────────
+ * ── WHY TLS VERIFICATION IS OFF BY DEFAULT ──────────────────────────────────
  * An EXPIRED certificate is exactly the state the page must report. Refusing the
  * handshake would turn "expired" into "down" and lose the certificate facts. The TLS
  * peer certificate is read from the same connection; the body is never consumed.
+ * Operators who want strict handshakes can set STATUS_CHECK_PROBE_STRICT_TLS=true.
  */
 
 export type StatusCheckProbeCertificate = {
@@ -129,8 +130,9 @@ export function probeRequestOptions(input: StatusCheckProbeRequestInput) {
     return {
         method: input.method,
         // An expired or self-signed certificate is a fact to report, not a
-        // reason to refuse the handshake.
-        rejectUnauthorized: false,
+        // reason to refuse the handshake; strict TLS is an explicit opt-in.
+        rejectUnauthorized:
+            process.env.STATUS_CHECK_PROBE_STRICT_TLS === 'true',
         servername: input.url.hostname,
         headers: {
             accept: '*/*',
