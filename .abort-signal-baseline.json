@@ -62,12 +62,12 @@
             "line": 160
         },
         {
-            "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
+            "file": "apps/api/shared/src/core/modules/git/services/git.service.ts",
             "hash": "0c026f2a96ed5893333435bbc89d58d624c50433e7994a5f047211eda873623c",
             "line": 169
         },
         {
-            "file": "apps/api/shared/src/core/modules/git/git/services/git.service.ts",
+            "file": "apps/api/shared/src/core/modules/git/services/git.service.ts",
             "hash": "8d3c63561cdef36d88a131d3b01ad8469683396ed4976e96ef39cdffa6e5dd2a",
             "line": 437
         },
@@ -390,11 +390,6 @@
             "file": "apps/api/tier/orchestrator/src/modules/orchestrator/platform-services.service.ts",
             "hash": "83002c6d8c7a7dcd94e4dd46577cd33a071935359ebed0763c194d129c210017",
             "line": 359
-        },
-        {
-            "file": "apps/api/tier/orchestrator/src/modules/provisioning/provisioning/provisioning.service.ts",
-            "hash": "46ec96c69475ec1e49f26ce9d0d265277b3d71fca6ba0541a6c46f388ad83403",
-            "line": 37
         },
         {
             "file": "apps/api/tier/orchestrator/src/modules/setup-engine/services/setup-run.service.ts",
