@@ -49,7 +49,7 @@ Success fields: `webhook`, `secret`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/webhooks' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -82,7 +82,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/webhooks/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -117,7 +117,7 @@ Success fields: `deliveries`, `nextCursor`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/webhooks/deliveries?subscriptionId=<subscriptionId>&status=pending&cursor=<cursor>&search=<search>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -148,7 +148,7 @@ Success fields: `delivery`, `attempts`, `payload`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/webhooks/deliveries/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -177,7 +177,7 @@ Success fields: `webhooks`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/webhooks' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -208,7 +208,7 @@ Success fields: `id`, `subscriptionId`, `subscriptionName`, `eventId`, `eventTyp
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/webhooks/deliveries/<id>/redeliver' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -240,7 +240,7 @@ Success fields: `webhook`, `secret`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/webhooks/<id>/secret' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -273,7 +273,7 @@ Success fields: `delivered`, `statusCode`, `error`, `eventId`, `at`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/webhooks/<id>/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -313,7 +313,7 @@ Success fields: `id`, `name`, `url`, `eventTypes`, `enabled`, `active`, `headerN
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/webhooks/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

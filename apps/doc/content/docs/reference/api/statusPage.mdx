@@ -40,7 +40,7 @@ Success fields: `services`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-checks/list' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -72,7 +72,7 @@ Success fields: `confirmed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status/subscriptions/confirm' \
   -H 'Content-Type: application/json' \
   -d '{ "token": "<token>" }'
@@ -103,7 +103,7 @@ Success fields: `title`, `message`, `generatedAt`, `overall`, `services`, `incid
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/status/<slug>'
 ```
 
@@ -135,7 +135,7 @@ Success fields: `id`, `incidentKey`, `title`, `status`, `severity`, `openedAt`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-page/incidents/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -167,7 +167,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/status-page/incidents?rootId=<rootId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -201,7 +201,7 @@ Success fields: `kind`, `body`, `at`, `id`, `authorUserId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-page/incident-updates/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -236,7 +236,7 @@ Success fields: `invalidated`, `action`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-page/invalidate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -269,7 +269,7 @@ Success fields: `enabled`, `slug`, `dirty`, `view`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-page/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -301,7 +301,7 @@ Success fields: `accepted`, `running`, `startedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-checks/refresh' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -334,7 +334,7 @@ Success fields: `serviceId`, `serviceName`, `serviceActive`, `enabled`, `state`,
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/status-checks/<serviceId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -368,7 +368,7 @@ Success fields: `subscribed`, `status`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status/<slug>/subscribe' \
   -H 'Content-Type: application/json' \
   -d '{ "channel": "email", "address": "<address>" }'
@@ -399,7 +399,7 @@ Success fields: `unsubscribed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status/subscriptions/unsubscribe' \
   -H 'Content-Type: application/json' \
   -d '{ "token": "<token>" }'
@@ -432,7 +432,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/status-page/validate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

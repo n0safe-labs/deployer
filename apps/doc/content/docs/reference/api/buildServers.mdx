@@ -39,7 +39,7 @@ Success fields: `configured`, `enabled`, `name`, `url`, `allowInsecure`, `concur
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/build-servers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -68,7 +68,7 @@ Success fields: `configured`, `enabled`, `name`, `label`, `url`, `allowInsecure`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/build-servers/status' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -97,7 +97,7 @@ Success fields: `reachable`, `serverVersion`, `os`, `arch`, `containers`, `image
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/build-servers/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -137,7 +137,7 @@ Success fields: `configured`, `enabled`, `name`, `url`, `allowInsecure`, `concur
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/build-servers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

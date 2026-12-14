@@ -38,7 +38,7 @@ Success fields: `configured`, `misconfigured`, `reason`, `transport`, `from`, `r
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/email' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -68,7 +68,7 @@ Success fields: `delivered`, `statusCode`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/email/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -101,7 +101,7 @@ Success fields: `configured`, `misconfigured`, `reason`, `transport`, `from`, `r
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/email' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

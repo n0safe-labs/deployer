@@ -49,7 +49,7 @@ Success fields: `id`, `name`, `kind`, `url`, `enabled`, `headerNames`, `tokenCon
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/log-drains' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -82,7 +82,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/log-drains/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -116,7 +116,7 @@ Success fields: `deliveries`, `nextCursor`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/log-drains/deliveries?drainId=<drainId>&status=retrying&limit=0&cursor=<cursor>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -145,7 +145,7 @@ Success fields: `drains`, `queue`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/log-drains' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -174,7 +174,7 @@ Success fields: `drains`, `queue`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/log-drains/status' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -205,7 +205,7 @@ Success fields: `delivered`, `statusCode`, `error`, `at`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/log-drains/<id>/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -245,7 +245,7 @@ Success fields: `id`, `name`, `kind`, `url`, `enabled`, `headerNames`, `tokenCon
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/log-drains/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

@@ -48,7 +48,7 @@ Success fields: `id`, `displayName`, `billingEmail`, `currency`, `status`, `prov
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/account/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -79,7 +79,7 @@ Success fields: `id`, `displayName`, `billingEmail`, `currency`, `status`, `prov
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/account' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -108,7 +108,7 @@ Success fields: `paymentMethods`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/account/payment-methods' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -146,7 +146,7 @@ Success fields: `id`, `displayName`, `billingEmail`, `currency`, `status`, `prov
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/account/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -179,7 +179,7 @@ Success fields: `alerts`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/budgets/alerts?range=7d' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -219,7 +219,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `costCentreId`, `environment
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/budgets/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -252,7 +252,7 @@ Success fields: `statuses`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/budgets/evaluate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -283,7 +283,7 @@ Success fields: `budgets`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/budgets' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -314,7 +314,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/budgets/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -347,7 +347,7 @@ Success fields: `statuses`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/budgets/status?range=7d' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -386,7 +386,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `costCentreId`, `environment
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/budgets/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -422,7 +422,7 @@ Success fields: `id`, `planId`, `provider`, `status`, `url`, `amountMinor`, `cur
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/checkout/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -455,7 +455,7 @@ Success fields: `id`, `planId`, `provider`, `status`, `url`, `amountMinor`, `cur
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/checkout/get?id=<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -488,7 +488,7 @@ Success fields: `id`, `projectId`, `environment`, `createdAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/cost-centres/assign' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -523,7 +523,7 @@ Success fields: `id`, `name`, `code`, `description`, `assignments`, `createdAt`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/cost-centres/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -554,7 +554,7 @@ Success fields: `costCentres`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/cost-centres' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -585,7 +585,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/cost-centres/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -618,7 +618,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/cost-centres/unassign' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -654,7 +654,7 @@ Success fields: `id`, `name`, `code`, `description`, `assignments`, `createdAt`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/cost-centres/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -690,7 +690,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/create-draft' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -723,7 +723,7 @@ Success fields: `filename`, `mediaType`, `text`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/export' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -756,7 +756,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/invoices/get?id=<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -787,7 +787,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/issue' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -822,7 +822,7 @@ Success fields: `invoices`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/invoices?status=draft&offset=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -854,7 +854,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/mark-paid' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -888,7 +888,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/mark-uncollectible' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -921,7 +921,7 @@ Success fields: `invoiceId`, `number`, `filename`, `mediaType`, `byteLength`, `s
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/pdf' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -954,7 +954,7 @@ Success fields: `id`, `invoiceId`, `number`, `filename`, `mediaType`, `byteLengt
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/invoices/pdf-artifact?id=<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -986,7 +986,7 @@ Success fields: `currency`, `periodStart`, `periodEnd`, `subtotalMinor`, `taxMin
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/invoices/preview?periodStart=<periodStart>&periodEnd=<periodEnd>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1017,7 +1017,7 @@ Success fields: `invoiceId`, `number`, `currency`, `periodStart`, `periodEnd`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/invoices/reconciliation?id=<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1048,7 +1048,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/retry' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1082,7 +1082,7 @@ Success fields: `id`, `number`, `status`, `currency`, `subtotalMinor`, `taxMinor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/invoices/void' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1113,7 +1113,7 @@ Success fields: `currency`, `currencies`, `providers`, `plans`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/meta' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1145,7 +1145,7 @@ Success fields: `id`, `billingAccountId`, `fromPlanId`, `toPlanId`, `fromSeats`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/plans/apply-change' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1179,7 +1179,7 @@ Success fields: `changes`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/plans/change-history?offset=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1211,7 +1211,7 @@ Success fields: `targetPlanId`, `seats`, `currency`, `effectiveAt`, `currentPlan
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/plans/preview-change?targetPlanId=<targetPlanId>&seats=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1245,7 +1245,7 @@ Success fields: `planId`, `currency`, `amountMinor`, `interval`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/plans/price' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1278,7 +1278,7 @@ Success fields: `id`, `version`, `name`, `currency`, `status`, `effectiveFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/price-sheets/activate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1311,7 +1311,7 @@ Success fields: `id`, `version`, `name`, `currency`, `status`, `effectiveFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/price-sheets/archive' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1349,7 +1349,7 @@ Success fields: `id`, `version`, `name`, `currency`, `status`, `effectiveFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/price-sheets/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1383,7 +1383,7 @@ Success fields: `priceSheets`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/price-sheets?status=draft&currency=<currency>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1417,7 +1417,7 @@ Success fields: `id`, `version`, `name`, `currency`, `status`, `effectiveFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/price-sheets/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1451,7 +1451,7 @@ Success fields: `filename`, `mediaType`, `text`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/showback/export' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1485,7 +1485,7 @@ Success fields: `range`, `groupBy`, `periodStart`, `periodEnd`, `currency`, `pri
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/showback?range=7d&groupBy=project' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1516,7 +1516,7 @@ Success fields: `id`, `planId`, `planName`, `status`, `provider`, `currentPeriod
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/subscription/cancel' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1549,7 +1549,7 @@ Success fields: `id`, `planId`, `planName`, `status`, `provider`, `currentPeriod
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/subscription/change-plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1580,7 +1580,7 @@ Success fields: `id`, `planId`, `planName`, `status`, `provider`, `currentPeriod
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/billing/subscription' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1609,7 +1609,7 @@ Success fields: `id`, `planId`, `planName`, `status`, `provider`, `currentPeriod
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/billing/subscription/resume' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

@@ -52,7 +52,7 @@ Success fields: `applied`, `dryRun`, `templateId`, `previousVersion`, `nextVersi
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/version-migrations/apply' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -93,7 +93,7 @@ Success fields: `items`, `total`, `page`, `pageSize`, `totalPages`, `facets`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/templates/catalogue/browse?q=<q>&category=<category>&kind=app&provider=platform&runtime=<runtime>&verifiedOnly=<verifiedOnly>&sort=popular&page=0&pageSize=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -128,7 +128,7 @@ Success fields: `data`, `latestVersions`, `notChecked`, `entries`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/templates/catalogue?limit=0&offset=0&sortBy=createdAt&sortDirection=asc&filter=<filter>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -157,7 +157,7 @@ Success fields: `status`, `body`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -188,7 +188,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/templates/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -220,7 +220,7 @@ Success fields: `template`, `installations`, `migrations`, `versions`, `versionM
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/<templateId>/detail' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -254,7 +254,7 @@ Success fields: `sourceId`, `trust`, `templates`, `versions`, `inserted`, `updat
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/registry/manifests/import' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -297,7 +297,7 @@ Success fields: `id`, `templateId`, `templateKey`, `templateVersion`, `projectId
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/install' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -338,7 +338,7 @@ Success fields: `canMigrate`, `selectedTransform`, `transforms`, `safetyChecks`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/version-migrations/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -372,7 +372,7 @@ Success fields: `templateId`, `key`, `version`, `status`, `checkedAt`, `checkedB
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/verification/run' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -414,7 +414,7 @@ Success fields: `id`, `key`, `name`, `description`, `kind`, `scope`, `version`, 
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/templates/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -449,7 +449,7 @@ Success fields: `valid`, `parameters`, `fieldErrors`, `normalizedValues`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/templates/parameters/validate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

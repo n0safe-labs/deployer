@@ -40,7 +40,7 @@ Success fields: `range`, `figures`, `series`, `groups`, `reports`, `schedules`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/usage?range=7d' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -70,7 +70,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/usage/reports/delete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -102,7 +102,7 @@ Success fields: `filename`, `mediaType`, `text`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/usage/reports/file' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -136,7 +136,7 @@ Success fields: `reportId`, `status`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/usage/reports/generate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -171,7 +171,7 @@ Success fields: `id`, `name`, `kind`, `cadence`, `enabled`, `recipients`, `forma
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/usage/schedules/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -203,7 +203,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/usage/schedules/delete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -237,7 +237,7 @@ Success fields: `id`, `name`, `kind`, `cadence`, `enabled`, `recipients`, `forma
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/usage/schedules/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

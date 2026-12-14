@@ -46,7 +46,7 @@ Success fields: `id`, `name`, `scopeKind`, `groupId`, `serviceId`, `owner`, `des
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/chains' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -78,7 +78,7 @@ Success fields: `id`, `name`, `scopeKind`, `groupId`, `serviceId`, `owner`, `des
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/chains/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -106,7 +106,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/chains' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -139,7 +139,7 @@ Success fields: `items`, `issues`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/chains/<id>/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -171,7 +171,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/ingress/chains/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -206,7 +206,7 @@ Success fields: `id`, `name`, `scopeKind`, `groupId`, `serviceId`, `owner`, `des
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/ingress/chains/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -239,7 +239,7 @@ Success fields: `envKind`, `snapshotId`, `hash`, `content`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/compiled?envKind=<envKind>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -276,7 +276,7 @@ Success fields: `id`, `name`, `kind`, `kindVersion`, `scopeKind`, `groupId`, `se
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/middlewares' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -309,7 +309,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/ingress/middlewares/<id>/values/<valueId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -339,7 +339,7 @@ Success fields: `id`, `name`, `kind`, `kindVersion`, `scopeKind`, `groupId`, `se
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/middlewares/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -367,7 +367,7 @@ Success fields: `kinds`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/kinds' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -395,7 +395,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/middlewares' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -428,7 +428,7 @@ Success fields: `items`, `issues`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -462,7 +462,7 @@ Success fields: `snapshotId`, `hash`, `envKind`, `createdAt`, `noop`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/publish' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -494,7 +494,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/ingress/middlewares/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -525,7 +525,7 @@ Success fields: `snapshotId`, `hash`, `envKind`, `createdAt`, `noop`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/rollback' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -568,7 +568,7 @@ Success fields: `id`, `name`, `owner`, `source`, `sourceRef`, `serviceId`, `serv
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/routes' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -600,7 +600,7 @@ Success fields: `id`, `name`, `owner`, `source`, `sourceRef`, `serviceId`, `serv
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/routes/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -628,7 +628,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/routes' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -658,7 +658,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/ingress/routes/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -700,7 +700,7 @@ Success fields: `id`, `name`, `owner`, `source`, `sourceRef`, `serviceId`, `serv
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/ingress/routes/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -733,7 +733,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/snapshots?envKind=<envKind>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -768,7 +768,7 @@ Success fields: `id`, `name`, `kind`, `kindVersion`, `scopeKind`, `groupId`, `se
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/ingress/middlewares/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -806,7 +806,7 @@ Success fields: `id`, `definitionId`, `scopeKind`, `groupId`, `serviceId`, `envK
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ingress/middlewares/<id>/values' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -838,7 +838,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ingress/middlewares/<id>/values' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

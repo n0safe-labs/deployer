@@ -44,7 +44,7 @@ Success fields: `id`, `projectId`, `resourceKind`, `resourceId`, `author`, `ment
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/comments' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -76,7 +76,7 @@ Success fields: `commentId`, `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/comments/<commentId>/history' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -110,7 +110,7 @@ Success fields: `items`, `total`, `page`, `pageSize`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/comments?projectId=<projectId>&resourceKind=project&resourceId=<resourceId>&page=0&pageSize=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -140,7 +140,7 @@ Success fields: `commentId`, `deletedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/comments/<commentId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -172,7 +172,7 @@ Success fields: `id`, `projectId`, `resourceKind`, `resourceId`, `author`, `ment
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/comments/<commentId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

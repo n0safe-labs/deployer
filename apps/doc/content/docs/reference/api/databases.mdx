@@ -42,7 +42,7 @@ Success fields: `execution`, `drill`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/backups/drill' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -76,7 +76,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/backups/executions?databaseId=<databaseId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -108,7 +108,7 @@ Success fields: `id`, `databaseId`, `scheduleId`, `status`, `startedAt`, `finish
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/backups' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -146,7 +146,7 @@ Success fields: `id`, `databaseId`, `cron`, `enabled`, `retentionCount`, `retent
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/backups/schedules' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -179,7 +179,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/databases/backups/schedules/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -210,7 +210,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/backups/schedules?databaseId=<databaseId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -243,7 +243,7 @@ Success fields: `id`, `projectId`, `sourceDatabaseId`, `name`, `databaseName`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/branches/<branchId>/clone' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -282,7 +282,7 @@ Success fields: `id`, `projectId`, `sourceDatabaseId`, `name`, `databaseName`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/branches' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -315,7 +315,7 @@ Success fields: `success`, `message`, `id`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/databases/branches/<branchId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -346,7 +346,7 @@ Success fields: `sourceDatabaseId`, `checked`, `expired`, `failed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/branches/expire' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -377,7 +377,7 @@ Success fields: `id`, `projectId`, `sourceDatabaseId`, `name`, `databaseName`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/branches/<branchId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -412,7 +412,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/branches/list?projectId=<projectId>&sourceDatabaseId=<sourceDatabaseId>&status=creating&includeDeleted=true&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -445,7 +445,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/branches?status=creating&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -476,7 +476,7 @@ Success fields: `engine`, `host`, `port`, `database`, `username`, `publicPort`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/connection-helper' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -507,7 +507,7 @@ Success fields: `url`, `host`, `port`, `database`, `username`, `password`, `publ
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/connection-string' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -545,7 +545,7 @@ Success fields: `id`, `projectId`, `serviceId`, `name`, `engine`, `image`, `port
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -580,7 +580,7 @@ Success fields: `success`, `message`, `operationId`, `warnings`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/databases/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -613,7 +613,7 @@ Success fields: `databaseId`, `databaseName`, `confirmationToken`, `expiresAt`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/delete-plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -644,7 +644,7 @@ Success fields: `id`, `projectId`, `serviceId`, `name`, `engine`, `image`, `port
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -675,7 +675,7 @@ Success fields: `databaseId`, `engine`, `enabled`, `topology`, `status`, `endpoi
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/ha/disable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -708,7 +708,7 @@ Success fields: `databaseId`, `engine`, `enabled`, `topology`, `status`, `endpoi
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/ha/enable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -744,7 +744,7 @@ Success fields: `databaseId`, `promoted`, `previousPrimary`, `fencing`, `leaseEp
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/ha/failover' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -777,7 +777,7 @@ Success fields: `databaseId`, `engine`, `enabled`, `topology`, `status`, `endpoi
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/ha' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -808,7 +808,7 @@ Success fields: `databaseId`, `status`, `recordedStatus`, `replicas`, `probe`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/health' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -844,7 +844,7 @@ Success fields: `id`, `databaseId`, `engine`, `filename`, `sizeBytes`, `mode`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/import' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -878,7 +878,7 @@ Success fields: `id`, `databaseId`, `engine`, `filename`, `sizeBytes`, `mode`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/imports/<executionId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -910,7 +910,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/imports?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -942,7 +942,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/imports/<executionId>/stream' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -979,7 +979,7 @@ Success fields: `data`, `meta`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases?limit=0&offset=0&sortBy=createdAt&sortDirection=asc&filter=<filter>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1011,7 +1011,7 @@ Success fields: `id`, `databaseId`, `databaseName`, `kind`, `status`, `actor`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/operations/<operationId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1043,7 +1043,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/operations?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1074,7 +1074,7 @@ Success fields: `id`, `databaseId`, `status`, `timeline`, `systemIdentifier`, `p
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/pitr/base' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1105,7 +1105,7 @@ Success fields: `databaseId`, `engine`, `config`, `enabled`, `recoverableFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/pitr/disable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1140,7 +1140,7 @@ Success fields: `databaseId`, `engine`, `config`, `enabled`, `recoverableFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/pitr/enable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1175,7 +1175,7 @@ Success fields: `databaseId`, `targetTime`, `plan`, `recoveredVolume`, `previous
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/pitr/restore' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1209,7 +1209,7 @@ Success fields: `databaseId`, `targetTime`, `baseBackupId`, `baseTimeline`, `bas
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/pitr/restore/plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1242,7 +1242,7 @@ Success fields: `databaseId`, `engine`, `config`, `enabled`, `recoverableFrom`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/pitr' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1273,7 +1273,7 @@ Success fields: `databaseId`, `segments`, `summary`, `recoverableFrom`, `recover
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/databases/<id>/pitr/wal' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1306,7 +1306,7 @@ Success fields: `id`, `databaseId`, `databaseName`, `kind`, `status`, `actor`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/resize' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1339,7 +1339,7 @@ Success fields: `id`, `projectId`, `serviceId`, `name`, `engine`, `image`, `port
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/restart' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1372,7 +1372,7 @@ Success fields: `id`, `databaseId`, `databaseName`, `kind`, `status`, `actor`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/restore' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1405,7 +1405,7 @@ Success fields: `id`, `databaseId`, `databaseName`, `kind`, `status`, `actor`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/rotate-credentials' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1436,7 +1436,7 @@ Success fields: `id`, `projectId`, `serviceId`, `name`, `engine`, `image`, `port
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/start' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1467,7 +1467,7 @@ Success fields: `id`, `projectId`, `serviceId`, `name`, `engine`, `image`, `port
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/stop' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1499,7 +1499,7 @@ Success fields: `id`, `databaseId`, `databaseName`, `kind`, `status`, `actor`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/databases/<id>/upgrade' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

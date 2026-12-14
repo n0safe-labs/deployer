@@ -38,7 +38,7 @@ Success fields: `entries`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/config/diff' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -66,7 +66,7 @@ Success fields: `node`, `database`, `network`, `dashboard`, `swarm`, `notChecked
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/config' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -94,7 +94,7 @@ Success fields: `node`, `database`, `network`, `dashboard`, `swarm`, `notChecked
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/config/export' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -124,7 +124,7 @@ Success fields: `key`, `found`, `value`, `redacted`, `source`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/config/value?key=<key>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -155,7 +155,7 @@ Success fields: `key`, `applied`, `needsInteraction`, `session`, `code`, `reason
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/config/value' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

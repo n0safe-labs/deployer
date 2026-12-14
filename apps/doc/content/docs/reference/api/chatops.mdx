@@ -51,7 +51,7 @@ Success fields: `id`, `organizationId`, `scope`, `projectId`, `provider`, `name`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/chatops/connections' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -83,7 +83,7 @@ Success fields: `id`, `organizationId`, `scope`, `projectId`, `provider`, `name`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/chatops/connections/<id>/disable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -111,7 +111,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/chatops/connections' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -151,7 +151,7 @@ Success fields: `id`, `organizationId`, `scope`, `projectId`, `provider`, `name`
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/chatops/connections/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -184,7 +184,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/chatops/invocations?connectionId=<connectionId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

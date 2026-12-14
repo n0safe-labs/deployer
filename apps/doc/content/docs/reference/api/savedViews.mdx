@@ -44,7 +44,7 @@ Success fields: `id`, `name`, `scope`, `screen`, `projectId`, `filters`, `stale`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/saved-views' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -79,7 +79,7 @@ Success fields: `id`, `kind`, `resourceId`, `name`, `path`, `createdAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/favourite-resources' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -109,7 +109,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/favourite-resources' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -139,7 +139,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/favourite-resources/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -172,7 +172,7 @@ Success fields: `favourited`, `favourite`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/favourite-resources/toggle' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -205,7 +205,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/saved-views?screen=services&projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -235,7 +235,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/recent-resources?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -268,7 +268,7 @@ Success fields: `id`, `kind`, `resourceId`, `name`, `path`, `lastOpenedAt`, `ope
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/recent-resources' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -300,7 +300,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/saved-views/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -330,7 +330,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/recent-resources/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -362,7 +362,7 @@ Success fields: `id`, `name`, `scope`, `screen`, `projectId`, `filters`, `stale`
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/saved-views/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

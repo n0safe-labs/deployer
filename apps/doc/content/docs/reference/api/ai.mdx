@@ -42,7 +42,7 @@ Success fields: `enabled`, `storedEnabled`, `envDisabled`, `reason`, `updatedBy`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ai/control' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -74,7 +74,7 @@ Success fields: `enabled`, `storedEnabled`, `envDisabled`, `reason`, `updatedBy`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ai/control' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -108,7 +108,7 @@ Success fields: `configured`, `provider`, `model`, `baseUrl`, `keyPresent`, `tim
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ai/status' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -143,7 +143,7 @@ Success fields: `id`, `kind`, `inputKind`, `inputRef`, `inputHash`, `provider`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/ai/suggest' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -176,7 +176,7 @@ Success fields: `id`, `kind`, `inputKind`, `inputRef`, `inputHash`, `provider`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ai/suggestions/<suggestionId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -212,7 +212,7 @@ Success fields: `items`, `meta`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ai/suggestions?kind=incident_summary&inputKind=incident&releaseId=<releaseId>&incidentId=<incidentId>&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -245,7 +245,7 @@ Success fields: `totals`, `recent`, `bounded`, `priced`, `since`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/ai/usage?since=<since>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

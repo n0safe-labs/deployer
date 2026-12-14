@@ -40,7 +40,7 @@ Success fields: `serviceId`, `processes`, `processesDeclared`, `portMappings`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/components' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -70,7 +70,7 @@ Success fields: `serviceId`, `check`, `containers`, `deployments`, `historyStore
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/health' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

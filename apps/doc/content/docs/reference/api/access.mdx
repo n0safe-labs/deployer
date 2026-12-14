@@ -42,7 +42,7 @@ Success fields: `csv`, `rows`, `truncated`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/audit/export?action=<action>&actorId=<actorId>&targetId=<targetId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -76,7 +76,7 @@ Success fields: `items`, `hasMore`, `nextBeforeId`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/audit?action=<action>&actorId=<actorId>&targetId=<targetId>&beforeId=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -106,7 +106,7 @@ Success fields: `items`, `bounded`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/decision-log?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -139,7 +139,7 @@ Success fields: `subjectId`, `scope`, `scopeId`, `permission`, `allowed`, `built
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/effective?subjectId=<subjectId>&scope=global&scopeId=<scopeId>&permission=<permission>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -171,7 +171,7 @@ Success fields: `ok`, `redirectTo`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/invitations/accept' \
   -H 'Content-Type: application/json' \
   -d '{ "name": "<name>", "password": "<password>", "token": "<token>" }'
@@ -203,7 +203,7 @@ Success fields: `invitation`, `token`, `emailDelivered`, `emailReason`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/invitations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -233,7 +233,7 @@ Success fields: `items`, `ttlHours`, `grantableRoles`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/invitations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -263,7 +263,7 @@ Success fields: `email`, `role`, `roleLabel`, `invitedBy`, `expiresAt`, `state`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/invitations/preview/<token>'
 ```
 
@@ -292,7 +292,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/access/invitations/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -325,7 +325,7 @@ Success fields: `apiKey`, `key`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/keys' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -355,7 +355,7 @@ Success fields: `items`, `grantableRoles`, `maxExpiryDays`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/keys' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -386,7 +386,7 @@ Success fields: `id`, `name`, `prefix`, `role`, `roleLabel`, `permissions`, `sco
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/access/keys/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -418,7 +418,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/access/keys/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -450,7 +450,7 @@ Success fields: `apiKey`, `key`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/keys/<id>/rotate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -480,7 +480,7 @@ Success fields: `viewer`, `stepUp`, `counts`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -509,7 +509,7 @@ Success fields: `id`, `organizationId`, `name`, `scope`, `projectId`, `roleId`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/review/<id>/cancel' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -538,7 +538,7 @@ Success fields: `outcome`, `revoked`, `failed`, `campaign`, `nextCampaignId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/review/<id>/complete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -575,7 +575,7 @@ Success fields: `campaign`, `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/review' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -611,7 +611,7 @@ Success fields: `id`, `campaignId`, `subjectUserId`, `subjectLabel`, `grantKind`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/review/<id>/items/<itemId>/decision' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -645,7 +645,7 @@ Success fields: `format`, `filename`, `content`, `contentHash`, `generatedAt`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/review/<id>/export?format=json' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -676,7 +676,7 @@ Success fields: `campaign`, `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/review/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -711,7 +711,7 @@ Success fields: `items`, `nextBeforeId`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/review?status=draft&scope=organization&roleId=<roleId>&beforeId=<beforeId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -740,7 +740,7 @@ Success fields: `outcome`, `revoked`, `failed`, `campaign`, `nextCampaignId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/review/<id>/retry' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -769,7 +769,7 @@ Success fields: `campaign`, `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/review/<id>/start' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -807,7 +807,7 @@ Success fields: `id`, `subjectType`, `subjectId`, `subjectLabel`, `roleId`, `rol
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/roles/assignments' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -840,7 +840,7 @@ Success fields: `assignments`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/roles/assignments?subjectId=<subjectId>&roleId=<roleId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -877,7 +877,7 @@ Success fields: `id`, `name`, `label`, `description`, `rank`, `scope`, `resource
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/roles' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -909,7 +909,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/access/roles/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -941,7 +941,7 @@ Success fields: `subjectId`, `scope`, `scopeId`, `builtIn`, `custom`, `permissio
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/roles/effective?subjectId=<subjectId>&scope=global&scopeId=<scopeId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -969,7 +969,7 @@ Success fields: `roles`, `catalog`, `assignments`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/roles' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -997,7 +997,7 @@ Success fields: `options`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/roles/scope-options' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1028,7 +1028,7 @@ Success fields: `templateSlug`, `roleId`, `current`, `proposed`, `added`, `remov
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/role-templates/<slug>/diff?roleId=<roleId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1058,7 +1058,7 @@ Success fields: `templates`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/role-templates?scope=global' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1088,7 +1088,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/access/roles/assignments/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1124,7 +1124,7 @@ Success fields: `id`, `name`, `label`, `description`, `rank`, `scope`, `resource
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/access/roles/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1159,7 +1159,7 @@ Success fields: `subjectId`, `scope`, `scopeId`, `applied`, `before`, `after`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/simulate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1191,7 +1191,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/access/users/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1221,7 +1221,7 @@ Success fields: `user`, `role`, `sessions`, `history`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/users/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1257,7 +1257,7 @@ Success fields: `items`, `total`, `limit`, `offset`, `roles`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/access/users?q=<q>&role=<role>&status=all&sort=name&direction=asc&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1288,7 +1288,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/access/users/<id>/sessions/<sessionId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1319,7 +1319,7 @@ Success fields: `updated`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/users/<id>/password' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1352,7 +1352,7 @@ Success fields: `id`, `role`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/users/<id>/role' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1385,7 +1385,7 @@ Success fields: `id`, `suspended`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/access/users/<id>/suspension' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

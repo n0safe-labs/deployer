@@ -53,7 +53,7 @@ Success fields: `id`, `name`, `description`, `event`, `action`, `enabled`, `prio
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/build/triggers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -86,7 +86,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/services/<serviceId>/build/triggers/<triggerId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -116,7 +116,7 @@ Success fields: `service`, `build`, `triggers`, `notChecked`, `denied`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/build' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -148,7 +148,7 @@ Success fields: `runs`, `nextCursor`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/build/runs?limit=0&cursor=<cursor>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -183,7 +183,7 @@ Success fields: `saved`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/services/<serviceId>/build' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -215,7 +215,7 @@ Success fields: `triggers`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/build/triggers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -259,7 +259,7 @@ Success fields: `id`, `name`, `description`, `event`, `action`, `enabled`, `prio
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/services/<serviceId>/build/triggers/<triggerId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

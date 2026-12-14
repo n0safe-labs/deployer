@@ -30,7 +30,7 @@ const WATCH_NOT_VISIBLE_MESSAGE = 'The resource is not visible to the caller'
  * The `WATCH_NOT_VISIBLE` refusal (403), thrown as an `ORPCError` rather than
  * a `domainError` class.
  *
- * ── WHY NOT `domainError(..., 'forbidden')` ─────────────────────────────────
+ * ── WHY NOT a `domainError` tag of kind 'forbidden' ────────────────────────
  * The generic mapper collapses every domain error to a STANDARD code
  * (`FORBIDDEN`) and drops its payload; the contract declares this refusal by
  * its own triple (`WATCH_NOT_VISIBLE`, 403, `watch_not_visible` payload

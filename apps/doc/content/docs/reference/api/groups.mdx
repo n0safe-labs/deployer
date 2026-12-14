@@ -42,7 +42,7 @@ Success fields: `id`, `parentId`, `name`, `slug`, `path`, `description`, `projec
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -78,7 +78,7 @@ Success fields: `id`, `groupId`, `name`, `kind`, `order`, `enforced`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/environments' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -113,7 +113,7 @@ Success fields: `id`, `groupId`, `dependsOnGroupId`, `dependsOnServiceId`, `isRe
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/<groupId>/dependencies' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -145,7 +145,7 @@ Success fields: `serviceId`, `edges`, `requiredServiceIds`, `optionalServiceIds`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/dependencies/effective/<serviceId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -175,7 +175,7 @@ Success response: array.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/<groupId>/dependencies' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -206,7 +206,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/groups/<groupId>/dependencies/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -236,7 +236,7 @@ Success fields: `domains`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/<groupId>/domains' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -267,7 +267,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/move-service' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -299,7 +299,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/groups/<groupId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -329,7 +329,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/groups/environments/<environmentId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -359,7 +359,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/groups/settings/<settingId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -398,7 +398,7 @@ Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `ser
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/apply' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -428,7 +428,7 @@ Success fields: `version`, `specs`, `pages`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/schema' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -464,7 +464,7 @@ Success fields: `groupId`, `stack`, `primitive`, `builder`, `runnerKind`, `tier`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/blueprint' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -500,7 +500,7 @@ Success fields: `id`, `groupId`, `key`, `value`, `enforced`, `envKind`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/settings' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -533,7 +533,7 @@ Success fields: `key`, `value`, `sourceGroupId`, `steps`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/<groupId>/settings/explain?key=<key>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -568,7 +568,7 @@ Success fields: `groupId`, `levels`, `values`, `etag`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/groups/<groupId>/settings' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -601,7 +601,7 @@ Success fields: `groupId`, `levels`, `values`, `etag`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/<groupId>/settings?envKind=<envKind>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -629,7 +629,7 @@ Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `ser
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/sync' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -657,7 +657,7 @@ Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `ser
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/tree' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -690,7 +690,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/groups/<groupId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -727,7 +727,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/groups/environments/<environmentId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

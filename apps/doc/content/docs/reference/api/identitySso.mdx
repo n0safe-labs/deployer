@@ -56,7 +56,7 @@ Success fields: `id`, `providerId`, `name`, `kind`, `discoveryUrl`, `authorizati
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/identity-sso/providers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -87,7 +87,7 @@ Success fields: `items`, `restartRequired`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/identity-sso/providers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -118,7 +118,7 @@ Success fields: `issuer`, `authorizationEndpoint`, `tokenEndpoint`, `userInfoEnd
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/identity-sso/providers/probe' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -151,7 +151,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/identity-sso/providers/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -197,7 +197,7 @@ Success fields: `id`, `providerId`, `name`, `kind`, `discoveryUrl`, `authorizati
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/identity-sso/providers/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -228,7 +228,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/identity-sso/public/providers'
 ```
 
@@ -258,7 +258,7 @@ Success fields: `token`, `item`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/identity-sso/scim-tokens' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -289,7 +289,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/identity-sso/scim-tokens' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -320,7 +320,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/identity-sso/scim-tokens/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -349,7 +349,7 @@ Success fields: `enabled`, `factor`, `roles`, `projects`, `updatedAt`, `updatedB
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/identity-sso/security/mfa-policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -383,7 +383,7 @@ Success fields: `enabled`, `factor`, `roles`, `projects`, `updatedAt`, `updatedB
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/identity-sso/security/mfa-policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

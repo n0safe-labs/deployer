@@ -46,7 +46,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `serviceId`, `startsAt`, `en
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/maintenance/windows' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -79,7 +79,7 @@ Success fields: `windows`, `suppressionPolicy`, `suppressed`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/maintenance/windows?serviceId=<serviceId>&projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

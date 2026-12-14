@@ -43,7 +43,7 @@ Success fields: `id`, `provider`, `label`, `isActive`, `createdAt`, `updatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/accounts' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -81,7 +81,7 @@ Success fields: `id`, `accountId`, `accountLabel`, `provider`, `providerServerId
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/servers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -113,7 +113,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/accounts/delete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -146,7 +146,7 @@ Success fields: `serverId`, `destroyed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/servers/destroy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -179,7 +179,7 @@ Success fields: `accountId`, `regions`, `sizes`, `images`, `notChecked`, `genera
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/provision/options?accountId=<accountId>&region=<region>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -207,7 +207,7 @@ Success fields: `accounts`, `servers`, `joinReadiness`, `notChecked`, `generated
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/provision' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -235,7 +235,7 @@ Success fields: `checked`, `updated`, `unowned`, `failures`, `regionLabels`, `se
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/servers/reconcile' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -268,7 +268,7 @@ Success fields: `id`, `provider`, `label`, `isActive`, `createdAt`, `updatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/accounts/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -300,7 +300,7 @@ Success fields: `valid`, `detail`, `checkedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/provision/accounts/validate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

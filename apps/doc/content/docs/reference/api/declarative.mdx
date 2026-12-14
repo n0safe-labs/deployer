@@ -46,7 +46,7 @@ Success fields: `projectId`, `manifestHash`, `planHash`, `appliedAt`, `applied`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/apply' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -78,7 +78,7 @@ Success fields: `projectId`, `managed`, `appliedAt`, `manifestHash`, `drifted`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/declarative/drift' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -112,7 +112,7 @@ Success fields: `sourceEnvironmentId`, `targetEnvironmentId`, `targetName`, `dry
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/environments/<environmentId>/clone' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -144,7 +144,7 @@ Success fields: `projects`, `items`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/declarative/environments?projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -177,7 +177,7 @@ Success fields: `environmentId`, `name`, `paused`.
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/projects/<projectId>/declarative/environments/<environmentId>/pause' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -212,7 +212,7 @@ Success fields: `deploymentId`, `status`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/environments/<environmentId>/promote' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -247,7 +247,7 @@ Success fields: `items`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/declarative/history?limit=0&offset=0&operation=plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -281,7 +281,7 @@ Success fields: `environmentId`, `hash`, `changes`, `diagnostics`, `view`, `copi
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/matrix/copy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -315,7 +315,7 @@ Success fields: `environmentId`, `hash`, `changes`, `diagnostics`, `view`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/matrix/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -347,7 +347,7 @@ Success fields: `projectId`, `environments`, `rows`, `diagnostics`, `hash`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/declarative/matrix' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -380,7 +380,7 @@ Success fields: `environmentId`, `hash`, `changes`, `diagnostics`, `view`.
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/projects/<projectId>/declarative/matrix' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -417,7 +417,7 @@ Success fields: `projectId`, `manifestHash`, `planHash`, `noop`, `summary`, `cha
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -453,7 +453,7 @@ Success fields: `id`, `name`, `ref`, `environmentId`, `environmentName`, `variab
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/declarative/secrets' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -485,7 +485,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/declarative/secrets' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -516,7 +516,7 @@ Success fields: `name`, `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/projects/<projectId>/declarative/secrets/<name>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

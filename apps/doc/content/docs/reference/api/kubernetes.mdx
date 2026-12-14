@@ -52,7 +52,7 @@ Success fields: `id`, `name`, `apiUrl`, `namespace`, `authMode`, `hasToken`, `ha
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/kubernetes/clusters' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -83,7 +83,7 @@ Success response: array.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/kubernetes/clusters' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -114,7 +114,7 @@ Success fields: `id`, `name`, `apiUrl`, `namespace`, `authMode`, `hasToken`, `ha
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/kubernetes/clusters/<clusterId>/probe' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -145,7 +145,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/kubernetes/clusters/<clusterId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -188,7 +188,7 @@ Success fields: `id`, `name`, `apiUrl`, `namespace`, `authMode`, `hasToken`, `ha
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/kubernetes/clusters/<clusterId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

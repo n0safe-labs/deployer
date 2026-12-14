@@ -43,7 +43,7 @@ Success fields: `id`, `groupId`, `subjectType`, `subjectId`, `role`, `createdBy`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/groups/access/grants' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -76,7 +76,7 @@ Success fields: `groupId`, `userId`, `effectiveRole`, `entries`, `permissions`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/<groupId>/access/effective?userId=<userId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -106,7 +106,7 @@ Success fields: `grants`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/groups/<groupId>/access/grants' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -136,7 +136,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/groups/access/grants/<grantId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -167,7 +167,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/groups/access/grants/<grantId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

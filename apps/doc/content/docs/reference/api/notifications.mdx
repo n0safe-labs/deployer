@@ -40,7 +40,7 @@ Success fields: `id`, `routeId`, `routeName`, `eventId`, `resourceKey`, `escalat
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/notifications/acks/<id>/acknowledge' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -68,7 +68,7 @@ Success fields: `acks`, `pendingCount`, `overdueCount`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/notifications/acks' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -98,7 +98,7 @@ Success fields: `results`, `flushedCount`, `failedCount`, `notConfiguredCount`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/notifications/digests/flush' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -128,7 +128,7 @@ Success fields: `digests`, `pendingCount`, `dueCount`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/notifications/digests' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -156,7 +156,7 @@ Success fields: `preference`, `email`, `events`, `smtpConfigured`, `generatedAt`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/notifications/preferences' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -199,7 +199,7 @@ Success fields: `id`, `name`, `description`, `enabled`, `scope`, `projectId`, `s
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/notifications/routes' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -231,7 +231,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/notifications/routes/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -259,7 +259,7 @@ Success fields: `routes`, `escalationPolicies`, `events`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/notifications/routes' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -303,7 +303,7 @@ Success fields: `id`, `name`, `description`, `enabled`, `scope`, `projectId`, `s
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/notifications/routes/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -340,7 +340,7 @@ Success fields: `enabled`, `emailEnabled`, `eventTypes`, `minSeverity`, `quietHo
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/notifications/preferences' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

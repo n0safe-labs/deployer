@@ -39,7 +39,7 @@ Success fields: `enabled`, `dryRun`, `diskThresholdPercent`, `minFreeBytes`, `in
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cleanup/policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -71,7 +71,7 @@ Success fields: `accepted`, `reason`, `run`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/cleanup/run' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -104,7 +104,7 @@ Success fields: `id`, `trigger`, `status`, `dryRun`, `startedAt`, `finishedAt`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cleanup/runs/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -135,7 +135,7 @@ Success fields: `items`, `nextCursor`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cleanup/runs?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -164,7 +164,7 @@ Success fields: `policy`, `running`, `lastRun`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cleanup/status' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -204,7 +204,7 @@ Success fields: `enabled`, `dryRun`, `diskThresholdPercent`, `minFreeBytes`, `in
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/cleanup/policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

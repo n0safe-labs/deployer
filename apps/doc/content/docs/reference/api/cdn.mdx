@@ -46,7 +46,7 @@ Success fields: `id`, `organizationId`, `projectId`, `host`, `provider`, `defaul
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/cdn/configurations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -79,7 +79,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/cdn/configurations/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -110,7 +110,7 @@ Success fields: `id`, `organizationId`, `projectId`, `host`, `provider`, `defaul
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cdn/configurations/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -142,7 +142,7 @@ Success fields: `data`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cdn/configurations?projectId=<projectId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -175,7 +175,7 @@ Success fields: `outcome`, `reasonCode`, `detail`, `purgeId`, `purge`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/cdn/configurations/<id>/purge' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -209,7 +209,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cdn/configurations/<id>/purges?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -238,7 +238,7 @@ Success fields: `providerConfigured`, `provider`, `hosts`, `publishedHostsKnown`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/cdn/status' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -274,7 +274,7 @@ Success fields: `id`, `organizationId`, `projectId`, `host`, `provider`, `defaul
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/cdn/configurations/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

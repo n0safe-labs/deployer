@@ -38,7 +38,7 @@ Success fields: `state`, `convergedAt`, `services`, `ingress`, `engine`, `mode`,
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/health/platform'
 ```
 
@@ -65,7 +65,7 @@ Success fields: `deployments`, `queue`, `inventory`, `fleet`, `backups`, `certif
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/platform/metrics/summary' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

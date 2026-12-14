@@ -42,7 +42,7 @@ Success fields: `id`, `status`, `approvals`, `requiredApprovals`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/approvals/<id>/decide' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -72,7 +72,7 @@ Success fields: `items`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox/approvals' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -103,7 +103,7 @@ Success fields: `fingerprint`, `ownerUserId`, `ownerName`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/attention/assign' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -141,7 +141,7 @@ Success fields: `items`, `meta`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox/attention?state=open&kind=approval&source=approvals&severity=blocking&owner=all&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -173,7 +173,7 @@ Success fields: `ok`, `until`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/attention/snooze' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -205,7 +205,7 @@ Success fields: `unseen`, `blocking`, `action`, `byKind`, `generatedAt`, `notChe
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox/bell' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -235,7 +235,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/dismiss' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -267,7 +267,7 @@ Success fields: `acknowledgedAt`, `acknowledgedBy`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/ack' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -298,7 +298,7 @@ Success fields: `state`, `closedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/close' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -330,7 +330,7 @@ Success fields: `incident`, `timeline`, `deliveries`, `verification`, `postmorte
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox/incidents/<incidentId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -367,7 +367,7 @@ Success fields: `items`, `meta`, `truncated`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox/incidents?state=open&severity=blocking&serviceId=<serviceId>&since=<since>&sortBy=openedAt&sortDirection=asc&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -398,7 +398,7 @@ Success fields: `id`, `at`, `actorId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/note' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -437,7 +437,7 @@ Success fields: `id`, `position`, `title`, `description`, `ownerUserId`, `ownerL
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/actions' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -470,7 +470,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/actions/<actionId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -509,7 +509,7 @@ Success fields: `id`, `position`, `title`, `description`, `ownerUserId`, `ownerL
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/actions/<actionId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -541,7 +541,7 @@ Success fields: `id`, `incidentId`, `resourceKey`, `status`, `title`, `summary`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/approve' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -579,7 +579,7 @@ Success fields: `id`, `incidentId`, `resourceKey`, `status`, `title`, `summary`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -611,7 +611,7 @@ Success fields: `id`, `incidentId`, `resourceKey`, `status`, `title`, `summary`,
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox/incidents/<incidentId>/postmortem' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -641,7 +641,7 @@ Success fields: `id`, `incidentId`, `resourceKey`, `status`, `title`, `summary`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/publish' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -681,7 +681,7 @@ Success fields: `id`, `incidentId`, `resourceKey`, `status`, `title`, `summary`,
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/inbox/incidents/<incidentId>/postmortem' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -713,7 +713,7 @@ Success fields: `checkedAt`, `verified`, `replicas`, `url`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/verify' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -743,7 +743,7 @@ Success fields: `items`, `notChecked`, `notCheckedDetails`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/inbox?state=open' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -771,7 +771,7 @@ Success fields: `seenAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/seen' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -801,7 +801,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/restore' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -834,7 +834,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/inbox/snooze' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

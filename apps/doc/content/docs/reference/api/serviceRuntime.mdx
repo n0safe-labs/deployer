@@ -41,7 +41,7 @@ Success fields: `releaseId`, `status`, `environment`, `affectedKeys`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/apply-environment-changes' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -73,7 +73,7 @@ Success fields: `serviceId`, `backups`, `destination`, `secondaryDestination`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/runtime/volumes/backups' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -103,7 +103,7 @@ Success fields: `serviceId`, `status`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/image-auto-update/check' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -134,7 +134,7 @@ Success fields: `backup`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/volumes/backups/<backupId>/copy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -165,7 +165,7 @@ Success fields: `id`, `volumeName`, `serviceId`, `environment`, `sizeBytes`, `cr
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/volumes/backups' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -198,7 +198,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/services/<serviceId>/runtime/volumes/backups/<backupId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -229,7 +229,7 @@ Success fields: `backupId`, `filename`, `contentType`, `content`, `sizeBytes`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/runtime/volumes/backups/<backupId>/download' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -260,7 +260,7 @@ Success fields: `backup`, `drill`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/volumes/backups/<backupId>/drill' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -290,7 +290,7 @@ Success fields: `serviceId`, `image`, `runningDigest`, `registryDigest`, `verdic
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/runtime/image-update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -320,7 +320,7 @@ Success fields: `service`, `replicas`, `resources`, `restartPolicy`, `deployment
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/runtime' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -350,7 +350,7 @@ Success fields: `serviceId`, `nodes`, `constraints`, `strategy`, `constraintsSer
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/runtime/placement' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -380,7 +380,7 @@ Success fields: `releaseId`, `status`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/restart' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -412,7 +412,7 @@ Success fields: `backupId`, `volumeName`, `environment`, `restoredAt`, `source`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/volumes/backups/<backupId>/restore' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -453,7 +453,7 @@ Success fields: `ok`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/services/<serviceId>/runtime' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -486,7 +486,7 @@ Success fields: `serviceId`, `serviceName`, `replicas`, `runningReplicas`, `mess
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/scale' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -520,7 +520,7 @@ Success fields: `ok`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/services/<serviceId>/runtime/preview/sleep' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -552,7 +552,7 @@ Success fields: `serviceId`, `volumes`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/runtime/volumes' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -583,7 +583,7 @@ Success fields: `deploymentId`, `status`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/services/<serviceId>/runtime/preview/wake' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

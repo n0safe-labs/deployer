@@ -40,7 +40,7 @@ Success fields: `reachable`, `status`, `detail`, `checkedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries/<id>/check' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -74,7 +74,7 @@ Success fields: `id`, `name`, `host`, `username`, `isActive`, `hasPassword`, `ki
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/registries' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -106,7 +106,7 @@ Success fields: `id`, `host`, `services`, `truncated`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries/<id>/dependants' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -134,7 +134,7 @@ Success fields: `phase`, `supported`, `configured`, `enabled`, `running`, `healt
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/registries/embedded/disable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -162,7 +162,7 @@ Success fields: `phase`, `supported`, `configured`, `enabled`, `running`, `healt
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/registries/embedded/enable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -190,7 +190,7 @@ Success fields: `username`, `rotatedAt`, `status`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/registries/embedded/rotate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -218,7 +218,7 @@ Success fields: `phase`, `supported`, `configured`, `enabled`, `running`, `healt
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries/embedded' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -246,7 +246,7 @@ Success fields: `reachable`, `status`, `detail`, `checkedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/registries/embedded/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -274,7 +274,7 @@ Success fields: `registries`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -306,7 +306,7 @@ Success fields: `registry`, `repository`, `reference`, `digest`, `mediaType`, `s
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries/manifest?id=<id>&repository=<repository>&reference=<reference>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -336,7 +336,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/settings/registries/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -369,7 +369,7 @@ Success fields: `registry`, `supported`, `reason`, `repositories`, `nextCursor`,
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries/repositories?id=<id>&q=<q>&cursor=<cursor>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -402,7 +402,7 @@ Success fields: `registry`, `repository`, `tags`, `nextCursor`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/registries/tags?id=<id>&repository=<repository>&cursor=<cursor>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -437,7 +437,7 @@ Success fields: `id`, `name`, `host`, `username`, `isActive`, `hasPassword`, `ki
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/settings/registries/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

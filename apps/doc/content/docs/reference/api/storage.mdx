@@ -41,7 +41,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/credentials' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -73,7 +73,7 @@ Success fields: `credential`, `backendRevocation`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/credentials/revoke' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -107,7 +107,7 @@ Success fields: `credential`, `notes`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/credentials/rotate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -140,7 +140,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>/policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -171,7 +171,7 @@ Success fields: `policy`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -204,7 +204,7 @@ Success fields: `bucketId`, `visibility`, `status`, `policy`, `appliedAt`, `appl
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/storage/buckets/<bucketId>/policy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

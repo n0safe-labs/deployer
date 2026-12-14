@@ -38,7 +38,7 @@ Success fields: `certificates`, `notChecked`, `denied`, `detail`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/certificates' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -69,7 +69,7 @@ Success fields: `domain`, `expectedIp`, `outcome`, `resolvedIps`, `httpReachable
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/checks/hostname' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -101,7 +101,7 @@ Success fields: `lane`, `url`, `outcome`, `statusCode`, `latencyMs`, `resolvedIp
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/checks/lane' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -136,7 +136,7 @@ Success fields: `id`, `name`, `providerType`, `isActive`, `dnsManagement`, `tunn
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/providers/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -174,7 +174,7 @@ Success fields: `id`, `type`, `name`, `content`, `ttl`, `proxied`, `editable`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/records/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -209,7 +209,7 @@ Success fields: `id`, `kind`, `name`, `labels`, `createdAt`, `updatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/swarm/data/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -243,7 +243,7 @@ Success fields: `tunnel`, `hostname`, `dnsRecord`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/tunnels/create' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -273,7 +273,7 @@ Success fields: `providers`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/dns/providers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -307,7 +307,7 @@ Success fields: `exists`, `records`, `matchesContent`, `notChecked`, `detail`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/dns/records/check?providerId=<providerId>&zoneId=<zoneId>&recordName=<recordName>&recordType=A&recordContent=<recordContent>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -342,7 +342,7 @@ Success fields: `records`, `total`, `page`, `pageSize`, `notChecked`, `detail`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/dns/records?providerId=<providerId>&zoneId=<zoneId>&type=A&name=<name>&page=0&pageSize=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -372,7 +372,7 @@ Success fields: `zones`, `total`, `notChecked`, `detail`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/dns/zones?providerId=<providerId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -403,7 +403,7 @@ Success fields: `domain`, `status`, `zone`, `parent`, `nameservers`, `delegation
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/domain?providerId=<providerId>&domain=<domain>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -439,7 +439,7 @@ Success fields: `serviceName`, `mounted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/swarm/data/mount' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -469,7 +469,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/overview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -497,7 +497,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/lanes/public/pause' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -528,7 +528,7 @@ Success fields: `domain`, `status`, `zone`, `parent`, `nameservers`, `delegation
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/domain/prepare' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -558,7 +558,7 @@ Success fields: `config`, `accessPoint`, `peers`, `mesh`, `notChecked`, `detail`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/reachability/probe' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -586,7 +586,7 @@ Success fields: `ip`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/checks/public-ip' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -614,7 +614,7 @@ Success fields: `config`, `accessPoint`, `peers`, `mesh`, `notChecked`, `detail`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/reachability' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -642,7 +642,7 @@ Success fields: `certificates`, `notChecked`, `denied`, `detail`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/certificates/refresh' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -672,7 +672,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/providers/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -706,7 +706,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/records/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -739,7 +739,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/swarm/data/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -772,7 +772,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/tunnels/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -805,7 +805,7 @@ Success fields: `id`, `name`, `providerType`, `isActive`, `dnsManagement`, `tunn
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/providers/replace-token' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -835,7 +835,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/lanes/public/resume' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -867,7 +867,7 @@ Success fields: `name`, `updatedServices`, `removedOld`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/swarm/data/rotate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -903,7 +903,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/lanes/public/serve' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -935,7 +935,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/console' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -968,7 +968,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/lanes/private' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1000,7 +1000,7 @@ Success fields: `config`, `accessPoint`, `peers`, `mesh`, `notChecked`, `detail`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/reachability/config' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1030,7 +1030,7 @@ Success fields: `secrets`, `configs`, `notChecked`, `detail`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/swarm/data' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1058,7 +1058,7 @@ Success fields: `lanes`, `settings`, `exposure`, `edgeProviders`, `doors`, `lane
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/lanes/public/teardown' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1086,7 +1086,7 @@ Success fields: `accounts`, `excluded`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/network/tunnels' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1118,7 +1118,7 @@ Success fields: `serviceName`, `mounted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/swarm/data/unmount' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1154,7 +1154,7 @@ Success fields: `id`, `name`, `providerType`, `isActive`, `dnsManagement`, `tunn
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/providers/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1193,7 +1193,7 @@ Success fields: `id`, `type`, `name`, `content`, `ttl`, `proxied`, `editable`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/records/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1225,7 +1225,7 @@ Success fields: `id`, `name`, `providerType`, `isActive`, `dnsManagement`, `tunn
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/network/dns/providers/verify' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

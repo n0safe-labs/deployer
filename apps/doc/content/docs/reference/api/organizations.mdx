@@ -38,7 +38,7 @@ Success fields: `activeOrganizationId`, `organizations`, `capabilities`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/organizations/context' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -69,7 +69,7 @@ Success fields: `id`, `name`, `slug`, `role`, `roleLabel`, `memberCount`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -101,7 +101,7 @@ Success fields: `accepted`, `organizationId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations/invitations/accept' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -135,7 +135,7 @@ Success fields: `id`, `email`, `role`, `roleLabel`, `status`, `createdAt`, `expi
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations/<organizationId>/invitations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -167,7 +167,7 @@ Success fields: `declined`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations/invitations/decline' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -199,7 +199,7 @@ Success fields: `organizationName`, `organizationSlug`, `email`, `role`, `roleLa
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/organizations/invitations/preview/<token>'
 ```
 
@@ -229,7 +229,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/organizations/<organizationId>/invitations/<invitationId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -259,7 +259,7 @@ Success fields: `items`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/organizations/<organizationId>/invitations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -287,7 +287,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/organizations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -315,7 +315,7 @@ Success fields: `left`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations/<organizationId>/leave' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -346,7 +346,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/organizations/<organizationId>/members/<userId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -376,7 +376,7 @@ Success fields: `items`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/organizations/<organizationId>/members' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -408,7 +408,7 @@ Success fields: `userId`, `name`, `email`, `role`, `roleLabel`, `isYou`, `joined
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/organizations/<organizationId>/members/<userId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -440,7 +440,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/organizations/<organizationId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -468,7 +468,7 @@ Success fields: `activeOrganizationId`, `organizations`, `capabilities`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations/<organizationId>/switch' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -499,7 +499,7 @@ Success fields: `transferred`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/organizations/<organizationId>/transfer' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -533,7 +533,7 @@ Success fields: `id`, `name`, `slug`, `role`, `roleLabel`, `memberCount`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/organizations/<organizationId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

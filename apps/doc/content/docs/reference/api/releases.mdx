@@ -40,7 +40,7 @@ Success fields: `releaseId`, `serviceId`, `status`, `cancel`, `retry`, `rollback
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/actions' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -68,7 +68,7 @@ Success fields: `items`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/approvals' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -99,7 +99,7 @@ Success fields: `id`, `approvalStatus`, `releaseStatus`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/approve' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -132,7 +132,7 @@ Success fields: `id`, `approvalStatus`, `releaseStatus`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/break-glass' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -166,7 +166,7 @@ Success fields: `id`, `action`, `canary`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/canary' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -199,7 +199,7 @@ Success fields: `id`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/cancel' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -235,7 +235,7 @@ Success fields: `id`, `projectId`, `environment`, `status`, `waves`, `progress`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/release-sets' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -267,7 +267,7 @@ Success fields: `releaseId`, `status`, `findings`, `note`, `scannedLines`, `logs
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/diagnosis' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -301,7 +301,7 @@ Success fields: `serviceId`, `environment`, `source`, `image`, `runner`, `enviro
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/dry-run' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -333,7 +333,7 @@ Success fields: `id`, `name`, `serviceId`, `serviceName`, `projectId`, `projectN
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -363,7 +363,7 @@ Success fields: `id`, `projectId`, `environment`, `status`, `waves`, `progress`,
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/release-sets/<releaseSetId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -394,7 +394,7 @@ Success fields: `range`, `granularity`, `grouping`, `totals`, `previous`, `serie
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/insights?range=1d&groupBy=service' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -424,7 +424,7 @@ Success fields: `filename`, `contentType`, `content`, `rows`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/insights/csv?range=1d' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -463,7 +463,7 @@ Success fields: `items`, `total`, `service`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases?q=<q>&status=pending&statuses=[]&environment=<environment>&serviceId=<serviceId>&projectId=<projectId>&sortBy=createdAt&sortDirection=asc&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -496,7 +496,7 @@ Success fields: `items`, `notChecked`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/release-sets?environment=<environment>&serviceId=<serviceId>&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -529,7 +529,7 @@ Success fields: `lines`, `total`, `hasOlder`, `phases`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/logs?level=debug&phase=<phase>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -559,7 +559,7 @@ Success fields: `filename`, `content`, `truncated`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/logs/download' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -592,7 +592,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/<id>/logs/stream?level=debug&phase=<phase>&afterId=<afterId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -624,7 +624,7 @@ Success fields: `releaseId`, `serviceId`, `environment`, `status`, `manifest`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/passport' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -656,7 +656,7 @@ Success fields: `policy`, `version`, `updatedAt`, `updatedBy`, `problems`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/policy/<projectId>/<serviceId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -704,7 +704,7 @@ Success fields: `policy`, `version`, `updatedAt`, `updatedBy`, `problems`.
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/releases/policy/<projectId>/<serviceId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -737,7 +737,7 @@ Success fields: `id`, `expiresAt`, `destroyed`, `alreadyGone`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/previews/<id>/destroy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -770,7 +770,7 @@ Success fields: `id`, `expiresAt`, `destroyed`, `alreadyGone`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/previews/<id>/extend' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -802,7 +802,7 @@ Success fields: `items`, `notChecked`, `unreadProjects`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/previews?projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -832,7 +832,7 @@ Success fields: `url`, `ok`, `statusCode`, `checkedAt`, `error`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/probe-health' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -864,7 +864,7 @@ Success fields: `id`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/promote' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -899,7 +899,7 @@ Success fields: `items`, `total`, `notChecked`, `denied`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/queue/dead-letters?reason=max_attempts_exceeded&type=deploy&offset=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -930,7 +930,7 @@ Success fields: `replayed`, `deadLetterJobId`, `replayJobId`, `replayCount`, `me
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/queue/dead-letters/<deadLetterJobId>/replay' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -962,7 +962,7 @@ Success fields: `jobs`, `counts`, `slots`, `policies`, `projects`, `notChecked`,
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/queue?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -993,7 +993,7 @@ Success fields: `id`, `message`, `reused`, `rebuilt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/redeploy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1025,7 +1025,7 @@ Success fields: `releaseId`, `serviceId`, `environment`, `environmentId`, `commi
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/redeploy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1056,7 +1056,7 @@ Success fields: `id`, `approvalStatus`, `releaseStatus`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/reject' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1089,7 +1089,7 @@ Success fields: `id`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/replay' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1121,7 +1121,7 @@ Success fields: `id`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/retry' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1153,7 +1153,7 @@ Success fields: `id`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/rollback' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1187,7 +1187,7 @@ Success fields: `id`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/run/<id>/rollback-from-manifest' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1220,7 +1220,7 @@ Success fields: `releaseSetId`, `status`, `rolledBack`, `failed`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/release-sets/<releaseSetId>/rollback' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1253,7 +1253,7 @@ Success fields: `serviceId`, `serviceName`, `replicas`, `runningReplicas`, `mess
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/service/<serviceId>/scale' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1286,7 +1286,7 @@ Success fields: `serviceId`, `serviceName`, `currentReplicas`, `currentReplicasR
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases/service/<serviceId>/scale-preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1318,7 +1318,7 @@ Success fields: `releaseId`, `serviceId`, `environment`, `environmentId`, `statu
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/timeline' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1349,7 +1349,7 @@ Success fields: `serviceId`, `left`, `right`, `stages`, `wallClockDeltaMs`, `gen
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/releases/run/<id>/compare/<otherId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1383,7 +1383,7 @@ Success fields: `releaseId`, `status`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/releases' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

@@ -42,7 +42,7 @@ Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVer
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/upgrade/apply' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -76,7 +76,7 @@ Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVer
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/upgrade/begin' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -110,7 +110,7 @@ Success fields: `planId`, `currentVersion`, `targetVersion`, `imageSource`, `ima
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/upgrade/plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -144,7 +144,7 @@ Success fields: `ready`, `currentVersion`, `targetVersion`, `checks`, `checkedAt
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/upgrade/preflight' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -178,7 +178,7 @@ Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVer
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/upgrade/rollback' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -211,7 +211,7 @@ Success fields: `runs`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/upgrade/runs?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -240,7 +240,7 @@ Success fields: `status`, `currentVersion`, `targetVersion`, `deployedReleaseVer
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/upgrade/status' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -269,7 +269,7 @@ Success fields: `currentVersion`, `channels`, `source`, `sourceUrls`, `warnings`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/upgrade/updates' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

@@ -40,7 +40,7 @@ Success fields: `session`, `capability`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/dev-sessions/current?serviceId=<serviceId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -72,7 +72,7 @@ Success fields: `session`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/dev-sessions/heartbeat' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -111,7 +111,7 @@ Success fields: `capability`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/dev-sessions/capability' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -146,7 +146,7 @@ Success fields: `session`, `token`, `tokenExpiresAt`, `alreadyRunning`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/dev-sessions/start' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -180,7 +180,7 @@ Success fields: `session`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/dev-sessions/stop' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

@@ -52,7 +52,7 @@ Success fields: `id`, `key`, `name`, `description`, `kind`, `value`, `enabled`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/flags' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -86,7 +86,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/flags/<id>?rowVersion=0&note=<note>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -118,7 +118,7 @@ Success fields: `key`, `value`, `kind`, `source`, `reason`, `flagId`, `scopeKind
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/flags/evaluate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -150,7 +150,7 @@ Success fields: `events`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/flags/<id>/events' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -180,7 +180,7 @@ Success fields: `id`, `key`, `name`, `description`, `kind`, `value`, `enabled`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/flags/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -213,7 +213,7 @@ Success fields: `items`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/flags?scopeKind=platform&projectId=<projectId>&environmentId=<environmentId>&serviceId=<serviceId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -256,7 +256,7 @@ Success fields: `id`, `key`, `name`, `description`, `kind`, `value`, `enabled`, 
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/flags/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

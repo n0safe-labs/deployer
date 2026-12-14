@@ -40,7 +40,7 @@ Success fields: `container`, `config`, `notChecked`, `denied`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/containers/detail?containerId=<containerId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -71,7 +71,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/containers/files/mkdir' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -104,7 +104,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/containers/files/delete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -138,7 +138,7 @@ Success fields: `containerId`, `path`, `encoding`, `content`, `notChecked`, `den
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/containers/files/read?containerId=<containerId>&path=<path>&maxBytes=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -169,7 +169,7 @@ Success fields: `containerId`, `path`, `entries`, `notChecked`, `denied`, `gener
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/containers/files?containerId=<containerId>&path=<path>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -202,7 +202,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/containers/files/write' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -234,7 +234,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/containers/metrics/stream?containerId=<containerId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -264,7 +264,7 @@ Success fields: `items`, `notChecked`, `denied`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/containers/processes?containerId=<containerId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -294,7 +294,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/containers/terminal/close' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -327,7 +327,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/containers/terminal/input' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -362,7 +362,7 @@ Success fields: `sessionId`, `containerId`, `shell`, `user`, `workingDir`, `open
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/containers/terminal/open' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -394,7 +394,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/containers/terminal/stream?sessionId=<sessionId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

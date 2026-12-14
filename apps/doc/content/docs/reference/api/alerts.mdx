@@ -55,7 +55,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `serviceId`, `nodeId`, `sche
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/alerts/maintenance' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -100,7 +100,7 @@ Success fields: `id`, `name`, `description`, `scope`, `projectId`, `serviceId`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/alerts/rules' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -141,7 +141,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `serviceId`, `ruleId`, `labe
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/alerts/silences' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -173,7 +173,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/alerts/maintenance/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -203,7 +203,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/alerts/rules/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -233,7 +233,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/alerts/silences/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -261,7 +261,7 @@ Success fields: `windows`, `activeCount`, `suppressingCount`, `deploymentHolding
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/alerts/maintenance' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -289,7 +289,7 @@ Success fields: `rules`, `silences`, `matches`, `events`, `channels`, `evaluator
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/alerts/rules' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -335,7 +335,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `serviceId`, `nodeId`, `sche
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/alerts/maintenance/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -381,7 +381,7 @@ Success fields: `id`, `name`, `description`, `scope`, `projectId`, `serviceId`, 
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/alerts/rules/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -423,7 +423,7 @@ Success fields: `id`, `name`, `scope`, `projectId`, `serviceId`, `ruleId`, `labe
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/alerts/silences/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

@@ -41,7 +41,7 @@ Success fields: `backup`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/backups/<backupId>/copy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -70,7 +70,7 @@ Success fields: `id`, `createdAt`, `sizeBytes`, `database`, `format`, `status`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/backups' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -101,7 +101,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/backups/<backupId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -132,7 +132,7 @@ Success fields: `backupId`, `filename`, `contentType`, `content`, `sizeBytes`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/backups/<backupId>/download' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -163,7 +163,7 @@ Success fields: `backup`, `drill`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/backups/<backupId>/drill' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -192,7 +192,7 @@ Success fields: `backups`, `lastBackup`, `totalSizeBytes`, `retentionKeep`, `des
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/backups' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -224,7 +224,7 @@ Success fields: `backupId`, `database`, `restoredAt`, `source`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/backups/<backupId>/restore' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -257,7 +257,7 @@ Success fields: `runs`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/backups/runs?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -286,7 +286,7 @@ Success fields: `enabled`, `intervalSeconds`, `retentionKeep`, `drillAfter`, `ne
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/backups/schedule' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -320,7 +320,7 @@ Success fields: `enabled`, `intervalSeconds`, `retentionKeep`, `drillAfter`, `ne
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/backups/schedule' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

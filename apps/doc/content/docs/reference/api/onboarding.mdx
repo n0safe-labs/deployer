@@ -38,7 +38,7 @@ Success fields: `checklist`, `guided`, `healthSweep`, `eligibleForGuide`, `guide
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/onboarding/dismiss-guide' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -68,7 +68,7 @@ Success fields: `checklist`, `guided`, `healthSweep`, `eligibleForGuide`, `guide
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/onboarding/guided-steps' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -98,7 +98,7 @@ Success fields: `id`, `startedAt`, `finishedAt`, `overall`, `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/onboarding/health-sweep' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -128,7 +128,7 @@ Success fields: `checklist`, `guided`, `healthSweep`, `eligibleForGuide`, `guide
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/onboarding/state' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

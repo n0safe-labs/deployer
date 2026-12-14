@@ -43,7 +43,7 @@ Success fields: `items`, `total`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/activity?limit=0&offset=0&status=queued&source=<source>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -74,7 +74,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/activity/stream?status=queued&source=<source>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -106,7 +106,7 @@ Success fields: `items`, `nodeOptions`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/admissions?status=pending' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -138,7 +138,7 @@ Success fields: `nodeId`, `swarmNodeId`, `action`, `state`, `previousState`, `ap
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/lifecycle/apply' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -171,7 +171,7 @@ Success fields: `nodeId`, `action`, `failedSteps`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/change' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -204,7 +204,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/containers/action' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -237,7 +237,7 @@ Success fields: `lines`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/containers/logs?containerId=<containerId>&tail=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -272,7 +272,7 @@ Success fields: `items`, `total`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/containers?q=<q>&limit=0&offset=0&status=created&sort=name&direction=asc' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -302,7 +302,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/allocation/delete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -336,7 +336,7 @@ Success fields: `items`, `total`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/images?q=<q>&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -369,7 +369,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/images/scan?imageId=<imageId>&forceScan=true&maxCacheAgeMs=0&refreshIntervalMs=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -401,7 +401,7 @@ Success fields: `items`, `nextCursor`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/images/scan-history?imageId=<imageId>&limit=0&cursor=<cursor>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -433,7 +433,7 @@ Success fields: `token`, `expiresAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/guests/issue' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -466,7 +466,7 @@ Success fields: `token`, `expiresAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/join-tokens/issue' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -498,7 +498,7 @@ Success fields: `members`, `membersError`, `scope`, `overlay`, `guests`, `guestE
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/membership?nodeIds=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -528,7 +528,7 @@ Success fields: `node`, `cluster`, `tasks`, `movingTasks`, `allocation`, `metric
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/node?nodeId=<nodeId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -556,7 +556,7 @@ Success fields: `config`, `lastSweep`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/nodes/evacuation' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -584,7 +584,7 @@ Success fields: `nodes`, `cluster`, `pendingAdmissions`, `notChecked`, `generate
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/overview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -621,7 +621,7 @@ Success fields: `decision`, `placement`, `allowed`, `executed`, `runbook`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/regions/failover/plan' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -651,7 +651,7 @@ Success fields: `mode`, `services`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/platform-services' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -682,7 +682,7 @@ Success fields: `nodeId`, `swarmNodeId`, `action`, `currentState`, `currentState
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/lifecycle/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -715,7 +715,7 @@ Success fields: `nodeId`, `reclaimedBytes`, `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/images/prune' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -748,7 +748,7 @@ Success fields: `nodeId`, `reference`, `id`, `securityScan`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/images/pull' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -781,7 +781,7 @@ Success response: array.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/regions/failover/decisions?environmentId=<environmentId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -811,7 +811,7 @@ Success fields: `serviceId`, `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/swarm/services/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -845,7 +845,7 @@ Success fields: `nodeId`, `name`, `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/volumes/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -880,7 +880,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/admissions/resolve' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -910,7 +910,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/membership/retry-overlay' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -940,7 +940,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/guests/revoke' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -972,7 +972,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/join-tokens/revoke' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1004,7 +1004,7 @@ Success fields: `serviceId`, `rolledBack`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/swarm/services/rollback' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1041,7 +1041,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/allocation' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1074,7 +1074,7 @@ Success fields: `serviceId`, `replicas`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/swarm/services/scale' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1108,7 +1108,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/capacity' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1143,7 +1143,7 @@ Success fields: `items`, `total`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/swarm/events?q=<q>&limit=0&offset=0&sources=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1174,7 +1174,7 @@ Success fields: `items`, `total`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/swarm/networks?limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1204,7 +1204,7 @@ Success fields: `service`, `tasks`, `logs`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/swarm/service?serviceName=<serviceName>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1232,7 +1232,7 @@ Success fields: `items`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/swarm/services' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1265,7 +1265,7 @@ Success fields: `sweepId`, `trigger`, `dryRun`, `startedAt`, `finishedAt`, `skip
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/evacuation/trigger' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1300,7 +1300,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/nodes/update' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1334,7 +1334,7 @@ Success fields: `items`, `total`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/volumes?q=<q>&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

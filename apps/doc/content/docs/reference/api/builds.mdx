@@ -40,7 +40,7 @@ Success fields: `id`, `attemptId`, `deploymentId`, `serviceId`, `projectId`, `im
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/artifacts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -74,7 +74,7 @@ Success fields: `artifacts`, `nextCursor`, `hasMore`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/artifacts?projectId=<projectId>&serviceId=<serviceId>&deploymentId=<deploymentId>&cursor=<cursor>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -104,7 +104,7 @@ Success fields: `id`, `deploymentId`, `serviceId`, `projectId`, `builder`, `buil
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/attempts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -139,7 +139,7 @@ Success fields: `attempts`, `nextCursor`, `hasMore`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/attempts?projectId=<projectId>&serviceId=<serviceId>&deploymentId=<deploymentId>&state=queued&cursor=<cursor>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -167,7 +167,7 @@ Success fields: `builders`, `sbom`, `provenance`, `registry`, `buildServer`, `ge
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/capabilities' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -200,7 +200,7 @@ Success fields: `repository`, `tag`, `deleted`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/builds/registry/tags?projectId=<projectId>&repository=<repository>&tag=<tag>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -232,7 +232,7 @@ Success fields: `attemptId`, `lines`, `nextSeq`, `hasMore`, `truncated`, `totalL
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/attempts/<id>/logs?afterSeq=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -263,7 +263,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/attempts/<id>/logs/stream?afterSeq=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -295,7 +295,7 @@ Success fields: `credentials`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/registry/credentials?projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -328,7 +328,7 @@ Success fields: `dryRun`, `candidates`, `deleted`, `refused`, `reclaimedBytes`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/builds/registry/gc' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -362,7 +362,7 @@ Success fields: `image`, `tags`, `manifestDigest`, `mediaType`, `vulnerabilities
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/registry/image?projectId=<projectId>&repository=<repository>&reference=<reference>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -395,7 +395,7 @@ Success fields: `images`, `repositories`, `nextCursor`, `hasMore`, `registryErro
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/registry/images?projectId=<projectId>&repository=<repository>&cursor=<cursor>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -426,7 +426,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/builds/registry/credentials/<id>?projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -462,7 +462,7 @@ Success fields: `id`, `projectId`, `name`, `host`, `username`, `hasPassword`, `i
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/builds/registry/credentials' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -497,7 +497,7 @@ Success fields: `status`, `scanner`, `scannedAt`, `counts`, `findings`, `reason`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/builds/registry/vulnerabilities?projectId=<projectId>&repository=<repository>&digest=<digest>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

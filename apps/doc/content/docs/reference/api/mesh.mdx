@@ -40,7 +40,7 @@ Success fields: `admission`, `address`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/mesh/describe' \
   -H 'Content-Type: application/json' \
   -d '{ "token": "<token>" }'
@@ -69,7 +69,7 @@ Success fields: `node`, `overlay`, `mesh`, `meshError`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/mesh/local' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -100,7 +100,7 @@ Success fields: `found`, `replica`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/fleet/mesh/lookup' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -132,7 +132,7 @@ Success fields: `peers`, `scope`, `available`, `health`, `error`, `notChecked`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/mesh/peers?nodeIds=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -162,7 +162,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/fleet/mesh/topology/stream?nodeIds=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

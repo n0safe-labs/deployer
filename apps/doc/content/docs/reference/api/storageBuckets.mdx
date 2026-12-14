@@ -41,7 +41,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>/cors' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -72,7 +72,7 @@ Success fields: `rules`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/cors' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -104,7 +104,7 @@ Success fields: `rules`.
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/storage/buckets/<bucketId>/cors' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -144,7 +144,7 @@ Success fields: `id`, `projectId`, `name`, `backend`, `endpoint`, `region`, `buc
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -178,7 +178,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -211,7 +211,7 @@ Success fields: `id`, `projectId`, `name`, `backend`, `endpoint`, `region`, `buc
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -242,7 +242,7 @@ Success fields: `bucketId`, `healthy`, `status`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/health' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -273,7 +273,7 @@ Success fields: `success`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>/lifecycle' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -304,7 +304,7 @@ Success fields: `rules`, `retentionDays`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/lifecycle' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -337,7 +337,7 @@ Success fields: `rules`, `retentionDays`.
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/storage/buckets/<bucketId>/lifecycle' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -375,7 +375,7 @@ Success fields: `data`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets?projectId=<projectId>&status=provisioning&name=<name>&limit=0&offset=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -406,7 +406,7 @@ Success fields: `bucketId`, `sizeBytes`, `objectCount`, `measuredAt`, `truncated
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/measure' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -435,7 +435,7 @@ Success fields: `measured`, `failed`, `truncated`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/measure' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -468,7 +468,7 @@ Success fields: `url`, `method`, `expiresAt`, `headers`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/presign/get' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -504,7 +504,7 @@ Success fields: `url`, `method`, `expiresAt`, `headers`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/presign/put' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -537,7 +537,7 @@ Success fields: `id`, `projectId`, `name`, `backend`, `endpoint`, `region`, `buc
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/credentials/rotate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -569,7 +569,7 @@ Success fields: `bucketId`, `sizeBytes`, `objectCount`, `measuredAt`, `truncated
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/usage?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

@@ -41,7 +41,7 @@ Success fields: `archiveId`, `fileName`, `fileSize`, `mimeType`, `sha256`, `stor
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/uploads/archives' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -73,7 +73,7 @@ Success fields: `archiveId`, `fileName`, `fileSize`, `mimeType`, `sha256`, `stor
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/uploads/archives/<archiveId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

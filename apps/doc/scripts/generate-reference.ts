@@ -463,7 +463,8 @@ function renderNamespacePage(
         lines.push(
             '### curl',
             '',
-            '```curl',
+            // Shiki has no 'curl' grammar; the example is a shell command, so bash.
+            '```bash',
             curlExample(operation, sections, isPublic),
             '```',
             ''

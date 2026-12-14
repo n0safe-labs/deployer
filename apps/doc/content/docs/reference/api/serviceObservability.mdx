@@ -44,7 +44,7 @@ Success fields: `serviceName`, `containers`, `lines`, `notChecked`, `denied`, `g
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/logs?deploymentId=<deploymentId>&containers=[]&since=<since>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -83,7 +83,7 @@ Success fields: `lines`, `nextCursor`, `truncated`, `retentionFrom`, `notChecked
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/logs/history?deploymentId=<deploymentId>&environment=<environment>&containers=[]&levels=[]&search=<search>&since=<since>&until=<until>&before=<before>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -115,7 +115,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/logs/stream?deploymentId=<deploymentId>&containers=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -149,7 +149,7 @@ Success fields: `serviceName`, `aggregate`, `containers`, `window`, `notChecked`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/metrics?deploymentId=<deploymentId>&containers=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -181,7 +181,7 @@ Success response: object.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/services/<serviceId>/metrics/stream?deploymentId=<deploymentId>&containers=[]' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

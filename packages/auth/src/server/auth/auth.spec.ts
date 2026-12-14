@@ -4,10 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { betterAuthFactory } from './auth'
 import {
+    loginAsPlugin,
+    masterTokenPlugin,
     usePasskey,
     useTwoFactor,
-} from '@deployer/auth/server/plugins/securityPlugins'
-import { loginAsPlugin, masterTokenPlugin } from '../plugins'
+} from '../plugins'
 
 // Mock better-auth
 vi.mock('better-auth', () => ({
@@ -37,10 +38,14 @@ vi.mock('better-auth/plugins', () => ({
     admin: vi.fn(() => ({ id: 'admin' })),
     multiSession: vi.fn(() => ({ id: 'multi-session' })),
     bearer: vi.fn(() => ({ id: 'bearer' })),
+    // The security plugin set the auth config composes.
+    twoFactor: vi.fn(() => ({ id: 'two-factor' })),
+    deviceAuthorization: vi.fn(() => ({ id: 'device-authorization' })),
+    lastLoginMethod: vi.fn(() => ({ id: 'last-login-method' })),
 }))
 
 // Mock plugins - all server plugins are now exported from ./plugins
-vi.mock('./plugins', () => ({
+vi.mock('../plugins', () => ({
     deployerUserSchemaPlugin: vi.fn(() => ({
         id: 'deployer-user-schema',
         schema: {
@@ -62,6 +67,22 @@ vi.mock('./plugins', () => ({
     loginAsPlugin: vi.fn(() => ({ id: 'loginAs' })),
     pushNotificationsPlugin: vi.fn(() => ({ id: 'pushNotifications' })),
 }))
+
+// The security plugin set lives in its own module; keep the real coordinate
+// helper under test and stub only the plugin factories the assertions spy on.
+vi.mock('../plugins/securityPlugins', async (importOriginal) => {
+    const actual =
+        await importOriginal<
+            typeof import('../plugins/securityPlugins')
+        >()
+    return {
+        ...actual,
+        usePasskey: vi.fn(() => ({ id: 'passkey' })),
+        useTwoFactor: vi.fn(() => ({ id: 'two-factor' })),
+        useDeviceAuthorization: vi.fn(() => ({ id: 'device-authorization' })),
+        useLastLoginMethod: vi.fn(() => ({ id: 'last-login-method' })),
+    }
+})
 
 describe('betterAuthFactory', () => {
     let mockDb: ReturnType<typeof drizzle.mock>

@@ -43,7 +43,7 @@ Success fields: `id`, `domain`, `method`, `recordName`, `recordValue`, `instruct
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/domains' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -75,7 +75,7 @@ Success fields: `project`, `stops`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/archive' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -107,7 +107,7 @@ Success fields: `id`, `name`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -139,7 +139,7 @@ Success fields: `project`, `viewerId`, `viewerIsOwner`, `services`, `environment
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -169,7 +169,7 @@ Success fields: `projectId`, `projectName`, `role`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/invitations/<token>/accept' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -201,7 +201,7 @@ Success fields: `invitation`, `token`, `acceptPath`, `delivery`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/invitations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -233,7 +233,7 @@ Success fields: `invitations`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/invitations' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -263,7 +263,7 @@ Success fields: `projectId`, `projectName`, `email`, `role`, `expiresAt`, `valid
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/invitations/<token>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -294,7 +294,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/projects/<projectId>/invitations/<invitationId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -329,7 +329,7 @@ Success fields: `items`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects?search=<search>&sortBy=updatedAt&sortDirection=asc&limit=0&offset=0&archived=true' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -359,7 +359,7 @@ Success fields: `members`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/members' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -389,7 +389,7 @@ Success fields: `projectId`, `previousOwnerId`, `ownerId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/transfers/<transferId>/accept' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -419,7 +419,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/projects/<projectId>/transfer' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -449,7 +449,7 @@ Success fields: `success`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/transfers/<transferId>/decline' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -479,7 +479,7 @@ Success fields: `offer`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/transfer' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -511,7 +511,7 @@ Success fields: `id`, `projectId`, `fromUserId`, `toUserId`, `status`, `preview`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/transfer' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -544,7 +544,7 @@ Success fields: `projectId`, `projectName`, `archived`, `from`, `to`, `quota`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/transfer/preview?userId=<userId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -575,7 +575,7 @@ Success fields: `ok`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/projects/<projectId>/domains/<domainId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -605,7 +605,7 @@ Success fields: `defaultCpuLimit`, `defaultMemoryLimit`, `defaultStorageLimit`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/config/resource' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -643,7 +643,7 @@ Success fields: `defaultCpuLimit`, `defaultMemoryLimit`, `defaultStorageLimit`, 
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/projects/<projectId>/config/resource' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -675,7 +675,7 @@ Success fields: `id`, `name`, `description`, `baseDomain`, `network`, `ownerId`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/restore' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -711,7 +711,7 @@ Success fields: `status`, `dryRun`, `projectId`, `projectName`, `projectCreated`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/transfer/clone' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -744,7 +744,7 @@ Success fields: `format`, `contentType`, `filename`, `schemaVersion`, `checksum`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/projects/<projectId>/transfer/export?format=json' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -779,7 +779,7 @@ Success fields: `status`, `dryRun`, `projectId`, `projectName`, `projectCreated`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/transfer/import' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -814,7 +814,7 @@ Success fields: `status`, `dryRun`, `projectId`, `projectName`, `projectCreated`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/transfer/groups/<groupId>/move' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -849,7 +849,7 @@ Success fields: `status`, `dryRun`, `projectId`, `projectName`, `projectCreated`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/transfer/services/<serviceId>/move' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -886,7 +886,7 @@ Success fields: `status`, `dryRun`, `projectId`, `projectName`, `projectCreated`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/transfer/import/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -919,7 +919,7 @@ Success fields: `verified`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/projects/<projectId>/domains/<domainId>/verify' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

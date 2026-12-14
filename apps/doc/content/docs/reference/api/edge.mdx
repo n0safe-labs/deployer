@@ -50,7 +50,7 @@ Success fields: `id`, `organizationId`, `projectId`, `serviceId`, `name`, `slug`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/edge-functions' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -83,7 +83,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/edge-functions/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -114,7 +114,7 @@ Success fields: `action`, `outcome`, `reasonCode`, `detail`, `version`, `deploye
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/edge-functions/<id>/deploy' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -146,7 +146,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/edge-functions/<id>/deployments?limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -177,7 +177,7 @@ Success fields: `id`, `organizationId`, `projectId`, `serviceId`, `name`, `slug`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/edge-functions/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -210,7 +210,7 @@ Success fields: `data`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/edge-functions?projectId=<projectId>&serviceId=<serviceId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -242,7 +242,7 @@ Success fields: `action`, `outcome`, `reasonCode`, `detail`, `version`, `deploye
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/edge-functions/<id>/rollback' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -283,7 +283,7 @@ Success fields: `id`, `organizationId`, `projectId`, `serviceId`, `name`, `slug`
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/edge-functions/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -316,7 +316,7 @@ Success fields: `data`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/edge-functions/<id>/versions' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

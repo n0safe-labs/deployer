@@ -50,7 +50,7 @@ Success fields: `id`, `organizationId`, `issuer`, `subject`, `audience`, `name`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/workload-identities' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -88,7 +88,7 @@ Success fields: `key`, `apiKeyId`, `role`, `expiresAt`, `ttlSeconds`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/workload-identities/exchange' \
   -H 'Content-Type: application/json' \
   -d '{ "token": "<token>", "identityId": "<identityId>", "issuer": "<issuer>", "audience": "<audience>", "projectId": "<projectId>", "environmentId": "<environmentId>", "scopes": [] }'
@@ -117,7 +117,7 @@ Success fields: `items`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/workload-identities' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -147,7 +147,7 @@ Success fields: `id`, `organizationId`, `issuer`, `subject`, `audience`, `name`,
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/workload-identities/<id>/revoke' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -189,7 +189,7 @@ Success fields: `id`, `organizationId`, `issuer`, `subject`, `audience`, `name`,
 
 ### curl
 
-```curl
+```bash
 curl -X PUT 'https://api.example.test/workload-identities/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

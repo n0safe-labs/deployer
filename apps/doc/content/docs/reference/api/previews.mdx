@@ -42,7 +42,7 @@ Success fields: `branches`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/previews/connections/<id>/branches/<owner>/<repository>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -84,7 +84,7 @@ Success fields: `connection`, `probe`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/previews/connections' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -116,7 +116,7 @@ Success fields: `id`, `name`, `provider`, `baseUrl`, `authKind`, `accountLogin`,
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/previews/connections/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -144,7 +144,7 @@ Success fields: `connections`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/previews/connections' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -174,7 +174,7 @@ Success fields: `id`, `status`, `detail`, `accountLogin`, `capabilities`, `check
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/previews/connections/<id>/probe' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -205,7 +205,7 @@ Success fields: `registered`, `webhookId`, `url`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/previews/connections/<id>/webhooks' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -238,7 +238,7 @@ Success fields: `id`, `removed`, `alreadyGone`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/previews/connections/<id>/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -272,7 +272,7 @@ Success fields: `repositories`, `truncated`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/previews/connections/<id>/repositories?page=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -315,7 +315,7 @@ Success fields: `connection`, `probe`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/previews/connections/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -347,7 +347,7 @@ Success fields: `id`, `connectionId`, `connectionName`, `provider`, `repositoryF
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/previews/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -382,7 +382,7 @@ Success fields: `previews`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/previews?projectId=<projectId>&serviceId=<serviceId>&provider=github&status=queued&connectionId=<connectionId>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -414,7 +414,7 @@ Success fields: `id`, `destroyed`, `alreadyGone`, `resourceRemoved`, `status`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/previews/<id>/remove' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

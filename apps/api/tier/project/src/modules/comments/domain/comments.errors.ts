@@ -41,7 +41,7 @@ const COMMENT_MENTION_UNKNOWN_MESSAGE =
 /**
  * The `COMMENT_MENTION_UNKNOWN` refusal (422), thrown as an `ORPCError`.
  *
- * ── WHY NOT `domainError(..., 'validation')` ────────────────────────────────
+ * ── WHY NOT a `domainError` tag of kind 'validation' ───────────────────────
  * The generic mapper would answer a plain `BAD_REQUEST` and drop the
  * offending ids; the contract declares this refusal by its own triple and
  * names every unknown mention so a screen can highlight exactly which one

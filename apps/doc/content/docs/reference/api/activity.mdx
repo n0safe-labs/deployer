@@ -46,7 +46,7 @@ Success fields: `items`, `total`, `page`, `pageSize`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/activity?projectId=<projectId>&kinds=[]&actorId=<actorId>&from=<from>&to=<to>&page=0&pageSize=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -76,7 +76,7 @@ Success fields: `items`, `total`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/watches?projectId=<projectId>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -107,7 +107,7 @@ Success fields: `ok`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/watches/unwatch' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -141,7 +141,7 @@ Success fields: `subscription`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/watches' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \

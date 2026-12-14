@@ -40,7 +40,7 @@ Success fields: `deleted`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/account/delete' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -70,7 +70,7 @@ Success fields: `exportedAt`, `profile`, `sessions`, `apiKeys`, `passkeys`, `two
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/account/export' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -98,7 +98,7 @@ Success fields: `profile`, `stepUp`, `ownedResources`, `notChecked`, `generatedA
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/account' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -128,7 +128,7 @@ Success fields: `revoked`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/instances/revoke' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -161,7 +161,7 @@ Success fields: `connected`, `isNewDatabase`, `error`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/database-test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -193,7 +193,7 @@ Success fields: `enabled`, `external`, `webHostname`, `customOrigin`, `tunnel`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/web/origin' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -223,7 +223,7 @@ Success fields: `enabled`, `external`, `webHostname`, `customOrigin`, `tunnel`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/web/restart' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -251,7 +251,7 @@ Success fields: `enabled`, `external`, `webHostname`, `customOrigin`, `tunnel`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/web/toggle' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -279,7 +279,7 @@ Success fields: `enabled`, `external`, `webHostname`, `customOrigin`, `tunnel`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/web/tunnel/disable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -309,7 +309,7 @@ Success fields: `enabled`, `external`, `webHostname`, `customOrigin`, `tunnel`, 
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/web/tunnel/enable' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -350,7 +350,7 @@ Success fields: `nodeId`, `strategy`, `meshUrls`, `databaseUrlMasked`, `configur
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/node/config' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -380,7 +380,7 @@ Success fields: `managedWeb`, `meshAgent`, `instances`, `config`, `notChecked`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/node' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -408,7 +408,7 @@ Success fields: `secrets`, `notChecked`, `denied`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/secrets' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -438,7 +438,7 @@ Success fields: `generation`, `reached`, `unreachable`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/secrets/retire' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -468,7 +468,7 @@ Success fields: `generation`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/settings/secrets/rotate' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -496,7 +496,7 @@ Success fields: `byGeneration`, `legacy`, `plaintext`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/secrets/stored' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -524,7 +524,7 @@ Success fields: `steppedUp`, `critical`, `method`, `verifiedAt`, `expiresAt`, `w
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/settings/account/step-up' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

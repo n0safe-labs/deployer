@@ -46,7 +46,7 @@ Success fields: `id`, `name`, `workspace`, `username`, `authType`, `isActive`, `
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/bitbucket-accounts' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -78,7 +78,7 @@ Success fields: `id`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/integrations/bitbucket-accounts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -115,7 +115,7 @@ Success fields: `id`, `name`, `workspace`, `username`, `authType`, `isActive`, `
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/integrations/bitbucket-accounts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -151,7 +151,7 @@ Success fields: `accountId`, `workspace`, `repo`, `branches`, `page`, `limit`, `
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/bitbucket/repos/<workspace>/<repo>/branches?accountId=<accountId>&page=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -184,7 +184,7 @@ Success fields: `accountId`, `workspace`, `repos`, `page`, `limit`, `nextPage`, 
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/bitbucket/repos?accountId=<accountId>&page=0&limit=0&workspace=<workspace>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -218,7 +218,7 @@ Success fields: `accountId`, `workspace`, `repo`, `tags`, `page`, `limit`, `next
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/bitbucket/repos/<workspace>/<repo>/tags?accountId=<accountId>&page=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -250,7 +250,7 @@ Success fields: `accountId`, `workspaces`, `page`, `limit`, `nextPage`, `truncat
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/bitbucket/workspaces?accountId=<accountId>&page=0&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -291,7 +291,7 @@ Success fields: `id`, `name`, `kind`, `enabled`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/channels' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -323,7 +323,7 @@ Success fields: `id`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/integrations/channels/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -351,7 +351,7 @@ Success fields: `channels`, `events`, `attempts`, `notChecked`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/channels' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -381,7 +381,7 @@ Success fields: `delivered`, `statusCode`, `error`, `at`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/channels/<id>/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -423,7 +423,7 @@ Success fields: `id`, `name`, `kind`, `enabled`.
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/integrations/channels/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -456,7 +456,7 @@ Success fields: `deliveries`, `nextCursor`, `generatedAt`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/deliveries?channelId=<channelId>&cursor=<cursor>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -489,7 +489,7 @@ Success fields: `id`, `name`, `url`, `username`, `isActive`, `webhookConfigured`
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/gitea-accounts' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -521,7 +521,7 @@ Success fields: `id`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/integrations/gitea-accounts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -556,7 +556,7 @@ Success fields: `id`, `name`, `url`, `username`, `isActive`, `webhookConfigured`
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/integrations/gitea-accounts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -588,7 +588,7 @@ Success fields: `id`, `checked`, `installed`, `repoCount`, `repos`, `installUrl`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/github-apps/<id>/check' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -623,7 +623,7 @@ Success fields: `id`, `name`, `kind`, `appId`, `isActive`, `createdAt`, `updated
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/github-apps' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -655,7 +655,7 @@ Success fields: `id`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/integrations/github-apps/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -690,7 +690,7 @@ Success fields: `id`, `name`, `kind`, `appId`, `isActive`, `createdAt`, `updated
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/integrations/github-apps/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -724,7 +724,7 @@ Success fields: `id`, `owner`, `repo`, `branches`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/github-apps/<id>/repos/<owner>/<repo>/branches' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -758,7 +758,7 @@ Success fields: `id`, `owner`, `repo`, `ref`, `detected`, `defaultBuilder`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/github-apps/<id>/repos/<owner>/<repo>/detect?ref=<ref>&composeFile=<composeFile>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -790,7 +790,7 @@ Success fields: `appName`, `installationId`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/github-apps/install/finish' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -823,7 +823,7 @@ Success fields: `app`, `htmlUrl`, `installUrl`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/github-apps/manifest/finish' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -855,7 +855,7 @@ Success fields: `target`, `manifest`, `appName`, `publicUrl`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/github-apps/manifest/start' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -887,7 +887,7 @@ Success fields: `id`, `repos`, `truncated`, `message`.
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/github-apps/<id>/repos' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -918,7 +918,7 @@ Success fields: `id`, `name`, `kind`, `appId`, `isActive`, `createdAt`, `updated
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/github-apps/token' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -953,7 +953,7 @@ Success fields: `id`, `name`, `url`, `isActive`, `webhookConfigured`, `webhookUr
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/gitlab-accounts' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -985,7 +985,7 @@ Success fields: `id`.
 
 ### curl
 
-```curl
+```bash
 curl -X DELETE 'https://api.example.test/integrations/gitlab-accounts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1019,7 +1019,7 @@ Success fields: `id`, `name`, `url`, `isActive`, `webhookConfigured`, `webhookUr
 
 ### curl
 
-```curl
+```bash
 curl -X PATCH 'https://api.example.test/integrations/gitlab-accounts/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1051,7 +1051,7 @@ Success fields: `githubApp`, `gitlabAccount`, `giteaAccount`, `notChecked`, `den
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/git-providers/<id>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1079,7 +1079,7 @@ Success fields: `githubApps`, `gitlabAccounts`, `giteaAccounts`, `bitbucketAccou
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/git-providers' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1107,7 +1107,7 @@ Success fields: `publicKey`, `configured`, `devices`, `notChecked`, `generatedAt
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/push' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1141,7 +1141,7 @@ Success fields: `id`, `deviceName`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/push/subscribe' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1171,7 +1171,7 @@ Success fields: `configured`, `sent`, `failed`, `total`, `reason`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/push/test' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
@@ -1201,7 +1201,7 @@ Success fields: `removed`.
 
 ### curl
 
-```curl
+```bash
 curl -X POST 'https://api.example.test/integrations/push/unsubscribe' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
@@ -1231,7 +1231,7 @@ Success fields: `inbound`, `outbound`, `githubApps`, `notChecked`, `generatedAt`
 
 ### curl
 
-```curl
+```bash
 curl -X GET 'https://api.example.test/integrations/webhooks' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```

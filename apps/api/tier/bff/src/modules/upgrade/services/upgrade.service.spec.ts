@@ -39,6 +39,7 @@ const PLAN = {
             version: null,
         },
     ],
+    services: [],
 }
 
 const PREFLIGHT: UpgradePreflight = {
