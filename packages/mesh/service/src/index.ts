@@ -18,4 +18,7 @@ export {
     meshPeerLoadSchema,
     type MeshPeerInfo,
 } from './peer-contract/peer-contract'
-export { peerInfoRouter, type PeerInfoRouterOptions } from './peer-router/peer-router'
+export {
+    peerInfoRouter,
+    type PeerInfoRouterOptions,
+} from './peer-router/peer-router'

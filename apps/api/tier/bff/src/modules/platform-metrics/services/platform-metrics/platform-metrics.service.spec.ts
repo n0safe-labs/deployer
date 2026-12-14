@@ -292,16 +292,16 @@ async function run(
     // spec has to stand in for one or it would test the degraded branch.
     return runWithServiceAuth({}, () =>
         Effect.runPromise(
-        new PlatformMetricsService.live()
-            .snapshot(NOW)
-            .pipe(
-                Effect.provideService(PlatformMetricsRepository, repo),
-                Effect.provideService(
-                    PlatformMetricsClientsPort,
-                    client as never
-                ),
-                Effect.provideService(DatabasePort, {} as never)
-            )
+            new PlatformMetricsService.live()
+                .snapshot(NOW)
+                .pipe(
+                    Effect.provideService(PlatformMetricsRepository, repo),
+                    Effect.provideService(
+                        PlatformMetricsClientsPort,
+                        client as never
+                    ),
+                    Effect.provideService(DatabasePort, {} as never)
+                )
         )
     )
 }

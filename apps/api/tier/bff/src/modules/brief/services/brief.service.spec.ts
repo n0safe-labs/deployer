@@ -89,10 +89,7 @@ function makeRepository(seed: {
                 total: items.length,
             })
         },
-        listFaults: (
-            window,
-            limit
-        ): Effect.Effect<BriefFaultsResult> => {
+        listFaults: (window, limit): Effect.Effect<BriefFaultsResult> => {
             calls.faults += 1
             const fresh = (seed.faults ?? []).filter((row) =>
                 inHalfOpen(row.firstSeenAt, window)

@@ -28,9 +28,7 @@ function emptyDocumentDiagnostic(): DeclarativeDiagnostic {
  * comments-only) file returns one `empty_document` diagnostic. Validation is
  * the caller's next step, so schema problems keep their own precise paths.
  */
-export function parseDeclarativeYaml(
-    source: string
-): DeclarativeYamlResult {
+export function parseDeclarativeYaml(source: string): DeclarativeYamlResult {
     if (source.trim() === '') {
         return { value: null, diagnostics: [emptyDocumentDiagnostic()] }
     }

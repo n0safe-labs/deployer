@@ -63,9 +63,7 @@ const numberOrUndefined = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined
 
 /** The HTTP status an `ORPCError` answers with: response, data, code map, 500. */
-export function statusFromOrpcError(
-    error: ORPCError<string, unknown>
-): number {
+export function statusFromOrpcError(error: ORPCError<string, unknown>): number {
     const cause = (error as { cause?: unknown }).cause
     if (cause instanceof ResponseError) return cause.response.status
     if (isObjectLike(error.data)) {
@@ -81,9 +79,7 @@ export function statusFromOrpcError(
 }
 
 /** What an `ORPCError`'s wire body looks like, as a plain record. */
-export function bodyFromOrpcError(
-    error: ORPCError<string, unknown>
-): {
+export function bodyFromOrpcError(error: ORPCError<string, unknown>): {
     readonly defined: boolean
     readonly code: string
     readonly message: string

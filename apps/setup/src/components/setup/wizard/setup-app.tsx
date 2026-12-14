@@ -37,7 +37,11 @@ import { useSetupStream } from '@/lib/setup/stream/use-setup-stream'
 
 import { PreflightBlocked, ServerFacts } from '../screens/preflight'
 import { RunningScreen, type RunIdentity } from '../screens/running-screen'
-import { ConnectionProblem, DoneScreen, LoadingScreen } from '../screens/status-screens'
+import {
+    ConnectionProblem,
+    DoneScreen,
+    LoadingScreen,
+} from '../screens/status-screens'
 import { Wizard } from './wizard'
 
 /**

@@ -243,11 +243,7 @@ function SsoButtons({
                             })
                             .then((result) => {
                                 if (result.error) {
-                                    onError(
-                                        authFailureCode(
-                                            result.error
-                                        )
-                                    )
+                                    onError(authFailureCode(result.error))
                                 }
                             })
                             .catch(() => {

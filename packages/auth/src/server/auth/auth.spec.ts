@@ -3,7 +3,10 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { betterAuthFactory } from './auth'
-import { usePasskey, useTwoFactor } from '@deployer/auth/server/plugins/securityPlugins'
+import {
+    usePasskey,
+    useTwoFactor,
+} from '@deployer/auth/server/plugins/securityPlugins'
 import { loginAsPlugin, masterTokenPlugin } from '../plugins'
 
 // Mock better-auth

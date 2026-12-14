@@ -443,7 +443,8 @@ describe('deployedEnvSeed', () => {
             run()
         } finally {
             for (const [key, value] of saved) {
-                if (value === undefined) Reflect.deleteProperty(process.env, key)
+                if (value === undefined)
+                    Reflect.deleteProperty(process.env, key)
                 else process.env[key] = value
             }
         }
@@ -510,7 +511,11 @@ describe('mergeDeployedService', () => {
             releaseVersion: '1.0.0',
             services: [
                 { name: 'bff', version: '1.0.0', image: 'registry/bff:1' },
-                { name: 'health', version: '1.0.0', image: 'registry/health:1' },
+                {
+                    name: 'health',
+                    version: '1.0.0',
+                    image: 'registry/health:1',
+                },
             ],
         }
         const merged = mergeDeployedService(current, {

@@ -39,7 +39,6 @@ export function SecurityPanel({ readOnly = false }: { readOnly?: boolean }) {
                 )}
 
                 <TwoFactorPanel readOnly={readOnly} />
-
             </div>
         </Panel>
     )

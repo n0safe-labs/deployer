@@ -188,9 +188,7 @@ export function manifestFacts(bundle: DiagnosticBundle): {
 // ── Bundle / upload status words ─────────────────────────────────────────────
 
 /** `Ready` / `Failed` for the history table; a failed bundle has no archive. */
-export function diagnosticBundleStatusMark(
-    status: string
-): SectionStatusMark {
+export function diagnosticBundleStatusMark(status: string): SectionStatusMark {
     if (status === 'ready') return { tone: 'live', word: 'Ready' }
     if (status === 'failed') return { tone: 'fault', word: 'Failed' }
     return { tone: 'idle', word: status }

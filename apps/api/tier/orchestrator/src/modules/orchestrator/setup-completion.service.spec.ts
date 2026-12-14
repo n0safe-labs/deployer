@@ -69,11 +69,11 @@ function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
             return Effect.succeed(
                 options.saveFails === true
                     ? null
-                    : ({
+                    : {
                           ...existingRelease,
                           releaseVersion: value.releaseVersion,
                           servicesJson: [...value.services],
-                      })
+                      }
             )
         },
     } as unknown as UpgradeRepository['Service']
@@ -216,8 +216,7 @@ describe('SetupCompletionService', () => {
             {
                 DEPLOYER_RELEASE_VERSION: undefined,
                 DEPLOYER_VERSION: undefined,
-                DEPLOYER_SVC_HEALTH_IMAGE:
-                    'registry.example/health:1.2.3',
+                DEPLOYER_SVC_HEALTH_IMAGE: 'registry.example/health:1.2.3',
             },
             async () => {
                 const { service, saved } = make(row)

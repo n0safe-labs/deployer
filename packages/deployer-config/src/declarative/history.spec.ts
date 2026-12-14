@@ -92,8 +92,6 @@ describe('historyLine', () => {
                     },
                 })
             )
-        ).toBe(
-            '2026-12-13T00:00:00.000Z system apply 0123456789ab 1 change'
-        )
+        ).toBe('2026-12-13T00:00:00.000Z system apply 0123456789ab 1 change')
     })
 })

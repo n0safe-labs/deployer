@@ -39,9 +39,7 @@ export function GuidedBoardPanel() {
             onRunStep={(stepId) => {
                 runStep.mutate(stepId)
             }}
-            runningStepId={
-                runStep.isPending ? runStep.variables : null
-            }
+            runningStepId={runStep.isPending ? runStep.variables : null}
             onDismiss={() => {
                 dismiss.mutate()
             }}

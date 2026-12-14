@@ -1,4 +1,7 @@
-import type { PermissionCatalogue, PermissionStore } from '@deployer/auth/permissions'
+import type {
+    PermissionCatalogue,
+    PermissionStore,
+} from '@deployer/auth/permissions'
 
 import { roleTableStore } from './access-policy/access-policy'
 

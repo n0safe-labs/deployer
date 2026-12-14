@@ -138,8 +138,7 @@ function makeService(options: MakeOptions = {}) {
                 now: () => Effect.succeed(new Date(nowMs)),
             } as unknown as DevSessionClockPort['Service']),
             Effect.provideService(DevSessionIdPort, {
-                newId: () =>
-                    Effect.succeed(`id-${String((idCounter += 1))}`),
+                newId: () => Effect.succeed(`id-${String((idCounter += 1))}`),
             } as unknown as DevSessionIdPort['Service']),
             Effect.provideService(DevSessionTokenGeneratorPort, {
                 generate: () => {
@@ -161,9 +160,7 @@ function makeService(options: MakeOptions = {}) {
     const exit = async <A, E>(
         effect: Effect.Effect<A, E, unknown>
     ): Promise<Exit.Exit<A, E>> =>
-        Effect.runPromise(
-            Effect.exit(provide(effect as never))
-        )
+        Effect.runPromise(Effect.exit(provide(effect as never)))
     const failure = async <A, E>(
         effect: Effect.Effect<A, E, unknown>
     ): Promise<E> => {

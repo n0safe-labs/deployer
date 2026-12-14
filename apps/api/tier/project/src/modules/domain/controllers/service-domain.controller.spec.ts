@@ -20,9 +20,12 @@ vi.mock('@deployer/nest-effect', () => {
         DecisionLedger: {},
     }
 })
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
-    requireAuth: () => ({}),
-}))
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    () => ({
+        requireAuth: () => ({}),
+    })
+)
 
 import { ServiceDomainController } from './service-domain.controller'
 

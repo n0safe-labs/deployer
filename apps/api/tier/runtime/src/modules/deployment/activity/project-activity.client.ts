@@ -108,9 +108,7 @@ export type ProjectActivityClientShape = {
      * swallowed. Callers may still wrap the call defensively; the promise
      * an Effect runner sees here never rejects.
      */
-    readonly record: (
-        input: ProjectActivityRecordInput
-    ) => Effect.Effect<void>
+    readonly record: (input: ProjectActivityRecordInput) => Effect.Effect<void>
 }
 
 export class ProjectActivityClient extends Context.Service<

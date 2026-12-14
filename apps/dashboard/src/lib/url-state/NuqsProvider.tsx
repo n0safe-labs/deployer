@@ -1,5 +1,6 @@
-import type { Route } from 'next'
 'use client'
+
+import type { Route } from 'next'
 
 /**
  * nuqs adapter for the Next.js App Router that performs no `usePathname()` read.

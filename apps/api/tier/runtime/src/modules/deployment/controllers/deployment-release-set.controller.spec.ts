@@ -62,9 +62,12 @@ vi.mock('@orpc/server', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@orpc/server')>()),
     implement: vi.fn(() => createImplementMock()),
 }))
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
-    requireAuth: vi.fn(() => ({})),
-}))
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    () => ({
+        requireAuth: vi.fn(() => ({})),
+    })
+)
 
 const ID = '00000000-0000-4000-8000-000000000001'
 

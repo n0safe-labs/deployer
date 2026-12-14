@@ -222,7 +222,12 @@ export { listSources, NotChecked } from './feedback/not-checked/not-checked'
 export { ReadError } from './feedback/read-error'
 export { Missing } from './feedback/missing'
 export { Skeleton, SkeletonCard, SkeletonRows } from './feedback/skeleton'
-export { errorMessage, failureTitle, notify, toast } from './feedback/toast/toast'
+export {
+    errorMessage,
+    failureTitle,
+    notify,
+    toast,
+} from './feedback/toast/toast'
 
 // misc
 export { Avatar } from './misc/avatar'

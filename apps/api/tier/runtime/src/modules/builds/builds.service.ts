@@ -14,10 +14,7 @@ import type {
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../core/database/runtime-db'
+import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeForbidden, RuntimeNotFound } from '../../core/runtime.errors'
 
 import { buildLogHub } from './build-log-hub/build-log-hub'

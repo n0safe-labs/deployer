@@ -14,10 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import type { SetupPreflightCheck } from '@deployer/shared/core/modules/setup/setup-preflight'
 
-import {
-    InstallPreflight,
-    configuredSetupHost,
-} from './install-preflight'
+import { InstallPreflight, configuredSetupHost } from './install-preflight'
 import {
     ensureInstallEnv,
     installEnvValue,
@@ -26,10 +23,7 @@ import {
     readInstallState,
     writeInstallState,
 } from './install-state'
-import {
-    InstallerService,
-    installSetupWaitMs,
-} from './installer.service'
+import { InstallerService, installSetupWaitMs } from './installer.service'
 import { CliOutput } from '../../runtime/output-errors/cli-output'
 
 import type { ComposeStackShape } from '../lifecycle/compose-stack'

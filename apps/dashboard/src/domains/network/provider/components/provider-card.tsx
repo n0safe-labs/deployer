@@ -16,7 +16,11 @@ import {
 } from '../models/provider-model'
 import { providerMark } from '../../core/words'
 
-import { tunnelSummary, usageLine, type ProviderUsage } from '../models/provider-usage'
+import {
+    tunnelSummary,
+    usageLine,
+    type ProviderUsage,
+} from '../models/provider-usage'
 
 /** The token's state in words, with when it was last checked. */
 export function TokenLine({

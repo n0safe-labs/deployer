@@ -35,7 +35,8 @@ describe('RelayStoreModule fanout selection', () => {
         vi.stubEnv('RELAY_REDIS_URL', 'redis://127.0.0.1:6379')
         const moduleRef = await compileRelayStoreModule()
         const { SessionFanout } = await import('./fanout/session-fanout')
-        const { RedisSessionFanout } = await import('./fanout/redis-session-fanout')
+        const { RedisSessionFanout } =
+            await import('./fanout/redis-session-fanout')
 
         try {
             expect(moduleRef.get(SessionFanout)).toBeInstanceOf(

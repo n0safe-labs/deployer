@@ -60,8 +60,8 @@ describe('platform service catalog', () => {
     it('looks up a service by name', () => {
         expect(platformService('bff').imageKey).toBe('bff')
         expect(platformService('orchestrator').scheduled).toBe(false)
-        expect(() =>
-            platformService('web' as PlatformServiceName)
-        ).toThrow(/Unknown platform service/)
+        expect(() => platformService('web' as PlatformServiceName)).toThrow(
+            /Unknown platform service/
+        )
     })
 })

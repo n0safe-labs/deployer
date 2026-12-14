@@ -623,18 +623,13 @@ describe('service integration through the real provisioner and probe bindings', 
                             baseImageTag: 'ghcr.io/acme/api',
                         }),
                 } as unknown as DevSessionServiceResolverPort['Service']),
-                Effect.provideService(
-                    DevSessionRunnerProbePort,
-                    probe
-                ),
+                Effect.provideService(DevSessionRunnerProbePort, probe),
                 Effect.provideService(DevSessionClockPort, {
                     now: () => Effect.succeed(T0),
                 } as unknown as DevSessionClockPort['Service']),
                 Effect.provideService(DevSessionIdPort, {
                     newId: () =>
-                        Effect.succeed(
-                            `id-${String((idCounter += 1))}`
-                        ),
+                        Effect.succeed(`id-${String((idCounter += 1))}`),
                 } as unknown as DevSessionIdPort['Service']),
                 Effect.provideService(DevSessionTokenGeneratorPort, {
                     generate: () => {

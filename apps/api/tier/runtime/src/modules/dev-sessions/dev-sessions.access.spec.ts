@@ -31,11 +31,13 @@ function makeAccess(
     )
     const assertProjectAccess =
         options.assertProjectAccess ??
-        vi.fn(() => Effect.succeed({
+        vi.fn(() =>
+            Effect.succeed({
                 id: PROJECT_ID,
                 ownerId: 'owner-1',
                 archivedAt: null,
-            }))
+            })
+        )
     const projectAccess = {
         assertProjectAccess,
     } as unknown as ProjectAccessShape

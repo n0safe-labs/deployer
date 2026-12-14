@@ -9,7 +9,10 @@ import { nonEmptyString } from '@n0safe-labs/type-guards'
 import { CliOutput } from '../../runtime/output-errors/cli-output'
 import { CliError } from '../../runtime/output-errors/errors'
 
-import { ComposeStack, type ComposeStackShape } from '../lifecycle/compose-stack'
+import {
+    ComposeStack,
+    type ComposeStackShape,
+} from '../lifecycle/compose-stack'
 import {
     InstallPreflight,
     type InstallPreflightReport,

@@ -17,8 +17,7 @@ export interface SetupPairingFragment {
 let held: SetupPairingFragment | null = null
 let read = false
 
-const nonEmpty = (value: string | null): string | null =>
-    nonEmptyString(value)
+const nonEmpty = (value: string | null): string | null => nonEmptyString(value)
 
 /** Read the fragment once. Subsequent calls return the in-memory identity. */
 export function readSetupPairingFragment(): SetupPairingFragment | null {

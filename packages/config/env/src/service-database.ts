@@ -59,10 +59,7 @@ export function serviceDbName(service: DbService): string {
  * `resolveServiceDbUrl` uses the same selector, so the orchestrator's rollout and the
  * service's own container agree on the database. There is no comma-list variable by design.
  */
-export function serviceDbModeFor(
-    service: DbService,
-    env: Env
-): ServiceDbMode {
+export function serviceDbModeFor(service: DbService, env: Env): ServiceDbMode {
     const perService = env[key(service, 'MODE')]
     if (perService !== undefined) {
         return perService === 'split' ? 'split' : 'shared'

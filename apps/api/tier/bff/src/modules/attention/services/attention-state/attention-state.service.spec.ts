@@ -5,7 +5,10 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AttentionStateService } from './attention-state.service'
 
-import type { AttentionRow, AttentionUserWrite } from '../../attention-item.model'
+import type {
+    AttentionRow,
+    AttentionUserWrite,
+} from '../../attention-item.model'
 import type { AttentionItemRepositoryShape } from '../../repositories/attention-item.repository'
 
 const row = (overrides: Partial<AttentionRow> = {}): AttentionRow => ({

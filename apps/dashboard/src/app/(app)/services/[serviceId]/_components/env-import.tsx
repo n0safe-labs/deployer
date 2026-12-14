@@ -106,8 +106,7 @@ export function EnvImportSheet({
     ) => {
         setCheckedState({
             signature: selectableSignature,
-            checked:
-                typeof update === 'function' ? update(checked) : update,
+            checked: typeof update === 'function' ? update(checked) : update,
         })
     }
 

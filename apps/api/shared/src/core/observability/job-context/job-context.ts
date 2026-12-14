@@ -11,7 +11,10 @@
  * or delay a job.
  */
 
-import { outboundTraceHeaders, runWithExtractedTrace } from '../propagation/propagation'
+import {
+    outboundTraceHeaders,
+    runWithExtractedTrace,
+} from '../propagation/propagation'
 
 /**
  * The payload plus the active trace's W3C headers. Returns the original object

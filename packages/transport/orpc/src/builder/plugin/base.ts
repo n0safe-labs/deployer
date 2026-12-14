@@ -115,8 +115,11 @@ export type DeclaredInputPart<T> = T & {
 }
 
 /** True when a part carries the declared-part brand. */
-export type IsDeclaredInputPart<T> =
-    T extends { readonly [DeclaredInputPartBrand]: true } ? true : false
+export type IsDeclaredInputPart<T> = T extends {
+    readonly [DeclaredInputPartBrand]: true
+}
+    ? true
+    : false
 
 /**
  * The per-plugin TYPE-OP DISPATCH lives in `./types` (`PluginField`, ...):

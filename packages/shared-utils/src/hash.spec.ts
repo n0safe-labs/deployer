@@ -15,9 +15,7 @@ describe('sha256HexAsync', () => {
 
     it('accepts the same string and byte inputs with lowercase hex output', async () => {
         const text = await sha256HexAsync('héllo😀')
-        const bytes = await sha256HexAsync(
-            new TextEncoder().encode('héllo😀')
-        )
+        const bytes = await sha256HexAsync(new TextEncoder().encode('héllo😀'))
         expect(text).toBe(bytes)
         expect(text).toMatch(/^[0-9a-f]{64}$/)
     })

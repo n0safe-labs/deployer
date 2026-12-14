@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * bypassed so the clone strategy can run against `file://` fixtures instead of the network.
  */
 vi.mock('./git-input/git-input', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('./git-input/git-input')>()
+    const actual =
+        await importOriginal<typeof import('./git-input/git-input')>()
     return { ...actual, repositoryUrlProblem: () => undefined }
 })
 

@@ -132,9 +132,7 @@ function makeHarness(options: HarnessOptions = {}) {
                 attempt: 0,
                 params:
                     (input.params as
-                        | Record<string, unknown>
-                        | null
-                        | undefined) ?? null,
+                        Record<string, unknown> | null | undefined) ?? null,
                 result: null,
                 errorCode: null,
                 error: null,

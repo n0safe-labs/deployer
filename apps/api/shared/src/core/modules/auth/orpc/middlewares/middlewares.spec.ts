@@ -18,7 +18,10 @@ import {
     requireSystemActor,
 } from './middlewares'
 import { PlatformSecret, type PlatformSecretShape } from '../secrets'
-import { SessionResolver, type SessionResolverShape } from '../session-resolver/session-resolver'
+import {
+    SessionResolver,
+    type SessionResolverShape,
+} from '../session-resolver/session-resolver'
 import { assertAuthenticated } from '../types/types'
 
 import type { UserSession } from '../auth-utils/auth-utils'

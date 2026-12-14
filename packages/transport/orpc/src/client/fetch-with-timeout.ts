@@ -223,15 +223,12 @@ const noop = (): void => undefined
  * symbol as a non-function property. Requiring the method to be callable is
  * what keeps a look-alike container from being treated as a stream.
  */
-export function isAsyncIterable<T>(
-    value: unknown
-): value is AsyncIterable<T> {
+export function isAsyncIterable<T>(value: unknown): value is AsyncIterable<T> {
     return (
         typeof value === 'object' &&
         value !== null &&
         Symbol.asyncIterator in value &&
-        typeof (value as AsyncIterable<T>)[Symbol.asyncIterator] ===
-            'function'
+        typeof (value as AsyncIterable<T>)[Symbol.asyncIterator] === 'function'
     )
 }
 
@@ -280,9 +277,7 @@ export function fetchWithTimeout(
         // supplies a predicate (e.g. a `…Stream` name check) takes ownership
         // of the decision and its signals are combined instead of exempted.
         const isExempt =
-            exempt === undefined
-                ? isStreamingRequest(init)
-                : exempt(init)
+            exempt === undefined ? isStreamingRequest(init) : exempt(init)
         if (isExempt) return fetchImpl(input, init)
 
         const { signal, cleanup } = combineSignals(

@@ -226,5 +226,3 @@ function humanize(key: string): string {
 function escapeCell(value: string): string {
     return value.replace(/\|/gu, '\\|').replace(/\n+/gu, ' ').trim()
 }
-
-

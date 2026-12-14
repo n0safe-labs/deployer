@@ -21,7 +21,6 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
-
 import { ActivityDomainModule } from './modules/activity/activity.module'
 import { CommentsDomainModule } from './modules/comments/comments.module'
 import { ComposeReviewModule } from './modules/config-repo/compose-review/compose-review.module'

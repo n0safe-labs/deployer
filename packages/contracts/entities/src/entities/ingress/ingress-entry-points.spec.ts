@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-    joinEntryPoints,
-    type PublicJoinPath,
-} from './entry-points.schema'
-import {
-    defaultIngressLanes,
-    type IngressLanes,
-} from './lanes.schema'
+import { joinEntryPoints, type PublicJoinPath } from './entry-points.schema'
+import { defaultIngressLanes, type IngressLanes } from './lanes.schema'
 
 /**
  * These cover the question the Network pages ask: can a node that is NOT a member

@@ -58,6 +58,10 @@ export {
     type ServiceLifecycleShape,
 } from './effect-lifecycle/effect-lifecycle'
 
-export { configureBoundary, inBoundary, type BoundaryOptions } from './boundary/boundary'
+export {
+    configureBoundary,
+    inBoundary,
+    type BoundaryOptions,
+} from './boundary/boundary'
 
 export * from './access'

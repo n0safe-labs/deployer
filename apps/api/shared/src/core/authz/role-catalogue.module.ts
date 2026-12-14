@@ -17,7 +17,10 @@ import { ServiceClient } from '../../server/service-client/service-client'
 import { PlatformSecret } from '../modules/auth/orpc/secrets'
 import { BackgroundDatabasePort } from '../modules/database/storage'
 
-import { installAuthzSettings, installMfaPolicy } from './access-policy/access-policy'
+import {
+    installAuthzSettings,
+    installMfaPolicy,
+} from './access-policy/access-policy'
 import { selectPermissionStore } from './permission-store-source'
 import { PermissionStoreService } from './permission-store.service'
 import { installRoleSnapshot } from './role-catalog/role-catalog'

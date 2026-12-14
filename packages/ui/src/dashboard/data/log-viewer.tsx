@@ -8,7 +8,12 @@ import { cn } from '../lib/cn'
 import { virtualDevtools } from '../lib/devtools-registry/devtools-registry'
 import { formatNumber } from '../lib/format/format'
 
-import { splitHighlight, tail, type LogLevel, type LogLine } from './log-model/log-model'
+import {
+    splitHighlight,
+    tail,
+    type LogLevel,
+    type LogLine,
+} from './log-model/log-model'
 
 const LEVEL_CLASS: Record<LogLevel, string> = {
     debug: 'text-muted-foreground',

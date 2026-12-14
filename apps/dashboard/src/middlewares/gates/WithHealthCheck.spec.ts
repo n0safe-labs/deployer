@@ -55,14 +55,15 @@ describe('decideHealthGate', () => {
 })
 
 describe('WithHealthCheck handler', () => {
-    const terminal = (): Promise<NextResponse> => Promise.resolve(NextResponse.next())
+    const terminal = (): Promise<NextResponse> =>
+        Promise.resolve(NextResponse.next())
 
     function countingProbe(result: HealthProbeResult): {
         probe: HealthProbeFn
         calls: () => number
     } {
-        const fn = vi.fn(
-            (): Promise<HealthProbeResult> => Promise.resolve(result)
+        const fn = vi.fn((): Promise<HealthProbeResult> =>
+            Promise.resolve(result)
         )
         return { probe: fn, calls: () => fn.mock.calls.length }
     }

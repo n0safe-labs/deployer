@@ -55,9 +55,7 @@ export {
 export { projectScanConfig } from '../../global/project/project-scan-config'
 export { serviceReleasePolicies } from '../../global/project/release-policy'
 export { secretReferences } from '../../global/project/secret-reference'
-export {
-    serviceComposeReviews,
-} from '../../global/project/service-compose-review'
+export { serviceComposeReviews } from '../../global/project/service-compose-review'
 export { serviceSettings } from '../../global/project/service-settings'
 export {
     deploymentTemplates,

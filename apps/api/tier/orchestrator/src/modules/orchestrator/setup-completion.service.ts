@@ -121,19 +121,18 @@ export class SetupCompletionService extends Context.Service<
                     return
                 if (seed.services.length === 0) return
 
-                const saved =
-                    yield* this.repository
-                        .saveDeployedRelease({
-                            releaseVersion: seed.releaseVersion,
-                            services: seed.services,
-                        })
-                        .pipe(
-                            Effect.catchCause((cause) =>
-                                Effect.logWarning(
-                                    `deployed release seed not recorded: ${Cause.pretty(cause)}`
-                                ).pipe(Effect.as(null))
-                            )
+                const saved = yield* this.repository
+                    .saveDeployedRelease({
+                        releaseVersion: seed.releaseVersion,
+                        services: seed.services,
+                    })
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `deployed release seed not recorded: ${Cause.pretty(cause)}`
+                            ).pipe(Effect.as(null))
                         )
+                    )
                 if (saved === null)
                     yield* Effect.logWarning(
                         'deployed release seed not recorded; the next boot or upgrade records it'

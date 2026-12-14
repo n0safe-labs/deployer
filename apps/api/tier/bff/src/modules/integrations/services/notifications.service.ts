@@ -21,7 +21,11 @@ import {
     optional,
     type Section,
 } from '../../../shared/screen-read/services/screen-read.service'
-import { EVENT_CATALOG, SWITCHABLE_TYPES, filterFor } from '../event-catalog/event-catalog'
+import {
+    EVENT_CATALOG,
+    SWITCHABLE_TYPES,
+    filterFor,
+} from '../event-catalog/event-catalog'
 import {
     IntegrationChannelMissingError,
     IntegrationNoEventsError,

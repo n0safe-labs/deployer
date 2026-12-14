@@ -62,7 +62,10 @@ import {
     type ReleaseActionFacts,
 } from '../release-action-centre'
 import { compareReleases } from '../release-comparison/release-comparison'
-import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis/release-diagnosis'
+import {
+    diagnoseRelease,
+    DIAGNOSIS_MAX_LOG_LINES,
+} from '../release-diagnosis/release-diagnosis'
 import {
     buildPhases,
     failedSources,

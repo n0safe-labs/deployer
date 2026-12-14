@@ -194,8 +194,7 @@ export function createRunnerDevSessionProvisioner(
     return {
         provision: (input) =>
             Effect.gen(function* () {
-                const noProductionTraffic: unknown =
-                    input.noProductionTraffic
+                const noProductionTraffic: unknown = input.noProductionTraffic
                 if (noProductionTraffic !== true) {
                     return yield* Effect.fail(
                         provisioningFailed(

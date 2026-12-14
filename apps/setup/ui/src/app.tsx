@@ -8,7 +8,10 @@ import {
     Spinner,
 } from '@deployer/ui/dashboard'
 
-import { PreflightBlocked, ServerFacts } from '@/components/setup/screens/preflight'
+import {
+    PreflightBlocked,
+    ServerFacts,
+} from '@/components/setup/screens/preflight'
 import { RunningScreen } from '@/components/setup/screens/running-screen'
 import {
     ConnectionProblem,

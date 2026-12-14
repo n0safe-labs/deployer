@@ -3,7 +3,10 @@ import { Layer } from 'effect'
 import { defineEffectLayer } from '@n0safe-labs/effect-core'
 
 import { SwarmBootstrap } from '../bootstrap/swarm-bootstrap'
-import { SwarmLifecycle, SwarmLifecycleLive } from '../bootstrap/swarm-lifecycle'
+import {
+    SwarmLifecycle,
+    SwarmLifecycleLive,
+} from '../bootstrap/swarm-lifecycle'
 import { SwarmCluster } from '../cluster/swarm-cluster'
 import { SwarmFleet } from '../fleet/swarm-fleet'
 import { SwarmJoinGrant } from '../join/swarm-join-grant'

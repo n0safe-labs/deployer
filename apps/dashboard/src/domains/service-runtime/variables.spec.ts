@@ -122,33 +122,32 @@ describe('parseEnv', () => {
 describe('dryRunEnvImport', () => {
     const variable = (
         overrides: Partial<ServiceVariable> & Pick<ServiceVariable, 'key'>
-    ): ServiceVariable =>
-        ({
-            id: `id-${overrides.key}`,
-            serviceId: 'svc-1',
-            source: 'service',
-            environmentId: 'env-1',
-            value: '',
-            secret: false,
-            scope: 'runtime',
-            updatedAt: '2026-01-01T00:00:00.000Z',
-            dynamic: false,
-            template: null,
-            resolutionStatus: 'resolved',
-            resolutionError: null,
-            lastResolved: null,
-            references: [],
-            maskedResolved: null,
-            hasResolvedValue: false,
-            secretVersion: 1,
-            previousVersion: null,
-            hasPreviousValue: false,
-            rotationPending: false,
-            rotatedAt: null,
-            scanFindings: [],
-            valueRedacted: false,
-            ...overrides,
-        })
+    ): ServiceVariable => ({
+        id: `id-${overrides.key}`,
+        serviceId: 'svc-1',
+        source: 'service',
+        environmentId: 'env-1',
+        value: '',
+        secret: false,
+        scope: 'runtime',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        dynamic: false,
+        template: null,
+        resolutionStatus: 'resolved',
+        resolutionError: null,
+        lastResolved: null,
+        references: [],
+        maskedResolved: null,
+        hasResolvedValue: false,
+        secretVersion: 1,
+        previousVersion: null,
+        hasPreviousValue: false,
+        rotationPending: false,
+        rotatedAt: null,
+        scanFindings: [],
+        valueRedacted: false,
+        ...overrides,
+    })
 
     it('classifies new, changed and unchanged against the stored rows', () => {
         const rows = [

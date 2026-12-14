@@ -139,8 +139,9 @@ function createFakeDb() {
         (left: FakeRow, right: FakeRow): number => {
             for (const fragment of fragments) {
                 const query = dialect.sqlToQuery(fragment as never)
-                const match =
-                    /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i.exec(query.sql)
+                const match = /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i.exec(
+                    query.sql
+                )
                 if (match === null) {
                     throw new Error(
                         `fake db: cannot evaluate ORDER BY '${query.sql}'`
@@ -467,9 +468,7 @@ function makeHarness(runner: DeploymentRuntimeRunner) {
     const exit = async <A, E>(
         effect: Effect.Effect<A, E, unknown>
     ): Promise<Exit.Exit<A, E>> =>
-        Effect.runPromise(
-            Effect.exit(provide(effect as never))
-        )
+        Effect.runPromise(Effect.exit(provide(effect as never)))
 
     const enableDevelopment = () =>
         run(repository.upsertCapability(developmentCapability()))

@@ -7,7 +7,10 @@ import { versionReport } from '../../runtime/version'
 import { CliCommand } from '../cli-command'
 
 import type { CommandResult } from '../../runtime/output-errors/cli-output'
-import type { DeployerEnvironment, ImageSource } from '../../runtime/config/config'
+import type {
+    DeployerEnvironment,
+    ImageSource,
+} from '../../runtime/config/config'
 import type { CommandError } from '../../runtime/command/effect-command'
 
 export type VersionView = {

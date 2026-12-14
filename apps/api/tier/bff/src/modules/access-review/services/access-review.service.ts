@@ -1049,9 +1049,7 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
             const role =
                 input.roleId == null
                     ? undefined
-                    : catalogue.data.find(
-                          (entry) => entry.id === input.roleId
-                      )
+                    : catalogue.data.find((entry) => entry.id === input.roleId)
             if (role === undefined) {
                 return yield* Effect.fail(
                     new AccessReviewNotFoundError({

@@ -6,7 +6,10 @@ import { platformStatusSchema } from '@deployer/bff-contracts/modules/health'
 
 import { BffClient } from '../../../client/bff-client'
 import { Command } from '../../../runtime/command/effect-command'
-import { CliUnavailableError, CommandUsageError } from '../../../runtime/output-errors/errors'
+import {
+    CliUnavailableError,
+    CommandUsageError,
+} from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 
 import type { CredentialStore } from '../../../client/credential-store'

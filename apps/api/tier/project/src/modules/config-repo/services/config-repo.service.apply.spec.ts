@@ -88,14 +88,12 @@ function world() {
             }),
         findUserByEmail: () => Effect.succeed({ id: 'owner-1' }),
         findRevision: vi.fn(
-            (): Effect.Effect<
-                {
-                    id: string
-                    commitSha: string | null
-                    actualPlanHash: string | null
-                    appliedAt: Date
-                } | null
-            > => Effect.succeed(null)
+            (): Effect.Effect<{
+                id: string
+                commitSha: string | null
+                actualPlanHash: string | null
+                appliedAt: Date
+            } | null> => Effect.succeed(null)
         ),
         applyProjects: vi.fn(() =>
             Effect.succeed({

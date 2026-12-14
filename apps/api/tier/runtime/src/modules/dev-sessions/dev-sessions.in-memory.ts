@@ -47,9 +47,7 @@ export class InMemoryDevSessionRepository implements DevSessionRepositoryShape {
             let best: DevSessionRecord | null = null
             for (const record of this.sessions.values()) {
                 if (record.serviceId !== serviceId) continue
-                if (
-                    !DEV_SESSION_LIVE_STATES.includes(record.state)
-                ) {
+                if (!DEV_SESSION_LIVE_STATES.includes(record.state)) {
                     continue
                 }
                 const candidate = cloneSession(record)

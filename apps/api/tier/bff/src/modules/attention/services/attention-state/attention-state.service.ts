@@ -10,7 +10,10 @@ import {
     type AttentionItemRepositoryShape,
 } from '../../repositories/attention-item.repository'
 
-import type { AttentionRow, AttentionUserWrite } from '../../attention-item.model'
+import type {
+    AttentionRow,
+    AttentionUserWrite,
+} from '../../attention-item.model'
 
 /**
  * Per-user attention state, read from the `attention_items` overrides.

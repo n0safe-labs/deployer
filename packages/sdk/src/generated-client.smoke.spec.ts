@@ -6,11 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 // From the package source, not the built entry: the generated client imports
 // `../transport/errors`, and `instanceof` compares module identity.
-import {
-    DeployerError,
-    DeployerHttpError,
-    DeployerTimeoutError,
-} from './index'
+import { DeployerError, DeployerHttpError, DeployerTimeoutError } from './index'
 import {
     GeneratedDeployerClient,
     createGeneratedDeployerClient,

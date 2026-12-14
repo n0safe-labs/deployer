@@ -7,7 +7,10 @@ import z from 'zod/v4'
 import type { ApplyResult, ConfigPlan } from '@deployer/deployer-config'
 
 import { Command, Option } from '../../../runtime/command/effect-command'
-import { CliError, CommandUsageError } from '../../../runtime/output-errors/errors'
+import {
+    CliError,
+    CommandUsageError,
+} from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 
 import { DeployConfigCommandService } from './deploy-config.service'

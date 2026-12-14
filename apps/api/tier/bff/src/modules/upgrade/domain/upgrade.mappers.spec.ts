@@ -223,14 +223,14 @@ describe('deployed release mapping', () => {
         const warnings = deployedReleaseWarnings('2.0.0', [])
         expect(warnings).toHaveLength(1)
         expect(warnings[0]).toContain('2.0.0')
-        expect(warnings[0]).toContain('per-service deployed versions are unknown')
+        expect(warnings[0]).toContain(
+            'per-service deployed versions are unknown'
+        )
     })
 
     it('stays silent before the first upgrade and when services are known', () => {
         expect(deployedReleaseWarnings(null, [])).toEqual([])
-        expect(
-            deployedReleaseWarnings('2.0.0', [{ name: 'api' }])
-        ).toEqual([])
+        expect(deployedReleaseWarnings('2.0.0', [{ name: 'api' }])).toEqual([])
     })
 })
 

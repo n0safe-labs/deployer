@@ -189,9 +189,8 @@ export const planServiceTargets = (
         const targetImage =
             supplied === undefined ? currentImage : trimToNull(supplied.ref)
         const targetVersion =
-            (supplied === undefined
-                ? null
-                : trimToNull(supplied.version)) ?? input.targetVersion
+            (supplied === undefined ? null : trimToNull(supplied.version)) ??
+            input.targetVersion
 
         // Without a supplied image a service must already have an image to reuse.
         if (targetImage === null) continue
@@ -203,10 +202,7 @@ export const planServiceTargets = (
             )
         }
 
-        if (
-            currentVersion === targetVersion &&
-            currentImage === targetImage
-        )
+        if (currentVersion === targetVersion && currentImage === targetImage)
             continue
 
         if (

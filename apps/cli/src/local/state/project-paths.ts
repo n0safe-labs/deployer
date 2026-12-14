@@ -6,7 +6,10 @@ import { nonEmptyString } from '@n0safe-labs/type-guards'
 
 import { DEFAULT_ORCHESTRATOR_URL } from '../../runtime/config/config'
 
-import type { DeployerEnvironment, LocalStack } from '../../runtime/config/config'
+import type {
+    DeployerEnvironment,
+    LocalStack,
+} from '../../runtime/config/config'
 
 /** The tracked production Compose project the CLI owns. */
 export const COMPOSE_PROD_FILE = 'infra/docker/compose/docker-compose.prod.yml'

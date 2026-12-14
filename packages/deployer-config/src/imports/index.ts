@@ -16,7 +16,10 @@ export { importHerokuAppJson, mapHerokuAppJson } from './heroku'
 export { importRenderYaml, mapRenderBlueprint } from './render-yaml'
 export { importVercelConfig, mapVercelConfig } from './vercel'
 export { importFlyConfig, mapFlyModel, type FlyLiveModel } from './fly'
-export { importConfigToManifest, type ImportManifestDocument } from './manifest/manifest'
+export {
+    importConfigToManifest,
+    type ImportManifestDocument,
+} from './manifest/manifest'
 export { detectImportSource } from './detect'
 export {
     TomlParseError,

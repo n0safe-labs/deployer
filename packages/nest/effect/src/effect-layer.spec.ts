@@ -179,7 +179,8 @@ describe('effectLayerProviders through createModuleContext', () => {
             { key: 'engine' } as never
         )
         // `createGlobalModule` is the supported form; spelled here to keep this spec local.
-        const { createGlobalModule } = await import('./create-module-context/create-module-context')
+        const { createGlobalModule } =
+            await import('./create-module-context/create-module-context')
         const GlobalEngine = createGlobalModule({
             providers: [{ provide: Engine, useValue: { id: 9 } }],
             exports: [Engine],

@@ -53,7 +53,10 @@ import {
     agentUpgradeVerdict,
     planAgentRollout,
 } from './agent-rollout'
-import { ClusterSettings, type ClusterSettingsShape } from '../cluster-settings/cluster-settings'
+import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from '../cluster-settings/cluster-settings'
 
 export type AgentRolloutShape = ServiceLifecycleShape & {
     /** One reconcile pass: read the desired build, plan, and replace this node's agent when it is its turn. Never fails. */

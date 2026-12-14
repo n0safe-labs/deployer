@@ -1,4 +1,7 @@
-import { collectContractLeaves, resolveAtPath } from '../contract-leaves/contract-leaves'
+import {
+    collectContractLeaves,
+    resolveAtPath,
+} from '../contract-leaves/contract-leaves'
 import { ServiceClientBinder } from '../types'
 
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'

@@ -23,9 +23,7 @@ export {
     bitbucketWebhookEvents,
 } from '../../global/fleet/bitbucket-provider'
 export { cloudAccounts, cloudServers } from '../../global/fleet/cloud'
-export {
-    clusterMigrationState,
-} from '../../global/fleet/cluster-migration-state'
+export { clusterMigrationState } from '../../global/fleet/cluster-migration-state'
 export {
     clusterAdmissionRequests,
     clusterJoinGrants,
@@ -57,14 +55,10 @@ export {
     gitlabWebhookEvents,
 } from '../../global/fleet/gitlab-provider'
 export { nodeNetworkConfig } from '../../global/fleet/node-network-config'
-export {
-    regionFailoverDecisions,
-} from '../../global/fleet/region-failover-decision'
+export { regionFailoverDecisions } from '../../global/fleet/region-failover-decision'
 export { registries } from '../../global/fleet/registries'
 export { trafficPolicyReports } from '../../global/fleet/traffic-policy'
-export {
-    gitProviderConnections,
-} from '../../global/platform/git-provider-connection'
+export { gitProviderConnections } from '../../global/platform/git-provider-connection'
 export { pullRequestPreviews } from '../../global/platform/preview-environment'
 export { previewStatusChecks } from '../../global/platform/preview-status-check'
 export {

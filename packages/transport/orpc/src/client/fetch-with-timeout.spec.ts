@@ -88,9 +88,9 @@ describe('fetchWithTimeout', () => {
             () => Promise.resolve(new Response('ok')),
             5_000
         )
-        await expect(numeric('https://api.example.test/x', {})).resolves.toBeInstanceOf(
-            Response
-        )
+        await expect(
+            numeric('https://api.example.test/x', {})
+        ).resolves.toBeInstanceOf(Response)
 
         const withOptions = fetchWithTimeout(
             () => Promise.resolve(new Response('ok')),
@@ -165,10 +165,7 @@ describe('combineSignals', () => {
         }
         const original = statics.any
         statics.any = undefined
-        const removeSpy = vi.spyOn(
-            AbortSignal.prototype,
-            'removeEventListener'
-        )
+        const removeSpy = vi.spyOn(AbortSignal.prototype, 'removeEventListener')
         try {
             const left = new AbortController()
             const right = new AbortController()

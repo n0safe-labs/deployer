@@ -30,7 +30,9 @@ const PROBE_TABLES = [
     'service_health_configs',
 ] as const
 
-const infrastructure = new Set(INFRASTRUCTURE_TABLES.map((entry) => entry.table))
+const infrastructure = new Set(
+    INFRASTRUCTURE_TABLES.map((entry) => entry.table)
+)
 
 /**
  * Every table a barrel exports, by SQL name.
@@ -48,9 +50,10 @@ function tableNames(barrel: object, label: string): string[] {
             `${label} exports ${symbol}, which is not a table`
         ).toBe(true)
         const name = getTableName(value as unknown as Table)
-        expect(name, `${label} exports ${symbol}, which is not a table`).toBeTypeOf(
-            'string'
-        )
+        expect(
+            name,
+            `${label} exports ${symbol}, which is not a table`
+        ).toBeTypeOf('string')
         expect(
             name.length,
             `${label} exports ${symbol}, which has no SQL table name`

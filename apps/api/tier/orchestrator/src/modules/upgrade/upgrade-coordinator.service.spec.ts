@@ -17,7 +17,10 @@ import { testEnvService } from '@/test-support/env'
 
 import { TierProvisioningFailed } from '../provisioning/provisioning.errors'
 
-import { UpgradeCoordinator, type PersistedServiceRecord } from './upgrade-coordinator.service'
+import {
+    UpgradeCoordinator,
+    type PersistedServiceRecord,
+} from './upgrade-coordinator.service'
 
 import type {
     SaveDeployedReleaseInput,
@@ -442,7 +445,12 @@ describe('UpgradeCoordinator', () => {
     })
 
     it('merges a partial image map over the deployed snapshot', async () => {
-        const { service, provision, current, deployed: latest } = makeService({
+        const {
+            service,
+            provision,
+            current,
+            deployed: latest,
+        } = makeService({
             deployed: releaseRow([deployed('health'), deployed('bff')]),
         })
 
@@ -493,7 +501,12 @@ describe('UpgradeCoordinator', () => {
 
     it('plans a full no-op as empty services without touching the snapshot', async () => {
         const deployedServices = [deployed('health'), deployed('bff')]
-        const { service, provision, current, deployed: latest } = makeService({
+        const {
+            service,
+            provision,
+            current,
+            deployed: latest,
+        } = makeService({
             deployed: releaseRow(deployedServices),
         })
 
@@ -501,10 +514,7 @@ describe('UpgradeCoordinator', () => {
             service.plan({
                 targetVersion: '1.0.0',
                 currentVersion: '1.0.0',
-                images: [
-                    image('health', '1.0.0'),
-                    image('bff', '1.0.0'),
-                ],
+                images: [image('health', '1.0.0'), image('bff', '1.0.0')],
             })
         )
 
@@ -582,9 +592,7 @@ describe('UpgradeCoordinator', () => {
             env: { DEPLOYER_RELEASE_VERSION: '1.0.0' },
         })
 
-        const plan = await run(
-            service.plan({ targetVersion: '2.0.0', images })
-        )
+        const plan = await run(service.plan({ targetVersion: '2.0.0', images }))
         const begun = await run(service.begin({ planId: plan.planId }))
         const applied = await run(
             service.apply({ operationId: begun.operationId ?? '' })
@@ -618,9 +626,7 @@ describe('UpgradeCoordinator', () => {
             selected: ['health'],
         })
 
-        const plan = await run(
-            service.plan({ targetVersion: '2.0.0', images })
-        )
+        const plan = await run(service.plan({ targetVersion: '2.0.0', images }))
         const begun = await run(service.begin({ planId: plan.planId }))
         const applied = await run(
             service.apply({ operationId: begun.operationId ?? '' })
@@ -788,10 +794,7 @@ describe('UpgradeCoordinator', () => {
             versionOf: (name: (typeof scheduled)[number]) => string
         ) => ({
             images: Object.fromEntries(
-                scheduled.map((name) => [
-                    name,
-                    imageOf(name, versionOf(name)),
-                ])
+                scheduled.map((name) => [name, imageOf(name, versionOf(name))])
             ),
             versions: Object.fromEntries(
                 scheduled.map((name) => [name, versionOf(name)])
@@ -831,17 +834,16 @@ describe('UpgradeCoordinator', () => {
         )
 
         expect(rolledBack.status).toBe('rolled_back')
-        expect(provision.mock.calls).toHaveLength(
-            afterApply + scheduled.length
-        )
+        expect(provision.mock.calls).toHaveLength(afterApply + scheduled.length)
         for (let index = 0; index < scheduled.length; index += 1) {
             const restored = scheduled.slice(0, index + 1)
             const expected = mapsFor((name) =>
                 restored.includes(name) ? '1.0.0' : '2.0.0'
             )
-            expect(
-                provision.mock.calls[afterApply + index]?.slice(1)
-            ).toEqual([expected.images, expected.versions])
+            expect(provision.mock.calls[afterApply + index]?.slice(1)).toEqual([
+                expected.images,
+                expected.versions,
+            ])
         }
     })
 
@@ -872,9 +874,7 @@ describe('UpgradeCoordinator', () => {
             row: rollbackRow,
         })
 
-        const begun = await run(
-            service.begin({ planId: rollbackRow.planId })
-        )
+        const begun = await run(service.begin({ planId: rollbackRow.planId }))
         const rolledBack = await run(
             service.rollback({ operationId: begun.operationId ?? '' })
         )

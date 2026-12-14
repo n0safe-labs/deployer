@@ -30,9 +30,7 @@ function stepDetail(stepId: string, title = stepId): SetupStreamEvent {
 }
 
 /** A `snapshot` event carrying the authoritative state of the steps it names. */
-function snapshot(
-    steps: { id: string; status: string }[]
-): SetupStreamEvent {
+function snapshot(steps: { id: string; status: string }[]): SetupStreamEvent {
     return {
         type: 'snapshot',
         seq: 2,

@@ -99,9 +99,7 @@ describe('build log pipeline', () => {
 
     it('never fails the caller when the chunk write throws', async () => {
         const { pipeline } = harness({})
-        const write = vi.fn(() =>
-            Promise.reject(new Error('database is gone'))
-        )
+        const write = vi.fn(() => Promise.reject(new Error('database is gone')))
         const failing = new BuildLogPipeline({
             attemptId: null,
             writeChunk: write,

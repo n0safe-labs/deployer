@@ -118,7 +118,9 @@ describe('project authz declarations', () => {
             (audit) => audit.publicSurface
         )
         expect(
-            publicSurface.filter((entry) => entry.path !== 'project.previewInvitation')
+            publicSurface.filter(
+                (entry) => entry.path !== 'project.previewInvitation'
+            )
         ).toEqual([])
         expect(publicSurface).toHaveLength(1)
     })

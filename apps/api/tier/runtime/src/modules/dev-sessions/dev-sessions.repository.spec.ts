@@ -145,8 +145,9 @@ function createFakeDb() {
         (left: FakeRow, right: FakeRow): number => {
             for (const fragment of fragments) {
                 const query = dialect.sqlToQuery(fragment as never)
-                const match =
-                    /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i.exec(query.sql)
+                const match = /"([a-z_][a-z0-9_]*)"\s+(asc|desc)/i.exec(
+                    query.sql
+                )
                 if (match === null) {
                     throw new Error(
                         `fake db: cannot evaluate ORDER BY '${query.sql}'`

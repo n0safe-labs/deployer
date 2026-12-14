@@ -27,7 +27,7 @@ import z from 'zod/v4'
  */
 
 interface RouteContext {
-    params: Promise<z.infer<typeof Route['params']>>
+    params: Promise<z.infer<(typeof Route)['params']>>
 }
 
 function hasNullBody(request: Request, status: number): boolean {

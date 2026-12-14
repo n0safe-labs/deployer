@@ -428,9 +428,7 @@ describe('bucket policy document rules', () => {
     })
 
     it('refuses an array as a policy document', () => {
-        expect(
-            normalizePolicyDocument([])
-        ).toEqual({
+        expect(normalizePolicyDocument([])).toEqual({
             ok: false,
             reason: 'A bucket policy must be a JSON object, not an array or a scalar',
         })

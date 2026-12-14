@@ -8,7 +8,10 @@
 import { apiKey } from '@better-auth/api-key'
 
 import { platformSchemas } from '../../adapters/better-auth/config'
-import { isPlatformAdministrator, refuseRoleGrant } from '../../authz/hierarchy/hierarchy'
+import {
+    isPlatformAdministrator,
+    refuseRoleGrant,
+} from '../../authz/hierarchy/hierarchy'
 
 import { invitePlugin, type InvitePluginOptions } from './invite/invite'
 

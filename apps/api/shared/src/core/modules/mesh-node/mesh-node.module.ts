@@ -13,7 +13,10 @@ import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule } from '../../../config/env/env.module'
 
-import { AgentRollout, agentRolloutLifecycle } from './agent-rollout/agent-rollout.service'
+import {
+    AgentRollout,
+    agentRolloutLifecycle,
+} from './agent-rollout/agent-rollout.service'
 import { ClusterSettings } from './cluster-settings/cluster-settings'
 import {
     NodeAgentBootstrap,

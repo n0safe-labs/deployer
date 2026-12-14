@@ -6,7 +6,10 @@ import { domainError } from '@n0safe-labs/effect-core'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import { alertRuleChannelIds, alertSignalLabels } from '../alert-rules/alert-rules'
+import {
+    alertRuleChannelIds,
+    alertSignalLabels,
+} from '../alert-rules/alert-rules'
 import { channelAcceptsEvent, parseChannelSecrets } from '../channel-config'
 import {
     CHANNEL_TEST_BUDGET_MS,

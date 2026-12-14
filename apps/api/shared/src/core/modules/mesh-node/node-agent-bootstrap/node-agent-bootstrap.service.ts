@@ -47,8 +47,14 @@ import {
     type NodeNetworkConfigRepositoryShape,
 } from '../../reachability/repositories/node-network-config.repository'
 
-import { AGENT_IMAGE_SETTING, agentImageSettingSchema } from '../agent-rollout/agent-rollout'
-import { ClusterSettings, type ClusterSettingsShape } from '../cluster-settings/cluster-settings'
+import {
+    AGENT_IMAGE_SETTING,
+    agentImageSettingSchema,
+} from '../agent-rollout/agent-rollout'
+import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from '../cluster-settings/cluster-settings'
 
 export type NodeAgentBootstrapShape = ServiceLifecycleShape & {
     /** Ensure the node's agent once; resolves with what happened. Never fails: every step is best-effort and logged. */

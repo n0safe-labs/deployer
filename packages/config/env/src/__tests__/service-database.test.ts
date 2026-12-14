@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { apiEnvSchema, managedGlobalDbSchema, type ManagedGlobalDbEnv } from '../index'
+import {
+    apiEnvSchema,
+    managedGlobalDbSchema,
+    type ManagedGlobalDbEnv,
+} from '../index'
 import {
     DB_SERVICES,
     resolveServiceDbUrl,
@@ -48,15 +52,15 @@ describe('apiEnvSchema: database-per-service keys', () => {
         expect(apiEnvSchema.shape.SERVICE_DB_MODE.parse(undefined)).toBe(
             'shared'
         )
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('split').success).toBe(
-            true
-        )
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('shared').success).toBe(
-            true
-        )
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('weird').success).toBe(
-            false
-        )
+        expect(
+            apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('split').success
+        ).toBe(true)
+        expect(
+            apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('shared').success
+        ).toBe(true)
+        expect(
+            apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('weird').success
+        ).toBe(false)
     })
 
     it('defaults the role catalogue to auto, derived from service mode', () => {
@@ -67,10 +71,12 @@ describe('apiEnvSchema: database-per-service keys', () => {
             apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.safeParse('auto').success
         ).toBe(true)
         expect(
-            apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.safeParse('database').success
+            apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.safeParse('database')
+                .success
         ).toBe(true)
         expect(
-            apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.safeParse('identity').success
+            apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.safeParse('identity')
+                .success
         ).toBe(true)
         expect(
             apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.safeParse('file').success
@@ -78,14 +84,18 @@ describe('apiEnvSchema: database-per-service keys', () => {
     })
 
     it('keeps the generic credentials optional but non-empty when set', () => {
-        expect(apiEnvSchema.shape.SERVICE_DB_URL.parse(undefined)).toBeUndefined()
+        expect(
+            apiEnvSchema.shape.SERVICE_DB_URL.parse(undefined)
+        ).toBeUndefined()
         expect(apiEnvSchema.shape.SERVICE_DB_URL.safeParse('').success).toBe(
             false
         )
-        expect(apiEnvSchema.shape.SERVICE_DB_PASSWORD.parse(undefined)).toBeUndefined()
-        expect(apiEnvSchema.shape.SERVICE_DB_PASSWORD.safeParse('').success).toBe(
-            false
-        )
+        expect(
+            apiEnvSchema.shape.SERVICE_DB_PASSWORD.parse(undefined)
+        ).toBeUndefined()
+        expect(
+            apiEnvSchema.shape.SERVICE_DB_PASSWORD.safeParse('').success
+        ).toBe(false)
     })
 
     it('defaults boot migration off and only applies when explicitly opted in', () => {
@@ -181,9 +191,9 @@ describe('serviceDbModeFor', () => {
 
 describe('splitServiceNames', () => {
     it('returns only the services explicitly split', () => {
-        expect(
-            splitServiceNames({ SERVICE_DB_HEALTH_MODE: 'split' })
-        ).toEqual(['health'])
+        expect(splitServiceNames({ SERVICE_DB_HEALTH_MODE: 'split' })).toEqual([
+            'health',
+        ])
     })
 
     it('is empty when nothing is split', () => {
@@ -332,7 +342,11 @@ describe('resolveServiceDbUrl', () => {
 
     it('never silently falls back to shared in split mode', () => {
         expect(() =>
-            resolveServiceDbUrl('identity', { SERVICE_DB_MODE: 'split' }, global)
+            resolveServiceDbUrl(
+                'identity',
+                { SERVICE_DB_MODE: 'split' },
+                global
+            )
         ).toThrow(/SERVICE_DB_IDENTITY_PASSWORD/)
     })
 })

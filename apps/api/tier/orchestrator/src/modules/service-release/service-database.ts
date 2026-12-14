@@ -79,7 +79,9 @@ const isDuplicate = (error: unknown): boolean => {
 /** The message plus its SQLSTATE, never the statement's parameters. */
 export const describe = (error: unknown): string => {
     const state = sqlStateOf(error)
-    return state === null ? messageOf(error) : `${messageOf(error)} (SQLSTATE ${state})`
+    return state === null
+        ? messageOf(error)
+        : `${messageOf(error)} (SQLSTATE ${state})`
 }
 
 const toServiceReleaseError = (
@@ -122,9 +124,7 @@ export const planServiceDatabaseSetup = (
     try {
         url = new URL(serviceUrl)
     } catch {
-        throw new Error(
-            `Service '${service}' database URL is not a valid URL.`
-        )
+        throw new Error(`Service '${service}' database URL is not a valid URL.`)
     }
     const role = decodeURIComponent(url.username)
     const password = decodeURIComponent(url.password)
@@ -134,12 +134,17 @@ export const planServiceDatabaseSetup = (
     if (password.length === 0)
         throw new Error(`Service '${service}' database URL has no password.`)
     if (database.length === 0 || database.includes('/'))
-        throw new Error(`Service '${service}' database URL has no database name.`)
+        throw new Error(
+            `Service '${service}' database URL has no database name.`
+        )
     return { role, database, password }
 }
 
 export type ServiceDatabaseQueries = {
-    readonly existsRole: { readonly sql: string; readonly params: readonly unknown[] }
+    readonly existsRole: {
+        readonly sql: string
+        readonly params: readonly unknown[]
+    }
     readonly createRole: string
     readonly alterRole: string
     readonly existsDatabase: {
@@ -265,8 +270,12 @@ export type ServiceDatabaseProvisionerShape = {
     readonly selected: () => Effect.Effect<readonly DbService[]>
     /** The admin connection URL, or null when this node has no configuration or no URL. */
     readonly adminDatabaseUrl: () => Effect.Effect<string | null>
-    readonly ensure: (service: DbService) => Effect.Effect<void, ServiceReleaseError>
-    readonly migrate: (service: DbService) => Effect.Effect<void, ServiceReleaseError>
+    readonly ensure: (
+        service: DbService
+    ) => Effect.Effect<void, ServiceReleaseError>
+    readonly migrate: (
+        service: DbService
+    ) => Effect.Effect<void, ServiceReleaseError>
     /**
      * Converge cross-service READ access over `postgres_fdw` for every split
      * service. A no-op when nothing needs importing.
@@ -303,7 +312,9 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
         })
     }
 
-    ensure(service: DbService): ReturnType<ServiceDatabaseProvisionerShape['ensure']> {
+    ensure(
+        service: DbService
+    ): ReturnType<ServiceDatabaseProvisionerShape['ensure']> {
         return Effect.gen({ self: this }, function* () {
             const row = yield* this.nodeConfig.find().pipe(
                 Effect.mapError(
@@ -368,7 +379,9 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
         })
     }
 
-    migrate(service: DbService): ReturnType<ServiceDatabaseProvisionerShape['migrate']> {
+    migrate(
+        service: DbService
+    ): ReturnType<ServiceDatabaseProvisionerShape['migrate']> {
         return Effect.gen({ self: this }, function* () {
             const serviceUrl = yield* Effect.try({
                 try: () => this.serviceUrlOf(service),
@@ -457,7 +470,9 @@ class ServiceDatabaseProvisionerImpl implements ServiceDatabaseProvisionerShape 
         })
     }
 
-    foreignTables(): ReturnType<ServiceDatabaseProvisionerShape['foreignTables']> {
+    foreignTables(): ReturnType<
+        ServiceDatabaseProvisionerShape['foreignTables']
+    > {
         return Effect.gen({ self: this }, function* () {
             const selected = yield* this.selected()
             if (selected.length === 0) return

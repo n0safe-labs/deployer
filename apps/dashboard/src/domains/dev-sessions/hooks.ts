@@ -62,7 +62,8 @@ export function useStartDevSession(
             data.alreadyRunning
                 ? 'Dev session already running'
                 : 'Dev session started',
-        mutationFn: () => devSessionsEndpoints.start.call({ body: { serviceId } }),
+        mutationFn: () =>
+            devSessionsEndpoints.start.call({ body: { serviceId } }),
         onSuccess: enhanced.start.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),
@@ -82,7 +83,8 @@ export function useStopDevSession(
     return useMutationToast<StopDevSessionResult>({
         label: 'Stop dev session',
         success: 'Dev session stopped',
-        mutationFn: () => devSessionsEndpoints.stop.call({ body: { serviceId } }),
+        mutationFn: () =>
+            devSessionsEndpoints.stop.call({ body: { serviceId } }),
         onSuccess: enhanced.stop.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),

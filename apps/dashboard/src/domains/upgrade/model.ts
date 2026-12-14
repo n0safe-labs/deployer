@@ -266,8 +266,7 @@ export function releaseStanding(
             kind: 'unknown',
             tone: 'idle',
             word: 'No deployed release',
-            detail:
-                'The orchestrator recorded no deployed release, so the per-service versions are unknown.',
+            detail: 'The orchestrator recorded no deployed release, so the per-service versions are unknown.',
         }
     }
 
@@ -281,9 +280,7 @@ export function releaseStanding(
         }
     }
 
-    const versions = status.deployedServices.map(
-        (service) => service.version
-    )
+    const versions = status.deployedServices.map((service) => service.version)
     const distinct = [...new Set(versions)]
     if (distinct.length > 1) {
         return {

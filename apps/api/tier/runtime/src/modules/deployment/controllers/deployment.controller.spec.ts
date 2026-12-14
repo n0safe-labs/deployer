@@ -51,11 +51,14 @@ vi.mock('@orpc/server', async (importOriginal) => ({
     implement: vi.fn(() => createImplementMock()),
 }))
 
-vi.mock('@deployer/shared/core/modules/auth/orpc/middlewares/middlewares', () => ({
-    requireAuth: vi.fn(() => ({})),
-    requirePlatformRole: vi.fn(() => ({})),
-    requireSystemActor: vi.fn(() => ({})),
-}))
+vi.mock(
+    '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares',
+    () => ({
+        requireAuth: vi.fn(() => ({})),
+        requirePlatformRole: vi.fn(() => ({})),
+        requireSystemActor: vi.fn(() => ({})),
+    })
+)
 
 /** Drive an Effect handler with the deployment service (and the orchestrator) faked in the context. */
 function runHandler(

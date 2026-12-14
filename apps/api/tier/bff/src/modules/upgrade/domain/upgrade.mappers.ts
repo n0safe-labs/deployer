@@ -341,7 +341,10 @@ export function toUpgradeStatus(
                 detail,
                 evidence
             ),
-            ...deployedReleaseWarnings(deployedReleaseVersion, deployedServices),
+            ...deployedReleaseWarnings(
+                deployedReleaseVersion,
+                deployedServices
+            ),
         ],
         generatedAt: new Date().toISOString(),
     }

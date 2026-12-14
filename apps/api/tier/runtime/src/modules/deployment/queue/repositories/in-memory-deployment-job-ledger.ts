@@ -107,8 +107,7 @@ export class InMemoryDeploymentJobLedger implements DeploymentJobLedgerShape {
     ): ReturnType<DeploymentJobLedgerShape['heartbeat']> {
         return Effect.sync(() => {
             const attempt = this.held(input.queueJobId, input.lockToken)
-            if (attempt?.leaseOwner !== input.leaseOwner)
-                return null
+            if (attempt?.leaseOwner !== input.leaseOwner) return null
             const now = input.heartbeatAt ?? new Date().toISOString()
             const updated: DeploymentJobAttempt = {
                 ...attempt,

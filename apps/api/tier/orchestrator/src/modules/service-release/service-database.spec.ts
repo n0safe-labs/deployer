@@ -82,7 +82,11 @@ describe('planServiceDatabaseSetup', () => {
                 'identity',
                 'postgresql://identity:p%40ss@global-db:5432/identity_db'
             )
-        ).toEqual({ role: 'identity', database: 'identity_db', password: 'p@ss' })
+        ).toEqual({
+            role: 'identity',
+            database: 'identity_db',
+            password: 'p@ss',
+        })
     })
 
     it('refuses a URL with no user', () => {
@@ -202,7 +206,9 @@ describe('ensureServiceDatabase', () => {
             ]),
         })
 
-        await expect(ensureServiceDatabase(client, setup)).resolves.toBeUndefined()
+        await expect(
+            ensureServiceDatabase(client, setup)
+        ).resolves.toBeUndefined()
     })
 
     it('rethrows any other error', async () => {

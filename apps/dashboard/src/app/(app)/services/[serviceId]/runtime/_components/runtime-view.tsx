@@ -2227,9 +2227,11 @@ function NodeMaintenancePanel() {
                             }
                             onClick={() => {
                                 void (async () => {
-                                    const result = await runCleanup.mutateAsync({
-                                        dryRun: true,
-                                    })
+                                    const result = await runCleanup.mutateAsync(
+                                        {
+                                            dryRun: true,
+                                        }
+                                    )
                                     setPreviewResult(result)
                                 })()
                             }}

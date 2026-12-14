@@ -7,7 +7,10 @@ import type {
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
 
-import { CliOutput, type CommandResult } from '../../../runtime/output-errors/cli-output'
+import {
+    CliOutput,
+    type CommandResult,
+} from '../../../runtime/output-errors/cli-output'
 import { Command, Option } from '../../../runtime/command/effect-command'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'

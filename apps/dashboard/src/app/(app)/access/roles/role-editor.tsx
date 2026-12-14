@@ -553,8 +553,7 @@ export function RoleEditor({
                             )
                         ) : serverDiff.isPending ? (
                             <p className="text-muted-foreground">
-                                Measuring {role.label} against
-                                the template…
+                                Measuring {role.label} against the template…
                             </p>
                         ) : serverDiff.isError ? (
                             <p className="text-muted-foreground">

@@ -78,9 +78,7 @@ export default async function RootLayout({
             <body className="bg-background text-foreground min-h-dvh antialiased">
                 <Providers>
                     <LocaleProvider locale={locale}>
-                        <DirProvider locale={locale}>
-                            {children}
-                        </DirProvider>
+                        <DirProvider locale={locale}>{children}</DirProvider>
                     </LocaleProvider>
                 </Providers>
             </body>

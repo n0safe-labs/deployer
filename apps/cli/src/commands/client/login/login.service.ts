@@ -1,6 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import { CredentialStore, normaliseOrigin } from '../../../client/credential-store'
+import {
+    CredentialStore,
+    normaliseOrigin,
+} from '../../../client/credential-store'
 import { loginWithDeviceFlow } from '../../../device-flow'
 import { CliAuthError, CliError } from '../../../runtime/output-errors/errors'
 

@@ -19,7 +19,6 @@ import {
 } from '../hooks'
 import { favouriteRequestOf, isFavourite, recentRequestOf } from '../models'
 
-
 const LIMIT = 5
 
 /**
