@@ -392,12 +392,17 @@ export function NewReleaseSheet({
                                     ? environment.name
                                     : `${environment.name} — Paused`,
                                 disabled: !environment.active,
-                                ...(environment.requireApproval
-                                    ? {
+                                ...(environment.active
+                                    ? environment.requireApproval
+                                        ? {
+                                              description:
+                                                  'Needs approval before it goes live',
+                                          }
+                                        : {}
+                                    : {
                                           description:
-                                              'Needs approval before it goes live',
-                                      }
-                                    : {}),
+                                              'Paused: new deployments and replica scale changes are refused',
+                                      }),
                             }))}
                             placeholder="Choose an environment"
                         />

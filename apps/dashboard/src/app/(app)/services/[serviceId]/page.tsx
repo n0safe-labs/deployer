@@ -57,6 +57,7 @@ import {
     useUpdateServiceById,
 } from '@/domains/services/hooks'
 import { ServiceDependenciesPanel } from '@/domains/services-index/dependencies-panel'
+import { ServiceEnvironmentPausePanel } from '@/domains/environments/pause/components/service-environment-pause-panel'
 import {
     overviewStatus,
     probeInScope,
@@ -1031,6 +1032,11 @@ export default function ServicePage() {
             </section>
 
             <DraftNotice serviceId={serviceId} />
+
+            <ServiceEnvironmentPausePanel
+                serviceId={serviceId}
+                projectId={projectId}
+            />
 
             {composeSourceForPanel === undefined ? null : (
                 <div id="compose-source" className="scroll-mt-4">

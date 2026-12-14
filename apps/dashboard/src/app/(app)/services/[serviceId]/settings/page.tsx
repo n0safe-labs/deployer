@@ -1,5 +1,7 @@
 'use client'
 
+import { EnvironmentClonePanel } from '@/domains/environments/clone/components/environment-clone-panel'
+import { EnvironmentDiffPanel } from '@/domains/environments/diff/components/environment-diff-panel'
 import { ServiceSettingsForm } from '@/domains/service-settings/components/settings-form'
 import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
 
@@ -28,6 +30,16 @@ export default function ServiceSettingsPage() {
                     <ServiceSettingsForm serviceId={serviceId} />
                     <div id="environments" className="scroll-mt-4">
                         <ServicePlacementPanel serviceId={serviceId} />
+                    </div>
+                    <div className="space-y-4">
+                        <EnvironmentClonePanel
+                            projectId={service.projectId}
+                            serviceId={serviceId}
+                        />
+                        <EnvironmentDiffPanel
+                            projectId={service.projectId}
+                            serviceId={serviceId}
+                        />
                     </div>
                 </div>
             )}
