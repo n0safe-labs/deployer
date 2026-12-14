@@ -45,6 +45,8 @@ export class IncidentController {
                     severity: input.query.severity,
                     serviceId: input.query.serviceId,
                     since: input.query.since,
+                    sortBy: input.query.sortBy,
+                    sortDirection: input.query.sortDirection,
                     limit: input.query.limit,
                     offset: input.query.offset,
                 })

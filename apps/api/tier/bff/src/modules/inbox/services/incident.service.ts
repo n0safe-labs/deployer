@@ -56,6 +56,58 @@ const WINDOW_DEPLOYMENT_LIMIT = 100
 const ROLLBACK_READ_LIMIT = 10
 
 const LIST_SOURCES = ['deployments', 'audit'] as const
+
+/** Urgency ranks, ascending: the most urgent value sorts first when the direction is `asc`. */
+const SEVERITY_RANK: Record<'blocking' | 'action', number> = {
+    blocking: 0,
+    action: 1,
+}
+
+/** Work still waiting sorts before work that is done, when the direction is `asc`. */
+const STATE_RANK: Record<'open' | 'resolved', number> = {
+    open: 0,
+    resolved: 1,
+}
+
+/**
+ * The ledger's order for one page, applied BEFORE the slice so offsets are real.
+ *
+ * `direction` flips the primary key only. Every tie settles on `openedAt` descending
+ * (or the severity rank, for an `openedAt` tie) and finally the resource key, so two
+ * requests over the same rows cannot swap entries between pages.
+ */
+function sortGenerations(
+    generations: readonly IncidentGeneration[],
+    sortBy: NonNullable<IncidentFilter['sortBy']>,
+    sortDirection: NonNullable<IncidentFilter['sortDirection']>
+): IncidentGeneration[] {
+    const sign = sortDirection === 'asc' ? 1 : -1
+    const openedAtDesc = (a: IncidentGeneration, b: IncidentGeneration) =>
+        b.openedAt.localeCompare(a.openedAt)
+    const severityOf = (generation: IncidentGeneration) =>
+        SEVERITY_RANK[incidentSeverityOf(generation.eventType)]
+    return [...generations].sort((a, b) => {
+        if (sortBy === 'severity') {
+            return (
+                sign * (severityOf(a) - severityOf(b)) ||
+                openedAtDesc(a, b) ||
+                a.resourceKey.localeCompare(b.resourceKey)
+            )
+        }
+        if (sortBy === 'state') {
+            return (
+                sign * (STATE_RANK[a.state] - STATE_RANK[b.state]) ||
+                openedAtDesc(a, b) ||
+                a.resourceKey.localeCompare(b.resourceKey)
+            )
+        }
+        return (
+            sign * (Date.parse(a.openedAt) - Date.parse(b.openedAt)) ||
+            severityOf(a) - severityOf(b) ||
+            a.resourceKey.localeCompare(b.resourceKey)
+        )
+    })
+}
 const DETAIL_SOURCES = [
     'resource',
     'deployments',
@@ -81,6 +133,12 @@ export type IncidentFilter = {
      * that opened before its period and is still open; the screens leave it undefined.
      */
     readonly since?: string | null
+    /**
+     * The order the server sorts the filtered set by before slicing the page. Omitted keeps
+     * the ledger's own order (newest opened first), so existing callers are unchanged.
+     */
+    readonly sortBy?: 'openedAt' | 'severity' | 'state'
+    readonly sortDirection?: 'asc' | 'desc'
     readonly limit: number
     readonly offset: number
 }
@@ -470,7 +528,12 @@ class IncidentServiceImpl implements IncidentServiceShape {
                 return true
             })
 
-            const page = filtered.slice(
+            const sorted = sortGenerations(
+                filtered,
+                filter.sortBy ?? 'openedAt',
+                filter.sortDirection ?? 'desc'
+            )
+            const page = sorted.slice(
                 filter.offset,
                 filter.offset + filter.limit
             )
