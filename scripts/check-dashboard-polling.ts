@@ -9,9 +9,9 @@
  * backpressure, and leaves a timer running for data the server already pushes.
  * `setInterval` is the same mistake one level lower.
  *
- * The approved dashboard intervals are the live clock (`src/lib/use-now.ts`),
+ * The approved dashboard intervals are the live clock (`src/lib/state/use-now.ts`),
  * which reads `Date.now()` for display, and the stream liveness watchdog in
- * `src/domains/service-config/observability-hooks.ts`, which resets a quiet SSE
+ * `src/domains/service-config/hooks/observability-hooks.ts`, which resets a quiet SSE
  * connection and never reads platform data.
  *
  * ── THE LEGACY LIST IS A RATCHET ────────────────────────────────────────────
@@ -71,7 +71,7 @@ export const LEGACY_REFETCH_INTERVAL_SITES = {
     // The release log stream is the primary transport for the deployment; these
     // stop as soon as the row settles and never poll a durable screen.
     'src/domains/releases/hooks.ts': 1,
-    'src/domains/releases/release-set-hooks.ts': 1,
+    'src/domains/releases/hooks/release-set-hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 /**
@@ -79,8 +79,8 @@ export const LEGACY_REFETCH_INTERVAL_SITES = {
  * watchdog that resets a quiet SSE connection.
  */
 export const APPROVED_SET_INTERVAL_SITES = {
-    'src/lib/use-now.ts': 1,
-    'src/domains/service-config/observability-hooks.ts': 1,
+    'src/lib/state/use-now.ts': 1,
+    'src/domains/service-config/hooks/observability-hooks.ts': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 const TOKENS: readonly PollingToken[] = ['refetchInterval', 'setInterval']

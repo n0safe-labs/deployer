@@ -27,7 +27,7 @@ channel rows. It does not add a transport: explicit channels go through
 `push` adapter identity registers.
 
 All seven tables are registered under the `identity` owner in
-`packages/nest/schema/src/ownership/table-ownership.ts`, beside the notification
+`packages/schema/src/ownership/table-ownership.ts`, beside the notification
 channel/incident/delivery tables. Identity hosts the worker; the BFF writes only the
 acknowledgement/recovery stop columns, as it already does for the incident ledger.
 

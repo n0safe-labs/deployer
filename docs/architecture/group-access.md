@@ -11,9 +11,9 @@ decision; the BFF forwards the caller, and the dashboard renders the result.
 
 ## Data
 
-`group_grants` (`packages/nest/schema/src/global/project/group.ts`, migration
-`packages/nest/schema/migrations/global/20261208192332_0099_group_grants`; owned by the
-project service in `packages/nest/schema/src/ownership/table-ownership.ts`):
+`group_grants` (`packages/schema/src/global/project/group.ts`, migration
+`packages/schema/migrations/global/20261208192332_0099_group_grants`; owned by the
+project service in `packages/schema/src/ownership/table-ownership.ts`):
 
 | column                   | meaning                                                                                       |
 | ------------------------ | --------------------------------------------------------------------------------------------- |
@@ -36,7 +36,7 @@ role name (`subjectType: 'role'`). There is no team, group or wildcard subject.
 ## Role ladder
 
 The ladder is fixed at `viewer < developer < maintainer < owner` (`GROUP_ROLE_ORDER` in
-`packages/auth/src/authz/group-access.ts`, `groupRoleSchema` in the contract), and each rank
+`packages/auth/src/authz/group-access/group-access.ts`, `groupRoleSchema` in the contract), and each rank
 holds everything the rank below holds. `groupRoleToProjectRole` maps `developer` to the
 project `deployer` and `viewer` to `member`, so a group role's capabilities are resolved from
 the project role bundles while both models run.
@@ -52,7 +52,7 @@ sibling, or another tree — never applies.
 
 ## Effective access
 
-`resolveGroupEffectiveAccess` (`packages/auth/src/authz/group-access.ts`) unions:
+`resolveGroupEffectiveAccess` (`packages/auth/src/authz/group-access/group-access.ts`) unions:
 
 - every grant on a chain node whose subject is the person: a `user` grant for their id, or a
   `role` grant for a role name they hold;
@@ -76,8 +76,8 @@ or `owner`.
 
 ## Authorization integration
 
-`group` is a `ScopeKind` in `packages/auth/src/authz/builder.ts` and a `RoleScope` in
-`packages/auth/src/authz/custom-role-scope.ts`, so the scope vocabulary and the custom-role
+`group` is a `ScopeKind` in `packages/auth/src/authz/builder/builder.ts` and a `RoleScope` in
+`packages/auth/src/authz/custom-role-scope/custom-role-scope.ts`, so the scope vocabulary and the custom-role
 scope checks accept it. The middleware machinery carries a `GroupScope` tag
 (`packages/nest/effect/src/access/scope.ts`, listed in `scopeTags` and the `resolverService`
 switch), but no live resolver is provided and no procedure declares a group-scoped capability
@@ -98,11 +98,11 @@ service resolves the effective group role from the stored tree on every call. A 
 | `remove`    | `DELETE /groups/access/grants/:grantId`         | `{ ok: true }`                                                     |
 | `effective` | `GET /groups/:groupId/access/effective?userId=` | effective role, reaching grants and permissions; `userId` optional |
 
-The BFF re-exports the same contracts from `packages/contracts/bff/modules/group-access.ts`;
+The BFF re-exports the same contracts from `packages/contracts/bff/modules/groups/group-access.ts`;
 its controller declares `accessDelegated` and forwards to `projects.effect.groupAccess.*`. The
 dashboard reads `groupAccess.list` and `groupAccess.effective` and writes through
 `groupAccess.create` / `update` / `remove`
-(`apps/dashboard/src/domains/tree/access-store.ts`,
+(`apps/dashboard/src/domains/tree/hooks/access-store.ts`,
 `apps/dashboard/src/domains/tree/components/access/`).
 
 Every write publishes a domain event through the project bus after the row is written:
@@ -119,12 +119,12 @@ not yet selected into the project event stream's UI projection.
 | Piece             | File                                                                                                                                                                                                                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Contract          | `packages/contracts/project/modules/group-access/index.ts`, composed as `groupAccess` in `packages/contracts/project/index.ts`                                                                                                                                                   |
-| Pure rules        | `packages/auth/src/authz/group-access.ts` (`resolveGroupEffectiveAccess`, `canAssignGroupRole`, `groupRoleToProjectRole`)                                                                                                                                                        |
-| Schema            | `packages/nest/schema/src/global/project/group.ts` (`groupGrants`) and migration `20261208192332_0099_group_grants`                                                                                                                                                              |
+| Pure rules        | `packages/auth/src/authz/group-access/group-access.ts` (`resolveGroupEffectiveAccess`, `canAssignGroupRole`, `groupRoleToProjectRole`)                                                                                                                                                        |
+| Schema            | `packages/schema/src/global/project/group.ts` (`groupGrants`) and migration `20261208192332_0099_group_grants`                                                                                                                                                              |
 | Project tier      | `controllers/group-access.controller.ts`, `services/group-access.service.ts`, `repositories/group-access.repository.ts` under `apps/api/tier/project/src/modules/group/`; the controller and service are hosted by `ProjectDomainModule` (the repository by `GroupDomainModule`) |
 | Events            | `apps/api/tier/project/src/modules/project/services/project-event.service.ts` (`groupGrantCreated/Updated/Removed`)                                                                                                                                                              |
-| BFF               | `packages/contracts/bff/modules/group-access.ts`, `apps/api/tier/bff/src/modules/group-access/`                                                                                                                                                                                  |
-| Dashboard         | `apps/dashboard/src/domains/tree/access-store.ts` and `apps/dashboard/src/domains/tree/components/access/`                                                                                                                                                                       |
+| BFF               | `packages/contracts/bff/modules/groups/group-access.ts`, `apps/api/tier/bff/src/modules/group-access/`                                                                                                                                                                                  |
+| Dashboard         | `apps/dashboard/src/domains/tree/hooks/access-store.ts` and `apps/dashboard/src/domains/tree/components/access/`                                                                                                                                                                       |
 | Declaration audit | `apps/api/tier/project/src/authz-declarations.spec.ts` (five `groupAccess` procedures, all declared)                                                                                                                                                                             |
 
 ## Remaining work

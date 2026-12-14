@@ -30,15 +30,15 @@
 
 | Fact | Where |
 | --- | --- |
-| Routers are `(route, lane)` pairs built in one pure function; the only middleware input is a flat `middlewares: string[]` on the route plus a `Record<string, unknown>` of raw Traefik definitions | `platform-ingress/services/lane-traefik-config.ts` (`LaneRoute`, `LaneConfigInput`, `buildLaneTraefikConfig`) |
-| The one real router set hard-codes its middleware names (`strip-prefix-*`, `strip-platform-api`, `platform-setup-redirect`) and their definitions inline | `traefik/services/traefik-ingress-config.service.ts` (`toLaneRoute`, `STRIP_PREFIX`, `SETUP_REDIRECT_MIDDLEWARE`) |
-| Per-service hosts come from `service_domain_mappings` and are upserted by host; the route row carries a free-form `middleware` JSON column that nothing renders | `domain/services/domain-routing.service.ts` (`syncServiceRoutes`, `existingByHost`), `nest/schema/src/global/traefik/index.ts` (`traefikDomainRoutes.middleware`) |
+| Routers are `(route, lane)` pairs built in one pure function; the only middleware input is a flat `middlewares: string[]` on the route plus a `Record<string, unknown>` of raw Traefik definitions | `platform-ingress/services/lane-traefik-config/lane-traefik-config.ts` (`LaneRoute`, `LaneConfigInput`, `buildLaneTraefikConfig`) |
+| The one real router set hard-codes its middleware names (`strip-prefix-*`, `strip-platform-api`, `platform-setup-redirect`) and their definitions inline | `traefik/services/traefik-ingress-config/traefik-ingress-config.service.ts` (`toLaneRoute`, `STRIP_PREFIX`, `SETUP_REDIRECT_MIDDLEWARE`) |
+| Per-service hosts come from `service_domain_mappings` and are upserted by host; the route row carries a free-form `middleware` JSON column that nothing renders | `domain/services/domain-routing/domain-routing.service.ts` (`syncServiceRoutes`, `existingByHost`), `packages/schema/src/global/traefik/index.ts` (`traefikDomainRoutes.middleware`) |
 | A middleware builder exists, but it is a fluent one-shot: one name → one config, no ordering contract, no reference semantics | `traefik/config-builder/builders/middleware-builder.ts` |
 | A middleware library exists, but its "chains" are three fixed presets (`getApiChain`, `getWebAppChain`, `getAdminChain`) that embed hard-coded order and naming | `traefik/services/traefik-middleware-library.service.ts` |
-| Middleware rows have a coarse `type` enum (`auth \| compression \| headers \| ratelimit \| redirect \| custom`) and no per-environment value; the unique index is `(service_id, name)`, which does not constrain `service_id IS NULL` rows at all in Postgres | `nest/schema/src/global/traefik/index.ts` (`traefikMiddlewares`) |
+| Middleware rows have a coarse `type` enum (`auth \| compression \| headers \| ratelimit \| redirect \| custom`) and no per-environment value; the unique index is `(service_id, name)`, which does not constrain `service_id IS NULL` rows at all in Postgres | `packages/schema/src/global/traefik/index.ts` (`traefikMiddlewares`) |
 | The only ingress validator parses a YAML document and checks structural emptiness; it knows nothing about kind, order, capability or matchers | `traefik/services/traefik-validation.service.ts` (`validateTraefikConfig`) |
-| The tree already models ordered, inherited middleware names with a merge mode (`routing.middlewares`) and per-`envKind` values, narrowed by policy | `apps/dashboard/src/domains/tree/catalog.ts` line 49, `tree/schema/default-schema.ts` lines 107-116, `tree/settings.ts` (`resolveSetting`), `tree/policy.ts` (`effectiveValue`) |
-| The runtime is Traefik v3.6 (`traefik:v3.6.10`), one ingress task per node (`node-local` scope) | `infra/docker/compose/common/api/docker-compose.config.yml` line 25, `apps/api/shared/AGENTS.md` (supervisor table), `traefik/supervisor.spec.ts` line 197 |
+| The tree already models ordered, inherited middleware names with a merge mode (`routing.middlewares`) and per-`envKind` values, narrowed by policy | `apps/dashboard/src/domains/tree/core/catalog.ts` line 289, `tree/schema/default-schema.ts` lines 107-116, `tree/settings-previews/settings.ts` (`resolveSetting`), `tree/routing-policy/policy.ts` (`effectiveValue`) |
+| The runtime is Traefik v3.6 (`traefik:v3.6.10`), one ingress task per node (`node-local` scope) | `infra/docker/compose/common/api/docker-compose.config.yml` line 25, `apps/api/shared/AGENTS.md` (supervisor table), `supervisors/platform/traefik/traefik.supervisor.spec.ts` line 197 |
 | Public TLS is either terminated by the edge or by ACME on `public-tls`; the builder already branches on it | `edge/edge-provider.ts` (`EdgeIngressPlan.tls`), `lane-traefik-config.ts` (`publicAcme`) |
 
 Five defects follow directly:
@@ -114,8 +114,8 @@ type MiddlewareValue = {
 ```
 
 `envKind` is the same vocabulary the tree already stores in
-`group_settings.env_kind` (`nest/schema/src/global/project/group.ts` line 73) and
-resolves through the same tier rule (`tree/types.ts`, `tierOf`). One environment
+`group_settings.env_kind` (`packages/schema/src/global/project/group.ts` line 86) and
+resolves through the same tier rule (`tree/core/types.ts`, `tierOf`). One environment
 vocabulary in the product, not two.
 
 ### 2.2 `MiddlewareChain`
@@ -198,7 +198,7 @@ redirect and `tls: 'none'` is refused (§4.2).
 
 ### 2.5 Scope and precedence — one rule, written once
 
-Resolution mirrors `effectiveValue` in `apps/dashboard/src/domains/tree/policy.ts`
+Resolution mirrors `effectiveValue` in `apps/dashboard/src/domains/tree/routing-policy/policy.ts`
 so the dashboard, the API and the tests cannot disagree.
 
 **Levels**, outermost first:
@@ -223,7 +223,7 @@ the definition's nearest scope.
 
 Steps 2 and 3 compose by key (a staging value that only sets `average` keeps the
 production base's `burst`), which is the merge behaviour the tree already
-implements in `mergeValues` (`tree/settings.ts` line 54).
+implements in `mergeValues` (`tree/settings-previews/settings.ts` line 74).
 
 **Chain precedence** is append-only:
 
@@ -239,9 +239,9 @@ chain(route) = dedupeByDefinition(
   overrides. Position stability matters: moving a middleware is an explicit
   reorder, never a side effect of adding it lower down.
 - A level may set `routing.chains.mode = 'override'` instead of appending. That
-  is refused while any ancestor enforces a chain (the policy path in `policy.ts`
+  is refused while any ancestor enforces a chain (the policy path in `tree/routing-policy/policy.ts`
   already blocks the same shape for `override` keys; `validateWrite` in
-  `tree/settings.ts` line 110 is the function to extend).
+  `tree/settings-previews/settings.ts` line 212 is the function to extend).
 - The route always appends last, so a route-specific middleware can never jump
   ahead of an inherited security definition. If an operator needs that, they
   edit the chain, not the route.
@@ -264,11 +264,11 @@ already refuse.
 The dashboard must render a generated route read-only with a link to its source
 ("Edit the domain mapping", "Edit the deployment"), because an inline edit would
 be overwritten by the next sync — the same honesty rule the console applies to
-policy-derived values (`tree/policy.ts`, `source.kind`).
+policy-derived values (`tree/routing-policy/policy.ts`, `source.kind`).
 
 ---
 
-## 3. The kind registry
+## 3. The kind registry (planned)
 
 A kind is data plus four functions. It is the *only* place that knows a Traefik
 key.
@@ -394,7 +394,7 @@ Rules that keep it safe without a marketplace:
    list endpoint returns them, so the UI can label the origin.
 2. Extension kinds may only render to a `key` that is on the runtime's known set.
    The registry loads the set from a static allow-list generated from the Traefik
-   version (`kinds/traefik-v3.6.keys.ts`); an unknown key is refused at
+   version (`kinds/traefik-v3.6.keys.ts`, planned); an unknown key is refused at
    registration, not at publish time.
 3. A definition stores `kind + kindVersion`, so a registry that loses a kind
    leaves those definitions inert and the compiler reports them — never silently
@@ -428,7 +428,7 @@ malformed JSON (`traefik-sync.service.ts` lines 146-158).
 ### 4.2 Reserved hosts, labels and paths
 
 Hosts and labels are already centralized: `reservedHosts`, `isReservedHost`,
-`isReservedLabel` in `platform-ingress/services/reserved-hosts.ts`, applied by
+`isReservedLabel` in `platform-ingress/services/reserved-hosts/reserved-hosts.ts`, applied by
 `withoutReservedHosts` in `traefik-ingress-config.service.ts`. Reuse them
 unchanged for operator routes.
 
@@ -449,7 +449,7 @@ A tenant route may use any path on its own host; a route that claims a **platfor
 host** may not claim a reserved prefix unless it is the platform route itself
 (owner `platform`). The API surface's configured path
 (`surfaces.api.path`, `ingressSurfacesSchema` in
-`contracts/entities/src/entities/ingress/lanes.schema.ts`) is added to the list
+`packages/contracts/entities/src/entities/ingress/lanes.schema.ts`) is added to the list
 at compile time, because the operator can change it.
 
 ### 4.3 Ordering conflicts
@@ -473,7 +473,7 @@ Three rules, in increasing severity:
    - `rateLimit` on a node-local ingress with more than one node (§3.2);
    - `forwardAuth` with `trustForwardHeader: true` on a public lane.
 
-The rule set lives next to the kinds (`kinds/conflicts.ts`) so the save endpoint,
+The rule set lives next to the kinds (`kinds/conflicts.ts`, planned) so the save endpoint,
 the compile and the dashboard preview call the same function.
 
 ### 4.4 Matcher conflicts
@@ -584,7 +584,7 @@ separate field.
 
 A preview is a route with `source: 'preview'` and a distinct host
 (`pr-142.shop.example.com`, pattern from `previews.urlPattern` in
-`tree/previews.ts`). It shares the service chain, because a preview of a service
+`tree/settings-previews/previews.ts`). It shares the service chain, because a preview of a service
 must exercise the same auth and limits — otherwise the preview proves nothing.
 Two differences are allowed and explicit:
 
@@ -621,7 +621,7 @@ colours share it**, which is the property that makes a canary meaningful.
 
 The `trafficSplit` kind (registry, §3.1) renders the weighted service. It is
 attached to the route's `split`, not to `chains`, because a Traefik middleware
-cannot change a backend weight. `releases.rollout` (`tree/catalog.ts` line 52)
+cannot change a backend weight. `releases.rollout` (`tree/core/catalog.ts` line 313)
 selects the strategy; the split percentages are route state, because they change
 per rollout, not per environment.
 
@@ -717,7 +717,7 @@ What `21` gets from this, and what it must provide:
 | the change-set renderer | `RouteImpact` sentences: "3 routes lose their rate limit", "the console route now returns 401 for `/api`" |
 
 The explanation is the same shape as `decisionTrail` in
-`apps/dashboard/src/domains/tree/network.ts` (lines 434-492): an ordered list of
+`apps/dashboard/src/domains/tree/network/network.ts` (lines 713-855): an ordered list of
 steps, each with `outcome`, `sentence`, `tone` and a target that opens the object
 that decides it. Reusing that type means one renderer serves network policy and
 middleware chains.
@@ -729,12 +729,12 @@ middleware chains.
 New contract module `packages/contracts/fleet/modules/ingress/`, exported from
 `packages/contracts/fleet/index.ts` and composed by
 `apps/api/tier/bff/src/orpc/app-contract.ts`. Fleet owns the `traefik_*` tables
-(`packages/nest/schema/src/ownership/table-ownership.ts` lines 217-229), so the
+(`packages/schema/src/ownership/table-ownership.ts` lines 466-478), so the
 definitions, chains, routes and snapshots live there. Project keeps owning
 `service_domain_mappings`; fleet reads the mapping through
 `apps/api/tier/fleet/src/core/ports/domain-routing.port.ts` (already exists) and
 gets the group lineage + effective chain through a new
-`apps/api/tier/fleet/src/core/ports/ingress-policy.port.ts` (`Pick<GroupService,
+`apps/api/tier/fleet/src/core/ports/ingress-policy.port.ts` (planned; `Pick<GroupService,
 'levelsOf' | 'resolveChain'>`), so the tree is still resolved in one place.
 
 ### 8.1 Schemas
@@ -858,7 +858,7 @@ poll cannot observe a candidate that did not pass validation.
 
 ## 9. Storage
 
-All tables are global Postgres (`packages/nest/schema/src/global/traefik/`), and
+All tables are global Postgres (`packages/schema/src/global/traefik/`), and
 every new table must be added to `table-ownership.ts` or
 `table-ownership.spec.ts` fails the build.
 
@@ -987,7 +987,7 @@ and explain endpoints round-trip for every mapping.
 `tree/schema/default-schema.ts` line 107) becomes `routing.chains` (list of chain
 ids, merge) and `routing.middleware.values.<name>` (map). The dashboard stops
 offering the static six options and offers the real library, narrowed by policy
-(`tree/policy.ts` already narrows a multiselect). Exit: adding a group-level chain
+(`tree/routing-policy/policy.ts` already narrows a multiselect). Exit: adding a group-level chain
 adds it to every service below in the preview, and `validateWrite` refuses an
 `override` under an enforced chain.
 
@@ -998,7 +998,7 @@ adds it to every service below in the preview, and `validateWrite` refuses an
 Deleted at the end: the inline middleware maps in
 `traefik-ingress-config.service.ts`, the three chain presets in
 `traefik-middleware-library.service.ts`, and the duplicate `type` vocabulary in
-`traefik/middleware-builder.ts`. `MiddlewareBuilder` stays as a low-level helper
+`traefik/config-builder/builders/middleware-builder.ts`. `MiddlewareBuilder` stays as a low-level helper
 the registry's renderers may use; it stops being an authoring surface.
 
 ---
@@ -1007,12 +1007,12 @@ the registry's renderers may use; it stops being an authoring surface.
 
 **Golden configs** (pure, no cluster):
 
-- `apps/api/shared/src/core/modules/platform-ingress/services/__tests__/lane-traefik-config.golden.spec.ts`
+- `apps/api/shared/src/core/modules/platform-ingress/services/__tests__/lane-traefik-config.golden.spec.ts` (planned)
   — one fixture per lane × one fixture per kind, snapshot the YAML.
 - extend `apps/api/shared/src/core/modules/traefik/config-builder/builders/__tests__/traefik-config-builder-integration.spec.ts`
   with a chain that contains every built-in kind and asserts the round trip
   (`load → build → compile`).
-- `apps/api/tier/fleet/src/modules/ingress/kinds/__tests__/kinds.spec.ts` —
+- `apps/api/tier/fleet/src/modules/ingress/kinds/__tests__/kinds.spec.ts` (planned) —
   every kind: valid config renders the expected Traefik key; each refusal case
   from §3.1 and §3.2 returns its message.
 
@@ -1052,7 +1052,8 @@ the registry's renderers may use; it stops being an authoring surface.
 6. make the config invalid (a duplicate auth) and assert the save is blocked with
    the problem named, then assert the live route still serves.
 
-Add this as `qa/cases/ingress-middleware.mjs` with a `hand` note next to
+Add this as `qa/cases/ingress-middleware.mjs` (planned; `qa/cases/` holds only the
+demo-domain cases today) with a `hand` note next to
 `qa/hand/6-fleet-network.md`.
 
 **Migration guard:** `bun run check:module-claims` and

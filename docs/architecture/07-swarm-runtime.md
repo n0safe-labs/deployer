@@ -34,7 +34,7 @@ changes the value in the UI. Calls to `docker swarm init`/`join` are guarded so 
 converged node is a no-op.
 
 ```ts
-// packages/nest/swarm/src/services/swarm-bootstrap.service.ts
+// apps/api/tier/orchestrator/src/modules/setup-cluster/services/swarm-bootstrap.service.ts
 async onModuleInit(): Promise<void> {
   if (!this.convergeOnBoot) return;   // CLI-driven flows converge explicitly
   await this.participation.converge();
@@ -160,7 +160,7 @@ engine, a task the scheduler places elsewhere cannot start. Two things make the
 image portable, and both are explicit:
 
 1. **A registry credential store.** Fleet owns `registries`
-   (`packages/nest/schema/src/global/fleet/registries.ts`): `name`, `host`
+   (`packages/schema/src/global/fleet/registries.ts`): `name`, `host`
    (the registry as it appears in an image reference — `ghcr.io`,
    `registry.example:5000`, `docker.io`), `username`, an `encryptedText`
    password, and `isActive`, unique on `host`. The contract is

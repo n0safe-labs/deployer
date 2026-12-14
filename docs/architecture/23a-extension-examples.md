@@ -25,9 +25,9 @@ The registries these examples plug into, and where they live today:
 
 | Registry / seam | Current file | Used by |
 |---|---|---|
-| `BuilderRegistry` | `apps/api/tier/runtime/src/modules/deployment/builders/builder-registry.service.ts` | `deployer.buildpacks` |
+| `BuilderRegistry` | `apps/api/tier/runtime/src/modules/deployment/builders/builder-registry/builder-registry.service.ts` | `deployer.buildpacks` |
 | `RuntimeRunnerRegistry` | `apps/api/tier/runtime/src/modules/runners/runtime-runner-registry.service.ts` | not in these five; the same `extensionRunners(resolved)` shape in 23 §6.2 applies |
-| `DeployLifecycleHook` | target `apps/api/tier/runtime/src/modules/deployment/hooks/deploy-lifecycle-hook.interface.ts` (23 §6.3); the pipeline it brackets is `apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue.worker.service.ts` (`executeJob`) and `apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts` (`completeQueueJob`) | not in these five; hooks are the next first-party example class |
+| `DeployLifecycleHook` | target `apps/api/tier/runtime/src/modules/deployment/hooks/deploy-lifecycle-hook.interface.ts` (23 §6.3); the pipeline it brackets is `apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue/deployment-queue.worker.service.ts` (`executeJob`) and `apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.ts` (`completeQueueJob`) | not in these five; hooks are the next first-party example class |
 | `ChannelAdapterRegistry` | `apps/api/shared/src/core/modules/notifications/channels/registry.ts` | `deployer.ntfy` |
 | `MiddlewareKindRegistry` | target `apps/api/tier/fleet/src/modules/ingress/kinds/registry.ts` (doc 22 §3); the current low-level seam is `apps/api/shared/src/core/modules/traefik/config-builder/builders/middleware-builder.ts` | `deployer.securityHeaders` |
 | `RegistryCredentials` | `apps/api/tier/runtime/src/modules/runners/registry-credentials.service.ts` | `deployer.ghcrPull` |
@@ -246,8 +246,8 @@ channels.
 
 Today adding ntfy means editing three closed places: `ChannelKind` in
 `apps/api/shared/src/core/modules/notifications/types.ts`, the pg enum on
-`notification_channels.kind` in `packages/nest/schema/src/global/platform/notifications.ts`, and a
-new adapter in `.../channels/adapters.ts` exported from `builtInChannelAdapters`. With the
+`notification_channels.kind` in `packages/schema/src/global/platform/notifications.ts`, and a
+new adapter in `.../channels/adapters/adapters.ts` exported from `builtInChannelAdapters`. With the
 manifest, the kind is a contribution; the three edits disappear.
 
 ```ts
@@ -274,7 +274,7 @@ enabled `webhook`-class channel kind; it:
    declares an auth secret;
 3. signs the body exactly as `webhookAdapter` already does — HMAC-SHA256 over
    `<timestamp>.<body>`, header `x-deployer-signature`
-   (`signWebhookPayload` in `.../channels/adapters.ts`);
+   (`signWebhookPayload` in `.../channels/adapters/adapters.ts`);
 4. calls `postJson` (`.../channels/http.ts`), which refuses redirects.
 
 The target is composed once, when the channel is created, and stored sealed:
@@ -404,7 +404,7 @@ no-op.
 
 ### 1.6 Delivery attempts and health
 
-`NotificationDispatcher.send` (`apps/api/shared/src/core/modules/notifications/dispatcher.ts`)
+`NotificationDispatcher.send` (`apps/api/shared/src/core/modules/notifications/dispatcher/dispatcher.ts`)
 records one row per attempt, keyed by `(event_id, channel_id)`, so a retry cannot double-send to a
 channel that succeeded:
 
@@ -428,7 +428,7 @@ the BFF controller (`.../integrations/controllers/notifications.controller.ts`).
 
 Reads never expose the target or the token: `NotificationChannelView.maskedTarget` keeps the origin
 and the last four characters of the path, and the BFF's `toChannel` mapper attaches only the latest
-delivery attempt (`apps/api/tier/bff/src/modules/integrations/mappers.ts`). The install health page
+delivery attempt (`apps/api/tier/bff/src/modules/integrations/mappers/mappers.ts`). The install health page
 adds convergence and `extension_events`; the channel list adds "last attempt" from
 `notification_deliveries`.
 
@@ -437,13 +437,13 @@ adds convergence and `extension_events`; the channel list adds "last attempt" fr
 | Concern | File |
 |---|---|
 | adapter registry (`register`, `get`, `kinds`) | `apps/api/shared/src/core/modules/notifications/channels/registry.ts` |
-| existing adapters + signing | `apps/api/shared/src/core/modules/notifications/channels/adapters.ts` |
+| existing adapters + signing | `apps/api/shared/src/core/modules/notifications/channels/adapters/adapters.ts` |
 | registry wiring at boot | `apps/api/shared/src/core/modules/notifications/notifications.module.ts` |
-| dispatch, test event, delivery recording | `apps/api/shared/src/core/modules/notifications/dispatcher.ts` |
-| channel/target/delivery tables | `packages/nest/schema/src/global/platform/notifications.ts` |
-| SSRF guard | `apps/api/shared/src/core/modules/notifications/ssrf.ts` |
+| dispatch, test event, delivery recording | `apps/api/shared/src/core/modules/notifications/dispatcher/dispatcher.ts` |
+| channel/target/delivery tables | `packages/schema/src/global/platform/notifications.ts` |
+| SSRF guard | `apps/api/shared/src/core/modules/notifications/ssrf/ssrf.ts` |
 | BFF test/read model | `apps/api/tier/bff/src/modules/integrations/services/notifications.service.ts`, `.../mappers.ts` |
-| masked target | `apps/api/shared/src/core/modules/notifications/channels-service.ts` (`maskTarget`) |
+| masked target | `apps/api/shared/src/core/modules/notifications/channels-service/channels-service.ts` (`maskTarget`) |
 
 ### 1.8 Disabled / degraded presentation
 
@@ -455,13 +455,13 @@ adds convergence and `extension_events`; the channel list adds "last attempt" fr
 - Detail page: blocked nodes (mesh-wide: the one placement that is behind), last `extension_events`
   rows, and the exact reason (`deployer.ntfy is degraded: 5 consecutive delivery failures`).
 - Attention: one row of kind `'extension'` per degraded install (23 §4.4 adds `'extension'` to
-  `attentionKindSchema` in `packages/contracts/bff/modules/attention.ts` and emits it from
-  `apps/api/tier/bff/src/modules/attention/derive-attention-items.ts`).
+  `attentionKindSchema` in `packages/contracts/bff/modules/attention/attention.ts` and emits it from
+  `apps/api/tier/bff/src/modules/attention/derive-attention-items/derive-attention-items.ts`).
 
 ### 1.9 Acceptance test
 
 `apps/api/shared/src/core/modules/notifications/channels/registry.spec.ts` (new, next to the existing
-`adapters.spec.ts`) with a fake webhook-class kind:
+`channels/adapters/adapters.spec.ts`) with a fake webhook-class kind:
 
 1. register the kind, dispatch `service.down`, assert one `delivered` row;
 2. disable the install, assert `adapters.get(kind)` is `null` and the next dispatch records
@@ -721,10 +721,10 @@ is an environment state the catalog reports without lying.
 | Concern | File |
 |---|---|
 | contract | `apps/api/tier/runtime/src/modules/deployment/builders/base/builder-strategy.interface.ts` |
-| registry | `apps/api/tier/runtime/src/modules/deployment/builders/builder-registry.service.ts` |
+| registry | `apps/api/tier/runtime/src/modules/deployment/builders/builder-registry/builder-registry.service.ts` |
 | array construction | `apps/api/tier/runtime/src/modules/deployment/deployment.module.ts` (`BUILDER_STRATEGIES`, `BuilderRegistry`) |
 | existing pack implementation to wrap | `apps/api/tier/runtime/src/modules/deployment/builders/strategies/buildpack-family-builder.strategy.ts` |
-| callers | `apps/api/tier/runtime/src/modules/deployment/builders/deployment-artifact-builder.service.ts` |
+| callers | `apps/api/tier/runtime/src/modules/deployment/builders/deployment-artifact-builder/deployment-artifact-builder.service.ts` |
 | catalog truth | `BuilderRegistry.supportedBuilders()`; the dashboard builder list must read it, not `packages/utils/provider-schema/src/catalog/builders.ts` |
 
 ### 2.7 Disabled / degraded presentation
@@ -742,7 +742,7 @@ is an environment state the catalog reports without lying.
 
 ### 2.8 Acceptance test
 
-`apps/api/tier/runtime/src/modules/deployment/builders/builder-registry.service.spec.ts` (extend):
+`apps/api/tier/runtime/src/modules/deployment/builders/builder-registry/builder-registry.service.spec.ts` (extend):
 
 1. a registered extension strategy with `isAvailable() === false` appears in
    `supportedBuilders()` as `available:false` with the extension reason;
@@ -1064,7 +1064,7 @@ configuration (doc 22 §4.1). Nothing is dropped silently.
 | registry (target) | `apps/api/tier/fleet/src/modules/ingress/kinds/registry.ts` |
 | allow-list | `apps/api/tier/fleet/src/modules/ingress/kinds/traefik-v3.6.keys.ts` |
 | existing low-level builder the renderer may use | `apps/api/shared/src/core/modules/traefik/config-builder/builders/middleware-builder.ts` |
-| current static middleware list being retired | `apps/api/tier/project/src/modules/group/settings-schema.data.ts` (`routing.middlewares`) |
+| current static middleware list being retired | `apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.ts` (`routing.middlewares`) |
 
 The files marked target are specified by doc 22 §3 and are not present today; the current code has
 `MiddlewareBuilder` but no registry. This example is the install gate over that registry, not a
@@ -1271,12 +1271,12 @@ pull; the existing comment in `registry-credentials.service.ts` is the rule.
 Three layers, all existing code:
 
 1. **At rest** — the install's `token` is written to `extension_config_secrets.value`, an
-   `encryptedText` column (`packages/nest/schema/src/codecs/codec-registry.ts`). This is the same
-   protection as `registries.password` (`packages/nest/schema/src/global/fleet/registries.ts`) and
+   `encryptedText` column (`packages/schema/src/codecs/codec-registry.ts`). This is the same
+   protection as `registries.password` (`packages/schema/src/global/fleet/registries.ts`) and
    `notification_channels.target`. It is never in `extension_installs.config jsonb`.
 2. **On read** — the BFF returns `{ key: 'token', configured: true, maskedHint: '…a1b2' }`; no
    procedure returns the value. The precedent is the integration mapper's "the target is never
-   returned" rule (`apps/api/tier/bff/src/modules/integrations/mappers.ts`).
+   returned" rule (`apps/api/tier/bff/src/modules/integrations/mappers/mappers.ts`).
 3. **Per node** — a node-local extension's secret is sealed for that node, not put in the desired
    payload. The leader computes recipients from the roster's
    `agentInfo.overlay.wireguardKey` (`packages/contracts/node-agent/mesh/roster/exchange.ts`) and
@@ -1355,7 +1355,7 @@ The install detail page says "shadowed by the core ghcr.io credential".
 |---|---|
 | credential read/merge | `apps/api/tier/runtime/src/modules/runners/registry-credentials.service.ts` |
 | engine auth payload | `apps/api/tier/runtime/src/modules/deployment/builders/registry-config.ts` |
-| core registry rows | `packages/nest/schema/src/global/fleet/registries.ts` |
+| core registry rows | `packages/schema/src/global/fleet/registries.ts` |
 | core registry service/read model | `apps/api/tier/fleet/src/modules/providers/registry/services/registries.service.ts` |
 | sealing | `apps/api/shared/src/core/modules/secrets/sealed-box.ts` |
 | node-side opening | `apps/api/tier/node-agent/src/modules/node/services/sealed-secrets.service.ts` |
@@ -1566,10 +1566,10 @@ an unreadable source into a green zero.
 | generic panel route | `apps/dashboard/src/app/(app)/extensions/[extensionId]/[panelId]/page.tsx` |
 | table primitive | `packages/ui/src/dashboard/data/data-table.tsx` |
 | page frame | `packages/ui/src/dashboard/layout/page-frame.tsx` |
-| nav entry (only `/settings/extensions`) | `apps/dashboard/src/lib/nav.ts` (`ADMIN`) |
+| nav entry (only `/settings/extensions`) | `apps/dashboard/src/lib/nav/nav.ts` (`ADMIN`) |
 | CLI registration | `apps/cli/src/main.ts`, `apps/cli/src/commands.ts` |
 | CLI transport | `apps/cli/src/api.ts` |
-| procedures the panel reads | `packages/contracts/bff/modules/releases.ts` (`releases.list`, `releases.insights`) |
+| procedures the panel reads | `packages/contracts/bff/modules/releases/releases.ts` (`releases.list`, `releases.insights`) |
 
 ### 5.8 Acceptance test
 

@@ -6,8 +6,8 @@ beside the deployment that owns the image. There is no BFF surface yet.
 
 | Piece | Where |
 |---|---|
-| Tables `service_schedules`, `service_schedule_runs` | `packages/nest/schema/src/global/runtime/schedule.ts` |
-| Cron/interval parsing, due check, overlap decision | `packages/capabilities/src/schedule.ts` (pure, tested) |
+| Tables `service_schedules`, `service_schedule_runs` | `packages/schema/src/global/runtime/schedule.ts` |
+| Cron/interval parsing, due check, overlap decision | `packages/capabilities/src/schedule/schedule.ts` (pure, tested) |
 | Contract | `packages/contracts/runtime/modules/schedule` |
 | Repository, executor, runner, tick, API | `apps/api/tier/runtime/src/modules/schedules` |
 

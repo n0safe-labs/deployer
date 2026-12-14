@@ -33,7 +33,7 @@ exposure, variables/secrets, middleware and preview topology stay aggregates
 | Term | Meaning here |
 |---|---|
 | **Group** | A dot-prefix shared by several keys (`runtime.restart.*`). No new schema field: `section` + `order` + the prefix already render as one block, the way `runtime.health.*` renders today. |
-| **Acceptor** | The function that reads the value on the deploy path. A key without one is `consumer: 'none'` and is refused on write (`packages/capabilities/src/validate.ts:198-208`). |
+| **Acceptor** | The function that reads the value on the deploy path. A key without one is `consumer: 'none'` and is refused on write (`packages/capabilities/src/validate/validate.ts:198-208`). |
 | **Severity** | One of `noop \| scale \| rollout \| recreate \| route \| release \| approval \| destructive` (`packages/capabilities/src/impact.ts:8-16`). Derived from the artifact diff, never tabulated (`artifacts.ts:76-207`). |
 | **Blocked** | Not a severity. A key the write path refuses, listed in `ImpactReport.blocked` (`impact.ts:31-42`). |
 
@@ -48,9 +48,9 @@ once:
    `apps/api/tier/project/src/modules/service/repositories/service-settings.repository.ts#apply`.
    The deploy path never reads that table: `resolveDeploymentRequest` builds the
    plan from the legacy `services.*` columns
-   (`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution.ts:23-29`).
+   (`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution/deployment-request-resolution.ts`).
    The bridge exists only for the impact preview
-   (`settings-to-service-config.ts:19-147`).
+   (`apps/api/tier/runtime/src/modules/deployment/services/settings-to-service-config/settings-to-service-config.ts`).
    **Consequence:** a structured editor is not "done" when the form saves. It is
    done when `applySettingsToSavedService` (or the resolver, after the compiler
    moves into the runtime) carries every new field into the structure the runner
@@ -119,7 +119,7 @@ windowSeconds:    number   0..86400               // default 0 = no window; rese
 (`swarm-compose-realizer.service.ts:375,578-619`), not runner options.
 
 **Migration.** `services.restart_policy` (jsonb
-`{condition, maxAttempts, delaySeconds}`, `packages/nest/schema/src/global/project/deployment.ts:202-208`)
+`{condition, maxAttempts, delaySeconds}`, `packages/schema/src/global/project/deployment.ts:240-242`)
 → three keys, one-to-one; `condition` maps unchanged (`none`/`on-failure`/`any`
 is already the stored vocabulary). The dashboard vocabulary
 `always | on-failure | never` (`apps/dashboard/src/domains/service-config/model.ts:47`)
@@ -151,7 +151,7 @@ updateConfig: { parallelism: 1, delayMs: 0, order: 'start-first', failureAction:
 
 The strategy *name* reaches the state machine only
 (`deployment.service.ts:5930-5951` → `effective.deployment.strategy`, produced by
-`apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor.service.ts:145-149`).
+`apps/api/shared/src/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service.ts:145-149`).
 Docker has no update config: it stops the old container and creates a new one
 (`artifacts.ts:85`).
 
@@ -274,7 +274,7 @@ into `effectiveConfig.healthCheck` (`deployment-request-resolution.ts:564-578`);
 the workflow turns them back into a `ServiceHealthCheckConfig` with defaults
 `path /health`, interval 30, timeout 10, retries 3, start period 0, host
 `127.0.0.1` (`deployment-execution-workflow.service.ts:81-87,2040-2101`).
-`resolveWorkloadHealthcheck` (`runners/base/service-healthcheck.ts:56-110`) then:
+`resolveWorkloadHealthcheck` (`runners/base/service-healthcheck/service-healthcheck.ts:56-110`) then:
 - returns `null` — **no probe at all** — when `port === null` **and** `command` is
   empty;
 - `command` non-empty ⇒ `['CMD-SHELL', command]`, HTTP fields ignored;
@@ -342,7 +342,7 @@ expected_status/expected_text/command` one-to-one.
 **Today.** `intervalSeconds` (default 30) and `timeoutSeconds` (default **5**)
 with a `compare` check that the timeout is shorter than the interval
 (`specs.ts:215-252`). `retries` and `startPeriodSeconds` are columns with
-controls only in the legacy alerts panel (`apps/dashboard/src/domains/alerts/hooks.ts:243-262`).
+controls only in the legacy alerts panel (`apps/dashboard/src/domains/alerts/hooks.ts:243-262`, retired).
 
 **Runtime accepts.** `intervalSeconds`, `timeoutSeconds`, `retries`,
 `startPeriodSeconds` with defaults 30 / **10** / 3 / 0
@@ -624,7 +624,7 @@ scaleDownDelaySeconds: number int 0..3600 // default 300
 - `requires-all: ['runtime.autoscale.min','runtime.autoscale.max','runtime.autoscale.targetCpuPercent']` when enabled — §5.1, this is the canonical example.
 - `primitive ∈ {database, cache, queue, object-storage, search}` → refused: a
   stateful primitive is never scaled (`PRIMITIVES[].defaultReplicas`,
-  `apps/dashboard/src/domains/topology/types.ts:76-92`, browser-only today).
+  `apps/dashboard/src/domains/topology/core/types.ts:73-84`, browser-only today).
 - `metric = 'memory'` — no sampler exists; keep it out of the options until one does.
 
 **Supports.** swarm only (it is the only runner that converges a count).
@@ -634,7 +634,7 @@ scaleDownDelaySeconds: number int 0..3600 // default 300
 node metric history). Until then: `consumer: 'none'`, blocked with
 `no-consumer`, **not** a toggle.
 
-**Migration.** None (nothing was stored). Clear `mock.ts`'s autoscale seed so the
+**Migration.** None (nothing was stored). Clear the retired browser overlay's autoscale seed so the
 form does not imply persistence.
 
 **Impact.** when it lands: `scale`, never `rollout`. A min/max change alone is
@@ -1232,8 +1232,8 @@ not a missing field attached to the field that is missing. A group ("all of
   (`validate.ts:159-164`), so a required group may reference keys with a higher
   `order`. Only `defaultFrom` keeps the lower-order rule (`registry.ts:52-60`).
 
-**Tests** (`packages/capabilities/src/validate.spec.ts`,
-`packages/capabilities/src/evaluate.spec.ts`):
+**Tests** (`packages/capabilities/src/validate/validate.spec.ts`,
+`packages/capabilities/src/evaluate/evaluate.spec.ts`):
 
 1. enabled autoscale with `min` absent → exactly one `required` on
    `runtime.autoscale.min`, plus `max` and `target` when all three are absent;
@@ -1320,7 +1320,7 @@ type VariantField = {
   `settings-form.tsx:168-173` alert is deleted and the union becomes a
   `SegmentedControl` plus the expanded rows.
 
-**Tests** (`packages/contracts/entities/src/__tests__/settings-registry.spec.ts`,
+**Tests** (`packages/contracts/entities/src/entities/settings/settings-registry.spec.ts`,
 `packages/capabilities/src/{spec,validate}.spec.ts`,
 `apps/dashboard/src/domains/service-settings/model.spec.ts`):
 
@@ -1414,8 +1414,8 @@ Two new ops, and no more:
 - `availableWhen`/`appliesWhen` do not run per row: a hidden rows spec produces
   no row issues at all (`validate.ts:180-183`).
 
-**Tests** (`packages/capabilities/src/validate.spec.ts`,
-`packages/contracts/entities/src/__tests__/settings-registry.spec.ts`):
+**Tests** (`packages/capabilities/src/validate/validate.spec.ts`,
+`packages/contracts/entities/src/entities/settings/settings-registry.spec.ts`):
 
 1. mounts `/data` and `/data/db` → one `nested-path` issue on
    `runtime.volumes[1].mountPath`; `/data` and `/database` → none.
@@ -1538,7 +1538,7 @@ scenarios run in the existing suites.
 
 ### A1 — C1 restart policy
 
-**Unit** (`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution.spec.ts`):
+**Unit** (`apps/api/tier/runtime/src/modules/deployment/services/deployment-request-resolution/deployment-request-resolution.spec.ts`):
 `restartPolicy = {condition: 'on-failure', maxAttempts: 3}` →
 `runtimeRunnerOptions.restartPolicy === 'on-failure'`,
 `restartMaxAttempts === 3`.
@@ -1630,7 +1630,7 @@ page-level summary counts it once.
   in `service-settings.repository.apply`.
 - **The facts source.** `factsOf` falls back to `swarm` when the group blueprint
   has no runner, and `blueprint.runnerKind` is free text
-  (`packages/nest/schema/src/global/project/group.ts:138`). Every `supports`
+  (`packages/schema/src/global/project/group.ts:212`). Every `supports`
   claim above inherits that limitation (20a "Facts gap", 2026-11-29).
 - **Blue-green and canary.** Two strategy names are stored in three vocabularies
   and executed by no runner. C2 deliberately offers two options; adding the

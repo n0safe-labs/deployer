@@ -134,7 +134,7 @@ list is not proof that the machine is gone.
 
 | Area              | Path                                             |
 | ----------------- | ------------------------------------------------ |
-| schema            | `packages/nest/schema/src/global/fleet/cloud.ts` |
+| schema            | `packages/schema/src/global/fleet/cloud.ts` |
 | service contracts | `packages/contracts/fleet/modules/cloud`         |
 | fleet module      | `apps/api/tier/fleet/src/modules/cloud`          |
 | BFF screen        | `apps/api/tier/bff/src/modules/provisioning`     |

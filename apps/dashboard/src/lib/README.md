@@ -160,5 +160,7 @@ the Board from every page.
 `apps/dashboard` has both vitest configs and scripts: `vitest.config.mts` (node-only, for
 `src/**/*.spec.ts` and `perf/**/*.spec.ts`) behind `bun run test`, and `vitest.component.mts`
 (jsdom + Testing Library) behind `bun run test:component`. URL-state specs live beside the code in
-`src/lib/url-state/` (`search-params/search-params.spec.ts`, `search-params/list-query.spec.ts`,
-`search-params/nuqs-parsers.spec.ts`, `NuqsProvider.spec.ts`), alongside `url-state.spec.ts` there.
+`src/lib/url-state/` (`src/lib/url-state/search-params/search-params.spec.ts`,
+`src/lib/url-state/search-params/list-query.spec.ts`,
+`src/lib/url-state/search-params/nuqs-parsers.spec.ts`, `src/lib/url-state/NuqsProvider.spec.ts`),
+alongside `src/lib/url-state/url-state.spec.ts` there.

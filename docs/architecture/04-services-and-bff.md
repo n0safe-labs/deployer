@@ -15,14 +15,18 @@ apps/api/
       config/                 env, drizzle migrations, schema codecs
       auth.ts                 the Better Auth factory
       server/                 the shared Nest+oRPC bootstrap every app imports
-  bff/                        @deployer/bff          ← the ONLY public edge
-  services/
-    svc-identity/             @deployer/svc-identity     ← users, permissions, push
-    svc-project/              @deployer/svc-project      ← projects, services, domains
-    svc-runtime/              @deployer/svc-runtime      ← deployments, docker, runners
-    svc-fleet/                @deployer/svc-fleet        ← nodes, cluster, providers
-  contracts-compose/          appContract composition, shared by bff + services
+  tier/
+    bff/                      @deployer/bff          ← the ONLY public edge
+    identity/                 @deployer/svc-identity     ← users, permissions, push
+    project/                  @deployer/svc-project      ← projects, services, domains
+    runtime/                  @deployer/svc-runtime      ← deployments, docker, runners
+    fleet/                    @deployer/svc-fleet        ← nodes, cluster, providers
+    health/                   @deployer/svc-health
+    node-agent/               @deployer/svc-node-agent
+    orchestrator/             @deployer/svc-orchestrator
 ```
+
+> **Placement authority:** [19 — File structure convention](./19-file-structure.md).
 
 > **There is no `configurator` service.** The configurator UI + relay are
 > **remote infrastructure** (or served by the CLI on localhost — see
@@ -50,46 +54,48 @@ services model and what the front needs**:
 
 ### Worked example — a screen that must not be a proxy
 
-The dashboard's "platform overview" needs: node count and health
-(`svc-fleet`), how many deployments are running (`svc-runtime`), and the caller's
-own permission to see each panel (`svc-identity`).
+The dashboard's home screen — the Board — needs the runs that are rolling out
+(`svc-runtime`) and the items waiting on a person (the inbox's attention queue).
+It returns one object.
 
 ```ts
-// apps/api/tier/bff/src/modules/overview/overview.service.ts
-@Injectable()
-export class OverviewService {
-  constructor(
-    private readonly fleet: FleetClient,
-    private readonly runtime: RuntimeClient,
-    private readonly identity: IdentityClient,
-  ) {}
+// apps/api/tier/bff/src/modules/board/services/board.service.ts
+class BoardServiceImpl {
+  compose(userId: string) {
+    return Effect.gen(function* () {
+      const reads = yield* ScreenReadService
+      const attention = yield* AttentionService
+      const sections: Section[] = []
 
-  /** ONE front-facing read composed from THREE services. */
-  async getOverview(actor: Actor): Promise<PlatformOverview> {
-    // Fan out; each service authorises the actor for its OWN slice.
-    const [nodes, deployments, permissions] = await Promise.all([
-      this.fleet.listNodes({ actor }),
-      this.runtime.countByState({ actor, states: ['running', 'deploying'] }),
-      this.identity.permissionsFor({ actor }),
-    ]);
+      // Fan out; each source authorises the actor for its OWN slice.
+      const [page, queue] = yield* Effect.all(
+        [
+          optional(sections, 'releases', reads.listDeployments({ limit: WINDOW, offset: 0 })),
+          optional(sections, 'needsYou', attention.list(userId, 'open')),
+        ] as const,
+        { concurrency: 'unbounded' },
+      )
 
-    // The BFF owns the SHAPE the front needs. No service knows this exists.
-    return {
-      cluster: { nodes: nodes.total, healthy: nodes.healthy, degraded: nodes.degraded },
-      deployments: { running: deployments.running, inProgress: deployments.deploying },
-      panels: {
-        nodes: permissions.includes('fleet.read'),
-        deployments: permissions.includes('deployment.read'),
-      },
-    };
+      const runs = page?.data ?? []
+      const rollingOut = runs.filter((run) => IN_FLIGHT.has(run.status))
+      const finished = runs.filter((run) => !IN_FLIGHT.has(run.status))
+
+      // The BFF owns the SHAPE the front needs. No service knows this exists.
+      return {
+        rollingOut: rollingOut.map(toRelease),
+        recent: finished.slice(0, RECENT_LIMIT).map(toRelease),
+        needsYou: queue?.items.map(toNeedsYou) ?? [],
+        notChecked: sections.flatMap((section) => (section.ok ? [] : [section.name])),
+      }
+    })
   }
 }
 ```
 
-Three calls, one screen-shaped answer, authorisation in one place. That is what
-the BFF is for. Forwarding `/fleet/nodes` verbatim would give the front a
-service-shaped payload and put the join in the browser — the failure mode this
-design exists to prevent.
+Two sources, one screen-shaped answer, authorisation in one place. That is what
+the BFF is for. Forwarding the runtime's deployment page and the inbox's rows
+separately would give the front two service-shaped payloads and put the join in
+the browser — the failure mode this design exists to prevent.
 
 ## 4.3 Service boundaries
 
@@ -157,7 +163,7 @@ proxy: the client is generated from the service's contract, so a schema change i
 a compile error at the caller.
 
 ```ts
-// apps/api/tier/bff/src/clients/client.module.ts
+// apps/api/tier/bff/src/clients/service-client.module.ts (`ServiceClientModule`)
 export const FLEET_CLIENT = Symbol('FLEET_CLIENT');
 
 @Module({
@@ -173,7 +179,7 @@ export const FLEET_CLIENT = Symbol('FLEET_CLIENT');
   ],
   exports: [FLEET_CLIENT],
 })
-export class ClientModule {}
+export class ServiceClientModule {}
 ```
 
 `env.serviceUrl('svc-fleet')` resolves through **internal service-name DNS**

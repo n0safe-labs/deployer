@@ -25,19 +25,19 @@ that reads it, an install record, and a trust boundary.
 
 | Capability | The seam today | What is fixed today | Failure it causes |
 |---|---|---|---|
-| Builders | `BuilderRegistry` + `BUILDER_STRATEGIES` (`apps/api/tier/runtime/src/modules/deployment/builders/builder-registry.service.ts`), contract `BuilderStrategy` | the five strategies listed in `deployment.module.ts` (`BUILDER_STRATEGIES` factory) | a new builder is a core edit + release |
+| Builders | `BuilderRegistry` + `BUILDER_STRATEGIES` (`apps/api/tier/runtime/src/modules/deployment/builders/builder-registry/builder-registry.service.ts`), contract `BuilderStrategy` | the five strategies listed in `deployment.module.ts` (`BUILDER_STRATEGIES` factory) | a new builder is a core edit + release |
 | Runners | `RuntimeRunnerRegistry` (`apps/api/tier/runtime/src/modules/runners/runtime-runner-registry.service.ts`) | the literal `all` array inside `execute` | same |
 | Deploy hooks (outbound) | `deploy-hook.service.ts` is **inbound** only; the pipeline is `executeJob` in `queue/deployment-queue.worker.service.ts` | no post/pre-deploy stage exists | every operator writes an external CI watcher |
 | Notification channels | `ChannelAdapterRegistry` (`apps/api/shared/src/core/modules/notifications/channels/registry.ts`) — already has `register()` | `ChannelKind` is the closed union `'slack' \| 'discord' \| 'webhook' \| 'push'` (`notifications/types.ts`) | a new channel is a core edit and a DB enum change (`notification_channels.kind`) |
-| Middleware kinds | `MiddlewareBuilder` + `HttpMiddlewareConfig` (`apps/api/shared/src/core/modules/traefik/config-builder/builders/middleware-builder.ts`); the target registry is specified in `docs/architecture/22-network-middleware.md` §3 but nothing registers into it yet | `routing.middlewares` options are six static strings (`apps/api/tier/project/src/modules/group/settings-schema.data.ts:188`) | a new ingress middleware is a core edit |
+| Middleware kinds | `MiddlewareBuilder` + `HttpMiddlewareConfig` (`apps/api/shared/src/core/modules/traefik/config-builder/builders/middleware-builder.ts`); the target registry is specified in `docs/architecture/22-network-middleware.md` §3 but nothing registers into it yet | `routing.middlewares` options are six static strings (`apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.ts:188`) | a new ingress middleware is a core edit |
 | Settings field kinds | `Control` union (`apps/dashboard/src/domains/tree/schema/types.ts`) + `settingControlSchema` (`packages/contracts/project/modules/group/settings-schema.ts`) | seven controls, rendered by `value-control.tsx` | every new field shape is dashboard React |
 | Integrations | `SourceProvider` (`apps/api/tier/fleet/src/modules/providers/base/source-provider.interface.ts`), `REGISTERED_PROVIDERS` (`providers/dns/shared/dns-provider-registry.service.ts`) | arrays in the module | same |
-| Dashboard | `WORK` / `ADMIN` / `DEEP_LINKS` (`apps/dashboard/src/lib/nav.ts`) | static arrays; a route is a folder | same |
+| Dashboard | `WORK` / `ADMIN` / `DEEP_LINKS` (`apps/dashboard/src/lib/nav/nav.ts`) | static arrays; a route is a folder | same |
 | CLI | commander registrations in `apps/cli/src/main.ts` | static | same |
 
 The settings schema proves the shape already works: it is **data served by the platform**
 (`groups.schema` → `packages/contracts/project/modules/group/settings-schema.ts`, served by
-`apps/api/tier/project/src/modules/group/settings-schema.service.ts`, consumed through
+`apps/api/tier/project/src/modules/group/settings-schema/settings-schema.service.ts`, consumed through
 `useSettingsSchema` in `apps/dashboard/src/domains/tree/schema/use-settings-schema.ts`, with the
 bundled copy as fallback). Extensions are the same idea one level up: *the platform decides what
 exists; the dashboard renders it*.
@@ -47,7 +47,7 @@ Two hard facts constrain the design and are not negotiable:
 1. **Kind vocabularies are closed in three places at once** — zod enums
    (`DEPLOYMENT_BUILDER_KINDS`, `RUNTIME_RUNNER_KINDS` in
    `packages/contracts/entities/src/entities/deployment/`), a Postgres enum
-   (`service_runner_type`, `packages/nest/schema/src/global/project/deployment.ts:53`), and
+   (`service_runner_type`, `packages/schema/src/global/project/deployment.ts:53`), and
    `ChannelKind`. An extension cannot add a kind without touching all three.
 2. **A node never accepts an inbound connection** (`docs/architecture/03-configurator-protocol.md`,
    `docs/architecture/07-swarm-runtime.md`). Whatever distributes extension code cannot push;
@@ -89,7 +89,7 @@ Invariants:
 4. **Fail closed.** Unknown signer, digest mismatch, incompatible range, undeclared kind,
    permission escalation, partial convergence → refuse the operation.
 5. **One writer per fact.** `fleet` owns every `extension_*` table; runtime, identity and project
-   read (recorded in `packages/nest/schema/src/ownership/table-ownership.ts`).
+   read (recorded in `packages/schema/src/ownership/table-ownership.ts`).
 6. **No extension code in the dashboard process, ever.** UI contributions are declarative data
    (Phase 1–2) or an iframe with a CSP and a postMessage bridge (Phase 3).
 7. **Install is explicit and version-pinned.** No floating ranges at runtime; upgrades are a
@@ -452,14 +452,14 @@ enabled|degraded ──upgrade(target)──► upgrading ──► enabled | de
 export const EXTENSION_PROTOCOL = 1
 export function checkCompatible(
     m: ExtensionManifest,
-    platformVersion: string,   // DEPLOYER_VERSION, apps/api/shared/src/core/utils/deployer-version.ts
+    platformVersion: string,   // DEPLOYER_VERSION, apps/api/shared/src/core/utils/deployer-version/deployer-version.ts
 ): { ok: true } | { ok: false; reason: string }
 ```
 
 Three independent versions, exactly like the configurator
 (`packages/configurator-protocol/src/version.ts` → `negotiate`): the platform release version
 (`DEPLOYER_VERSION`, compared with the existing `semverCompare` in
-`apps/api/shared/src/core/utils/deployer-version.ts`), the extension protocol
+`apps/api/shared/src/core/utils/deployer-version/deployer-version.ts`), the extension protocol
 (`engines.protocol`, major must match), and the manifest version (`manifestVersion`, exact). A
 node older than the range refuses to converge and reports why; it never runs an unverified
 combination.
@@ -554,8 +554,8 @@ Three mechanisms:
    only counter, so a restart cannot forget a bad extension.
 3. **Attribution.** `deployment_logs` rows written by the pipeline carry
    `metadata.extensionId` and `metadata.extensionVersion`; `attentionKindSchema`
-   (`packages/contracts/bff/modules/attention.ts`) gains `'extension'`, and
-   `apps/api/tier/bff/src/modules/attention/derive-attention-items.ts` emits one row per
+   (`packages/contracts/bff/modules/attention/attention.ts`) gains `'extension'`, and
+   `apps/api/tier/bff/src/modules/attention/derive-attention-items/derive-attention-items.ts` emits one row per
    degraded install and one per failed hook invocation. A deployment that failed *because of*
    an extension is therefore never a generic "build failed".
 
@@ -593,14 +593,14 @@ same `null` on purpose). An extension cannot widen its own audience.
 
 Three layers, all existing code:
 
-1. **At rest in Postgres** — `encryptedText` (`packages/nest/schema/src/codecs/codec-registry.ts`,
+1. **At rest in Postgres** — `encryptedText` (`packages/schema/src/codecs/codec-registry.ts`,
    sealed via `EncryptedTextSealer`). Extension secrets live in
    `extension_config_secrets` (`install_id`, `key`, `value encryptedText`), never in the
    install's `config jsonb`. Precedent: `notification_channels.target`
-   (`packages/nest/schema/src/global/platform/notifications.ts:31`).
+   (`packages/schema/src/global/platform/notifications.ts:31`).
 2. **In reads** — a read returns `{ key, configured: true, maskedHint: '…a1b2' }`. There is no
    procedure that returns a value; the BFF's `toChannel` mapper already teaches this
-   (`apps/api/tier/bff/src/modules/integrations/mappers.ts` — "the target is never returned").
+   (`apps/api/tier/bff/src/modules/integrations/mappers/mappers.ts` — "the target is never returned").
 3. **Per node** — a `node-local` extension that needs a secret receives it sealed for that
    node's roster key, not in the desired-state payload:
    `sealBox` / `openBox` in `apps/api/shared/src/core/modules/secrets/sealed-box.ts`. A node
@@ -707,7 +707,7 @@ comment warns about.
 Two directions, one name, so the doc is explicit:
 
 - **Inbound** (already exists): `DeploymentTriggerSource` under `DeploymentTriggerRegistry`
-  (`apps/api/tier/runtime/src/modules/deployment/triggers/deployment-trigger-registry.service.ts`).
+  (`apps/api/tier/runtime/src/modules/deployment/triggers/deployment-trigger-registry/deployment-trigger-registry.service.ts`).
   Extension-contributed sources join the same constructor array; `accepts` in the manifest is
   checked by `matches()`.
 - **Outbound** (new): a `DeployLifecycleHook` seam in the pipeline:
@@ -736,8 +736,8 @@ Invocation points are exactly the pipeline functions that already exist:
 
 | Stage | Call site |
 |---|---|
-| `before_build` / `after_build` | around `resolveContainerImageWithPolicy` in `executeJob` (`apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue.worker.service.ts:769`) |
-| `before_release` / `after_release` | the deployment service's `completeQueueJob` (`apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts:4437`), which runs the artifact through the runner — not the queue-bookkeeping method of the same name in `queue/deployment-queue-lifecycle.service.ts:446` |
+| `before_build` / `after_build` | around `resolveContainerImageWithPolicy` in `executeJob` (`apps/api/tier/runtime/src/modules/deployment/queue/deployment-queue/deployment-queue.worker.service.ts:769`) |
+| `before_release` / `after_release` | the deployment service's `completeQueueJob` (`apps/api/tier/runtime/src/modules/deployment/services/deployment/deployment.service.ts:4437`), which runs the artifact through the runner — not the queue-bookkeeping method of the same name in `queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service.ts:446` |
 | `on_failure` | the deployment service's failure transition, reached from the worker's `.failQueueJob` call (`deployment-queue.worker.service.ts:360`) |
 
 `observe` hooks run detached with a timeout and their failure is recorded; `blocking` hooks
@@ -747,7 +747,7 @@ run inline and a failure fails the deployment with `ExtensionFailed` naming the 
 ### 6.4 Notification channels
 
 `ChannelAdapterRegistry.register` already exists and is called at boot with
-`builtInChannelAdapters` (`apps/api/shared/src/core/modules/notifications/channels/adapters.ts`).
+`builtInChannelAdapters` (`apps/api/shared/src/core/modules/notifications/channels/adapters/adapters.ts`).
 `ChannelKind` becomes `string`, with:
 
 - `builtInChannelKinds` = the four current members (kept for the settings copy and the DB default);
@@ -761,7 +761,7 @@ Extension channel contributions supply `fields` (rendered by the same `ValueCont
 `notification_channels.kind` moves from the pg enum to `text` + a CHECK in the Phase 2 migration
 (§6.8); Phase 1 adds first-party kinds to the enum, because they ship with the image.
 
-SSRF: every extension channel target goes through `apps/api/shared/src/core/modules/notifications/ssrf.ts`
+SSRF: every extension channel target goes through `apps/api/shared/src/core/modules/notifications/ssrf/ssrf.ts`
 before the first POST. No exceptions.
 
 ### 6.5 Middleware kinds
@@ -785,7 +785,7 @@ adds the install gate to that one.
   `kind + kindVersion` becomes inert and is reported by the compiler — 22 §3.3 rule 3 and
   §4.1. Nothing is silently reapplied under a newer schema.
 - The operator-facing authoring model is 22's definitions → chains → routes, not the flat
-  `routing.middlewares` list (`apps/api/tier/project/src/modules/group/settings-schema.data.ts:188`).
+  `routing.middlewares` list (`apps/api/tier/project/src/modules/group/settings-schema/settings-schema.data.ts:188`).
   That flat list is retired by 22; this document does not extend it.
 
 Third-party (Phase 2+) middleware kinds are refused, consistent with 22 §3.3's stated trust
@@ -882,7 +882,7 @@ The marketplace lives in **`fleet`**, not a new tier service:
 - fleet already owns nodes, enrollment, providers and the platform surface
   (`apps/api/tier/fleet/src/modules/{cluster,providers,fleet,enrollment,platform,reachability}`);
 - install state is platform-wide and per-node, and `cluster_nodes`
-  (`packages/nest/schema/src/global/fleet/cluster.ts:62`) is fleet's table;
+  (`packages/schema/src/global/fleet/cluster.ts:62`) is fleet's table;
 - a new service would mean a new row in `API_SERVICES`
   (`packages/config/env/src/services.ts`), a new compose entry, a new port and a new boot gate
   for a CRUD surface plus a sync job. That is scaffolding, not capability;
@@ -914,8 +914,8 @@ apps/api/tier/fleet/src/modules/extensions/
 
 ### 7.2 Storage
 
-`packages/nest/schema/src/global/fleet/extensions.ts` (global Postgres; generate with
-`bun --cwd packages/nest/schema run db:global:generate`):
+Extension tables live under `packages/schema/src/global/fleet/` (global Postgres; generate with
+`bun --cwd packages/schema run db:global:generate`):
 
 ```ts
 export const extensionPublishers = pgTable('extension_publishers', {
@@ -1017,12 +1017,12 @@ export const extensionMirrors = pgTable('extension_mirrors', {
 })
 ```
 
-Ownership: add every table above to `packages/nest/schema/src/ownership/table-ownership.ts`
+Ownership: add every table above to `packages/schema/src/ownership/table-ownership.ts`
 under `fleet`. `extension_installs`, `extension_versions` and `extension_node_state` get a
 `SHARED_TABLES` entry: writer `fleet`, readers `runtime`, `identity`, `project`, `bff`, reason
 "every service must know which contributions are enabled, but only fleet may decide".
 
-Per-node local state (SQLite, `packages/nest/schema/src/local/extension-state.ts` +
+Per-node local state (SQLite, under `packages/schema/src/local/` +
 `migrations/local`): `extension_node_desired(node_id, revision, payload jsonb, applied_at)` — the
 offline fallback described in §4.2.
 
@@ -1131,7 +1131,7 @@ apps/dashboard/src/app/(app)/settings/extensions/[extensionId]/page.tsx    detai
 apps/dashboard/src/app/(app)/extensions/[extensionId]/[panelId]/page.tsx   generic panel renderer
 ```
 
-- Nav: one entry in `ADMIN` (`apps/dashboard/src/lib/nav.ts`) — `{ href: '/settings/extensions' }` —
+- Nav: one entry in `ADMIN` (`apps/dashboard/src/lib/nav/nav.ts`) — `{ href: '/settings/extensions' }` —
   and extension panels appear under `/extensions`, never at the root, so a panel cannot shadow a
   core route (the manifest's `route` must start with `/` and the resolver rejects anything that
   collides with a core path).

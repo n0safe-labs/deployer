@@ -59,12 +59,12 @@ capabilities ──(RunnerId, BuilderId, SettingControl)──▶ contracts-enti
       └────────────(evaluate, SettingSpec, ChangeSeverity)─────┘
 ```
 
-Separately, `Primitive` exists only in `apps/dashboard/src/domains/topology/types.ts:40`.
+Separately, `Primitive` exists only in `packages/capabilities/src/ids.ts:20`.
 Doc 20 puts `supports.primitives?: Primitive[]` and `defaultFrom: {op:'primitive'}` in a package the
 dashboard imports; the dependency has to point the other way, so today the registry cannot be
 written in entities at all.
 
-**Where.** `24` §24.1.1, `20` §20.3.1–§20.3.2, `apps/dashboard/src/domains/topology/types.ts:40`,
+**Where.** `24` §24.1.1, `20` §20.3.1–§20.3.2, `packages/capabilities/src/ids.ts:20`,
 `packages/contracts/entities/package.json`.
 
 **Correction.** Make the direction explicit and one-way: `capabilities` (no workspace deps, own
@@ -87,7 +87,7 @@ The choice also changes the runtime read (`services` already has runtime/fleet r
 `table-ownership.ts`), the dual-write projection, and whether a `groups.apply` service upsert can
 wipe settings (see B7).
 
-**Where.** `20` §20.4.2, `24` §24.3 #0.1 and §24.5 D2, `packages/nest/schema/src/global/project/deployment.ts`.
+**Where.** `20` §20.4.2, `24` §24.3 #0.1 and §24.5 D2, `packages/schema/src/global/project/deployment.ts`.
 
 **Correction.** Pick the column and delete D2, or pick the table and rewrite 20 §20.4.2 + §20.9 P0.
 My recommendation is the column: it is one sparse document, `services` is already shared-read, and a
@@ -101,7 +101,7 @@ in the doc as "recommendation" — S2 will implement whichever it reads last.
 **Breaks.** Doc 20 §20.4.2 says the overlay column "exists" and only needs retyping to
 `{ settings?: ServiceSettingsOverlay }`. The real column is
 `{ disabled?, replicas?: {min,max}, strategy?, providerRefOverride?, runnerRefOverride?,
-dependencyBehavior?, dependencyLinkPolicy? }` (`packages/nest/schema/src/global/project/environment.ts:237`),
+dependencyBehavior?, dependencyLinkPolicy? }` (`packages/schema/src/global/project/environment.ts:248-255`),
 validated by `serviceEnvironmentExecutionOverrideSchema` and exposed as the public
 `serviceEnvironmentLinkInputSchema` (`packages/contracts/entities/src/entities/project/service-environment-link.schema.ts`),
 used by `environment-config-validation.ts` and the environment-links contract. A retype silently
@@ -161,7 +161,7 @@ all.
 `etag` itself is never defined. If it hashes only the service's own document, a `groups.apply` that
 changes an inherited replicas value leaves it valid (see B7).
 
-**Where.** `21` §21.6.1, `24` §24.5(4), `20` §20.8/§20.8.1, `apps/api/tier/project/src/modules/group/repositories/group.repository.ts:522`.
+**Where.** `21` §21.6.1, `24` §24.5(4), `20` §20.8/§20.8.1, `apps/api/tier/project/src/modules/group/repositories/group.repository.ts:1127`.
 
 **Correction.** One verifier, in the writer, inside the transaction that reads the ancestor chain:
 `patchSettings(expectedImpactHash)` recomputes from the same rows it is about to write against, and
@@ -185,13 +185,13 @@ in the payload (`:691`). Consequences for this program:
 - Moving a service to another group changes its inherited replicas/resources/health and therefore
   its deploy plan, with no preview, no impact hash, and no audit row — doc 24 §24.6 promises "no
   hidden behaviour".
-- `keepsValue` (`group.repository.ts:80-90`, duplicated at `tree/settings.ts:100-108`) compares
+- `keepsValue` (`group.repository.ts:161`, duplicated at `tree/settings-previews/settings.ts:209`) compares
   arrays with `Array.includes`, i.e. by reference. The new `merge` arrays are arrays of **objects**
   (`runtime.volumes`, `build.args`, `portMappings`, `placement.constraints`). A parsed row never
   `includes`-equals the inherited row, so one enforced group volume makes every child write fail
   with "you can add but not remove", for every volume, including unrelated ones.
 
-**Where.** `group.repository.ts:80-90, 522-720`; `apps/dashboard/src/domains/tree/settings.ts:54-133`;
+**Where.** `group.repository.ts`; `apps/dashboard/src/domains/tree/settings-previews/settings.ts`;
 `20` §20.3.5, §20.5.1.
 
 **Correction.** Make `apply` a patch keyed by id with a `tree_revision` precondition, and delete only
@@ -234,10 +234,10 @@ project-owned table, one in a fleet-owned table. Nothing says which wins on disa
 Doc 22 §2.5 also introduces `routing.chains.mode = 'override'`, a key that changes the *merge
 semantics of another key*. Doc 20 §20.3.2 makes `mode` a static property of one `SettingSpec`; the
 registry has no `modeKey`. And the enforcement function doc 22 names is `validateWrite` in
-`apps/dashboard/src/domains/tree/settings.ts:110` — the browser — while doc 20 §20.5.2 says the
+`apps/dashboard/src/domains/tree/settings-previews/settings.ts:212` — the browser — while doc 20 §20.5.2 says the
 server's resolver is authoritative and the browser copy is a preview cache.
 
-**Where.** `22` §2.5, §9; `group.repository.ts`; `tree/settings.ts:110`; `20` §20.3.2/§20.5.2.
+**Where.** `22` §2.5, §9; `group.repository.ts`; `tree/settings-previews/settings.ts:212`; `20` §20.3.2/§20.5.2.
 
 **Correction.** Chain *assignment* in `group_settings` only (project owns the tree); chain
 *definition* in fleet; `scope` on a chain is an edit-ownership fact, never a resolution input.
@@ -580,7 +580,7 @@ redaction is per-path.
   different revisions; assert the served document is always a whole validated snapshot.
 - Accessibility: `aria-live` on the blocked block, keyboard row reorder, axe on the sheet. The
   current `qa` cases assert text only and would pass a mouse-only editor.
-- Keep `mock.ts` seeds as JSON before S12 deletes the file; `migrate.spec` cites them as fixtures.
+- Keep the retired browser seed values as JSON fixtures; `migrate.spec` cites them.
 
 ---
 
