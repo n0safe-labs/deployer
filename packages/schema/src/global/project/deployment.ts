@@ -96,6 +96,7 @@ export const projects = pgTable(
             autoCleanupDays?: number
             maxPreviewEnvironments?: number
             defaultEnvironmentVariables?: Record<string, string>
+            defaultReplicas?: { min: number; max: number }
             webhookSecret?: string
         }>(),
         metadata: jsonb('metadata').$type<{

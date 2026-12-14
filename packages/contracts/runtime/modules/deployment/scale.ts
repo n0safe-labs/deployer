@@ -25,6 +25,7 @@ export const deploymentScaleRefusalCodeSchema = z.enum([
     'no_successful_deployment',
     'non_swarm_service',
     'quota_exceeded',
+    'environment_paused',
     'below_environment_minimum',
     'above_environment_maximum',
     'above_autoscale_ceiling',

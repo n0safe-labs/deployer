@@ -46,6 +46,10 @@ import { DeclarativeModule } from './modules/declarative/declarative.module'
 import { DevSessionsModule } from './modules/dev-sessions/dev-sessions.module'
 import { DiagnosticsModule } from './modules/diagnostics/diagnostics.module'
 import { DockerCleanupModule } from './modules/docker-cleanup/docker-cleanup.module'
+import { EnvironmentCloneModule } from './modules/environment-clone/environment-clone.module'
+import { EnvironmentDiffModule } from './modules/environment-diff/environment-diff.module'
+import { EnvironmentMatrixModule } from './modules/environment-matrix/environment-matrix.module'
+import { EnvironmentPauseModule } from './modules/environment-pause/environment-pause.module'
 import { DocsModule } from './modules/docs/docs.module'
 import { EdgeModule } from './modules/edge/edge.module'
 import { EmailModule } from './modules/email/email.module'
@@ -216,6 +220,10 @@ export class BffModule extends createModuleContext({
         BffCommentsModule,
         DiagnosticsModule,
         DevSessionsModule,
+        EnvironmentPauseModule,
+        EnvironmentCloneModule,
+        EnvironmentDiffModule,
+        EnvironmentMatrixModule,
         AiModule,
         BitbucketIntegrationsModule,
         BuildServersModule,

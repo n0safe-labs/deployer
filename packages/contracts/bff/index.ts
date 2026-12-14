@@ -9,6 +9,10 @@ import { bffActivityContract } from './modules/activity'
 import { bffCommentsContract } from './modules/comments'
 import { devSessionsBffContract } from './modules/dev-sessions'
 import { diagnosticsContract } from './modules/diagnostics'
+import { environmentsCloneContract } from './modules/environments-clone'
+import { environmentsDiffContract } from './modules/environments-diff'
+import { bffEnvironmentsMatrixContract } from './modules/environments-matrix'
+import { environmentsPauseContract } from './modules/environments-pause'
 import { billingContract } from './modules/billing'
 import { boardContract } from './modules/board'
 import { maintenanceContract } from './modules/attention'
@@ -44,6 +48,7 @@ import { onboardingContract } from './modules/onboarding'
 import { onCallContract } from './modules/on-call'
 import { organizationsContract } from './modules/organizations'
 import { platformAuditContract } from './modules/platform-audit'
+import { bffHealthContract } from './modules/health'
 import { bffPlatformContract } from './modules/platform-health'
 import { metricsContract } from './modules/platform-metrics'
 import { projectsContract } from './modules/projects'
@@ -117,6 +122,10 @@ type BffContractShape = {
     backups: typeof backupsContract
     diagnostics: typeof diagnosticsContract
     devSessions: typeof devSessionsBffContract
+    environmentsPause: typeof environmentsPauseContract
+    environmentsClone: typeof environmentsCloneContract
+    environmentsDiff: typeof environmentsDiffContract
+    environmentsMatrix: typeof bffEnvironmentsMatrixContract
     comments: typeof bffCommentsContract
     activity: typeof bffActivityContract
     billing: typeof billingContract
@@ -191,6 +200,10 @@ export const bffContract: BffContractShape = oc.router({
     backups: backupsContract,
     diagnostics: diagnosticsContract,
     devSessions: devSessionsBffContract,
+    environmentsPause: environmentsPauseContract,
+    environmentsClone: environmentsCloneContract,
+    environmentsDiff: environmentsDiffContract,
+    environmentsMatrix: bffEnvironmentsMatrixContract,
     comments: bffCommentsContract,
     activity: bffActivityContract,
     billing: billingContract,
@@ -245,6 +258,10 @@ export const bffContract: BffContractShape = oc.router({
 export type BffContract = typeof bffContract
 
 export * from './modules/attention'
+export * from './modules/environments-clone'
+export * from './modules/environments-diff'
+export * from './modules/environments-matrix'
+export * from './modules/environments-pause'
 export * from './modules/builds'
 export * from './modules/previews'
 export * from './modules/board'
@@ -317,6 +334,7 @@ export * from './modules/service-health'
 export * from './modules/status-page'
 export * from './modules/upgrade'
 export * from './modules/platform-health'
+export * from './modules/health'
 export * from './modules/platform-metrics'
 export * from './modules/config'
 export * from './modules/auth'
