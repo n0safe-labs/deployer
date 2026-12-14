@@ -611,6 +611,7 @@ describe('the fleet node detail read', () => {
                                 cpuMillicores: 0,
                                 memoryMb: 0,
                             },
+                            labels: {},
                         },
                     ],
                 })
@@ -644,6 +645,60 @@ describe('the fleet node detail read', () => {
             listTasks: vi.fn(() => Effect.succeed([])),
             listAllocations: vi.fn(() => Effect.succeed({ items: [] })),
             metricsHistory: vi.fn(() => Effect.succeed({ points: [] })),
+            nodeInventory: vi.fn(() =>
+                Effect.succeed({
+                    nodeId: 'node-a',
+                    swarmNodeId: 'node-a',
+                    os: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    kernel: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    engineVersion: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    architecture: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    cpuModel: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    cpuCount: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    memoryBytes: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    diskTotalBytes: {
+                        value: null,
+                        source: null,
+                        unknownReason: 'No inventory was probed.',
+                    },
+                    probedAt: null,
+                })
+            ),
+            nodeCapacity: vi.fn(() =>
+                Effect.succeed({
+                    status: 'refused',
+                    code: 'ceiling-unknown',
+                    reason: 'No ceiling is stored for this node.',
+                })
+            ),
         }
         return { ...makeService(fleet), listAdmissionRequests }
     }

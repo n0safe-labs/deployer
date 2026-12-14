@@ -13,6 +13,8 @@ import {
     clusterNodeEvacuationStatusSchema,
     clusterNodeEvacuationSweepSchema,
     clusterTriggerNodeEvacuationInputSchema,
+    fleetNodeCapacityResultSchema,
+    fleetNodeHardwareSchema,
     fleetNodeLifecycleActionSchema,
     fleetNodeLifecycleApplyResultSchema,
     fleetNodeLifecyclePreviewSchema,
@@ -206,6 +208,8 @@ export const fleetNodeDetailSourceSchema = z.enum([
     'tasks',
     'allocation',
     'metrics',
+    'hardware',
+    'capacity',
 ])
 
 export const fleetNodeDetailSchema = z.object({
@@ -218,6 +222,10 @@ export const fleetNodeDetailSchema = z.object({
     /** Null with `allocation` not in `notChecked` means no budget is set. */
     allocation: fleetAllocationSchema.nullable(),
     metrics: z.array(fleetMetricPointSchema),
+    /** Hardware facts for the node; null when the read failed and is named in notChecked. */
+    hardware: fleetNodeHardwareSchema.nullable(),
+    /** Static forecast from stored ceilings/reservations; a typed refusal is carried in the body. */
+    capacity: fleetNodeCapacityResultSchema.nullable(),
     metricsWindowMinutes: z.number(),
     notChecked: z.array(fleetNodeDetailSourceSchema),
     generatedAt: z.string(),

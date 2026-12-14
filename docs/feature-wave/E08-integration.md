@@ -9,9 +9,9 @@ stored/engine-reported state:
 | Hardware inventory from the engine | `nodes.nodeInventory` (GET)  | `/nodes/servers/inventory?nodeId=`         |
 | Static capacity forecast           | `nodes.nodeCapacity` (GET)   | `/nodes/servers/capacity/forecast?nodeId=` |
 
-The fleet service serves all three; the BFF and the node page need the snippets
-below (shared files are the primary's to edit). Nothing here touches the D01
-node-lifecycle surface: `lifecycle.ts`, `node-drain-state.ts`,
+The fleet service serves all three; the BFF and the node page wiring below is
+**applied** in this lane (kept as the record of what was wired and why). Nothing
+here touches the D01 node-lifecycle surface: `lifecycle.ts`, `node-drain-state.ts`,
 `services/node-lifecycle/**`, `node-lifecycle-dialog.tsx`, `deployment-scale*`
 are untouched, and no E08 file imports them.
 
@@ -41,7 +41,12 @@ legacy entry):
 - `NodeCapacityController.nodeCapacity` — `requireAuth()` +
   `accessRequired(Node.can('read'))`.
 
-## Snippets
+## Wiring
+
+All five steps are applied: the fleet module is mounted in `app.module.ts`;
+the BFF contract, service and mapper carry the two reads and route label
+writes through `nodes.setNodeLabels`; the node page mounts `NodeFactsPanel`.
+The diffs below are the record.
 
 ### 1. `apps/api/tier/fleet/src/app.module.ts` — mount the module
 
@@ -359,9 +364,6 @@ inventory and falls back to that copy.
   engine has one update per node). Labels go first, and the dashboard
   pre-validates, so a refused label cannot precede a role change; a role-write
   failure after accepted labels leaves the labels applied.
-- The dashboard is not reachable until snippets 2–5 land (BFF contract, BFF
-  service, label-write routing, mapper, page mount). The fleet procedures work
-  without them.
 
 ## Verification run (this worktree)
 
@@ -400,9 +402,23 @@ cd apps/dashboard && bun check --no-script \
 cd apps/dashboard && bun x vitest run \
   src/domains/fleet/models/label-patch.spec.ts src/domains/fleet/models/node-facts-model.spec.ts
   ✓ 2 files, 26 tests passed (label-patch now 13 of them, incl. editableLabels)
+cd packages/contracts/bff && bun check --no-script modules/fleet.ts
+  ✓ No type errors in 1 file
+cd apps/api/tier/bff && bun check --no-script \
+  src/modules/fleet/services/fleet.service.ts \
+  src/modules/fleet/fleet.mappers.ts \
+  src/modules/fleet/services/fleet.service.spec.ts
+  ✓ No type errors in 25 files
+cd apps/api/tier/bff && bun x vitest run \
+  src/modules/fleet/services/fleet.service.spec.ts src/modules/fleet/fleet.mappers.spec.ts
+  ✓ 2 files, 44 tests passed
+cd apps/dashboard && bun check --no-script \
+  'src/app/(app)/fleet/nodes/[nodeId]/page.tsx' \
+  src/domains/fleet/components/node-facts-panel.tsx
+  ✓ No type errors in 265 files
 bun --bun scripts/check-access-requirements.ts
   ✓ OK: every served procedure declares exactly one access middleware
-bun x prettier --check <all E08 files>
+bun x prettier --check <all E08 files, incl. the BFF and page edits>
   ✓ All matched files use Prettier code style
 ```
 
@@ -424,6 +440,21 @@ Error: Cannot find module '../services/preview-lifecycle.service'
 Consequence: `contract-surface.spec.ts` (the served-vs-contracted route audit)
 could not be run for this bundle. The files are outside E08's ownership; do not
 let this ship unnoticed.
+
+## OpenAPI snapshot is stale after this wiring (regenerate at the end)
+
+Adding `hardware`/`capacity` to `fleetNodeDetailSchema` changes the generated
+BFF OpenAPI document, so
+`apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json` must be regenerated with
+`bun scripts/generate-openapi.ts` **after** the wave's contracts land. Do not
+regenerate it from this worktree as-is: the fresh document currently emits 882
+operations against the artifact's 852, because the worktree carries other
+bundles' in-flight contracts (E03 environment routes, E05 brief, …).
+`openapi.spec.ts` therefore fails on the operation count for reasons outside
+E08, and on the document hash for the same reason plus this schema change.
+`http-surface.spec.ts` likewise lists nine E03 environment routes as served but
+not contracted. Neither failure is caused by the E08 procedures, which add no
+route.
 
 ## Migration note for the renumber pass
 

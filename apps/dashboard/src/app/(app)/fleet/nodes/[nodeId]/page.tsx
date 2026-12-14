@@ -30,6 +30,7 @@ import {
     type Tone,
 } from '@deployer/ui/dashboard'
 
+import { NodeFactsPanel } from '@/domains/fleet/components/node-facts-panel'
 import { useDeleteAllocation, useFleetNode } from '@/domains/fleet/hooks'
 import {
     formatCpu,
@@ -645,6 +646,14 @@ export default function FleetNodePage() {
                     )}
                 </Panel>
             </div>
+
+            {registered && data?.hardware != null && data?.capacity != null ? (
+                <NodeFactsPanel
+                    labels={node.labels}
+                    hardware={data.hardware}
+                    capacity={data.capacity}
+                />
+            ) : null}
 
             {registered ? (
                 <NodeResourcesPanel node={node} detail={data} />
