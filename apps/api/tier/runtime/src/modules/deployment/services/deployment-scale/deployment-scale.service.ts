@@ -23,6 +23,7 @@ import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modul
 
 import { attempt } from '../../../../core/effects'
 import {
+    DeploymentRefused,
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
@@ -101,6 +102,58 @@ export function resolveSwarmServiceName(deployment: {
     return null
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * E03 (Worker C's project defaults): `projects.settings.defaultReplicas`
+ * (`{min, max}`) is the project-wide replica bound, and a per-environment
+ * `projects.settings.environments.<env>.replicas` that is missing or empty
+ * (`{}`) means "inherit". The shared configuration accessor only reads the
+ * per-environment rule, so the effective settings handed to
+ * `resolveForDeployment` are built HERE: when the environment names no bound
+ * of its own, its rule is copied with the project default filled in. An
+ * environment rule that declares either bound is left exactly as saved.
+ */
+export function withDefaultReplicasFallback(
+    projectSettings: Record<string, unknown> | null,
+    environment: string
+): Record<string, unknown> | null {
+    if (projectSettings === null || !isRecord(projectSettings)) {
+        return projectSettings
+    }
+    const environments = isRecord(projectSettings.environments)
+        ? projectSettings.environments
+        : undefined
+    const envRule = isRecord(environments?.[environment])
+        ? environments[environment]
+        : undefined
+    const envReplicas = isRecord(envRule?.replicas)
+        ? envRule.replicas
+        : undefined
+    const hasBound = (replicas: Record<string, unknown> | undefined) =>
+        replicas !== undefined &&
+        (typeof replicas.min === 'number' || typeof replicas.max === 'number')
+    if (hasBound(envReplicas)) return projectSettings
+
+    const defaults = isRecord(projectSettings.defaultReplicas)
+        ? projectSettings.defaultReplicas
+        : undefined
+    if (!hasBound(defaults) || defaults === undefined) return projectSettings
+
+    return {
+        ...projectSettings,
+        environments: {
+            ...(environments ?? {}),
+            [environment]: {
+                ...(envRule ?? {}),
+                replicas: { ...defaults },
+            },
+        },
+    }
+}
+
 export type DeploymentScaleGatherRequirements =
     | DeploymentRepositoryPort
     | DockerEngine
@@ -172,6 +225,9 @@ export function gatherScaleGuardrailFacts(input: {
                 currentReplicasReason:
                     structuralRefusal?.reason ?? 'No successful deployment.',
                 environment: null,
+                environmentActive: null,
+                environmentActiveReason:
+                    structuralRefusal?.reason ?? 'No successful deployment.',
                 environmentMinReplicas: null,
                 environmentMaxReplicas: null,
                 environmentBoundsReason:
@@ -260,7 +316,12 @@ export function gatherScaleGuardrailFacts(input: {
                     projectId: seed.projectId,
                     environment,
                     sourceType: 'custom',
-                    projectSettings: seed.projectSettings,
+                    // E03: an environment with no replica bound of its own
+                    // inherits the project default (see the helper above).
+                    projectSettings: withDefaultReplicasFallback(
+                        seed.projectSettings,
+                        environment
+                    ),
                     serviceRecord: seed.service,
                 })
                 .pipe(
@@ -284,6 +345,56 @@ export function gatherScaleGuardrailFacts(input: {
                 if (seedErrorReason === null) {
                     seedErrorReason = resolved.errorReason
                 }
+            }
+        }
+
+        // E03: the pause gate. The flag is read for the latest deployment's
+        // environment, scoped to the seed's project; unknown (no row, no
+        // seed, unreadable) is stated and is NOT paused — a scale is never
+        // refused on a pause nobody actually read.
+        let environmentActive: boolean | null = null
+        let environmentActiveReason: string | null = null
+        if (environment === undefined) {
+            environmentActiveReason =
+                'The latest successful deployment does not name a known ' +
+                'environment, so its pause state is unknown; scale is not ' +
+                'refused on pause grounds.'
+        } else if (seed === null) {
+            environmentActiveReason =
+                'No runtime configuration seed for this service, so the ' +
+                'environment pause state is unknown; scale is not refused ' +
+                'on pause grounds.'
+        } else if (
+            typeof repository.findEnvironmentActiveState !== 'function'
+        ) {
+            environmentActiveReason =
+                'The deployment repository does not expose environment ' +
+                'pause state; scale is not refused on pause grounds.'
+        } else {
+            const activeOutcome = yield* attempt(() =>
+                repository.findEnvironmentActiveState(
+                    seed.projectId,
+                    environment
+                )
+            ).pipe(
+                Effect.map((row) => ({ row, errorReason: null })),
+                Effect.catch((error) =>
+                    Effect.succeed({
+                        row: null,
+                        errorReason: `Could not read the pause state of environment '${environment}': ${String(error)}`,
+                    })
+                )
+            )
+            if (activeOutcome.errorReason !== null) {
+                environmentActiveReason = `${activeOutcome.errorReason}; scale is not refused on pause grounds.`
+            } else if (activeOutcome.row === null) {
+                environmentActiveReason =
+                    `No environment named '${environment}' was found in ` +
+                    'this project, so its pause state is unknown; scale ' +
+                    'is not refused on pause grounds.'
+            } else {
+                environmentActive = activeOutcome.row.isActive
+                environmentActiveReason = null
             }
         }
 
@@ -433,6 +544,8 @@ export function gatherScaleGuardrailFacts(input: {
             currentReplicas,
             currentReplicasReason,
             environment: environment ?? null,
+            environmentActive,
+            environmentActiveReason,
             environmentMinReplicas,
             environmentMaxReplicas,
             environmentBoundsReason,
@@ -485,6 +598,17 @@ export class DeploymentScaleService extends Context.Service<
                 if (!preview.allowed) {
                     const reason =
                         preview.refusalReason ?? 'Replica scale refused'
+                    if (preview.refusalCode === 'environment_paused') {
+                        // E03: the guardrail's preview code is
+                        // `environment_paused`; the apply path's existing
+                        // typed refusal for a paused environment is
+                        // `environment_inactive`, and the reason carries
+                        // both the name and the literal `environment_paused`.
+                        return yield* new DeploymentRefused({
+                            code: 'environment_inactive',
+                            reason,
+                        })
+                    }
                     if (preview.refusalCode === 'no_successful_deployment') {
                         return yield* new RuntimeNotFound({ reason })
                     }

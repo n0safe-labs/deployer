@@ -21,6 +21,7 @@ import type { QuotaViolation } from '../../../metering/quota.policy'
 export type ScaleRefusalCode =
     | 'no_successful_deployment'
     | 'non_swarm_service'
+    | 'environment_paused'
     | 'quota_exceeded'
     | 'below_environment_minimum'
     | 'above_environment_maximum'
@@ -73,6 +74,10 @@ export type ScaleGuardrailFacts = {
     readonly currentReplicas: number | null
     readonly currentReplicasReason: string | null
     readonly environment: string | null
+    /** E03: the target environment's `isActive`, or null when it could not be read (unknown is NOT paused). */
+    readonly environmentActive: boolean | null
+    /** Why the pause state is unknown; null when it was read (active or paused). */
+    readonly environmentActiveReason: string | null
     readonly environmentMinReplicas: number | null
     readonly environmentMaxReplicas: number | null
     readonly environmentBoundsReason: string | null
@@ -101,6 +106,9 @@ export type DeploymentScalePreviewResult = {
     readonly currentReplicasReason: string | null
     readonly targetReplicas: number
     readonly environment: string | null
+    /** E03: false is the paused refusal below; null is unknown (not paused), with the reason named. */
+    readonly environmentActive: boolean | null
+    readonly environmentActiveReason: string | null
     readonly environmentMinReplicas: number | null
     readonly environmentMaxReplicas: number | null
     readonly environmentBoundsReason: string | null
@@ -554,10 +562,11 @@ export function evaluateCapacity(
 /**
  * The shared verdict. Refusal precedence is fixed so preview and apply name
  * the same first reason: structural (no successful deployment / non-swarm),
- * then project quota (the pre-existing "quota names the operator's cap
- * first" rule), then the environment range (DEPLOY-060), then the
- * autoscaling ceiling, then an undeclared scale-to-zero, then known
- * capacity headroom.
+ * then E03 environment pause (a paused environment refuses every scale,
+ * before any replica-bound rule is consulted), then project quota (the
+ * pre-existing "quota names the operator's cap first" rule), then the
+ * environment range (DEPLOY-060), then the autoscaling ceiling, then an
+ * undeclared scale-to-zero, then known capacity headroom.
  */
 export function evaluateScaleGuardrails(
     facts: ScaleGuardrailFacts
@@ -570,6 +579,8 @@ export function evaluateScaleGuardrails(
         currentReplicasReason: facts.currentReplicasReason,
         targetReplicas: facts.targetReplicas,
         environment: facts.environment,
+        environmentActive: facts.environmentActive ?? null,
+        environmentActiveReason: facts.environmentActiveReason ?? null,
         environmentMinReplicas: facts.environmentMinReplicas,
         environmentMaxReplicas: facts.environmentMaxReplicas,
         environmentBoundsReason: facts.environmentBoundsReason,
@@ -591,6 +602,15 @@ export function evaluateScaleGuardrails(
             allowed: false,
             refusalCode: facts.structuralRefusal.code,
             refusalReason: facts.structuralRefusal.reason,
+        }
+    }
+    if (facts.environmentActive === false) {
+        const pausedName = facts.environment ?? 'unknown'
+        return {
+            ...base,
+            allowed: false,
+            refusalCode: 'environment_paused',
+            refusalReason: `Environment '${pausedName}' is paused (environment_paused); resume it before changing replicas.`,
         }
     }
     if (facts.quotaViolation !== null) {
