@@ -56,6 +56,9 @@ export function attentionUserWriteOf(
         readonly seenAt: string | null
         readonly snoozedUntil: string | null
         readonly dismissedAt: string | null
+        readonly snoozedByUserId?: string | null | undefined
+        readonly snoozeReason?: string | null | undefined
+        readonly ownerUserId?: string | null | undefined
     }
 ): AttentionUserWrite {
     return {
@@ -72,11 +75,17 @@ export function attentionUserWriteOf(
         detail: shared.detail,
         href: shared.href,
         ownerCapability: shared.ownerCapability,
+        ownerUserId:
+            state.ownerUserId !== undefined
+                ? state.ownerUserId
+                : shared.ownerUserId,
         firstSeenAt: shared.firstSeenAt,
         lastSeenAt: shared.lastSeenAt,
         resolvedAt: shared.resolvedAt,
         seenAt: state.seenAt,
         snoozedUntil: state.snoozedUntil,
+        snoozedByUserId: state.snoozedByUserId ?? null,
+        snoozeReason: state.snoozeReason ?? null,
         dismissedAt: state.dismissedAt,
     }
 }
@@ -178,10 +187,18 @@ class AttentionStateServiceImpl {
                         userId,
                         seenAt: null,
                         snoozedUntil: until,
+                        // The legacy path is reason-less: clear any owned
+                        // snooze actor so a stale who/why cannot outlive it.
+                        snoozedByUserId: null,
+                        snoozeReason: null,
                         dismissedAt: null,
                     }),
                 ],
-                { snoozedUntil: until }
+                {
+                    snoozedUntil: until,
+                    snoozedByUserId: null,
+                    snoozeReason: null,
+                }
             )
         })
     }
@@ -221,8 +238,44 @@ class AttentionStateServiceImpl {
     ): Effect.Effect<void, StorageFailure, DatabasePort> {
         return this.repository.updateUserState(userId, fingerprint, {
             snoozedUntil: null,
+            // Who/why may only exist with a snooze (schema check): clear them.
+            snoozedByUserId: null,
+            snoozeReason: null,
             dismissedAt: null,
         })
+    }
+
+    /**
+     * Assign a row (or unassign with null). The repository decides the
+     * target: the shared row when one exists, else this person's own row.
+     */
+    assign(
+        userId: string,
+        fingerprint: string,
+        ownerUserId: string | null
+    ): Effect.Effect<
+        'shared' | 'personal' | 'missing',
+        StorageFailure,
+        DatabasePort
+    > {
+        return this.repository.assignOwner(userId, fingerprint, ownerUserId)
+    }
+
+    /** Snooze with who-and-why; also works when only a personal row exists. */
+    snoozeWithReason(
+        userId: string,
+        fingerprint: string,
+        snooze: {
+            readonly until: string
+            readonly byUserId: string
+            readonly reason: string
+        }
+    ): Effect.Effect<
+        'shared' | 'personal' | 'missing',
+        StorageFailure,
+        DatabasePort
+    > {
+        return this.repository.setSnooze(userId, fingerprint, snooze)
     }
 }
 

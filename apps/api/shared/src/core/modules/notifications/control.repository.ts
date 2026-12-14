@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { user } from '@deployer/schema/global/identity/auth'
+import { maintenanceWindowSuppressions } from '@deployer/schema/global/platform/maintenance-suppression'
 import {
     maintenanceWindows,
     notificationChannels,
@@ -126,6 +127,31 @@ export type NotificationControlRepositoryShape = {
     readonly evaluateMaintenance: (
         input: MaintenanceMatchInput
     ) => Effect.Effect<MaintenanceEvaluation, StorageFailure>
+    /**
+     * One fault/suppression ledger row per dispatch decision: written by the
+     * dispatcher at the maintenance point, never per channel. A write failure
+     * must not block delivery — the caller logs and continues.
+     */
+    readonly recordMaintenanceSuppression: (input: {
+        readonly windowId: string | null
+        readonly windowName: string
+        readonly eventId: string
+        readonly eventType: string
+        readonly category: 'fault' | 'recovery' | 'hard' | 'unknown'
+        readonly scope: MaintenanceScope
+        readonly projectId: string | null
+        readonly serviceId: string | null
+        readonly nodeId: string | null
+        readonly reason: string
+        readonly suppressed: boolean
+    }) => Effect.Effect<void, StorageFailure>
+    /** Ledger rows at or after `since`, newest first (the visibility read). */
+    readonly listMaintenanceSuppressionsSince: (
+        since: Date
+    ) => Effect.Effect<
+        (typeof maintenanceWindowSuppressions.$inferSelect)[],
+        StorageFailure
+    >
     /**
      * The people an event should reach, with the personal channel materialized from
      * their preference row. A muted or below-threshold event returns nobody.
@@ -437,6 +463,46 @@ export class NotificationControlRepository extends Context.Service<
                         rows.map(maintenanceWindowDefinitionOf),
                         input
                     )
+            )
+        }
+
+        recordMaintenanceSuppression(
+            input: Parameters<
+                NotificationControlRepositoryShape['recordMaintenanceSuppression']
+            >[0]
+        ): ReturnType<
+            NotificationControlRepositoryShape['recordMaintenanceSuppression']
+        > {
+            return storage(this.database, async () => {
+                await this.database.db
+                    .insert(maintenanceWindowSuppressions)
+                    .values({
+                        windowId: input.windowId,
+                        windowName: input.windowName,
+                        eventId: input.eventId,
+                        eventType: input.eventType,
+                        category: input.category,
+                        scope: input.scope,
+                        projectId: input.projectId,
+                        serviceId: input.serviceId,
+                        nodeId: input.nodeId,
+                        reason: input.reason,
+                        suppressed: input.suppressed,
+                    })
+            })
+        }
+
+        listMaintenanceSuppressionsSince(
+            since: Date
+        ): ReturnType<
+            NotificationControlRepositoryShape['listMaintenanceSuppressionsSince']
+        > {
+            return storage(this.database, () =>
+                this.database.db
+                    .select()
+                    .from(maintenanceWindowSuppressions)
+                    .where(gte(maintenanceWindowSuppressions.createdAt, since))
+                    .orderBy(desc(maintenanceWindowSuppressions.createdAt))
             )
         }
 

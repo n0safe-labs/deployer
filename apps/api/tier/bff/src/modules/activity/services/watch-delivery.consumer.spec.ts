@@ -56,6 +56,9 @@ function world() {
         listShared: () => Effect.succeed([]),
         listUserRows: () => Effect.succeed([]),
         findShared: () => Effect.succeed(null),
+        findOwnRow: () => Effect.succeed(null),
+        assignOwner: () => Effect.succeed('missing' as const),
+        setSnooze: () => Effect.succeed('missing' as const),
         upsertShared: () => Effect.succeed(0),
         upsertUserRows: (writes) =>
             Effect.sync(() => {

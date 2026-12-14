@@ -24,6 +24,9 @@ const row = (overrides: Partial<AttentionRow> = {}): AttentionRow => ({
     lastSeenAt: '2026-12-13T09:00:00.000Z',
     seenAt: null,
     snoozedUntil: null,
+    ownerUserId: null,
+    snoozedByUserId: null,
+    snoozeReason: null,
     dismissedAt: null,
     resolvedAt: null,
     ...overrides,
@@ -106,6 +109,101 @@ describe('selectAttentionRows', () => {
         expect(items).toHaveLength(1)
         expect(items[0]?.to).toBe('/inbox/incidents/old')
         expect(items[0]?.resolvedAt).toBeNull()
+    })
+
+    it('exposes who/why only while the server-clock snooze is active', () => {
+        const snoozed = row({
+            userId: 'user-1',
+            snoozedUntil: '2026-12-13T18:00:00.000Z',
+            snoozedByUserId: 'user-9',
+            snoozeReason: 'waiting on vendor',
+        })
+        const input = { shared: [row()], userRows: [snoozed] }
+
+        const [item] = selectAttentionRows(input, { state: 'snoozed' }, NOW)
+        expect(item?.snoozedByUserId).toBe('user-9')
+        expect(item?.snoozeReason).toBe('waiting on vendor')
+        expect(item?.ownerUserId).toBeNull()
+        expect(item?.ownerName).toBeNull()
+        expect(item?.snoozedByName).toBeNull()
+    })
+
+    it('treats a past until as inactive: the open view does not hide it', () => {
+        const expired = row({
+            userId: 'user-1',
+            snoozedUntil: '2026-12-13T11:00:00.000Z',
+            snoozedByUserId: 'user-9',
+            snoozeReason: 'already over',
+        })
+        const input = { shared: [row()], userRows: [expired] }
+
+        const open = selectAttentionRows(input, { state: 'open' }, NOW)
+        expect(open.map((item) => item.fingerprint)).toEqual([
+            'deployment:svc-1:failed:run-1',
+        ])
+        expect(open[0]?.snoozedUntil).toBeNull()
+        expect(open[0]?.snoozedByUserId).toBeNull()
+        expect(selectAttentionRows(input, { state: 'snoozed' }, NOW)).toEqual(
+            []
+        )
+    })
+
+    it('filters by owner: mine is the caller, unassigned is null, all is default', () => {
+        const mine = row({
+            fingerprint: 'deployment:mine',
+            conditionId: 'deployment:mine',
+            ownerUserId: 'user-1',
+        })
+        const theirs = row({
+            fingerprint: 'deployment:theirs',
+            conditionId: 'deployment:theirs',
+            ownerUserId: 'user-2',
+        })
+        const free = row({
+            fingerprint: 'deployment:free',
+            conditionId: 'deployment:free',
+        })
+        const input = { shared: [mine, theirs, free], userRows: [] }
+
+        expect(
+            selectAttentionRows(
+                input,
+                { state: 'open', owner: 'mine', callerUserId: 'user-1' },
+                NOW
+            ).map((item) => item.fingerprint)
+        ).toEqual(['deployment:mine'])
+        expect(
+            selectAttentionRows(
+                input,
+                { state: 'open', owner: 'unassigned', callerUserId: 'user-1' },
+                NOW
+            ).map((item) => item.fingerprint)
+        ).toEqual(['deployment:free'])
+        expect(
+            selectAttentionRows(
+                input,
+                { state: 'open', owner: 'all', callerUserId: 'user-1' },
+                NOW
+            )
+        ).toHaveLength(3)
+    })
+
+    it('reads a personal row owner from that row itself, never the override copy', () => {
+        const personal = row({
+            userId: 'user-1',
+            fingerprint: 'watch:own',
+            conditionId: 'watch:own',
+            kind: 'watch',
+            sourceType: 'watch',
+            ownerUserId: 'user-1',
+        })
+
+        const items = selectAttentionRows(
+            { shared: [], userRows: [personal] },
+            { state: 'open', owner: 'mine', callerUserId: 'user-1' },
+            NOW
+        )
+        expect(items.map((item) => item.ownerUserId)).toEqual(['user-1'])
     })
 
     it('filters by severity and source without a second pass anywhere else', () => {

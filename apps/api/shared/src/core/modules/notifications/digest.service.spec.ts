@@ -79,6 +79,8 @@ function makeRepository(rows: NotificationDigestRow[]) {
                     reason: null,
                 },
             }),
+        recordMaintenanceSuppression: () => Effect.void,
+        listMaintenanceSuppressionsSince: () => Effect.succeed([]),
         resolvePreferenceTargets: () => Effect.succeed([]),
         enqueueDigest: () => Effect.void,
         listDueDigests: () => Effect.succeed(rows),

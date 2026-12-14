@@ -159,6 +159,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     notification_digest_queue: 'identity',
     maintenance_windows: 'identity',
 
+    // E05: the fault/suppression ledger the notification dispatcher writes at
+    // the maintenance point, and the inbox/service maintenance read counts.
+    maintenance_window_suppressions: 'bff',
+
     // ── project: the aggregate an operator creates first ─────────────────────
     projects: 'project',
     services: 'project',
@@ -330,6 +334,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',
+
+    // D01: the persisted drain/pause/activate state of a node, with why and by whom.
+    node_drain_states: 'fleet',
     cluster_node_metrics: 'fleet',
     cluster_join_grants: 'fleet',
     cluster_signing_keys: 'fleet',
@@ -452,6 +459,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     openapi_snapshots: 'bff',
     diagnostic_bundle_uploads: 'bff',
     attention_items: 'bff',
+
+    // E05: one last-seen mark per operator, written only by the brief's ack.
+    operator_brief_marks: 'bff',
     notification_route_acks: 'bff',
     notification_route_alert_rules: 'bff',
     notification_route_digests: 'bff',

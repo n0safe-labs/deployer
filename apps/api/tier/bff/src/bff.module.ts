@@ -56,6 +56,9 @@ import { GroupsModule } from './modules/groups/groups.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
 import { I18nModule } from './modules/i18n/i18n.module'
 import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
+import { AttentionMaintenanceModule } from './modules/attention/attention-maintenance.module'
+import { AttentionOwnershipModule } from './modules/attention/attention-ownership.module'
+import { BriefModule } from './modules/brief/brief.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
@@ -264,6 +267,9 @@ export class BffModule extends createModuleContext({
         OnboardingModule,
         ChatopsModule,
         WorkloadIdentityModule,
+        AttentionMaintenanceModule,
+        AttentionOwnershipModule,
+        BriefModule,
         InboxModule,
         I18nModule,
         OrganizationsModule,

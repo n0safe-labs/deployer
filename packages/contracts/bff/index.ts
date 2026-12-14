@@ -11,6 +11,8 @@ import { devSessionsBffContract } from './modules/dev-sessions'
 import { diagnosticsContract } from './modules/diagnostics'
 import { billingContract } from './modules/billing'
 import { boardContract } from './modules/board'
+import { maintenanceContract } from './modules/attention'
+import { briefContract } from './modules/brief'
 import { buildServersContract } from './modules/build-servers'
 import { bffBuildsContract } from './modules/builds'
 import { cdnContract } from './modules/cdn'
@@ -126,6 +128,8 @@ type BffContractShape = {
     i18n: typeof i18nContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
+    brief: typeof briefContract
+    maintenance: typeof maintenanceContract
     organizations: typeof organizationsContract
     integrations: typeof integrationsContract
     onCall: typeof onCallContract
@@ -198,6 +202,8 @@ export const bffContract: BffContractShape = oc.router({
     i18n: i18nContract,
     settings: settingsContract,
     inbox: inboxContract,
+    brief: briefContract,
+    maintenance: maintenanceContract,
     organizations: organizationsContract,
     integrations: integrationsContract,
     onCall: onCallContract,
@@ -242,6 +248,7 @@ export * from './modules/attention'
 export * from './modules/builds'
 export * from './modules/previews'
 export * from './modules/board'
+export * from './modules/brief'
 export * from './modules/groups'
 export * from './modules/group-access'
 export * from './modules/services'

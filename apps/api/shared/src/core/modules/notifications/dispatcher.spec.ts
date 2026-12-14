@@ -231,11 +231,32 @@ const evaluation = (
     deployment: { decision: 'allow', window: null, until: null, reason: null },
 })
 
+const suppressionWindow: MaintenanceWindowDefinition = {
+    id: 'maintenance-1',
+    name: 'Migration',
+    scope: 'platform',
+    projectId: null,
+    serviceId: null,
+    nodeId: null,
+    scheduleKind: 'recurring',
+    startsAt: null,
+    endsAt: null,
+    days: [],
+    from: '00:00',
+    to: '00:00',
+    timezone: 'UTC',
+    suppressNotifications: true,
+    deploymentAction: 'allow',
+    enabled: true,
+}
+
 function makeControl(
     options: {
         readonly maintenance?: MaintenanceEvaluation
         readonly targets?: readonly PreferenceTarget[]
         readonly enqueued?: unknown[]
+        readonly suppressions?: unknown[]
+        readonly ledgerFails?: boolean
     } = {}
 ): NotificationControlRepositoryShape {
     return {
@@ -249,6 +270,13 @@ function makeControl(
         deleteMaintenanceWindow: () => Effect.succeed(false),
         evaluateMaintenance: () =>
             Effect.succeed(options.maintenance ?? evaluation(false)),
+        recordMaintenanceSuppression: (input) =>
+            options.ledgerFails === true
+                ? Effect.die('ledger down')
+                : Effect.sync(() => {
+                      options.suppressions?.push(input)
+                  }),
+        listMaintenanceSuppressionsSince: () => Effect.succeed([]),
         resolvePreferenceTargets: () =>
             Effect.succeed([...(options.targets ?? [])]),
         enqueueDigest: (input) =>
@@ -891,5 +919,193 @@ describe('NotificationDispatcher', () => {
                 (row) => row.channelId === 'personal-channel'
             )
         ).toBe(true)
+    })
+
+    it('writes one suppression ledger row per decision, not per channel', async () => {
+        const { repository, deliveries } = makeRepository([
+            channel(),
+            channel({ id: 'channel-2' }),
+        ])
+        const suppressions: unknown[] = []
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [suppressionWindow]),
+                suppressions,
+            })
+        )
+
+        await Effect.runPromise(dispatcher.handle(event()))
+
+        expect(send).not.toHaveBeenCalled()
+        expect(
+            [...deliveries.values()].every((row) => row.status === 'suppressed')
+        ).toBe(true)
+        expect(suppressions).toHaveLength(1)
+        expect(suppressions[0]).toMatchObject({
+            windowId: 'maintenance-1',
+            windowName: 'Migration',
+            eventType: 'service.down',
+            category: 'fault',
+            scope: 'platform',
+            suppressed: true,
+            reason: "maintenance window 'Migration' suppresses notifications",
+        })
+    })
+
+    it('delivers a hard failure during a window and records suppressed:false', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const suppressions: unknown[] = []
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [suppressionWindow]),
+                suppressions,
+            })
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message: {
+                    eventId: '77777777-7777-4777-8777-777777777777',
+                    eventType: 'on_call.escalated',
+                    severity: 'critical',
+                    title: 'Escalation',
+                    body: 'No acknowledgement',
+                    resourceKey: 'incident:1',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect([...deliveries.values()][0]?.status).toBe('delivered')
+        expect(suppressions).toHaveLength(1)
+        expect(suppressions[0]).toMatchObject({
+            eventType: 'on_call.escalated',
+            category: 'hard',
+            suppressed: false,
+            reason: expect.stringContaining(
+                "hard failure 'on_call.escalated' is not suppressible during maintenance window 'Migration'"
+            ),
+        })
+    })
+
+    it('delivers an unknown event type during a window (default deny suppression)', async () => {
+        const { repository } = makeRepository([channel()])
+        const suppressions: unknown[] = []
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [suppressionWindow]),
+                suppressions,
+            })
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message: {
+                    eventId: '88888888-8888-4888-8888-888888888888',
+                    eventType: 'mystery.event',
+                    severity: 'critical',
+                    title: 'Mystery',
+                    body: 'Unknown shape',
+                    resourceKey: 'incident:2',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(suppressions[0]).toMatchObject({
+            category: 'unknown',
+            suppressed: false,
+            reason: expect.stringContaining(
+                "unknown failure 'mystery.event' is not suppressible"
+            ),
+        })
+    })
+
+    it('still delivers when the suppression ledger write fails', async () => {
+        const { repository } = makeRepository([channel()])
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [suppressionWindow]),
+                ledgerFails: true,
+            })
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message: {
+                    eventId: '99999999-9999-4999-8999-999999999999',
+                    eventType: 'approval.expiring',
+                    severity: 'critical',
+                    title: 'Approval expiring',
+                    body: 'Decide soon',
+                    resourceKey: 'approval:1',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('delivers a hard escalation to a channel during a window', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const suppressions: unknown[] = []
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [suppressionWindow]),
+                suppressions,
+            })
+        )
+
+        const outcome = await Effect.runPromise(
+            dispatcher.deliverToChannel({
+                channelId: 'channel-1',
+                eventId: '12121212-1212-4212-8212-121212121212',
+                incidentId: null,
+                message: {
+                    eventId: 'ignored',
+                    eventType: 'on_call.escalated',
+                    severity: 'critical',
+                    title: 'Escalation',
+                    body: 'No acknowledgement',
+                    resourceKey: 'incident:1',
+                    projectId: null,
+                    occurredAt: NOW.toISOString(),
+                    link: null,
+                },
+            })
+        )
+
+        expect(outcome.delivered).toBe(true)
+        expect(send).toHaveBeenCalledTimes(1)
+        expect([...deliveries.values()][0]?.status).toBe('delivered')
+        expect(suppressions).toHaveLength(1)
+        expect(suppressions[0]).toMatchObject({
+            category: 'hard',
+            suppressed: false,
+        })
     })
 })

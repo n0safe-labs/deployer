@@ -26,6 +26,9 @@ const row = (overrides: Partial<AttentionRow> = {}): AttentionRow => ({
     lastSeenAt: '2026-12-08T10:05:00.000Z',
     seenAt: null,
     snoozedUntil: null,
+    ownerUserId: null,
+    snoozedByUserId: null,
+    snoozeReason: null,
     dismissedAt: null,
     resolvedAt: null,
     ...overrides,
@@ -46,6 +49,9 @@ function makeRepository(overrides: Partial<AttentionItemRepositoryShape> = {}) {
         listShared: () => Effect.succeed([]),
         listUserRows: () => Effect.succeed([]),
         findShared: () => Effect.succeed(null),
+        findOwnRow: () => Effect.succeed(null),
+        assignOwner: () => Effect.succeed('missing'),
+        setSnooze: () => Effect.succeed('missing'),
         upsertShared: () => Effect.succeed(0),
         upsertUserRows: (rows, patch) => {
             written.push({ rows, patch: { ...patch } })
@@ -150,7 +156,61 @@ describe('AttentionStateService is backed by attention_items', () => {
         expect(written[0]?.rows[0]?.fingerprint).toBe('live')
         expect(written[0]?.patch).toEqual({
             snoozedUntil: '2026-12-10T10:00:00.000Z',
+            snoozedByUserId: null,
+            snoozeReason: null,
         })
+    })
+
+    it('copies the shared owner into a user write and delegates assign/snooze', async () => {
+        const assigned: string[][] = []
+        const snoozed: unknown[][] = []
+        const { repository, written } = makeRepository({
+            assignOwner: (userId, fingerprint, ownerUserId) =>
+                Effect.sync(() => {
+                    assigned.push([userId, fingerprint, ownerUserId ?? ''])
+                    return 'shared' as const
+                }),
+            setSnooze: (userId, fingerprint, snooze) =>
+                Effect.sync(() => {
+                    snoozed.push([userId, fingerprint, snooze])
+                    return 'personal' as const
+                }),
+            findShared: () =>
+                Effect.succeed(
+                    row({ fingerprint: 'live', ownerUserId: 'user-2' })
+                ),
+        })
+        const service = new AttentionStateService.live(repository)
+
+        await runState(service, (self) =>
+            self.snooze('user-1', 'live', '2026-12-10T10:00:00.000Z')
+        )
+        const target = await runState(service, (self) =>
+            self.assign('user-1', 'live', null)
+        )
+        const snoozeTarget = await runState(service, (self) =>
+            self.snoozeWithReason('user-1', 'watch:own', {
+                until: '2026-12-10T10:00:00.000Z',
+                byUserId: 'user-1',
+                reason: 'waiting on vendor',
+            })
+        )
+
+        expect(written[0]?.rows[0]?.ownerUserId).toBe('user-2')
+        expect(target).toBe('shared')
+        expect(assigned).toEqual([['user-1', 'live', '']])
+        expect(snoozeTarget).toBe('personal')
+        expect(snoozed).toEqual([
+            [
+                'user-1',
+                'watch:own',
+                {
+                    until: '2026-12-10T10:00:00.000Z',
+                    byUserId: 'user-1',
+                    reason: 'waiting on vendor',
+                },
+            ],
+        ])
     })
 
     it('restores a fingerprint by clearing both quiet columns', async () => {
@@ -163,7 +223,12 @@ describe('AttentionStateService is backed by attention_items', () => {
             {
                 userId: 'user-1',
                 fingerprint: 'fp-1',
-                patch: { snoozedUntil: null, dismissedAt: null },
+                patch: {
+                    snoozedUntil: null,
+                    snoozedByUserId: null,
+                    snoozeReason: null,
+                    dismissedAt: null,
+                },
             },
         ])
     })

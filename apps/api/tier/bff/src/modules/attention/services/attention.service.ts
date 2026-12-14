@@ -12,9 +12,15 @@ import type {
 
 import {
     optional,
+    ScreenReadService,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { AttentionRowBlockingError } from '../attention.errors'
+import {
+    AttentionAssigneeInvalidError,
+    AttentionRowBlockingError,
+    AttentionRowNotFoundError,
+    AttentionSnoozeInvalidError,
+} from '../attention.errors'
 import { AttentionClientsPort } from '../attention.ports'
 import { deriveAttentionItems } from '../derive-attention-items'
 import {
@@ -292,6 +298,135 @@ class AttentionServiceImpl {
         })
     }
 
+    /**
+     * Assign a row to an operator, or unassign it with `null`.
+     *
+     * The assignee is verified against identity by id before any write: an
+     * id identity does not show is a validation refusal, never a stored
+     * assignment with an invented name. The repository then decides the
+     * target row — shared when one exists, else the caller's personal row;
+     * neither is `attention_row_not_found` (a personal row that is not the
+     * caller's is indistinguishable from absent, by design).
+     */
+    assign(userId: string, fingerprint: string, ownerUserId: string | null) {
+        return Effect.gen({ self: this }, function* () {
+            let ownerName: string | null = null
+            if (ownerUserId !== null) {
+                // Optional on purpose: the legacy inbox module provides
+                // `AttentionService` for quiet writes without a
+                // `ScreenReadService` provider. An assignment it cannot
+                // verify is refused, never stored with an invented name.
+                const readsOption =
+                    yield* Effect.serviceOption(ScreenReadService)
+                if (readsOption._tag === 'None') {
+                    return yield* Effect.fail(
+                        new AttentionAssigneeInvalidError({
+                            userId: ownerUserId,
+                            reason: 'The user directory is not available here; assignment was refused.',
+                        })
+                    )
+                }
+                const users = yield* readsOption.value
+                    .listUsers({
+                        limit: 100,
+                        offset: 0,
+                        filter: {
+                            id: {
+                                operator: 'in' as const,
+                                value: [ownerUserId],
+                            },
+                        },
+                    })
+                    .pipe(
+                        Effect.catch(() =>
+                            Effect.fail(
+                                new AttentionAssigneeInvalidError({
+                                    userId: ownerUserId,
+                                    reason: 'That user could not be verified; assignment was refused.',
+                                })
+                            )
+                        )
+                    )
+                const found = users.data.find((user) => user.id === ownerUserId)
+                if (found === undefined) {
+                    return yield* Effect.fail(
+                        new AttentionAssigneeInvalidError({
+                            userId: ownerUserId,
+                            reason: 'That user does not exist or is not visible to you.',
+                        })
+                    )
+                }
+                ownerName = found.name
+            }
+
+            const stateService = yield* AttentionStateService
+            const target = yield* stateService.assign(
+                userId,
+                fingerprint,
+                ownerUserId
+            )
+            if (target === 'missing') {
+                return yield* Effect.fail(
+                    new AttentionRowNotFoundError({ fingerprint })
+                )
+            }
+            return { fingerprint, ownerUserId, ownerName }
+        })
+    }
+
+    /**
+     * Snooze with who-and-why, on the server clock.
+     *
+     * A past `until` is refused (a stale client cannot resurrect a row
+     * early) and a far one is clamped to a day. Blocking rows stay
+     * unquietable; no shared/personal row is `attention_row_not_found`.
+     */
+    snoozeWithReason(
+        userId: string,
+        fingerprint: string,
+        until: string,
+        reason: string
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const now = Date.now()
+            const parsed = Date.parse(until)
+            if (!Number.isFinite(parsed) || parsed <= now) {
+                return yield* Effect.fail(
+                    new AttentionSnoozeInvalidError({
+                        fingerprint,
+                        reason: 'Snooze must end in the future; the server clock refused a past time.',
+                    })
+                )
+            }
+            if (reason.trim().length < 3 || reason.length > 280) {
+                return yield* Effect.fail(
+                    new AttentionSnoozeInvalidError({
+                        fingerprint,
+                        reason: 'A snooze reason of 3 to 280 characters is required.',
+                    })
+                )
+            }
+
+            yield* this.assertQuietable(fingerprint, userId)
+
+            const capped = new Date(
+                Math.min(parsed, now + MAX_SNOOZE_MS)
+            ).toISOString()
+            const stateService = yield* AttentionStateService
+            const target = yield* stateService.snoozeWithReason(
+                userId,
+                fingerprint,
+                { until: capped, byUserId: userId, reason }
+            )
+            if (target === 'missing') {
+                return yield* Effect.fail(
+                    new AttentionRowNotFoundError({ fingerprint })
+                )
+            }
+            return { ok: true as const, until: capped }
+        })
+    }
+
     /** Dismiss one non-blocking row until its evidence changes. */
     dismiss(
         userId: string,
@@ -333,7 +468,8 @@ class AttentionServiceImpl {
      * different row.
      */
     private assertQuietable(
-        fingerprint: string
+        fingerprint: string,
+        userId?: string
     ): Effect.Effect<
         void,
         AttentionRowBlockingError | StorageFailure,
@@ -348,7 +484,17 @@ class AttentionServiceImpl {
                 target === undefined
                     ? yield* this.repository.findShared(fingerprint)
                     : null
-            const severity = target?.severity ?? persisted?.severity
+            // A personal-only row (a watch row) is never derived or shared;
+            // its own severity still decides whether it may be quieted.
+            const own =
+                target === undefined &&
+                persisted === null &&
+                userId !== undefined &&
+                this.repository.findOwnRow !== undefined
+                    ? yield* this.repository.findOwnRow(userId, fingerprint)
+                    : null
+            const severity =
+                target?.severity ?? persisted?.severity ?? own?.severity
             if (severity === 'blocking') {
                 return yield* Effect.fail(
                     new AttentionRowBlockingError({ fingerprint })

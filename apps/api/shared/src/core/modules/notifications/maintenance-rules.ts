@@ -394,3 +394,300 @@ export function evaluateMaintenanceDeployment(
 ): MaintenanceDeploymentDecision {
     return evaluateMaintenance(windows, input).deployment
 }
+
+/**
+ * ── SUPPRESSIBILITY POLICY ───────────────────────────────────────────────────
+ *
+ * Not every hard failure may be silenced by a maintenance window. Fault-shaped
+ * means "the window itself explains the failure": the operator planned the
+ * maintenance that caused it, so the page that would report it is noise the
+ * window already accounts for. Those (`fault`, and their `recovery` counterparts)
+ * are suppressible.
+ *
+ * Everything else is NOT suppressible, and the dispatcher delivers it normally
+ * (recording a `suppressed: false` ledger row) instead of returning early:
+ *
+ * - an approval expiring (`approval.requested`, `approval.expiring`) and an
+ *   on-call escalation (`on_call.escalated`) are decisions/pages that cannot be
+ *   deferred — a window passing over them does not answer them;
+ * - token expiry (`api_token.expiring`, `api_token.expired`) is a
+ *   credential-security failure: silencing it hides a credential going stale;
+ * - an evacuation (`node.workloads.evacuated`) needs an operator action, not
+ *   quiet;
+ * - an unknown type must not be silenced because the platform cannot vouch that
+ *   it is fault-shaped. Default is deny suppression; deliver.
+ */
+export const MAINTENANCE_SUPPRESSIBLE_FAULT_EVENT_TYPES = [
+    'deployment.failed',
+    'deployment.succeeded',
+    'service.down',
+    'node.down',
+    'node.silent',
+    'mesh.link.down',
+    'mesh.link.relayed',
+    'mesh.handshake.stale',
+    'certificate.expiring',
+    'certificate.expired',
+    'platform.health.down',
+    'backup.failed',
+] as const
+
+export const MAINTENANCE_SUPPRESSIBLE_RECOVERY_EVENT_TYPES = [
+    'deployment.recovered',
+    'service.up',
+    'node.up',
+    'mesh.link.up',
+    'certificate.renewed',
+    'platform.health.up',
+] as const
+
+export const MAINTENANCE_NEVER_SUPPRESSIBLE_EVENT_TYPES = [
+    'approval.requested',
+    'approval.expiring',
+    'on_call.escalated',
+    'api_token.expiring',
+    'api_token.expired',
+    'node.workloads.evacuated',
+] as const
+
+/** Fault + recovery: the event types a window may silence. */
+export const MAINTENANCE_SUPPRESSIBLE_EVENT_TYPES = [
+    ...MAINTENANCE_SUPPRESSIBLE_FAULT_EVENT_TYPES,
+    ...MAINTENANCE_SUPPRESSIBLE_RECOVERY_EVENT_TYPES,
+] as const
+
+export type MaintenanceSuppressionCategory =
+    'fault' | 'recovery' | 'hard' | 'unknown'
+
+export function maintenanceSuppressionCategoryOf(
+    eventType: string
+): MaintenanceSuppressionCategory {
+    if (
+        (
+            MAINTENANCE_SUPPRESSIBLE_FAULT_EVENT_TYPES as readonly string[]
+        ).includes(eventType)
+    )
+        return 'fault'
+    if (
+        (
+            MAINTENANCE_SUPPRESSIBLE_RECOVERY_EVENT_TYPES as readonly string[]
+        ).includes(eventType)
+    )
+        return 'recovery'
+    if (
+        (
+            MAINTENANCE_NEVER_SUPPRESSIBLE_EVENT_TYPES as readonly string[]
+        ).includes(eventType)
+    )
+        return 'hard'
+    return 'unknown'
+}
+
+/** True only for fault-shaped and recovery event types; everything else delivers. */
+export function isMaintenanceSuppressible(eventType: string): boolean {
+    const category = maintenanceSuppressionCategoryOf(eventType)
+    return category === 'fault' || category === 'recovery'
+}
+
+/**
+ * ── OVERLAP REFUSAL ──────────────────────────────────────────────────────────
+ *
+ * Two ENABLED windows on the SAME scope (platform; project with the same
+ * `projectId`; service with the same `serviceId`; node with the same `nodeId`)
+ * must not overlap: an overlap would make the screen's "active window" answer
+ * depend on which row a reader happens to pick first.
+ *
+ * Limitation: this refuses a provable overlap, it is not a calendar solver.
+ * Recurring windows are compared as local `[start, end)` minute ranges per
+ * weekday in each window's own zone (timezone offsets between the two windows
+ * and DST transitions are not solved), and a one-off is only walked for eight
+ * days against a recurring range; anything longer or open-ended is refused
+ * conservatively instead of being proven disjoint.
+ */
+
+const OVERLAP_WALK_MS = 8 * 24 * 60 * 60 * 1000
+const SECONDS_PER_DAY = 24 * 60 * 60
+
+function sameMaintenanceScope(
+    left: MaintenanceWindowDefinition,
+    right: MaintenanceWindowDefinition
+): boolean {
+    if (left.scope !== right.scope) return false
+    switch (left.scope) {
+        case 'platform':
+            return true
+        case 'project':
+            return left.projectId !== null && left.projectId === right.projectId
+        case 'service':
+            return left.serviceId !== null && left.serviceId === right.serviceId
+        case 'node':
+            return left.nodeId !== null && left.nodeId === right.nodeId
+    }
+}
+
+type RecurringIntervalsByWeekday = ReadonlyMap<
+    number,
+    readonly (readonly [number, number])[]
+>
+
+/**
+ * A recurring window normalized to `[start, end)` second ranges per CALENDAR
+ * weekday (the weekday a minute falls on, in the window's own zone): an
+ * overnight range contributes its evening segment to its start day and its
+ * early-morning segment to the next day, and `from === to` is the whole start
+ * day. Null when the range cannot be read.
+ */
+function recurringIntervalsByWeekday(
+    window: MaintenanceWindowDefinition
+): RecurringIntervalsByWeekday | null {
+    const from = parseMaintenanceClock(window.from)
+    const to = parseMaintenanceClock(window.to)
+    const days = parseMaintenanceDays(window.days)
+    if (from === null || to === null || days === null) return null
+
+    const startDays =
+        days.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : [...new Set(days)]
+    const byWeekday = new Map<number, [number, number][]>()
+    const add = (weekday: number, interval: [number, number]): void => {
+        const existing = byWeekday.get(weekday) ?? []
+        existing.push(interval)
+        byWeekday.set(weekday, existing)
+    }
+
+    for (const day of startDays) {
+        if (from === to) {
+            add(day, [0, SECONDS_PER_DAY])
+        } else if (from < to) {
+            add(day, [from, to])
+        } else {
+            add(day, [from, SECONDS_PER_DAY])
+            if (to > 0) add((day + 1) % 7, [0, to])
+        }
+    }
+    return byWeekday
+}
+
+function recurringRangesOverlap(
+    left: MaintenanceWindowDefinition,
+    right: MaintenanceWindowDefinition
+): boolean | null {
+    const leftRanges = recurringIntervalsByWeekday(left)
+    const rightRanges = recurringIntervalsByWeekday(right)
+    if (leftRanges === null || rightRanges === null) return null
+    for (const [weekday, leftIntervals] of leftRanges) {
+        const rightIntervals = rightRanges.get(weekday)
+        if (rightIntervals === undefined) continue
+        for (const [leftStart, leftEnd] of leftIntervals) {
+            for (const [rightStart, rightEnd] of rightIntervals) {
+                if (leftStart < rightEnd && rightStart < leftEnd) return true
+            }
+        }
+    }
+    return false
+}
+
+/**
+ * Whether a bounded one-off touches a recurring range: the one-off's instant
+ * range is walked minute by minute (bounded to eight days) and tested against
+ * the recurring window on its local weekday. A one-off longer than eight days,
+ * open-ended, or paired with an unreadable recurring range cannot be proven
+ * disjoint, so it is refused with a problem naming why.
+ */
+function oneOffVersusRecurringProblem(
+    oneOff: MaintenanceWindowDefinition,
+    recurring: MaintenanceWindowDefinition
+): string | null {
+    const startsAt = asDate(oneOff.startsAt)
+    const endsAt = asDate(oneOff.endsAt)
+    if (startsAt === null || endsAt === null)
+        return `one-off maintenance window '${oneOff.name}' is open-ended, so it cannot be proven disjoint from recurring window '${recurring.name}'`
+    if (endsAt.getTime() <= startsAt.getTime())
+        return `one-off maintenance window '${oneOff.name}' must end after it starts, so it cannot be proven disjoint from recurring window '${recurring.name}'`
+    if (endsAt.getTime() - startsAt.getTime() > OVERLAP_WALK_MS)
+        return `one-off maintenance window '${oneOff.name}' spans more than 8 days, so it cannot be proven disjoint from recurring window '${recurring.name}'`
+    if (!isValidMaintenanceTimeZone(recurring.timezone))
+        return `recurring maintenance window '${recurring.name}' has an unreadable timezone, so one-off window '${oneOff.name}' cannot be proven disjoint from it`
+
+    if (isMaintenanceWindowActive(recurring, startsAt))
+        return `one-off maintenance window '${oneOff.name}' overlaps recurring maintenance window '${recurring.name}' on the same scope`
+
+    const step = MILLISECONDS_PER_MINUTE
+    let candidate = Math.ceil(startsAt.getTime() / step) * step
+    if (candidate <= startsAt.getTime()) candidate += step
+    while (candidate < endsAt.getTime()) {
+        if (isMaintenanceWindowActive(recurring, new Date(candidate)))
+            return `one-off maintenance window '${oneOff.name}' overlaps recurring maintenance window '${recurring.name}' on the same scope`
+        candidate += step
+    }
+    return null
+}
+
+/**
+ * Why `candidate` may not be saved next to `existing`: one problem per enabled
+ * window on the same scope whose range provably overlaps it (see the limitation
+ * above). Empty means the candidate is disjoint from every existing window.
+ */
+export function maintenanceWindowOverlapProblems(
+    candidate: MaintenanceWindowDefinition,
+    existing: readonly MaintenanceWindowDefinition[]
+): readonly string[] {
+    if (!candidate.enabled) return []
+
+    const problems: string[] = []
+    for (const other of existing) {
+        if (other.id === candidate.id) continue
+        if (!other.enabled) continue
+        if (!sameMaintenanceScope(candidate, other)) continue
+
+        if (
+            candidate.scheduleKind === 'one_off' &&
+            other.scheduleKind === 'one_off'
+        ) {
+            const candidateStart = asDate(candidate.startsAt)
+            const candidateEnd = asDate(candidate.endsAt)
+            const otherStart = asDate(other.startsAt)
+            const otherEnd = asDate(other.endsAt)
+            if (
+                candidateStart === null ||
+                candidateEnd === null ||
+                otherStart === null ||
+                otherEnd === null ||
+                candidateEnd.getTime() <= candidateStart.getTime() ||
+                otherEnd.getTime() <= otherStart.getTime()
+            ) {
+                problems.push(
+                    `one-off maintenance windows '${candidate.name}' and '${other.name}' cannot be proven disjoint because one of them is open-ended or inverted`
+                )
+            } else if (
+                candidateStart.getTime() < otherEnd.getTime() &&
+                otherStart.getTime() < candidateEnd.getTime()
+            ) {
+                problems.push(
+                    `maintenance window '${other.name}' overlaps one-off maintenance window '${candidate.name}' on the same scope`
+                )
+            }
+        } else if (
+            candidate.scheduleKind === 'recurring' &&
+            other.scheduleKind === 'recurring'
+        ) {
+            const overlap = recurringRangesOverlap(candidate, other)
+            if (overlap === null) {
+                problems.push(
+                    `recurring maintenance windows '${candidate.name}' and '${other.name}' cannot be proven disjoint because one of their local time ranges cannot be read`
+                )
+            } else if (overlap) {
+                problems.push(
+                    `recurring maintenance window '${other.name}' overlaps recurring maintenance window '${candidate.name}' on the same scope`
+                )
+            }
+        } else {
+            const oneOff =
+                candidate.scheduleKind === 'one_off' ? candidate : other
+            const recurring =
+                candidate.scheduleKind === 'recurring' ? candidate : other
+            const problem = oneOffVersusRecurringProblem(oneOff, recurring)
+            if (problem !== null) problems.push(problem)
+        }
+    }
+    return problems
+}
