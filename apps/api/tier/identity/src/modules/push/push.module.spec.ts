@@ -81,7 +81,14 @@ const fakeDatabase = {
 })
 class FakeDatabaseModule {}
 
-describe('PushDomainModule wiring', () => {
+/**
+ * Booting this graph opens the shared global database pool (the event outbox lives
+ * beside it), so the spec needs a reachable Postgres. Same gate as the
+ * service-database integration specs: run it where one is configured.
+ */
+const hasDatabase = (process.env.DEPLOYER_TEST_DATABASE_URL ?? '') !== ''
+
+describe.skipIf(!hasDatabase)('PushDomainModule wiring', () => {
     let runtime: EffectRuntime
     let module: Awaited<
         ReturnType<ReturnType<typeof Test.createTestingModule>['compile']>
