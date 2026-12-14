@@ -268,6 +268,83 @@ const PRODUCER_MARKERS: Record<string, RegExp> = {
     [STANDARD_DOMAIN_ORPC_CODE.unauthorized]: /ORPCError\('UNAUTHORIZED'/,
 }
 
+/** A contract procedure's segment: `export const <name> = ...` up to the next export. */
+function contractSegment(source: string, name: string): string {
+    const start = source.indexOf(`export const ${name} =`)
+    if (start < 0) return ''
+    const end = source.indexOf('\nexport ', start + 1)
+    return source.slice(start, end < 0 ? undefined : end)
+}
+
+/**
+ * The state-conflict procedures: each contract documents a 409 and the runtime
+ * refuses a wrong state with `RuntimeConflict`. `throwSide` says which side of the
+ * marker the throw sits on — the mutation guards put the throw first, while
+ * redeploy's marker is the `if` predicate that opens the block holding the throw.
+ */
+const STATE_CONFLICT_SITES = [
+    {
+        procedure: 'delete',
+        file: 'services/deployment/deployment.service.ts',
+        marker: 'Cannot delete deployment with status',
+        throwSide: 'before',
+        contract: 'deploymentDeleteContract',
+    },
+    {
+        procedure: 'cancel',
+        file: 'services/deployment/deployment.service.ts',
+        marker: 'Cannot cancel deployment with status',
+        throwSide: 'before',
+        contract: 'deploymentCancelContract',
+    },
+    {
+        procedure: 'retry',
+        file: 'services/deployment/deployment.service.ts',
+        marker: 'Cannot retry deployment with status',
+        throwSide: 'before',
+        contract: 'deploymentRetryContract',
+    },
+    {
+        procedure: 'rollback',
+        file: 'services/deployment/deployment.service.ts',
+        marker: 'Target deployment status is',
+        throwSide: 'before',
+        contract: 'deploymentRollbackContract',
+    },
+    {
+        procedure: 'redeploy',
+        file: 'services/deployment/deployment.service.ts',
+        marker: "plan.blocked.code === 'status_running'",
+        throwSide: 'after',
+        contract: 'deploymentRedeployContract',
+    },
+] as const
+
+/**
+ * Pure reads: their refusals are output fields (`refusalCode`, `blocked`, `verdict`)
+ * or a `RuntimeInvalid`/400, never a state conflict — so the contract must not
+ * advertise a 409 the service cannot throw.
+ */
+const READ_ONLY_CONTRACT_MODULES = [
+    { file: 'scale.ts', contracts: ['deploymentScalePreviewContract'] },
+    {
+        file: 'depth.ts',
+        contracts: [
+            'deploymentTimelineContract',
+            'deploymentCompareContract',
+            'deploymentRedeployPlanContract',
+        ],
+    },
+    { file: 'window.ts', contracts: ['deploymentWindowContract'] },
+    {
+        file: 'image-auto-update.ts',
+        contracts: ['deploymentCompareImageUpdateContract'],
+    },
+] as const
+
+const OMITS_CONFLICT =
+    /standardDomainErrorContracts\(e, \{ without: \['conflict'\] \}\)/
+
 describe('contract error reachability (DEPLOY-123)', () => {
     it('found the deployment contract modules', () => {
         expect(contractModules.length).toBeGreaterThan(10)
@@ -279,7 +356,8 @@ describe('contract error reachability (DEPLOY-123)', () => {
     it('starts every declared error list from the shared standard set', () => {
         // `trigger`, `delete`, `cancel`, `retry`, `rollback`, `scale` and `deployHook`
         // — every procedure this surface declares — build their list on
-        // `standardDomainErrorContracts`, so a declared code is one the mapper knows and
+        // `standardDomainErrorContracts` (now with optional omissions such as
+        // `{ without: ['conflict'] }`), so a declared code is one the mapper knows and
         // a bespoke code (deploy-hook's 429) can only be added NEXT TO the spread.
         const offenders = contractModules
             .map(({ file, source }) => ({
@@ -287,7 +365,7 @@ describe('contract error reachability (DEPLOY-123)', () => {
                 lists: occurrences(source, /\.errors\(\(e\)/g),
                 standard: occurrences(
                     source,
-                    /standardDomainErrorContracts\(e\)/g
+                    /standardDomainErrorContracts\(e[,)]/g
                 ),
             }))
             .filter(({ lists, standard }) => lists !== standard)
@@ -331,26 +409,68 @@ describe('contract error reachability (DEPLOY-123)', () => {
     })
 
     it('has a conflict throw site on every procedure whose contract documents a 409', () => {
-        // `delete`, `cancel`, `retry` and `rollback` are the state-guarded mutations; each
-        // must refuse a terminal/live state with 409 instead of a 400 or a silent delete.
-        const service = readFileSync(
-            path.join(DEPLOYMENT_ROOT, 'services/deployment.service.ts'),
-            'utf8'
-        )
-
-        for (const reason of [
-            'Cannot delete deployment with status',
-            'Cannot cancel deployment with status',
-            'Cannot retry deployment with status',
-            'Target deployment status is',
-        ]) {
-            const at = service.indexOf(reason)
-            expect(at, `no such guard: ${reason}`).toBeGreaterThan(-1)
-            const guard = service.slice(Math.max(0, at - 200), at)
+        // Checked in both directions for this set: every contract that documents a
+        // STATE conflict (delete, cancel, retry, rollback, redeploy) is backed by a
+        // `new RuntimeConflict(`, and every read-only procedure that cannot refuse
+        // with a conflict does not declare a 409. A one-sided check would let either
+        // an unthrowable 409 or a missing one pass.
+        for (const {
+            procedure,
+            file,
+            marker,
+            throwSide,
+            contract,
+        } of STATE_CONFLICT_SITES) {
+            const source = readFileSync(
+                path.join(DEPLOYMENT_ROOT, file),
+                'utf8'
+            )
+            const at = source.indexOf(marker)
             expect(
-                guard,
-                `'${reason}' must be a RuntimeConflict (409), not a validation error`
+                at,
+                `${procedure}: no guard '${marker}' in ${file}`
+            ).toBeGreaterThan(-1)
+            const window =
+                throwSide === 'before'
+                    ? source.slice(Math.max(0, at - 200), at)
+                    : source.slice(at, at + 200)
+            expect(
+                window,
+                `${procedure}: '${marker}' must be a RuntimeConflict (409), not a validation error`
             ).toContain('new RuntimeConflict(')
+
+            const module = contractModules.find((entry) =>
+                entry.source.includes(`export const ${contract} =`)
+            )
+            expect(
+                module,
+                `${procedure}: contract '${contract}' was not found`
+            ).toBeDefined()
+            expect(
+                contractSegment(module!.source, contract),
+                `${procedure}: '${contract}' must document the 409 it throws`
+            ).toMatch(/standardDomainErrorContracts\(e\)/)
+        }
+
+        // The inverse: a pure read cannot throw a state conflict, so it must omit it.
+        for (const { file, contracts } of READ_ONLY_CONTRACT_MODULES) {
+            const module = contractModules.find((entry) => entry.file === file)
+            expect(module, `no contract module '${file}'`).toBeDefined()
+            for (const contract of contracts) {
+                const segment = contractSegment(module!.source, contract)
+                expect(
+                    segment,
+                    `${contract}: no contract segment in ${file}`
+                ).not.toBe('')
+                expect(
+                    segment,
+                    `${contract} is a pure read: omitting conflict keeps the typed 409 path honest`
+                ).toMatch(OMITS_CONFLICT)
+                expect(
+                    segment,
+                    `${contract} still declares a conflict code it cannot throw`
+                ).not.toMatch(/e\('CONFLICT'\)|\.code\(['"]CONFLICT['"]\)/)
+            }
         }
     })
 })

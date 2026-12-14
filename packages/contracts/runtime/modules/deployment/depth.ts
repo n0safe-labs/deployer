@@ -153,7 +153,9 @@ export const deploymentTimelineContract = timelineOps
     .summary('Read the deployment timeline')
     .input((b) => b.params(z.object({ id: z.uuid() })))
     .output(deploymentTimelineSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e, { without: ['conflict'] }),
+    ])
     .build()
 
 const compareOps = standard.zod(
@@ -168,7 +170,9 @@ export const deploymentCompareContract = compareOps
     .summary('Compare two deployment timelines of the same service')
     .input((b) => b.params(z.object({ id: z.uuid(), otherId: z.uuid() })))
     .output(deploymentTimelineComparisonSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e, { without: ['conflict'] }),
+    ])
     .build()
 
 const redeployPlanOps = standard.zod(
@@ -183,7 +187,9 @@ export const deploymentRedeployPlanContract = redeployPlanOps
     .summary('Read the redeploy-from-source plan for a deployment')
     .input((b) => b.params(z.object({ id: z.uuid() })))
     .output(deploymentRedeployPlanSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e, { without: ['conflict'] }),
+    ])
     .build()
 
 const redeployOps = standard.zod(

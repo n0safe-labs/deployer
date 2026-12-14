@@ -109,5 +109,9 @@ export const deploymentWindowContract = deploymentWindowOps
     .path('/window-summary')
     .input((b) => b.query(deploymentWindowQuerySchema))
     .output(deploymentWindowSummarySchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        // 404/403 for the caller's access to the named scope; a pure read cannot
+        // refuse with a state conflict, so no 409 is declared.
+        ...standardDomainErrorContracts(e, { without: ['conflict'] }),
+    ])
     .build()

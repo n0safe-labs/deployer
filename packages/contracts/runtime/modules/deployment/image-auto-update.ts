@@ -85,8 +85,10 @@ export const deploymentCompareImageUpdateContract =
         )
         .output(deploymentImageUpdateComparisonSchema)
         .errors((e) => [
-            // 404 service not found; 403 without deploy access.
-            ...standardDomainErrorContracts(e),
+            // 404 service not found; 403 without deploy access. A pure read cannot
+            // refuse with a state conflict, so no 409 is declared; `unknown` is an
+            // output verdict, not an error.
+            ...standardDomainErrorContracts(e, { without: ['conflict'] }),
         ])
         .build()
 

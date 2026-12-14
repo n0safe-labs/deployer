@@ -118,7 +118,8 @@ export const deploymentScalePreviewContract = deploymentScalePreviewOps
     )
     .output(deploymentScalePreviewOutputSchema)
     .errors((e) => [
-        // 404 when the service is unknown; 403 without read access to it.
-        ...standardDomainErrorContracts(e),
+        // 404 when the service is unknown; 403 without read access to it. A pure
+        // read cannot refuse with a state conflict, so no 409 is declared.
+        ...standardDomainErrorContracts(e, { without: ['conflict'] }),
     ])
     .build()
