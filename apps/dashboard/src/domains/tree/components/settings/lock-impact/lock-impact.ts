@@ -1,6 +1,6 @@
-import { hasValue, sameValue } from '../../settings-previews/settings'
+import { hasValue, sameValue } from '../../../settings-previews/settings'
 
-import type { EnvKind, SettingValue, TreeState } from '../../core/types'
+import type { EnvKind, SettingValue, TreeState } from '../../../core/types'
 
 /** Groups and services below a node (not the node itself). */
 function below(

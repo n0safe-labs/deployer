@@ -86,6 +86,9 @@ section list. A group or service tree lives at `/groups/[...path]`; a service's
 own screens live under `/services/[serviceId]/...`. No page is reachable only
 through a sidebar entry that duplicates another.
 
+This page is the review bar, not the tree. Where a file goes is answered by
+[`docs/architecture/19-file-structure.md`](../../docs/architecture/19-file-structure.md).
+
 ## Principles
 
 1. **State is true before it is pretty.** A failed read is "Not checked", never

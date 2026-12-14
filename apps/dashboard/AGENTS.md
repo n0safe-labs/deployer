@@ -12,6 +12,26 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Read the root `AGENTS.md` and [`DESIGN.md`](./DESIGN.md) before changing a screen.
 
+## File structure
+
+- **Routes.** `src/app/<route>/` keeps the Next reserved files flat (`page.tsx`,
+  `layout.tsx`, `error.tsx`, `loading.tsx`, `route.ts`, `route.info.ts`); route-only UI
+  lives in `_components/`, one scope per subfolder.
+- **Domains.** `src/domains/<domain>/` keeps the four root slots (`endpoints.ts`,
+  `hooks.ts`, `invalidations.ts`, `model.ts`); every other file belongs in a named scope
+  subfolder (`models/`, `network/`, `gates/`, `components/`, …).
+- **lib.** `src/lib/<scope>/` — no flat files at the `lib` root (only `README.md`); one
+  concern per folder.
+- **Gates and builders.** `src/middlewares/gates/` holds the gates; `src/routes/` is
+  generated builders (`index.ts`) plus hand-written helpers (`makeRoute.tsx`,
+  `hooks.ts`) — never hand-edit a generated builder.
+- **Pairs.** Once a folder holds ≥3 unrelated pairs, split into `<dir>/<name>/<name>.ts` +
+  `<name>.spec.ts`; a spec always travels with its subject.
+- Thresholds, barrels, pins and the move workflow:
+  [`docs/architecture/19-file-structure.md`](../../docs/architecture/19-file-structure.md).
+
+## Rules
+
 - **The API is ORPC.** Every read/write goes through `src/lib/orpc` and the
   `@deployer/*-contracts` packages. No `fetch`, `axios`, direct API URLs or
   hand-built query strings in a component. The one exception is the multipart

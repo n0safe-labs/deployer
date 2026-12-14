@@ -10,6 +10,8 @@ import {
     isEventStream,
 } from '@/lib/api/api-proxy'
 import type { GatewayErrorCode } from '@/lib/api/api-proxy'
+import { Route } from './route.info'
+import z from 'zod/v4'
 
 /**
  * The browser's `/api` door, implemented as a Route Handler instead of the `rewrites()`
@@ -25,7 +27,7 @@ import type { GatewayErrorCode } from '@/lib/api/api-proxy'
  */
 
 interface RouteContext {
-    params: Promise<{ path: string[] }>
+    params: Promise<z.infer<typeof Route['params']>>
 }
 
 function hasNullBody(request: Request, status: number): boolean {

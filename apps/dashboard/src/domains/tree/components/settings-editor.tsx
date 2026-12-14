@@ -30,7 +30,7 @@ import {
     OVERVIEW_PAGE,
     pagesFor,
     parsePage,
-} from './settings/pages'
+} from './settings/pages/pages'
 import { ownEntries, matchesSpec } from './settings/sections'
 import { SettingList } from './settings/setting-line'
 import { SettingsPageNav, pageEntries } from './settings/settings-page-nav'

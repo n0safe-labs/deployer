@@ -142,6 +142,148 @@ export function statusVersionLabel(status: UpgradeStatus): string {
         : 'Version before this run'
 }
 
+// ─── Deployed release ───────────────────────────────────────────────────────
+
+export interface ServiceUpgradeRow {
+    name: string
+    deployedVersion: string | null
+    deployedImage: string | null
+    targetVersion: string | null
+    targetImage: string | null
+    migration: string | null
+}
+
+/**
+ * One row per service, joining what the orchestrator reports deployed with the
+ * plan that names it.
+ *
+ * Plan order leads, then the services only the status reports, in status order:
+ * a service the plan does not name is still deployed and stays visible. A
+ * deployed version wins over the plan's `currentVersion`, which is the version
+ * the coordinator recorded when the plan was made, not a fresh read. No row is
+ * sorted or invented; a missing batch of services produces an empty list.
+ */
+export function serviceUpgradeRows(
+    status: UpgradeStatus | null,
+    plan: UpgradePlan | null
+): ServiceUpgradeRow[] {
+    const deployed = new Map(
+        (status?.deployedServices ?? []).map((service) => [
+            service.name,
+            service,
+        ])
+    )
+    const planned = new Map(
+        (plan?.services ?? []).map((service) => [service.name, service])
+    )
+    const names = [
+        ...(plan?.services.map((service) => service.name) ?? []),
+        ...(status?.deployedServices
+            .map((service) => service.name)
+            .filter((name) => !planned.has(name)) ?? []),
+    ]
+
+    return names.map((name) => {
+        const deployedService = deployed.get(name)
+        const plannedService = planned.get(name)
+        return {
+            name,
+            deployedVersion:
+                deployedService?.version ??
+                plannedService?.currentVersion ??
+                null,
+            deployedImage: deployedService?.image ?? null,
+            targetVersion: plannedService?.targetVersion ?? null,
+            targetImage: plannedService?.image ?? null,
+            migration: plannedService?.migration ?? null,
+        }
+    })
+}
+
+export type ReleaseStandingKind = 'unknown' | 'mixed' | 'partial' | 'at-target'
+
+export interface ReleaseStanding {
+    kind: ReleaseStandingKind
+    tone: 'idle' | 'motion' | 'live'
+    word: string
+    detail: string
+}
+
+/**
+ * What the deployed release and the per-service versions jointly say.
+ *
+ * A partial rollout is motion, never a fault: some services are behind the
+ * target, which is work in progress rather than a failure. A recorded release
+ * with no service report is idle/unknown — the console says what it does not
+ * know instead of assuming every service was upgraded.
+ */
+export function releaseStanding(status: UpgradeStatus | null): ReleaseStanding {
+    if (status?.deployedReleaseVersion == null) {
+        return {
+            kind: 'unknown',
+            tone: 'idle',
+            word: 'No deployed release',
+            detail:
+                'The orchestrator recorded no deployed release, so the per-service versions are unknown.',
+        }
+    }
+
+    const release = status.deployedReleaseVersion
+    if (status.deployedServices.length === 0) {
+        return {
+            kind: 'unknown',
+            tone: 'idle',
+            word: 'Release recorded, services unknown',
+            detail: `The orchestrator records ${release} as the deployed release, but reported no per-service versions.`,
+        }
+    }
+
+    const versions = status.deployedServices.map((service) => service.version)
+    const distinct = [...new Set(versions)]
+    if (distinct.length > 1) {
+        return {
+            kind: 'mixed',
+            tone: 'motion',
+            word: 'Mixed versions',
+            detail: `The reported service versions differ: ${distinct.join(', ')}.`,
+        }
+    }
+
+    if (status.targetVersion !== null && release !== status.targetVersion) {
+        return {
+            kind: 'partial',
+            tone: 'motion',
+            word: 'Behind target',
+            detail: `The deployed release is ${release} and the target is ${status.targetVersion}. The console cannot assume every service is on the target.`,
+        }
+    }
+
+    if (versions.some((version) => version !== release)) {
+        return {
+            kind: 'mixed',
+            tone: 'motion',
+            word: 'Mixed versions',
+            detail: `Every reported service is on ${distinct.join(', ')}, but the recorded deployed release is ${release}.`,
+        }
+    }
+
+    if (status.targetVersion === null) {
+        return {
+            kind: 'unknown',
+            tone: 'idle',
+            word: 'Deployed release recorded',
+            detail: `The deployed release is ${release}, but no target version is reported, so currency cannot be judged.`,
+        }
+    }
+
+    return {
+        kind: 'at-target',
+        tone: 'live',
+        word: 'At target',
+        detail: `Every reported service is on the target release ${status.targetVersion}.`,
+    }
+}
+
 /** How the update check's source reads on the screen. */
 export function updateSourceLabel(source: UpgradeUpdateSource): string {
     switch (source) {

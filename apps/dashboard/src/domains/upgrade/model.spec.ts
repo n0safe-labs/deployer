@@ -22,11 +22,13 @@ import {
     preflightChecksView,
     preflightReadyCopy,
     preflightSummary,
+    releaseStanding,
     rollbackBody,
     runAttemptsLabel,
     runBackupLabel,
     runChannelLabel,
     runOriginLabel,
+    serviceUpgradeRows,
     statusVersionLabel,
     stepProgress,
     updateSourceLabel,
@@ -42,7 +44,14 @@ const plan: UpgradePlan = {
     currentVersion: '1.0.0',
     targetVersion: '2.0.0',
     imageSource: 'registry',
-    images: [{ key: 'bff', ref: 'registry.example/bff@sha256:aaaa' }],
+    images: [
+        {
+            key: 'bff',
+            ref: 'registry.example/bff@sha256:aaaa',
+            version: null,
+        },
+    ],
+    services: [],
     steps: [],
     preflight: null,
     warnings: [],
@@ -110,6 +119,8 @@ const status = (overrides: Partial<UpgradeStatus> = {}): UpgradeStatus => ({
     status: 'planned',
     currentVersion: '1.0.0',
     targetVersion: '2.0.0',
+    deployedReleaseVersion: null,
+    deployedServices: [],
     operationId: null,
     detail: null,
     steps: [],
@@ -201,6 +212,296 @@ describe('live status, without a poll', () => {
         expect(isTerminalStatus('failed')).toBe(true)
         expect(isTerminalStatus('rolled_back')).toBe(true)
         expect(isTerminalStatus('tier_rolling')).toBe(false)
+    })
+})
+
+describe('the deployed release standing', () => {
+    const deployed = (
+        release: string | null,
+        services: UpgradeStatus['deployedServices'],
+        targetVersion: string | null
+    ): UpgradeStatus =>
+        status({
+            deployedReleaseVersion: release,
+            deployedServices: services,
+            targetVersion,
+        })
+
+    it('says nothing is known when no status or release was recorded', () => {
+        const missing = releaseStanding(null)
+        expect(missing.kind).toBe('unknown')
+        expect(missing.tone).toBe('idle')
+        expect(missing.word).toBe('No deployed release')
+        expect(missing.detail).toContain('per-service versions are unknown')
+
+        expect(releaseStanding(status())).toMatchObject({
+            kind: 'unknown',
+            tone: 'idle',
+            word: 'No deployed release',
+        })
+    })
+
+    it('names the release but not services it did not report', () => {
+        const standing = releaseStanding(deployed('1.2.3', [], '2.0.0'))
+        expect(standing.kind).toBe('unknown')
+        expect(standing.tone).toBe('idle')
+        expect(standing.word).toBe('Release recorded, services unknown')
+        expect(standing.detail).toContain('1.2.3')
+        expect(standing.detail).toContain('no per-service versions')
+    })
+
+    it('marks differing service versions as mixed, never a fault', () => {
+        const standing = releaseStanding(
+            deployed(
+                '2.0.0',
+                [
+                    {
+                        name: 'bff',
+                        version: '2.0.0',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                    {
+                        name: 'api',
+                        version: '1.9.0',
+                        image: 'registry.example/api@sha256:bbbb',
+                    },
+                ],
+                '2.0.0'
+            )
+        )
+        expect(standing.kind).toBe('mixed')
+        expect(standing.tone).toBe('motion')
+        expect(standing.word).toBe('Mixed versions')
+        expect(standing.detail).toContain('2.0.0')
+        expect(standing.detail).toContain('1.9.0')
+    })
+
+    it('marks a deployed release that is behind the target as partial', () => {
+        const standing = releaseStanding(
+            deployed(
+                '1.0.0',
+                [
+                    {
+                        name: 'bff',
+                        version: '1.0.0',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                ],
+                '2.0.0'
+            )
+        )
+        expect(standing.kind).toBe('partial')
+        expect(standing.tone).toBe('motion')
+        expect(standing.word).toBe('Behind target')
+        expect(standing.detail).toContain('1.0.0')
+        expect(standing.detail).toContain('2.0.0')
+        expect(standing.detail).toContain('cannot assume')
+    })
+
+    it('marks services that differ from the recorded release as mixed', () => {
+        const standing = releaseStanding(
+            deployed(
+                '1.0.0',
+                [
+                    {
+                        name: 'bff',
+                        version: '2.0.0',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                ],
+                '1.0.0'
+            )
+        )
+        expect(standing.kind).toBe('mixed')
+        expect(standing.tone).toBe('motion')
+        expect(standing.word).toBe('Mixed versions')
+        expect(standing.detail).toContain('2.0.0')
+        expect(standing.detail).toContain('1.0.0')
+    })
+
+    it('is at target when every reported service and the target agree', () => {
+        const standing = releaseStanding(
+            deployed(
+                '2.0.0',
+                [
+                    {
+                        name: 'bff',
+                        version: '2.0.0',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                    {
+                        name: 'api',
+                        version: '2.0.0',
+                        image: 'registry.example/api@sha256:bbbb',
+                    },
+                ],
+                '2.0.0'
+            )
+        )
+        expect(standing.kind).toBe('at-target')
+        expect(standing.tone).toBe('live')
+        expect(standing.word).toBe('At target')
+        expect(standing.detail).toContain('2.0.0')
+    })
+
+    it('cannot judge currency without a target', () => {
+        const standing = releaseStanding(
+            deployed(
+                '2.0.0',
+                [
+                    {
+                        name: 'bff',
+                        version: '2.0.0',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                ],
+                null
+            )
+        )
+        expect(standing.kind).toBe('unknown')
+        expect(standing.tone).toBe('idle')
+        expect(standing.word).toBe('Deployed release recorded')
+        expect(standing.detail).toContain('2.0.0')
+        expect(standing.detail).toContain('cannot be judged')
+    })
+})
+
+describe('the service upgrade rows', () => {
+    const planWithServices: UpgradePlan = {
+        ...plan,
+        services: [
+            {
+                name: 'bff',
+                currentVersion: '1.0.0',
+                targetVersion: '2.0.0',
+                image: 'registry.example/bff@sha256:bbbb',
+                migration: '001-bff.sql',
+            },
+        ],
+    }
+
+    it('reads a plan-only row from the plan, with its current version as the deployed fallback', () => {
+        expect(serviceUpgradeRows(null, planWithServices)).toEqual([
+            {
+                name: 'bff',
+                deployedVersion: '1.0.0',
+                deployedImage: null,
+                targetVersion: '2.0.0',
+                targetImage: 'registry.example/bff@sha256:bbbb',
+                migration: '001-bff.sql',
+            },
+        ])
+    })
+
+    it('reads a status-only row from the deployed report, with no target', () => {
+        const rows = serviceUpgradeRows(
+            status({
+                deployedReleaseVersion: '1.5.0',
+                deployedServices: [
+                    {
+                        name: 'api',
+                        version: '1.5.0',
+                        image: 'registry.example/api@sha256:cccc',
+                    },
+                ],
+            }),
+            null
+        )
+        expect(rows).toEqual([
+            {
+                name: 'api',
+                deployedVersion: '1.5.0',
+                deployedImage: 'registry.example/api@sha256:cccc',
+                targetVersion: null,
+                targetImage: null,
+                migration: null,
+            },
+        ])
+    })
+
+    it('lets the deployed version win over the plan and keeps the plan target', () => {
+        const rows = serviceUpgradeRows(
+            status({
+                deployedReleaseVersion: '1.0.1',
+                deployedServices: [
+                    {
+                        name: 'bff',
+                        version: '1.0.1',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                ],
+            }),
+            planWithServices
+        )
+        expect(rows).toEqual([
+            {
+                name: 'bff',
+                deployedVersion: '1.0.1',
+                deployedImage: 'registry.example/bff@sha256:aaaa',
+                targetVersion: '2.0.0',
+                targetImage: 'registry.example/bff@sha256:bbbb',
+                migration: '001-bff.sql',
+            },
+        ])
+    })
+
+    it('names the union: plan order first, then deployed-only services in status order', () => {
+        const rows = serviceUpgradeRows(
+            status({
+                deployedServices: [
+                    {
+                        name: 'bff',
+                        version: '1.0.0',
+                        image: 'registry.example/bff@sha256:aaaa',
+                    },
+                    {
+                        name: 'worker',
+                        version: '1.0.0',
+                        image: 'registry.example/worker@sha256:dddd',
+                    },
+                    {
+                        name: 'api',
+                        version: '1.0.0',
+                        image: 'registry.example/api@sha256:cccc',
+                    },
+                    {
+                        name: 'cron',
+                        version: '1.0.0',
+                        image: 'registry.example/cron@sha256:eeee',
+                    },
+                ],
+            }),
+            {
+                ...plan,
+                services: [
+                    {
+                        name: 'api',
+                        currentVersion: '1.0.0',
+                        targetVersion: '2.0.0',
+                        image: 'registry.example/api@sha256:ffff',
+                        migration: null,
+                    },
+                    {
+                        name: 'bff',
+                        currentVersion: '1.0.0',
+                        targetVersion: '2.0.0',
+                        image: 'registry.example/bff@sha256:bbbb',
+                        migration: null,
+                    },
+                ],
+            }
+        )
+        expect(rows.map((row) => row.name)).toEqual([
+            'api',
+            'bff',
+            'worker',
+            'cron',
+        ])
+    })
+
+    it('returns nothing when neither input reports a service', () => {
+        expect(serviceUpgradeRows(null, null)).toEqual([])
+        expect(serviceUpgradeRows(status(), plan)).toEqual([])
     })
 })
 

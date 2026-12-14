@@ -6,7 +6,7 @@ import type {
     Availability,
     SettingSpec,
     SettingsSchema,
-} from '../../schema/types'
+} from '../../../schema/types'
 
 const spec = (key: string, section: SettingSpec['section']): SettingSpec => ({
     key,

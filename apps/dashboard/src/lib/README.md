@@ -1,5 +1,14 @@
 # apps/dashboard/src/lib
 
+## Layout
+
+`src/lib` root holds no flat files except this README: each folder is one concern, and a
+new helper goes into the folder that owns it. Deep-import the module you need
+(`@/lib/<scope>/<file>`); the `index.ts` barrels are load-bearing only for `orpc`, `auth`,
+`query` and `format` (the `url-state` barrel is a convenience the app does not import).
+Placement rules — thresholds, barrels, pins and the move workflow — live in
+[`docs/architecture/19-file-structure.md`](../../../../docs/architecture/19-file-structure.md).
+
 App-level helpers. Anything that needs `next/*` or TanStack Query lives here; the design system
 (`@deployer/ui/dashboard`, see `packages/ui/src/dashboard/README.md`) stays free of both.
 
@@ -71,9 +80,8 @@ set({ limit: 50, offset: 0 }) // several params in ONE call
 - Needs a Suspense boundary above the page for static rendering; `AppShell` already wraps page content in one.
 - Pure functions for tests and non-React code (from `@/lib/url-state/search-params/search-params`): `readUrlState(schema, searchParams)`,
   `buildSearch(schema, currentSearch, patch, options)`, `withSearch(pathname, search)`.
-- `@/lib/url-state` is now the real url-state folder (formerly under `@/lib/query/`); import from
-  the deep `@/lib/url-state/...` paths above (`@/lib/url-state/search-params/search-params`,
-  `@/lib/url-state/use-search-param`).
+- URL-state lives in `@/lib/url-state/`: `search-params/search-params` for the DSL and pure
+  helpers, `use-search-param` for the hooks. Never import it through `@/lib/query/...`.
 
 ## query/use-mutation-toast.ts
 
@@ -122,11 +130,12 @@ const query = useQuery({
 client and therefore share keys with the plain queries. The TanStack Query retry policy owns reconnection — do not
 hand-write a retry loop. `useNow` is for clocks only, never for scheduling a data read.
 
-## query/stream-feed.ts
+## query/stream-feed/ — `stream-feed.ts`
 
 `mergeStreamItems` is the pure reducer behind a live feed: de-duplicate by `id` (incoming wins), order by the
 event time, and keep the newest `limit`. Use it in `select` or a hook so a reconnect replay cannot duplicate a
-row; `domains/releases` and `domains/fleet/models/activity-model` wrap it for their own order/window.
+row; `domains/releases/models.ts` and `domains/fleet/models/activity-model.ts` wrap it for their own
+order/window.
 
 ## nav/nav.ts
 
@@ -139,7 +148,7 @@ item may carry the `key` pressed after `g` to go there.
 header bell; it is not a rail entry. `DEEP_LINKS` are the extra destinations the command palette offers
 below the sections.
 
-## Shell (components/shell)
+## Shell (src/components/shell)
 
 `AppShell` = rail (drawer below `md`), top bar (`ShellHeader`: search/palette trigger, inbox bell, theme menu), and a
 Suspense boundary around the page. `CommandMenu` fills the design system's `CommandPalette`; add entries there

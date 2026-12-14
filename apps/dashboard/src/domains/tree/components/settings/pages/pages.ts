@@ -1,11 +1,11 @@
-import { BUNDLED_PAGES } from '../../schema/default-schema'
+import { BUNDLED_PAGES } from '../../../schema/default-schema'
 
 import type {
     Availability,
     SettingSpec,
     SettingsPage,
     SettingsSchema,
-} from '../../schema/types'
+} from '../../../schema/types'
 
 /**
  * The pages of the settings screen. The platform serves them with the settings

@@ -2,7 +2,7 @@
 
 import { cn, Select } from '@deployer/ui/dashboard'
 
-import { OVERVIEW_PAGE, type VisiblePage } from './pages'
+import { OVERVIEW_PAGE, type VisiblePage } from './pages/pages'
 
 export interface PageEntry {
     id: string

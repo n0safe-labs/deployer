@@ -6,7 +6,7 @@ import {
     type ServiceNode,
     type SettingEntry,
     type TreeState,
-} from '../../core/types'
+} from '../../../core/types'
 
 import { describeImpact, lockImpact } from './lock-impact'
 

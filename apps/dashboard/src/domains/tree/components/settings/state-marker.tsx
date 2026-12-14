@@ -2,7 +2,7 @@ import { Circle, Lock, Minus, Square } from 'lucide-react'
 
 import { cn } from '@deployer/ui/dashboard'
 
-import type { DescribedState, StateGlyph, StateRule } from './describe-state'
+import type { DescribedState, StateGlyph, StateRule } from './describe-state/describe-state'
 
 /** The 2px rule down the left edge of a row. It is a border colour: none, container green, ink. */
 export const RULE_CLASS: Record<StateRule, string> = {

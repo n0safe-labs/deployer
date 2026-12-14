@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { logger } from '@/lib/system/logger'
 
-import { matcherHandler, type Matcher } from './matcher'
+import { matcherHandler, type Matcher } from '../matcher/matcher'
 
 /**
  * The proxy stack composer — ONE registration shape.
