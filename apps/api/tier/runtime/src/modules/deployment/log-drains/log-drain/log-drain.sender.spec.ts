@@ -143,11 +143,84 @@ describe('LogDrainSender', () => {
                 Promise.resolve([{ address: '127.0.0.1', family: 4 }]),
         })
         const result = await sender.send(
-            drain({ url: 'https://private.example.com/hook' }),
+            drain({ url: 'https://private.example.com/hook?token=query-123' }),
             [record()]
         )
         expect(result.delivered).toBe(false)
         expect(result.error).toContain('The target')
         expect(result.error).not.toContain('private.example.com')
+        expect(result.error).not.toContain('/hook')
+        expect(result.error).not.toContain('query-123')
+    })
+
+    it('redacts the target URL/host/path/query and configured header values from a response body', async () => {
+        const ownToken = 'secret-token-999'
+        const headerValue = 'tenant-header-secret'
+        const target =
+            'https://logs.example.com/private/ingest?api_key=body-query-secret'
+        const sender = new LogDrainSender.live({
+            fetch: () =>
+                Promise.resolve(
+                    new Response(
+                        `echo ${target} host logs.example.com path /private/ingest query body-query-secret token ${ownToken} header ${headerValue} ${'z'.repeat(600)}`,
+                        { status: 403 }
+                    )
+                ),
+            resolve: resolvesPublic,
+        })
+        const result = await sender.send(
+            drain({
+                url: target,
+                token: ownToken,
+                headers: { 'X-Tenant': headerValue },
+            }),
+            [record()]
+        )
+        expect(result.delivered).toBe(false)
+        expect(result.statusCode).toBe(403)
+        expect(result.error).not.toContain('logs.example.com')
+        expect(result.error).not.toContain('/private/ingest')
+        expect(result.error).not.toContain('body-query-secret')
+        expect(result.error).not.toContain(ownToken)
+        expect(result.error).not.toContain(headerValue)
+        expect(result.error!.length).toBeLessThanOrEqual(301)
+    })
+
+    it('maps network, TLS and timeout failures to bounded categories without the URL', async () => {
+        for (const error of [
+            Object.assign(
+                new Error('connect ECONNREFUSED https://logs.example.com/x'),
+                {
+                    name: 'Error',
+                }
+            ),
+            Object.assign(
+                new Error('certificate has expired for logs.example.com'),
+                {
+                    name: 'Error',
+                }
+            ),
+            Object.assign(
+                new Error('timed out calling https://logs.example.com/x'),
+                {
+                    name: 'TimeoutError',
+                }
+            ),
+        ]) {
+            const sender = new LogDrainSender.live({
+                fetch: () => Promise.reject(error),
+                resolve: resolvesPublic,
+            })
+            const result = await sender.send(
+                drain({ url: 'https://logs.example.com/x?secret=query-1' }),
+                [record()]
+            )
+            expect(result.delivered).toBe(false)
+            expect(result.statusCode).toBeNull()
+            expect(result.error).not.toBeNull()
+            expect(result.error).not.toContain('logs.example.com')
+            expect(result.error).not.toContain('query-1')
+            expect(result.error!.length).toBeLessThanOrEqual(301)
+        }
     })
 })

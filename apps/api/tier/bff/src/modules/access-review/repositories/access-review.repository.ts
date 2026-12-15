@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt, or, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, lt, or, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { AccessReviewStatus } from '@deployer/bff-contracts'
@@ -10,6 +10,9 @@ import {
     type AccessReviewEventRow,
     type AccessReviewItemRow,
 } from '@deployer/schema/global/identity/access-review'
+import { user } from '@deployer/schema/global/identity/auth'
+import { projectCollaborators } from '@deployer/schema/global/project/deployment'
+import { groupGrants, groups } from '@deployer/schema/global/project/group'
 import {
     DatabasePort,
     storage,
@@ -37,10 +40,38 @@ export type NewAccessReviewCampaign = {
 export type NewAccessReviewItem = {
     readonly subjectUserId: string
     readonly subjectLabel: string
-    readonly grantKind: 'organization_member' | 'role_grant' | 'platform_role'
+    readonly grantKind:
+        | 'organization_member'
+        | 'role_grant'
+        | 'platform_role'
+        | 'project_collaborator'
+        | 'group_grant'
     readonly grantRef: Readonly<Record<string, unknown>>
     readonly grantSnapshot: Readonly<Record<string, unknown>>
     readonly grantKey: string
+}
+
+/** One legacy project membership row, joined with the account it names. */
+export type ProjectCollaboratorAccessRow = {
+    readonly id: string
+    readonly userId: string
+    readonly role: string
+    readonly name: string
+    readonly email: string
+}
+
+/** One group grant on a project's group subtree, with the group and user it names. */
+export type ProjectGroupGrantAccessRow = {
+    readonly id: string
+    readonly groupId: string
+    readonly groupName: string
+    /** True when the grant sits on the project root group (the 0108 mirror target). */
+    readonly rootGroup: boolean
+    readonly subjectType: 'user' | 'role'
+    readonly subjectId: string
+    readonly role: string
+    readonly name: string | null
+    readonly email: string | null
 }
 
 export type AccessReviewCampaignPatch = {
@@ -168,6 +199,22 @@ export type AccessReviewRepositoryShape = {
     readonly insertEvent: (
         event: NewAccessReviewEvent
     ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    /** Project-scope snapshot: legacy collaborator rows, joined to the identity user. */
+    readonly listProjectCollaborators: (
+        projectId: string
+    ) => Effect.Effect<
+        readonly ProjectCollaboratorAccessRow[],
+        StorageFailure,
+        DatabasePort
+    >
+    /** Project-scope snapshot: group grants on the project root group and its descendants. */
+    readonly listProjectGroupGrants: (
+        projectId: string
+    ) => Effect.Effect<
+        readonly ProjectGroupGrantAccessRow[],
+        StorageFailure,
+        DatabasePort
+    >
 }
 
 const insertCampaign: AccessReviewRepositoryShape['insertCampaign'] = (
@@ -461,6 +508,103 @@ const insertEvent: AccessReviewRepositoryShape['insertEvent'] = (event) =>
         })
     })
 
+/** The same cap the group store enforces: the root plus seven descendant levels. */
+const MAX_PROJECT_GROUP_DEPTH = 8
+
+const listProjectCollaborators: AccessReviewRepositoryShape['listProjectCollaborators'] =
+    (projectId) =>
+        Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async (db) => {
+                const rows = await db
+                    .select({
+                        id: projectCollaborators.id,
+                        userId: projectCollaborators.userId,
+                        role: projectCollaborators.role,
+                        name: user.name,
+                        email: user.email,
+                    })
+                    .from(projectCollaborators)
+                    .innerJoin(user, eq(user.id, projectCollaborators.userId))
+                    .where(eq(projectCollaborators.projectId, projectId))
+                return rows.map((row) => ({
+                    id: row.id,
+                    userId: row.userId,
+                    role: row.role,
+                    name: row.name,
+                    email: row.email,
+                }))
+            })
+        })
+
+const listProjectGroupGrants: AccessReviewRepositoryShape['listProjectGroupGrants'] =
+    (projectId) =>
+        Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async (db) => {
+                const roots = await db
+                    .select({ id: groups.id, name: groups.name })
+                    .from(groups)
+                    .where(eq(groups.projectId, projectId))
+                if (roots.length === 0) return []
+                const rootIds = new Set(roots.map((row) => row.id))
+                const subtree = new Map(
+                    roots.map((row) => [row.id, row.name] as const)
+                )
+                let frontier = [...rootIds]
+                // Root depth is 1 in the group store, so descendants fill depth 2..8.
+                for (
+                    let depth = 1;
+                    depth < MAX_PROJECT_GROUP_DEPTH && frontier.length > 0;
+                    depth += 1
+                ) {
+                    const children = await db
+                        .select({ id: groups.id, name: groups.name })
+                        .from(groups)
+                        .where(inArray(groups.parentId, frontier))
+                    const next: string[] = []
+                    for (const child of children) {
+                        if (subtree.has(child.id)) continue
+                        subtree.set(child.id, child.name)
+                        next.push(child.id)
+                    }
+                    frontier = next
+                }
+                const grants = await db
+                    .select({
+                        id: groupGrants.id,
+                        groupId: groupGrants.groupId,
+                        groupName: groups.name,
+                        subjectType: groupGrants.subjectType,
+                        subjectId: groupGrants.subjectId,
+                        role: groupGrants.role,
+                        name: user.name,
+                        email: user.email,
+                    })
+                    .from(groupGrants)
+                    .innerJoin(groups, eq(groups.id, groupGrants.groupId))
+                    .leftJoin(
+                        user,
+                        and(
+                            eq(groupGrants.subjectType, 'user'),
+                            eq(user.id, groupGrants.subjectId)
+                        )
+                    )
+                    .where(inArray(groupGrants.groupId, [...subtree.keys()]))
+                return grants.map((row): ProjectGroupGrantAccessRow => ({
+                    id: row.id,
+                    groupId: row.groupId,
+                    groupName: row.groupName,
+                    rootGroup: rootIds.has(row.groupId),
+                    subjectType: row.subjectType,
+                    subjectId: row.subjectId,
+                    role: row.role,
+                    name: row.name ?? null,
+                    email: row.email ?? null,
+                }))
+            })
+        })
+
 /**
  * The repository tag and its one implementation.
  *
@@ -486,5 +630,7 @@ export class AccessReviewRepository extends Context.Service<
         markFailed = markFailed
         itemFactsFor = itemFactsFor
         insertEvent = insertEvent
+        listProjectCollaborators = listProjectCollaborators
+        listProjectGroupGrants = listProjectGroupGrants
     }
 }

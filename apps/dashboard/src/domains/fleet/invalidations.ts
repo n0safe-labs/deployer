@@ -350,6 +350,17 @@ export const fleetInvalidations = defineInvalidations(fleetEndpoints, {
         keys.swarmEvents(),
         orpc.fleet.key(),
     ],
+    forceUpdateSwarmService: ({ keys }) => [
+        keys.swarmServices(),
+        keys.swarmService(),
+        keys.tasks(),
+        keys.serviceProvenance(),
+    ],
+    updateEventRetention: ({ keys }) => [keys.eventRetention()],
+    updateImageScanPolicy: ({ keys }) => [
+        keys.imageScanPolicy(),
+        keys.imageScanRollup(),
+    ],
     triggerNodeEvacuation: ({ keys }) => [keys.nodeEvacuation()],
     kubernetesCreate: ({ keys }) => [keys.kubernetesList()],
     kubernetesUpdate: ({ keys }) => [keys.kubernetesList()],

@@ -56,6 +56,8 @@ import { previewsBffContract } from './modules/previews/previews'
 import { provisioningContract } from './modules/fleet/provisioning'
 import { registriesContract } from './modules/fleet/registries'
 import { releasesContract } from './modules/releases/releases'
+import { runbooksContract } from './modules/runbooks/runbooks'
+import { bffSecretRotationContract } from './modules/secret-rotation/secret-rotation'
 import { bffRequestsContract } from './modules/requests/requests'
 import { savedViewsContract } from './modules/saved-views'
 import { searchContract } from './modules/search'
@@ -176,6 +178,8 @@ type BffContractShape = {
     config: typeof configContract
     auth: typeof authContract
     system: typeof systemContract
+    runbooks: typeof runbooksContract
+    secretRotation: typeof bffSecretRotationContract
 }
 
 export const bffContract: BffContractShape = oc.router({
@@ -255,6 +259,8 @@ export const bffContract: BffContractShape = oc.router({
     config: configContract,
     auth: authContract,
     system: systemContract,
+    runbooks: runbooksContract,
+    secretRotation: bffSecretRotationContract,
 })
 
 export type BffContract = typeof bffContract
@@ -274,6 +280,8 @@ export * from './modules/services/services'
 export * from './modules/schedules/schedules'
 export * from './modules/projects/service-schemas'
 export * from './modules/releases/releases'
+export * from './modules/runbooks/runbooks'
+export * from './modules/secret-rotation/secret-rotation'
 export * from './modules/fleet/fleet'
 export * from './modules/fleet/kubernetes'
 export * from './modules/email/email'

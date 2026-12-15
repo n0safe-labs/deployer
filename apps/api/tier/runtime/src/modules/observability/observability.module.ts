@@ -8,12 +8,17 @@ import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.mo
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { DeploymentDomainModule } from '../deployment/deployment.module'
+import { LogDrainDispatcher } from '../deployment/log-drains/log-drain/log-drain.dispatcher'
 import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 
 import { ObservabilityController } from './controllers/observability.controller'
 import { RuntimeLogsRepositoryPort } from './logs.ports'
 import { RuntimeLogsRepository } from './repositories/runtime-logs.repository'
+import {
+    RuntimeLogDrainSink,
+    type RuntimeLogDrainSinkShape,
+} from './runtime-log-drain.sink'
 import { ObservabilityScrapeService } from './services/observability-scrape.service'
 import { RuntimeLogRetention } from './services/runtime-log-retention.service'
 import { RuntimeLogsCollector } from './services/runtime-logs-collector.service'
@@ -52,6 +57,17 @@ export class ObservabilityModule extends createModuleContext({
         {
             provide: RuntimeLogsRepositoryPort,
             useExisting: RuntimeLogsRepository,
+        },
+        {
+            provide: RuntimeLogDrainSink,
+            useFactory: (
+                dispatcher: LogDrainDispatcher
+            ): RuntimeLogDrainSinkShape => ({
+                record: (records) => {
+                    for (const record of records) dispatcher.record(record)
+                },
+            }),
+            inject: [LogDrainDispatcher],
         },
         {
             provide: RuntimeLogsCollector,

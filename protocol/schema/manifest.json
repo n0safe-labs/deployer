@@ -1,0 +1,41 @@
+{
+  "protocolVersion": 1,
+  "schemas": [
+    {
+      "file": "runtimeInfo.json",
+      "name": "runtimeInfo"
+    },
+    {
+      "file": "runtimeWhoami.json",
+      "name": "runtimeWhoami"
+    },
+    {
+      "file": "runtimeService.json",
+      "name": "runtimeService"
+    },
+    {
+      "file": "runtimeLogsPage.json",
+      "name": "runtimeLogsPage"
+    },
+    {
+      "file": "runtimeLogLine.json",
+      "name": "runtimeLogLine"
+    },
+    {
+      "file": "runtimeLogStreamQuery.json",
+      "name": "runtimeLogStreamQuery"
+    },
+    {
+      "file": "runtimeErrorBody.json",
+      "name": "runtimeErrorBody"
+    },
+    {
+      "file": "runtimeErrorPayload.json",
+      "name": "runtimeErrorPayload"
+    },
+    {
+      "file": "runtimePaginationPage.json",
+      "name": "runtimePaginationPage"
+    }
+  ]
+}

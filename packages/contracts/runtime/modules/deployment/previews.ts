@@ -263,3 +263,769 @@ export const teardownPreviewRunContract = previewRunTeardownOps
     .output(previewRunTeardownOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+// ─── F05: canonical preview policy ────────────────────────────────────────
+//
+// One interpretation of the group `previews.*` policy, shared by the fleet
+// lifecycle, the provisioning path and the runtime executor. The bounds/defaults
+// mirror `PROJECT_PREVIEW_POLICY_BOUNDS` / `PROJECT_PREVIEW_POLICY_DEFAULTS` in
+// `@deployer/contracts-entities` (1..365 days, 1..50 legacy previews, default
+// 30 days / 10 previews) without importing the entities package into this
+// contract module.
+
+export const previewTtlSchema = z.enum(['6h', '24h', '3d', '7d', 'merged'])
+export type PreviewTtl = z.infer<typeof previewTtlSchema>
+
+export const previewProtectionModeSchema = z.enum(['none', 'sign-in', 'token'])
+export type PreviewProtectionMode = z.infer<typeof previewProtectionModeSchema>
+
+export const previewDependencyAccessSchema = z.enum([
+    'read-only',
+    'namespaced',
+    'read-write',
+])
+export type PreviewDependencyAccess = z.infer<
+    typeof previewDependencyAccessSchema
+>
+
+export const previewSecretsPolicySchema = z.enum([
+    'preview-scoped',
+    'inherit-baseline',
+    'none',
+])
+export type PreviewSecretsPolicy = z.infer<typeof previewSecretsPolicySchema>
+
+export const previewPolicySchema = z.object({
+    enabled: z.boolean(),
+    source: z.enum(['group', 'legacy', 'default']),
+    baseline: z.string(),
+    ttl: previewTtlSchema.nullable(),
+    ttlHours: z.number().int().positive().nullable(),
+    autoCleanupDays: z.number().int().positive(),
+    maxConcurrent: z.number().int().min(1).max(100),
+    maxPreviews: z.number().int().min(1).max(100),
+    urlPattern: z.string().min(1).max(120),
+    protection: previewProtectionModeSchema,
+    approval: z.boolean(),
+    dependencies: previewDependencyAccessSchema,
+    secrets: previewSecretsPolicySchema,
+    triggers: z.array(z.unknown()).nullable(),
+    provides: z.record(z.string(), z.unknown()).nullable(),
+})
+export type PreviewPolicy = z.infer<typeof previewPolicySchema>
+
+export type PreviewPolicyRawInput = {
+    readonly groupSettings?: Record<string, unknown> | null
+    readonly legacyProjectSettings?: unknown
+}
+
+const PREVIEW_POLICY_KEYS = [
+    'previews.enabled',
+    'previews.baseline',
+    'previews.ttl',
+    'previews.urlPattern',
+    'previews.maxConcurrent',
+    'previews.protection',
+    'previews.approval',
+    'previews.dependencies',
+    'previews.secrets',
+    'previews.triggers',
+    'previews.provides',
+] as const
+
+const PREVIEW_TTL_HOURS: Record<PreviewTtl, number | null> = {
+    '6h': 6,
+    '24h': 24,
+    '3d': 72,
+    '7d': 168,
+    merged: null,
+}
+
+const DEFAULT_URL_PATTERN = 'pr-{number}.{service}.{domain}'
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null
+}
+
+function hasOwn(record: Record<string, unknown> | null, key: string): boolean {
+    return record !== null && Object.prototype.hasOwnProperty.call(record, key)
+}
+
+function boundedInt(
+    value: unknown,
+    min: number,
+    max: number,
+    fallback: number
+): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+    return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function boundedDays(value: unknown, fallback: number): number {
+    return boundedInt(value, 1, 365, fallback)
+}
+
+function legacyProject(
+    legacyProjectSettings: unknown
+): Record<string, unknown> | null {
+    return recordOf(legacyProjectSettings)
+}
+
+function validLegacyPolicy(record: Record<string, unknown> | null): boolean {
+    if (record === null) return false
+    return (
+        (typeof record.autoCleanupDays === 'number' &&
+            Number.isFinite(record.autoCleanupDays)) ||
+        (typeof record.maxPreviewEnvironments === 'number' &&
+            Number.isFinite(record.maxPreviewEnvironments))
+    )
+}
+
+/**
+ * Parse a `previews.triggers` document. Absent/empty answers `null`; a string
+ * is JSON-parsed and must be an array. Malformed input also answers `null` — the
+ * problems helper reports it separately from the raw settings.
+ */
+function triggersDocument(raw: unknown): unknown[] | null {
+    if (raw === undefined || raw === null || raw === '') return null
+    if (Array.isArray(raw)) return raw
+    if (typeof raw !== 'string') return null
+    try {
+        const parsed: unknown = JSON.parse(raw)
+        return Array.isArray(parsed) ? parsed : null
+    } catch {
+        return null
+    }
+}
+
+function validProvidesDocument(
+    value: Record<string, unknown>
+): Record<string, unknown> | null {
+    if (typeof value.peer !== 'boolean' || typeof value.own !== 'boolean') {
+        return null
+    }
+    if (!Array.isArray(value.shared)) return null
+    if (
+        value.namespaceBy !== undefined &&
+        value.namespaceBy !== null &&
+        typeof value.namespaceBy !== 'string'
+    ) {
+        return null
+    }
+    return value
+}
+
+function providesDocument(raw: unknown): Record<string, unknown> | null {
+    if (raw === undefined || raw === null || raw === '') return null
+    if (typeof raw === 'string') {
+        try {
+            const parsed: unknown = JSON.parse(raw)
+            const record = recordOf(parsed)
+            return record === null ? null : validProvidesDocument(record)
+        } catch {
+            return null
+        }
+    }
+    const record = recordOf(raw)
+    return record === null ? null : validProvidesDocument(record)
+}
+
+/**
+ * Resolve the canonical preview policy from effective group settings with the
+ * legacy project settings as fallback. Pure and total: no input throws.
+ */
+export function resolvePreviewPolicy(
+    input: PreviewPolicyRawInput
+): PreviewPolicy {
+    const group = recordOf(input.groupSettings)
+    const legacy = legacyProject(input.legacyProjectSettings)
+    const stored = (key: string): unknown =>
+        group !== null && Object.prototype.hasOwnProperty.call(group, key)
+            ? group[key]
+            : undefined
+
+    const hasGroupPolicy = PREVIEW_POLICY_KEYS.some((key) => hasOwn(group, key))
+    const source: PreviewPolicy['source'] = hasGroupPolicy
+        ? 'group'
+        : validLegacyPolicy(legacy)
+          ? 'legacy'
+          : 'default'
+
+    // Legacy compatibility: previews were opt-in by project feature flag, but
+    // projects without any stored `previews.enabled` key keep their existing
+    // previews working. An explicit stored `false` always disables them.
+    const storedEnabled = stored('previews.enabled')
+    const enabled = typeof storedEnabled === 'boolean' ? storedEnabled : true
+
+    const legacyDays = boundedDays(legacy?.autoCleanupDays, 30)
+    const rawTtl = stored('previews.ttl')
+    const parsedTtl = previewTtlSchema.safeParse(rawTtl)
+    const ttl = parsedTtl.success ? parsedTtl.data : null
+    const ttlHours = ttl === null ? legacyDays * 24 : PREVIEW_TTL_HOURS[ttl]
+    const autoCleanupDays =
+        ttlHours === null
+            ? legacyDays
+            : boundedDays(Math.round(ttlHours / 24), legacyDays)
+
+    const rawMaxConcurrent = stored('previews.maxConcurrent')
+    const legacyMax = boundedInt(legacy?.maxPreviewEnvironments, 1, 50, 10)
+    const maxConcurrent =
+        typeof rawMaxConcurrent === 'number' &&
+        Number.isFinite(rawMaxConcurrent)
+            ? boundedInt(rawMaxConcurrent, 1, 100, legacyMax)
+            : legacyMax
+    const maxPreviews = maxConcurrent
+
+    const rawBaseline = stored('previews.baseline')
+    const baseline =
+        typeof rawBaseline === 'string' && rawBaseline.trim().length > 0
+            ? rawBaseline.trim()
+            : 'auto'
+    const rawUrlPattern = stored('previews.urlPattern')
+    const urlPattern =
+        typeof rawUrlPattern === 'string' && rawUrlPattern.trim().length > 0
+            ? rawUrlPattern.trim().slice(0, 120)
+            : DEFAULT_URL_PATTERN
+
+    const parsedProtection = previewProtectionModeSchema.safeParse(
+        stored('previews.protection')
+    )
+    const parsedDependencies = previewDependencyAccessSchema.safeParse(
+        stored('previews.dependencies')
+    )
+    const parsedSecrets = previewSecretsPolicySchema.safeParse(
+        stored('previews.secrets')
+    )
+    const rawApproval = stored('previews.approval')
+
+    return {
+        enabled,
+        source,
+        baseline,
+        ttl,
+        ttlHours,
+        autoCleanupDays,
+        maxConcurrent,
+        maxPreviews,
+        urlPattern,
+        protection: parsedProtection.success ? parsedProtection.data : 'none',
+        approval: typeof rawApproval === 'boolean' ? rawApproval : false,
+        dependencies: parsedDependencies.success
+            ? parsedDependencies.data
+            : 'read-only',
+        secrets: parsedSecrets.success ? parsedSecrets.data : 'preview-scoped',
+        triggers: triggersDocument(stored('previews.triggers')),
+        provides: providesDocument(stored('previews.provides')),
+    }
+}
+
+/**
+ * Policy problems the runtime and fleet refuse before deploying. The optional
+ * raw input is needed for the two JSON documents because a malformed stored
+ * document resolves to `null` (indistinguishable from absent otherwise).
+ */
+export function previewPolicyProblems(
+    policy: PreviewPolicy,
+    raw?: PreviewPolicyRawInput
+): readonly string[] {
+    const problems: string[] = []
+    if (policy.baseline === 'production') {
+        if (policy.dependencies === 'read-write') {
+            problems.push('preview_policy_production_write_refused')
+        }
+        if (policy.secrets === 'inherit-baseline') {
+            problems.push('preview_policy_production_secrets_refused')
+        }
+    }
+    const pattern = policy.urlPattern
+    if (
+        !pattern.includes('{domain}') ||
+        !(
+            pattern.includes('{number}') ||
+            pattern.includes('{service}') ||
+            pattern.includes('{branch}')
+        )
+    ) {
+        problems.push('preview_policy_url_pattern_invalid')
+    }
+    const group = recordOf(raw?.groupSettings)
+    if (group !== null) {
+        const rawTriggers = group['previews.triggers']
+        if (
+            hasOwn(group, 'previews.triggers') &&
+            rawTriggers !== undefined &&
+            rawTriggers !== null &&
+            rawTriggers !== '' &&
+            triggersDocument(rawTriggers) === null
+        ) {
+            problems.push('preview_policy_triggers_invalid')
+        } else if (
+            hasOwn(group, 'previews.triggers') &&
+            rawTriggers !== undefined &&
+            rawTriggers !== null &&
+            rawTriggers !== ''
+        ) {
+            const rules = triggersDocument(rawTriggers) ?? []
+            if (
+                !rules.every(
+                    (rule, index) => parseTriggerRule(rule, index) !== null
+                )
+            ) {
+                problems.push('preview_policy_triggers_invalid')
+            }
+        }
+        const rawProvides = group['previews.provides']
+        if (
+            hasOwn(group, 'previews.provides') &&
+            rawProvides !== undefined &&
+            rawProvides !== null &&
+            rawProvides !== '' &&
+            providesDocument(rawProvides) === null
+        ) {
+            problems.push('preview_policy_provides_invalid')
+        }
+    }
+    return problems
+}
+
+/** When the policy expires a preview created now; `null` means "on merge only". */
+export function previewPolicyTtlAt(
+    policy: Pick<PreviewPolicy, 'ttlHours'>,
+    now: Date
+): Date | null {
+    if (policy.ttlHours === null) return null
+    return new Date(now.getTime() + policy.ttlHours * 3_600_000)
+}
+
+// ─── Trigger rule evaluation ──────────────────────────────────────────────
+
+export type PreviewTriggerEvent =
+    | 'pr_opened'
+    | 'pr_updated'
+    | 'pr_ready'
+    | 'pr_labeled'
+    | 'pr_closed'
+    | 'pr_merged'
+    | 'push'
+    | 'tag'
+    | 'comment'
+    | 'schedule'
+    | 'manual'
+    | 'api'
+
+export type PreviewTriggerAction = 'create' | 'destroy' | 'pause'
+
+export type PreviewTriggerInput = {
+    readonly event: PreviewTriggerEvent
+    readonly branch?: string | null
+    readonly baseBranch?: string | null
+    readonly draft?: boolean
+    readonly fork?: boolean
+    readonly repo?: string
+    readonly prNumber?: number | null
+    readonly commit?: string
+    readonly action: PreviewTriggerAction
+}
+
+const PREVIEW_TRIGGER_EVENTS = new Set<string>([
+    'pr_opened',
+    'pr_updated',
+    'pr_ready',
+    'pr_labeled',
+    'pr_closed',
+    'pr_merged',
+    'push',
+    'tag',
+    'comment',
+    'schedule',
+    'manual',
+    'api',
+])
+const PREVIEW_TRIGGER_ACTIONS = new Set<string>(['create', 'destroy', 'pause'])
+const CONDITION_OPS = new Set<string>([
+    'is',
+    'is_not',
+    'in',
+    'glob',
+    'regex',
+    'contains',
+    'exists',
+])
+
+type ConditionNode =
+    | { readonly type: 'always' }
+    | { readonly type: 'all'; readonly of: readonly ConditionNode[] }
+    | { readonly type: 'any'; readonly of: readonly ConditionNode[] }
+    | { readonly type: 'not'; readonly of: ConditionNode }
+    | {
+          readonly type: 'match'
+          readonly field: string
+          readonly op: string
+          readonly value: unknown
+      }
+
+type TriggerRuleNode = {
+    readonly name: string | null
+    readonly on: readonly string[]
+    readonly action: PreviewTriggerAction
+    readonly condition: ConditionNode
+}
+
+function isScalar(value: unknown): value is string | number | boolean {
+    return (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean'
+    )
+}
+
+function parseCondition(value: unknown): ConditionNode | null {
+    if (value === 'always') return { type: 'always' }
+    const record = recordOf(value)
+    if (record === null) return null
+    const type =
+        typeof record.type === 'string'
+            ? record.type
+            : record.match !== undefined
+              ? 'match'
+              : record.all !== undefined
+                ? 'all'
+                : record.any !== undefined
+                  ? 'any'
+                  : record.not !== undefined
+                    ? 'not'
+                    : null
+    if (type === null) return null
+    switch (type) {
+        case 'always':
+            return { type: 'always' }
+        case 'all':
+        case 'any': {
+            const of = record.of ?? record[type]
+            if (!Array.isArray(of)) return null
+            const parsed: ConditionNode[] = []
+            for (const entry of of) {
+                const node = parseCondition(entry)
+                if (node === null) return null
+                parsed.push(node)
+            }
+            return { type, of: parsed }
+        }
+        case 'not': {
+            const of = record.of ?? record.not
+            const node = parseCondition(of)
+            return node === null ? null : { type: 'not', of: node }
+        }
+        case 'match': {
+            const source =
+                record.match !== undefined && record.type === undefined
+                    ? recordOf(record.match)
+                    : record
+            if (source === null) return null
+            const field = source.field
+            const op = source.op
+            if (typeof field !== 'string' || field.length === 0) {
+                return null
+            }
+            if (typeof op !== 'string' || !CONDITION_OPS.has(op)) return null
+            const rawValue = source.value
+            if (op === 'exists') {
+                if (rawValue !== undefined && typeof rawValue !== 'boolean') {
+                    return null
+                }
+            } else if (op === 'in') {
+                if (!Array.isArray(rawValue) || !rawValue.every(isScalar)) {
+                    return null
+                }
+            } else if (field === 'draft' || field === 'fork') {
+                if (rawValue !== undefined && typeof rawValue !== 'boolean') {
+                    return null
+                }
+            } else if (
+                rawValue !== undefined &&
+                !(
+                    isScalar(rawValue) ||
+                    (Array.isArray(rawValue) && rawValue.every(isScalar))
+                )
+            ) {
+                return null
+            }
+            if (op === 'regex') {
+                const patterns = Array.isArray(rawValue) ? rawValue : [rawValue]
+                for (const pattern of patterns) {
+                    if (typeof pattern !== 'string') return null
+                    try {
+                        new RegExp(pattern)
+                    } catch {
+                        return null
+                    }
+                }
+            }
+            return { type: 'match', field, op, value: rawValue }
+        }
+        default:
+            return null
+    }
+}
+
+function parseTriggerRule(
+    value: unknown,
+    index: number
+): TriggerRuleNode | null {
+    const record = recordOf(value)
+    if (record === null) return null
+    const rawOn = record.on
+    const on =
+        typeof rawOn === 'string'
+            ? [rawOn]
+            : Array.isArray(rawOn) &&
+                rawOn.every((entry) => typeof entry === 'string')
+              ? (rawOn as string[])
+              : null
+    if (
+        on === null ||
+        on.length === 0 ||
+        !on.every((event) => PREVIEW_TRIGGER_EVENTS.has(event))
+    ) {
+        return null
+    }
+    const action = record.action
+    if (typeof action !== 'string' || !PREVIEW_TRIGGER_ACTIONS.has(action)) {
+        return null
+    }
+    const rawCondition = record.when ?? record.condition ?? { type: 'always' }
+    const condition = parseCondition(rawCondition)
+    if (condition === null) return null
+    const name =
+        typeof record.name === 'string' && record.name.trim().length > 0
+            ? record.name
+            : typeof record.id === 'string' && record.id.length > 0
+              ? record.id
+              : `rule-${String(index + 1)}`
+    return {
+        name,
+        on,
+        action: action as PreviewTriggerAction,
+        condition,
+    }
+}
+
+function scalarText(value: unknown): string | null {
+    if (typeof value === 'string') return value
+    if (typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    return null
+}
+
+function globToRegExp(pattern: string): RegExp {
+    let out = ''
+    for (const char of pattern) {
+        if (char === '*') out += '.*'
+        else if (char === '?') out += '.'
+        else if (/[.+^${}()|[\]\\]/.test(char)) out += `\\${char}`
+        else out += char
+    }
+    return new RegExp(`^${out}$`)
+}
+
+function equalsValue(actual: unknown, wanted: unknown): boolean {
+    if (typeof actual === 'boolean' || typeof wanted === 'boolean') {
+        return actual === wanted
+    }
+    if (actual === null || actual === undefined) return wanted === null
+    if (wanted === null || wanted === undefined) return false
+    return scalarText(actual) === scalarText(wanted)
+}
+
+function fieldValue(
+    field: string,
+    input: PreviewTriggerInput
+): { readonly known: boolean; readonly value: unknown } {
+    switch (field) {
+        case 'event':
+            return { known: true, value: input.event }
+        case 'branch':
+            return { known: true, value: input.branch ?? '' }
+        case 'baseBranch':
+            return { known: true, value: input.baseBranch ?? '' }
+        case 'draft':
+            return { known: true, value: input.draft === true }
+        case 'fork':
+            return { known: true, value: input.fork === true }
+        case 'repo':
+            return { known: true, value: input.repo ?? '' }
+        case 'prNumber':
+            return { known: true, value: input.prNumber ?? null }
+        case 'commit':
+            return { known: true, value: input.commit ?? '' }
+        default:
+            return { known: false, value: undefined }
+    }
+}
+
+function evaluateCondition(
+    condition: ConditionNode,
+    input: PreviewTriggerInput
+): boolean {
+    switch (condition.type) {
+        case 'always':
+            return true
+        case 'all':
+            return condition.of.every((entry) =>
+                evaluateCondition(entry, input)
+            )
+        case 'any':
+            return condition.of.some((entry) => evaluateCondition(entry, input))
+        case 'not':
+            return !evaluateCondition(condition.of, input)
+        case 'match': {
+            const { known, value: actual } = fieldValue(condition.field, input)
+            // Unknown fields never match (documented contract).
+            if (!known) return false
+            const wanted = condition.value
+            const op = condition.op
+            if (op === 'exists') {
+                const exists =
+                    actual !== null &&
+                    actual !== undefined &&
+                    (typeof actual !== 'string' || actual.length > 0)
+                return wanted === false ? !exists : exists
+            }
+            if (condition.field === 'draft' || condition.field === 'fork') {
+                const wantedBool = wanted === undefined ? true : wanted === true
+                if (op === 'is') return actual === wantedBool
+                if (op === 'is_not') return actual !== wantedBool
+                if (op === 'in') {
+                    return (wanted as unknown[]).some((entry) =>
+                        equalsValue(actual, entry)
+                    )
+                }
+            }
+            const values = Array.isArray(wanted) ? wanted : [wanted]
+            const actualText = scalarText(actual)
+            const test = (candidate: unknown): boolean => {
+                const wantedText = scalarText(candidate)
+                if (wantedText === null) return false
+                switch (op) {
+                    case 'is':
+                        return equalsValue(actual, candidate)
+                    case 'is_not':
+                        return !equalsValue(actual, candidate)
+                    case 'in':
+                        return false
+                    case 'glob':
+                        return (
+                            actualText !== null &&
+                            globToRegExp(wantedText).test(actualText)
+                        )
+                    case 'regex':
+                        return (
+                            actualText !== null &&
+                            new RegExp(wantedText).test(actualText)
+                        )
+                    case 'contains':
+                        return (
+                            actualText !== null &&
+                            actualText
+                                .toLowerCase()
+                                .includes(wantedText.toLowerCase())
+                        )
+                    default:
+                        return false
+                }
+            }
+            if (op === 'in') {
+                return values.some((entry) => equalsValue(actual, entry))
+            }
+            if (op === 'is_not') {
+                return values.every((entry) => test(entry))
+            }
+            return values.some((entry) => test(entry))
+        }
+    }
+}
+
+/**
+ * Evaluate the stored trigger rules for one event/action. An empty list matches
+ * (previews run without custom rules); malformed rules or conditions refuse to
+ * match with `preview_policy_triggers_invalid`.
+ */
+export function evaluatePreviewTriggerRules(
+    rules: readonly unknown[],
+    input: PreviewTriggerInput
+): { matched: boolean; reason: string | null } {
+    if (rules.length === 0) return { matched: true, reason: null }
+    const parsed: TriggerRuleNode[] = []
+    for (const [index, rule] of rules.entries()) {
+        const node = parseTriggerRule(rule, index)
+        if (node === null) {
+            return { matched: false, reason: 'preview_policy_triggers_invalid' }
+        }
+        parsed.push(node)
+    }
+    const matched = parsed.some(
+        (rule) =>
+            rule.action === input.action &&
+            rule.on.includes(input.event) &&
+            evaluateCondition(rule.condition, input)
+    )
+    return matched
+        ? { matched: true, reason: null }
+        : { matched: false, reason: 'preview_policy_trigger_not_matched' }
+}
+
+// ─── Preview URL rendering ────────────────────────────────────────────────
+
+function sanitizeLabel(value: string): string {
+    const cleaned = value
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-+|-+$/g, '')
+    return cleaned.length > 0 ? cleaned : 'x'
+}
+
+function sanitizeBranch(value: string | null | undefined): string {
+    if (value === null || value === undefined) return 'branch'
+    const cleaned = value
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-+|-+$/g, '')
+    return cleaned.length > 0 ? cleaned : 'branch'
+}
+
+/** Render a preview hostname from the policy pattern, sanitized to DNS labels. */
+export function applyPreviewUrlPattern(
+    pattern: string,
+    vars: {
+        readonly number: number
+        readonly service: string
+        readonly branch: string | null
+        readonly domain: string
+    }
+): string {
+    const replacements: Record<string, string> = {
+        '{number}': String(vars.number),
+        '{service}': sanitizeLabel(vars.service || 'service'),
+        '{branch}': sanitizeBranch(vars.branch),
+        '{domain}': vars.domain
+            .toLowerCase()
+            .split('.')
+            .map((label) => sanitizeLabel(label))
+            .join('.'),
+    }
+    let rendered = pattern
+    for (const [token, value] of Object.entries(replacements)) {
+        rendered = rendered.split(token).join(value)
+    }
+    return rendered
+        .toLowerCase()
+        .split('.')
+        .map((label) => sanitizeLabel(label))
+        .join('.')
+        .replace(/^\.+|\.+$/g, '')
+}

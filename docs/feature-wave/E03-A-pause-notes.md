@@ -28,8 +28,8 @@ the activity detail:
   through; `pausedAt` arrives as a `Date` and the pause service converts
   it to ISO for the contract. No mapper edit needed (and none made).
 - Project contract `environments/pause.ts`: `environmentPauseStateSchema`
-  + pause/resume write procedures and a `getState` read (the read the BFF
-  `getState` forwards; it returns the same state shape).
+    - pause/resume write procedures and a `getState` read (the read the BFF
+      `getState` forwards; it returns the same state shape).
 - Project service `EnvironmentPauseService` (`admin` access, typed
   `EnvironmentStateConflict` with `environment_already_paused` /
   `environment_not_paused` in the public message), controller with
@@ -133,15 +133,13 @@ filtering, and auto-select only among active environments (currently
 lines 202–207):
 
 ```ts
-    const environments = envs.data?.environments ?? []
-    // One active environment is the only possible answer, so it is already chosen.
-    const activeEnvironments = environments.filter(
-        (environment) => environment.active
-    )
-    const onlyEnvironmentId =
-        activeEnvironments.length === 1
-            ? (activeEnvironments[0]?.id ?? '')
-            : ''
+const environments = envs.data?.environments ?? []
+// One active environment is the only possible answer, so it is already chosen.
+const activeEnvironments = environments.filter(
+    (environment) => environment.active
+)
+const onlyEnvironmentId =
+    activeEnvironments.length === 1 ? (activeEnvironments[0]?.id ?? '') : ''
 ```
 
 Hunk 2 — label + disable paused options (currently the `options={...}`
@@ -180,7 +178,7 @@ import { environmentsPauseContract } from './modules/environments-pause'
 Type member (beside `search: typeof searchContract`, line 139):
 
 ```ts
-    environmentsPause: typeof environmentsPauseContract
+environmentsPause: typeof environmentsPauseContract
 ```
 
 Router member (beside `search: searchContract,`, line 211):

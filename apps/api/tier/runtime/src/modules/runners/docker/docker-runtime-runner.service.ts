@@ -22,6 +22,10 @@ import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
+    resolveWorkloadRuntimeProvisioning,
+    workloadRuntimeEnvironment,
+} from '../base/workload-runtime.guard'
+import {
     canaryControlAction,
     canaryObservationProblem,
     canaryWindowForStep,
@@ -42,10 +46,7 @@ import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
-import {
-    NODE_AGENT_RUNTIME_DIR,
-    NODE_AGENT_RUNTIME_VOLUME,
-} from '../node-agent-runtime.consts'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -716,6 +717,15 @@ export class DockerRuntimeRunner extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
                 const env = yield* RunnerEnvPort
+                const runtimeProvisioning = yield* Effect.try({
+                    try: () => resolveWorkloadRuntimeProvisioning(env),
+                    catch: (cause) =>
+                        cause instanceof RuntimeInvalid
+                            ? cause
+                            : new RuntimeInvalid({
+                                  reason: `Invalid workload runtime door configuration: ${String(cause)}`,
+                              }),
+                })
                 yield* Effect.try({
                     try: () => {
                         assertSingleContainerRunnerSupportsPod(
@@ -772,7 +782,14 @@ export class DockerRuntimeRunner extends Context.Service<
                 })
                 const sanitizedEnvironmentVariables =
                     sanitizeEnvironmentVariables(
-                        executorOptions?.environmentVariables
+                        yield* Effect.try({
+                            try: () =>
+                                workloadRuntimeEnvironment(
+                                    runtimeProvisioning,
+                                    executorOptions?.environmentVariables
+                                ),
+                            catch: (cause) => cause,
+                        })
                     )
                 const resolvedConvergenceConfig =
                     resolveRuntimeConvergenceConfig(convergenceConfig)
@@ -837,7 +854,7 @@ export class DockerRuntimeRunner extends Context.Service<
                 // PROJ-048: a declared process list runs one container per
                 // process (and per replica), all from the same image. Only the
                 // primary `web` container gets the route, ports and health gate.
-                const processPlans = yield* Effect.try({
+                let processPlans = yield* Effect.try({
                     try: () =>
                         buildProcessContainerPlans(
                             containerName,
@@ -845,6 +862,17 @@ export class DockerRuntimeRunner extends Context.Service<
                             sanitizedStartupCommand,
                             deployment.replicas ?? null
                         ),
+                    catch: (cause) => cause,
+                })
+                processPlans = yield* Effect.try({
+                    try: () =>
+                        processPlans.map((plan) => ({
+                            ...plan,
+                            environmentVariables: workloadRuntimeEnvironment(
+                                runtimeProvisioning,
+                                plan.environmentVariables
+                            ),
+                        })),
                     catch: (cause) => cause,
                 })
                 const multiProcess = processPlans.length > 1
@@ -970,9 +998,10 @@ export class DockerRuntimeRunner extends Context.Service<
                 // rejected before HostConfig.Mounts is built or the engine sees
                 // it. Platform mounts (storage + the runtime volume) are built
                 // by this runner, not declared by the user, so they bypass it.
-                const mountViolation = mountSourceViolation(
-                    deployment.mounts ?? []
-                )
+                const mountViolation = mountSourceViolation([
+                    ...(deployment.mounts ?? []),
+                    ...(input.runtimeRunnerOptions?.mounts ?? []),
+                ])
                 if (mountViolation !== null) {
                     return yield* Effect.fail(mountViolation)
                 }
@@ -1033,11 +1062,12 @@ export class DockerRuntimeRunner extends Context.Service<
                     ...(storageMaterialization.binds.length > 0
                         ? { Binds: storageMaterialization.binds }
                         : {}),
-                    // The node-agent runtime volume is ALWAYS mounted: the
-                    // workload's runtime door lives there. It is appended last
-                    // and any user/storage mount already targeting the runtime
-                    // dir is dropped, so the runtime mount wins (Docker would
-                    // reject two mounts on one target; last-wins by construction).
+                    // The dedicated runtime volume is mounted ONLY when the
+                    // deployment explicitly enabled the workload runtime door.
+                    // Any user/storage mount already targeting the runtime dir
+                    // is always dropped so a user cannot inject their own mount
+                    // where the runtime socket lives; when enabled the platform
+                    // runtime volume is appended last and wins.
                     Mounts: [
                         ...storageMaterialization.mounts.filter(
                             (mount) => mount.Target !== NODE_AGENT_RUNTIME_DIR
@@ -1053,11 +1083,15 @@ export class DockerRuntimeRunner extends Context.Service<
                                 Target: mount.target,
                                 ReadOnly: mount.readOnly === true,
                             })),
-                        {
-                            Type: 'volume',
-                            Source: NODE_AGENT_RUNTIME_VOLUME,
-                            Target: NODE_AGENT_RUNTIME_DIR,
-                        },
+                        ...(runtimeProvisioning.enabled
+                            ? [
+                                  {
+                                      Type: 'volume',
+                                      Source: runtimeProvisioning.volumeName,
+                                      Target: NODE_AGENT_RUNTIME_DIR,
+                                  },
+                              ]
+                            : []),
                     ] as NonNullable<
                         CreateContainerOptions['HostConfig']
                     >['Mounts'],

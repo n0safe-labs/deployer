@@ -8,7 +8,7 @@ disjoint paths; this doc is the delta the primary needs.
 - **Migration slots: none claimed.** 0209–0211 are unused. Better Auth already
   owns `session`, `account`, `passkey`, `twoFactor` and `verification`; this
   bundle writes no new table and needs no backfill. `prefer the auth provider's
-  own store` was taken literally.
+own store` was taken literally.
 - **No new identity-tier module, controller or contract.** The auth store is
   Better Auth's, mounted by the shared HTTP edge at `/api/auth`; the dashboard
   already talks to it through `authClient`. A parallel self-service contract
@@ -26,15 +26,15 @@ disjoint paths; this doc is the delta the primary needs.
 
 ### 1.1 Password change + real session/device revoke
 
-| Fact | Source | Where |
-|---|---|---|
-| Session list (id, created, last used, expires, IP, user agent, impersonation marker) | `GET /api/auth/list-sessions` (`authClient.listSessions()`) | `apps/dashboard/src/domains/identity-security/hooks.ts` |
-| Current-session marker | the `session.id` from `authClient.useSession()` compared with each row id | `sessions.ts` (`devicesOf`) + `devices-panel.tsx` |
-| Revoke one | `POST /api/auth/revoke-session` with the row's token | `useRevokeDevice` |
-| Revoke all others | `POST /api/auth/revoke-other-sessions` | `useRevokeOtherDevices` |
-| Password change (current password verified, then new one hashed) | `POST /api/auth/change-password`, `revokeOtherSessions` default checked | `useChangePassword` + `password-panel.tsx` |
-| Password policy | `emailAndPassword.minPasswordLength: 8`, `maxPasswordLength: 128` (explicit in `packages/auth/src/server/auth.ts`), matching the invite/admin sign-up path and the dashboard `PASSWORD_MIN`/`PASSWORD_MAX` | `auth.ts` |
-| Provider refusal | `AuthRefusal` (`failure` code + HTTP status + provider code); `assertAuthStatus({status:false})` throws `REVOKE_REFUSED` | `auth-errors.ts` |
+| Fact                                                                                 | Source                                                                                                                                                                                                     | Where                                                   |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Session list (id, created, last used, expires, IP, user agent, impersonation marker) | `GET /api/auth/list-sessions` (`authClient.listSessions()`)                                                                                                                                                | `apps/dashboard/src/domains/identity-security/hooks.ts` |
+| Current-session marker                                                               | the `session.id` from `authClient.useSession()` compared with each row id                                                                                                                                  | `sessions.ts` (`devicesOf`) + `devices-panel.tsx`       |
+| Revoke one                                                                           | `POST /api/auth/revoke-session` with the row's token                                                                                                                                                       | `useRevokeDevice`                                       |
+| Revoke all others                                                                    | `POST /api/auth/revoke-other-sessions`                                                                                                                                                                     | `useRevokeOtherDevices`                                 |
+| Password change (current password verified, then new one hashed)                     | `POST /api/auth/change-password`, `revokeOtherSessions` default checked                                                                                                                                    | `useChangePassword` + `password-panel.tsx`              |
+| Password policy                                                                      | `emailAndPassword.minPasswordLength: 8`, `maxPasswordLength: 128` (explicit in `packages/auth/src/server/auth.ts`), matching the invite/admin sign-up path and the dashboard `PASSWORD_MIN`/`PASSWORD_MAX` | `auth.ts`                                               |
+| Provider refusal                                                                     | `AuthRefusal` (`failure` code + HTTP status + provider code); `assertAuthStatus({status:false})` throws `REVOKE_REFUSED`                                                                                   | `auth-errors.ts`                                        |
 
 A refusal is shown as an `InlineAlert` above the device table (or inside the
 password sheet) with the table's title/explanation/next step. **Neither panel
@@ -48,26 +48,26 @@ block needs `settings:read`, self-service password/session management does not.
 ### 1.2 Passkey-first sign-in with a remembered device
 
 - The sign-in screen reads `window.PublicKeyCredential` **after mount**:
-  - `available` → the primary CTA is the passkey button, with the password form
-    below an explicit “Or sign in with a password” separator (the password
-    submit becomes secondary). No dead button before hydration.
-  - `unsupported` → no passkey button; an inline alert says the browser has no
-    WebAuthn support and gives the password path.
-  - `unknown` → password form only.
+    - `available` → the primary CTA is the passkey button, with the password form
+      below an explicit “Or sign in with a password” separator (the password
+      submit becomes secondary). No dead button before hydration.
+    - `unsupported` → no passkey button; an inline alert says the browser has no
+      WebAuthn support and gives the password path.
+    - `unknown` → password form only.
 - Passkey sign-in goes through the configured `usePasskey` plugin
   (`authClient.signIn.passkey()`); enrolment stays on the existing Account →
   Passkeys panel (`authClient.passkey.addPasskey` / `deletePasskey`), which the
   plugin also backs.
 - Remembered device:
-  - Password sign-in passes `rememberMe` from a default-checked “Remember this
-    browser for 30 days without use” checkbox.
-  - The 2FA step keeps “Trust this device for 30 days”.
-  - Both lifetimes are now **named in config**, not inherited defaults:
-    `SESSION_LIFETIME_DAYS = 30` drives `session.expiresIn`, and
-    `TRUST_DEVICE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60` drives
-    `useTwoFactor({ trustDeviceMaxAge })`.
-  - Copy: “until you sign out, or for 30 days without use” (the session is
-    rolling; the absolute ceiling is 30 days without use).
+    - Password sign-in passes `rememberMe` from a default-checked “Remember this
+      browser for 30 days without use” checkbox.
+    - The 2FA step keeps “Trust this device for 30 days”.
+    - Both lifetimes are now **named in config**, not inherited defaults:
+      `SESSION_LIFETIME_DAYS = 30` drives `session.expiresIn`, and
+      `TRUST_DEVICE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60` drives
+      `useTwoFactor({ trustDeviceMaxAge })`.
+    - Copy: “until you sign out, or for 30 days without use” (the session is
+      rolling; the absolute ceiling is 30 days without use).
 - **RP ID / origin: verified, not changed.** `passkeyCoordinates` derives
   `rpID` from `AUTH_BASE_DOMAIN` (leading dot stripped) and `origin` from
   `APP_URL ?? NEXT_PUBLIC_APP_URL`; `PASSKEY_RPID`/`PASSKEY_ORIGIN` still
@@ -105,6 +105,7 @@ Codes: `rate-limited`, `banned`, `unverified`, `two-factor-required`,
 ## 2. Files
 
 New:
+
 - `apps/dashboard/src/domains/identity-security/auth-errors.ts`
 - `apps/dashboard/src/domains/identity-security/auth-errors.spec.ts`
 - `apps/dashboard/src/domains/identity-security/sessions.ts`
@@ -115,6 +116,7 @@ New:
 - `apps/dashboard/src/app/(app)/settings/authentication/_components/devices-panel.tsx`
 
 Modified:
+
 - `apps/dashboard/src/app/signin/page.tsx`
 - `apps/dashboard/src/app/signin/_components/signin-form.tsx`
 - `apps/dashboard/src/app/(app)/settings/authentication/page.tsx`

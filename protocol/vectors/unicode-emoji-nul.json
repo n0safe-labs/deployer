@@ -1,0 +1,24 @@
+{
+    "name": "unicode-emoji-nul",
+    "category": "unicode",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/echo",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"text\":\"héllo 😀 世界 \\u0000 end\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "echo": {
+                "text": "héllo 😀 世界 \u0000 end"
+            }
+        },
+        "bodyContains": "\\u0000"
+    },
+    "requires": "fake-agent"
+}

@@ -13,6 +13,7 @@ import {
     InlineAlert,
     PageFrame,
     PageHeader,
+    Pagination,
     ReadError,
     StatusMark,
     Time,
@@ -20,7 +21,14 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { PreviewExtendSheet } from '@/domains/previews/components/preview-extend-sheet'
+import { previewCopy } from '@/domains/previews/copy'
+import { ConnectionDetailSheet } from '@/domains/previews/git-connections/components/connection-detail-sheet'
+import { useGitConnections } from '@/domains/previews/git-connections/hooks'
 import {
+    canExtendPreview,
+    canRedeployPreview,
+    canRetryPreview,
     canTeardownPreview,
     checkStateLabel,
     checkStateTone,
@@ -34,7 +42,10 @@ import {
 import {
     usePrPreviews,
     useRemovePrPreview,
+    useRedeployPrPreview,
+    useRetryPrPreview,
 } from '@/domains/previews/pr-previews/hooks'
+import { useTree } from '@/domains/tree/core/store'
 import { useProjectGroups } from '@/domains/tree/hooks/use-project-groups'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
@@ -42,6 +53,8 @@ import { useNow } from '@/lib/state/use-now'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { PreviewsPreviewId, SettingsIntegrationsGit } from '@/routes'
 
+import { PreviewApprovalQueue } from './_components/preview-approval-queue'
+import { PreviewTriggerSheet } from './_components/preview-trigger-sheet'
 import {
     PROVIDER_FILTERS,
     PreviewsFilters,
@@ -52,6 +65,10 @@ const LIST = {
     provider: param.oneOf(PROVIDER_FILTERS, 'all'),
     status: param.oneOf(STATUS_FILTERS, 'all'),
     project: param.string(),
+    service: param.string(),
+    connection: param.string(),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(50, { min: 1, max: 200 }),
 }
 
 function shortSha(sha: string): string {
@@ -63,16 +80,30 @@ function previewHref(url: string): string {
 }
 
 export default function PreviewsPage() {
-    const { state, set, reset } = useUrlState(LIST)
+    const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
     const projects = useProjectGroups()
+    const tree = useTree()
+    const gitConnections = useGitConnections()
+    const services = tree.state.services
+    const connections = gitConnections.data?.connections ?? []
     const query = usePrPreviews({
         ...(state.provider === 'all' ? {} : { provider: state.provider }),
         ...(state.status === 'all' ? {} : { status: state.status }),
         ...(state.project === '' ? {} : { projectId: state.project }),
-        limit: 100,
+        ...(state.service === '' ? {} : { serviceId: state.service }),
+        ...(state.connection === '' ? {} : { connectionId: state.connection }),
+        limit: state.limit,
+        offset: state.offset,
     })
     const remove = useRemovePrPreview()
+    const retryPreview = useRetryPrPreview()
+    const redeployPreview = useRedeployPrPreview()
     const [target, setTarget] = useState<PullRequestPreview | null>(null)
+    const [extendTarget, setExtendTarget] = useState<PullRequestPreview | null>(
+        null
+    )
+    const [triggerOpen, setTriggerOpen] = useState(false)
+    const [connectionId, setConnectionId] = useState<string | null>(null)
 
     const data = query.data
     const rows = data?.previews ?? []
@@ -104,7 +135,15 @@ export default function PreviewsPage() {
                         </span>
                     </AppLink>
                     <p className="text-muted-foreground truncate text-xs">
-                        {row.connectionName}
+                        <button
+                            type="button"
+                            className="hover:underline"
+                            onClick={() => {
+                                setConnectionId(row.connectionId)
+                            }}
+                        >
+                            {row.connectionName}
+                        </button>
                         {state.project === '' &&
                         projectNames.has(row.projectId) ? (
                             <span>
@@ -268,6 +307,36 @@ export default function PreviewsPage() {
 
     const rowActions = (row: PullRequestPreview): ActionMenuItem[] => [
         { label: 'Inspect', href: PreviewsPreviewId({ previewId: row.id }) },
+        ...(canRedeployPreview(row.status)
+            ? [
+                  {
+                      label: previewCopy.actions.redeploy,
+                      onSelect: () => {
+                          redeployPreview.mutate(row.id)
+                      },
+                  },
+              ]
+            : []),
+        ...(canRetryPreview(row.status)
+            ? [
+                  {
+                      label: previewCopy.actions.retry,
+                      onSelect: () => {
+                          retryPreview.mutate(row.id)
+                      },
+                  },
+              ]
+            : []),
+        ...(canExtendPreview(row.status)
+            ? [
+                  {
+                      label: previewCopy.actions.extend,
+                      onSelect: () => {
+                          setExtendTarget(row)
+                      },
+                  },
+              ]
+            : []),
         // A destroying or destroyed preview has nothing left to tear down;
         // offering the action would claim one can change something.
         ...(canTeardownPreview(row.status)
@@ -287,7 +356,9 @@ export default function PreviewsPage() {
     const filtered =
         state.provider !== 'all' ||
         state.status !== 'all' ||
-        state.project !== ''
+        state.project !== '' ||
+        state.service !== '' ||
+        state.connection !== ''
 
     return (
         <PageFrame>
@@ -296,6 +367,14 @@ export default function PreviewsPage() {
                 description="Pull-request previews: the environments the platform ran for a change, the check it published and the deployment that backs each one."
                 actions={
                     <>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setTriggerOpen(true)
+                            }}
+                        >
+                            {previewCopy.page.trigger}
+                        </Button>
                         <Button asChild variant="secondary">
                             <AppLink href={SettingsIntegrationsGit()}>
                                 Git connections
@@ -332,6 +411,11 @@ export default function PreviewsPage() {
                 </InlineAlert>
             ) : null}
 
+            <PreviewApprovalQueue
+                {...(state.project === '' ? {} : { projectId: state.project })}
+                {...(state.service === '' ? {} : { serviceId: state.service })}
+            />
+
             <DataTable
                 caption="Pull-request previews"
                 rows={rows}
@@ -343,6 +427,10 @@ export default function PreviewsPage() {
                         status={state.status}
                         project={state.project}
                         projects={projects.items}
+                        service={state.service}
+                        services={services}
+                        connection={state.connection}
+                        connections={connections}
                         onProvider={(provider) => {
                             set({ provider })
                         }}
@@ -352,6 +440,19 @@ export default function PreviewsPage() {
                         onProject={(project) => {
                             set({ project })
                         }}
+                        onService={(service) => {
+                            set({ service })
+                        }}
+                        onConnection={(connection) => {
+                            set({ connection })
+                        }}
+                        onOpenConnection={
+                            state.connection === ''
+                                ? undefined
+                                : () => {
+                                      setConnectionId(state.connection)
+                                  }
+                        }
                     />
                 }
                 loading={query.isPending}
@@ -391,7 +492,49 @@ export default function PreviewsPage() {
                 rowActions={rowActions}
                 rowActionsLabel={(row) => `Actions for ${row.serviceName}`}
                 link={AppLink}
+                footer={
+                    <Pagination
+                        offset={state.offset}
+                        limit={state.limit}
+                        total={data?.total ?? 0}
+                        disabled={query.isFetching}
+                        onOffsetChange={(offset) => {
+                            set({ offset })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
+                    />
+                }
             />
+
+            {extendTarget === null ? null : (
+                <PreviewExtendSheet
+                    preview={extendTarget}
+                    onClose={() => {
+                        setExtendTarget(null)
+                    }}
+                />
+            )}
+
+            {triggerOpen ? (
+                <PreviewTriggerSheet
+                    services={services}
+                    connections={connections}
+                    onClose={() => {
+                        setTriggerOpen(false)
+                    }}
+                />
+            ) : null}
+
+            {connectionId === null ? null : (
+                <ConnectionDetailSheet
+                    connectionId={connectionId}
+                    onClose={() => {
+                        setConnectionId(null)
+                    }}
+                />
+            )}
 
             <ConfirmDialog
                 open={target !== null}

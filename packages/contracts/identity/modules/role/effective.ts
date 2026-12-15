@@ -16,7 +16,7 @@ import { roleScopeSchema } from './schema'
  */
 export const roleGrantExplanationSchema = z.object({
     id: z.string(),
-    source: z.enum(['built-in', 'role', 'direct']),
+    source: z.enum(['built-in', 'role', 'direct', 'group']),
     role: z.string().nullable(),
     permissions: z.array(z.string()),
     scope: roleScopeSchema,
@@ -27,7 +27,7 @@ export const roleGrantExplanationSchema = z.object({
     /** A typed condition as the evaluator sees it; null when the grant is unconditional. */
     condition: z
         .object({
-            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            kind: z.enum(['owner', 'environment', 'time', 'ip', 'unknown']),
             summary: z.string(),
         })
         .nullable(),
@@ -45,6 +45,14 @@ export const roleEffectiveDecisionSchema = z.object({
     expiresAt: z.string().nullable(),
     /** The condition summaries that were evaluated for this decision. */
     conditions: z.array(z.string()),
+    /** Why a condition blocked the decision; null when no condition refused it. */
+    conditionRefusal: z
+        .enum([
+            'missing-request-fact',
+            'unknown-condition',
+            'condition-not-met',
+        ])
+        .nullable(),
 })
 
 export type RoleEffectiveDecision = z.infer<typeof roleEffectiveDecisionSchema>
@@ -99,6 +107,13 @@ export const roleEffectiveExplainContract = route({
                 scope: roleScopeSchema,
                 scopeId: z.string().min(1).max(128).optional(),
                 permission: z.string().min(3).optional(),
+                requestIp: z.string().trim().min(1).max(128).optional(),
+                requestEnvironmentKind: z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .max(64)
+                    .optional(),
             })
         )
     )
@@ -112,12 +127,15 @@ export const roleEffectiveExplainContract = route({
  *
  * Exactly one of `roleId` / `permissions` is set. `expiresAt` is validated by the
  * service (future, at most 365 days for a deny); a `condition` is typed and its
- * `ip` form is REFUSED at evaluation because no request facts reach this preview.
+ * `ip`/`environment` forms are refused when the caller supplies no matching
+ * explicit request fact (`requestIp` / `requestEnvironmentKind`).
  */
 export const roleSimulateBodySchema = z.object({
     subjectId: z.string().min(1).max(128),
     scope: roleScopeSchema,
     scopeId: z.string().min(1).max(128).nullable().default(null),
+    requestIp: z.string().trim().min(1).max(128).optional(),
+    requestEnvironmentKind: z.string().trim().min(1).max(64).optional(),
     change: z.object({
         kind: z.enum(['grant', 'revoke']),
         roleId: z.uuid().nullable().default(null),
@@ -148,6 +166,8 @@ export const roleSimulationSchema = z.object({
     removed: z.array(z.string()),
     denied: z.array(z.string()),
     decisions: z.array(roleEffectiveDecisionSchema),
+    /** Access seen in the post-change state that cannot be folded into catalog permissions. */
+    unattributed: z.array(roleUnattributedSchema),
 })
 
 export type RoleSimulation = z.infer<typeof roleSimulationSchema>

@@ -71,7 +71,9 @@ import { deployerManifestSchema } from '@deployer/project-contracts'
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 
 /** The package keeps readonly arrays; the contract output is mutable. */
-function screenPlan(plan: ImportApplyPlan): ImportConfigPreviewOutput['applyPlan'] {
+function screenPlan(
+    plan: ImportApplyPlan
+): ImportConfigPreviewOutput['applyPlan'] {
     return {
         ...plan,
         steps: plan.steps.map((step) => ({
@@ -92,9 +94,7 @@ function screenPlan(plan: ImportApplyPlan): ImportConfigPreviewOutput['applyPlan
 }
 
 /** Placeholders cannot reach svc-project: apply is refused before any write. */
-function unresolved(
-    config: DeployerConfig
-): ConfigImportNeedsValue[] {
+function unresolved(config: DeployerConfig): ConfigImportNeedsValue[] {
     const entries: ConfigImportNeedsValue[] = []
     for (const project of config.projects) {
         for (const group of project.groups) {
@@ -106,8 +106,7 @@ function unresolved(
                         key: variable.key,
                         path: `$.projects.${project.name}.groups.${group.name}.services.${service.name}.environmentVariables.${variable.key}`,
                         secret: variable.secret,
-                        reason:
-                            'the generated file still contains IMPORT_NEEDS_VALUE; supply it and generate the file again',
+                        reason: 'the generated file still contains IMPORT_NEEDS_VALUE; supply it and generate the file again',
                     })
                 }
             }
@@ -137,27 +136,22 @@ function manifestFor(yaml: string) {
 }
 
 class ServiceImportServiceImpl {
-    preview(input: ImportConfigPreviewInput): Effect.Effect<
-        ImportConfigPreviewOutput,
-        ORPCError
-    > {
+    preview(
+        input: ImportConfigPreviewInput
+    ): Effect.Effect<ImportConfigPreviewOutput, ORPCError> {
         return Effect.try({
             try: () => {
-                const result = importDeployerConfig(
-                    input.source,
-                    input.text,
-                    {
-                        ...(input.projectName === undefined
-                            ? {}
-                            : { projectName: input.projectName }),
-                        ...(input.groupName === undefined
-                            ? {}
-                            : { groupName: input.groupName }),
-                        ...(input.repository === undefined
-                            ? {}
-                            : { repository: input.repository }),
-                    }
-                )
+                const result = importDeployerConfig(input.source, input.text, {
+                    ...(input.projectName === undefined
+                        ? {}
+                        : { projectName: input.projectName }),
+                    ...(input.groupName === undefined
+                        ? {}
+                        : { groupName: input.groupName }),
+                    ...(input.repository === undefined
+                        ? {}
+                        : { repository: input.repository }),
+                })
                 const applyPlan = planImportApply(result)
                 return {
                     yaml: result.yaml,

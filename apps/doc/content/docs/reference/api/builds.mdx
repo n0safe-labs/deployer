@@ -1,6 +1,6 @@
 ---
 title: builds API
-description: "Operations in the builds namespace of the Deployer BFF API."
+description: 'Operations in the builds namespace of the Deployer BFF API.'
 order: 11
 ---
 
@@ -30,9 +30,9 @@ Retrieve a specific buildArtifact by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -60,13 +60,13 @@ Retrieve a list of buildArtifactLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `serviceId` | no | string |
-| query | `deploymentId` | no | string |
-| query | `cursor` | no | string |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| query    | `projectId`    | no       | string |
+| query    | `serviceId`    | no       | string |
+| query    | `deploymentId` | no       | string |
+| query    | `cursor`       | no       | string |
+| query    | `limit`        | no       | number |
 
 ### Response
 
@@ -82,7 +82,15 @@ curl -X GET 'https://api.example.test/builds/artifacts?projectId=<projectId>&ser
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.artifacts({ query: { projectId: '<projectId>', serviceId: '<serviceId>', deploymentId: '<deploymentId>', cursor: '<cursor>', limit: 0 } })
+const result = await deployer.builds.artifacts({
+    query: {
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        deploymentId: '<deploymentId>',
+        cursor: '<cursor>',
+        limit: 0,
+    },
+})
 ```
 
 ## `builds.attempt`
@@ -94,9 +102,9 @@ Retrieve a specific buildAttempt by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -124,14 +132,14 @@ Retrieve a list of buildAttemptLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `serviceId` | no | string |
-| query | `deploymentId` | no | string |
-| query | `state` | no | enum (queued \| running \| succeeded \| failed \| cancelled \| unavailable) |
-| query | `cursor` | no | string |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type                                                                        |
+| -------- | -------------- | -------- | --------------------------------------------------------------------------- |
+| query    | `projectId`    | no       | string                                                                      |
+| query    | `serviceId`    | no       | string                                                                      |
+| query    | `deploymentId` | no       | string                                                                      |
+| query    | `state`        | no       | enum (queued \| running \| succeeded \| failed \| cancelled \| unavailable) |
+| query    | `cursor`       | no       | string                                                                      |
+| query    | `limit`        | no       | number                                                                      |
 
 ### Response
 
@@ -147,7 +155,16 @@ curl -X GET 'https://api.example.test/builds/attempts?projectId=<projectId>&serv
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.attempts({ query: { projectId: '<projectId>', serviceId: '<serviceId>', deploymentId: '<deploymentId>', state: 'queued', cursor: '<cursor>', limit: 0 } })
+const result = await deployer.builds.attempts({
+    query: {
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        deploymentId: '<deploymentId>',
+        state: 'queued',
+        cursor: '<cursor>',
+        limit: 0,
+    },
+})
 ```
 
 ## `builds.capabilities`
@@ -187,12 +204,12 @@ Delete a buildRegistryDeleteTag by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `projectId` | yes | string |
-| query | `repository` | yes | string |
-| query | `tag` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `id`         | yes      | string |
+| query    | `projectId`  | yes      | string |
+| query    | `repository` | yes      | string |
+| query    | `tag`        | yes      | string |
 
 ### Response
 
@@ -208,7 +225,14 @@ curl -X DELETE 'https://api.example.test/builds/registry/tags?projectId=<project
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.deleteRegistryTag({ params: { id: '<id>' }, query: { projectId: '<projectId>', repository: '<repository>', tag: '<tag>' } })
+const result = await deployer.builds.deleteRegistryTag({
+    params: { id: '<id>' },
+    query: {
+        projectId: '<projectId>',
+        repository: '<repository>',
+        tag: '<tag>',
+    },
+})
 ```
 
 ## `builds.logs`
@@ -220,11 +244,11 @@ Retrieve a specific buildLogs by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `afterSeq` | no | number |
-| query | `limit` | no | number |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `id`       | yes      | string |
+| query    | `afterSeq` | no       | number |
+| query    | `limit`    | no       | number |
 
 ### Response
 
@@ -240,7 +264,10 @@ curl -X GET 'https://api.example.test/builds/attempts/<id>/logs?afterSeq=0&limit
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.logs({ params: { id: '<id>' }, query: { afterSeq: 0, limit: 0 } })
+const result = await deployer.builds.logs({
+    params: { id: '<id>' },
+    query: { afterSeq: 0, limit: 0 },
+})
 ```
 
 ## `builds.logStream`
@@ -252,10 +279,10 @@ Retrieve a list of buildLogStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `afterSeq` | no | number |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `id`       | yes      | string |
+| query    | `afterSeq` | no       | number |
 
 ### Response
 
@@ -271,7 +298,10 @@ curl -X GET 'https://api.example.test/builds/attempts/<id>/logs/stream?afterSeq=
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.logStream({ params: { id: '<id>' }, query: { afterSeq: 0 } })
+const result = await deployer.builds.logStream({
+    params: { id: '<id>' },
+    query: { afterSeq: 0 },
+})
 ```
 
 This procedure streams; iterate the result instead of awaiting a single value.
@@ -285,9 +315,9 @@ Retrieve a list of buildRegistryCredentialLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | yes      | string |
 
 ### Response
 
@@ -303,7 +333,9 @@ curl -X GET 'https://api.example.test/builds/registry/credentials?projectId=<pro
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.registryCredentials({ query: { projectId: '<projectId>' } })
+const result = await deployer.builds.registryCredentials({
+    query: { projectId: '<projectId>' },
+})
 ```
 
 ## `builds.registryGc`
@@ -315,12 +347,12 @@ Create a new buildRegistryGc in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | yes | string |
-| body | `dryRun` | no | boolean |
-| body | `keepLast` | no | number |
-| body | `olderThanDays` | no | number |
+| Location | Name            | Required | Type    |
+| -------- | --------------- | -------- | ------- |
+| body     | `projectId`     | yes      | string  |
+| body     | `dryRun`        | no       | boolean |
+| body     | `keepLast`      | no       | number  |
+| body     | `olderThanDays` | no       | number  |
 
 ### Response
 
@@ -338,7 +370,12 @@ curl -X POST 'https://api.example.test/builds/registry/gc' \
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.registryGc({ projectId: '<projectId>', dryRun: true, keepLast: 0, olderThanDays: 0 })
+const result = await deployer.builds.registryGc({
+    projectId: '<projectId>',
+    dryRun: true,
+    keepLast: 0,
+    olderThanDays: 0,
+})
 ```
 
 ## `builds.registryImage`
@@ -350,11 +387,11 @@ Retrieve a list of buildRegistryImageInspects
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | yes | string |
-| query | `repository` | yes | string |
-| query | `reference` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `projectId`  | yes      | string |
+| query    | `repository` | yes      | string |
+| query    | `reference`  | yes      | string |
 
 ### Response
 
@@ -370,7 +407,13 @@ curl -X GET 'https://api.example.test/builds/registry/image?projectId=<projectId
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.registryImage({ query: { projectId: '<projectId>', repository: '<repository>', reference: '<reference>' } })
+const result = await deployer.builds.registryImage({
+    query: {
+        projectId: '<projectId>',
+        repository: '<repository>',
+        reference: '<reference>',
+    },
+})
 ```
 
 ## `builds.registryImages`
@@ -382,12 +425,12 @@ Retrieve a list of buildRegistryImageLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | yes | string |
-| query | `repository` | no | string |
-| query | `cursor` | no | string |
-| query | `limit` | no | number |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `projectId`  | yes      | string |
+| query    | `repository` | no       | string |
+| query    | `cursor`     | no       | string |
+| query    | `limit`      | no       | number |
 
 ### Response
 
@@ -403,7 +446,14 @@ curl -X GET 'https://api.example.test/builds/registry/images?projectId=<projectI
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.registryImages({ query: { projectId: '<projectId>', repository: '<repository>', cursor: '<cursor>', limit: 0 } })
+const result = await deployer.builds.registryImages({
+    query: {
+        projectId: '<projectId>',
+        repository: '<repository>',
+        cursor: '<cursor>',
+        limit: 0,
+    },
+})
 ```
 
 ## `builds.removeRegistryCredential`
@@ -415,10 +465,10 @@ Delete a buildRegistryCredentialRemove by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `id`        | yes      | string |
+| query    | `projectId` | yes      | string |
 
 ### Response
 
@@ -434,7 +484,10 @@ curl -X DELETE 'https://api.example.test/builds/registry/credentials/<id>?projec
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.removeRegistryCredential({ params: { id: '<id>' }, query: { projectId: '<projectId>' } })
+const result = await deployer.builds.removeRegistryCredential({
+    params: { id: '<id>' },
+    query: { projectId: '<projectId>' },
+})
 ```
 
 ## `builds.saveRegistryCredential`
@@ -446,15 +499,15 @@ Create a new buildRegistryCredential in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | yes | string |
-| body | `name` | yes | string |
-| body | `host` | yes | string |
-| body | `username` | yes | string |
-| body | `password` | no | string |
-| body | `isActive` | no | boolean |
-| body | `id` | no | string |
+| Location | Name        | Required | Type    |
+| -------- | ----------- | -------- | ------- |
+| body     | `projectId` | yes      | string  |
+| body     | `name`      | yes      | string  |
+| body     | `host`      | yes      | string  |
+| body     | `username`  | yes      | string  |
+| body     | `password`  | no       | string  |
+| body     | `isActive`  | no       | boolean |
+| body     | `id`        | no       | string  |
 
 ### Response
 
@@ -472,7 +525,15 @@ curl -X POST 'https://api.example.test/builds/registry/credentials' \
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.saveRegistryCredential({ projectId: '<projectId>', name: '<name>', host: '<host>', username: '<username>', password: '<password>', isActive: true, id: '<id>' })
+const result = await deployer.builds.saveRegistryCredential({
+    projectId: '<projectId>',
+    name: '<name>',
+    host: '<host>',
+    username: '<username>',
+    password: '<password>',
+    isActive: true,
+    id: '<id>',
+})
 ```
 
 ## `builds.vulnerabilities`
@@ -484,12 +545,12 @@ Retrieve a list of buildVulnerabilitiess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | yes | string |
-| query | `repository` | yes | string |
-| query | `digest` | yes | string |
-| query | `limit` | no | number |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `projectId`  | yes      | string |
+| query    | `repository` | yes      | string |
+| query    | `digest`     | yes      | string |
+| query    | `limit`      | no       | number |
 
 ### Response
 
@@ -505,5 +566,12 @@ curl -X GET 'https://api.example.test/builds/registry/vulnerabilities?projectId=
 ### TypeScript
 
 ```ts
-const result = await deployer.builds.vulnerabilities({ query: { projectId: '<projectId>', repository: '<repository>', digest: '<digest>', limit: 0 } })
+const result = await deployer.builds.vulnerabilities({
+    query: {
+        projectId: '<projectId>',
+        repository: '<repository>',
+        digest: '<digest>',
+        limit: 0,
+    },
+})
 ```

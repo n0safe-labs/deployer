@@ -21,18 +21,18 @@ modules, nav and migrations and commits.
 
 ## Bundles
 
-| Bundle | Features | Migrations |
-|---|---|---|
-| C01 | Access enforcement gate, scoped grants/role templates, effective-access explain | 0149–0151 |
-| C02 | Sealed release manifest, durable deployment jobs, replay/passport | 0152–0154 |
-| C03 | Outbox consumer cursors, attention inbox v2, notification routing/escalation | 0155–0157 |
-| C04 | One-command installer, platform self-backup/restore, upgrade/rollback productization | 0158–0160 |
-| C05 | Real builders (nixpacks/railpack/buildpack/compose), build logs/SBOM/provenance, registry productization | 0161–0163 |
-| C06 | GitHub App private repos + provider parity, PR preview environments, PR status checks | 0164–0166 |
-| C07 | `deployer.yaml` plan/apply/drift/history, secret refs + env matrix, env clone/promotion/pause | 0167–0169 |
-| C08 | Managed database lifecycle, object-storage productization, scheduled-task productization | 0170–0172 |
-| C09 | Public status page, ChatOps, scoped API tokens + OIDC workload identity | 0173–0175 |
-| C10 | AI-assisted ops, PWA/offline read + mobile approvals, accessibility/design gates | 0176–0178 |
+| Bundle | Features                                                                                                 | Migrations |
+| ------ | -------------------------------------------------------------------------------------------------------- | ---------- |
+| C01    | Access enforcement gate, scoped grants/role templates, effective-access explain                          | 0149–0151  |
+| C02    | Sealed release manifest, durable deployment jobs, replay/passport                                        | 0152–0154  |
+| C03    | Outbox consumer cursors, attention inbox v2, notification routing/escalation                             | 0155–0157  |
+| C04    | One-command installer, platform self-backup/restore, upgrade/rollback productization                     | 0158–0160  |
+| C05    | Real builders (nixpacks/railpack/buildpack/compose), build logs/SBOM/provenance, registry productization | 0161–0163  |
+| C06    | GitHub App private repos + provider parity, PR preview environments, PR status checks                    | 0164–0166  |
+| C07    | `deployer.yaml` plan/apply/drift/history, secret refs + env matrix, env clone/promotion/pause            | 0167–0169  |
+| C08    | Managed database lifecycle, object-storage productization, scheduled-task productization                 | 0170–0172  |
+| C09    | Public status page, ChatOps, scoped API tokens + OIDC workload identity                                  | 0173–0175  |
+| C10    | AI-assisted ops, PWA/offline read + mobile approvals, accessibility/design gates                         | 0176–0178  |
 
 ## Integration order
 

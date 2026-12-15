@@ -11,10 +11,7 @@ import { Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import {
-    DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS,
-    DockerRuntimeActivities,
-} from '../../repositories/runtime/docker-runtime-activities'
+import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runtime-activities'
 
 export const DOCKER_RUNTIME_ACTIVITY_RETENTION_TICK_MS = 60 * 60 * 1_000
 export const DOCKER_RUNTIME_ACTIVITY_RETENTION_STARTUP_DELAY_MS = 60_000
@@ -48,9 +45,13 @@ export function startDockerRuntimeActivityRetentionScheduler(
                 Effect.repeat(
                     Effect.gen(function* () {
                         const activities = yield* DockerRuntimeActivities
-                        const deleted = yield* activities.prune(new Date())
+                        const days = yield* activities.retentionDays()
+                        const deleted = yield* activities.prune(
+                            new Date(),
+                            days
+                        )
                         logger.log(
-                            `Runtime activity retention deleted ${String(deleted)} row(s) older than ${String(DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS)} days`
+                            `Runtime activity retention deleted ${String(deleted)} row(s) older than ${String(days)} days`
                         )
                     }).pipe(
                         Effect.catch((error) =>
@@ -72,7 +73,7 @@ export function startDockerRuntimeActivityRetentionScheduler(
     )
 
     logger.log(
-        `Runtime activity retention scheduled every ${String(tickMs / 60_000)} min (${String(DOCKER_RUNTIME_ACTIVITY_RETENTION_DAYS)}-day window)`
+        `Runtime activity retention scheduled every ${String(tickMs / 60_000)} min (window from docker_event_log_policies)`
     )
 
     return {

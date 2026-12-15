@@ -35,10 +35,10 @@ apps/api/
 
 ## The two roles
 
-| Role | Owns | Never does |
-|---|---|---|
-| **Service** | its domain's entities, business rules, persistence | know about the browser, sessions, or HTTP shape |
-| **BFF** | the public surface, sessions, per-screen view models | own entities or business rules |
+| Role        | Owns                                                 | Never does                                      |
+| ----------- | ---------------------------------------------------- | ----------------------------------------------- |
+| **Service** | its domain's entities, business rules, persistence   | know about the browser, sessions, or HTTP shape |
+| **BFF**     | the public surface, sessions, per-screen view models | own entities or business rules                  |
 
 ### The rule that decides every placement question
 
@@ -165,10 +165,10 @@ Ownership rule: the BFF and every service import `shared`. `shared` imports
 Contract-first oRPC, everywhere. The contract package is the only shared artifact,
 and it is the transport:
 
-| Edge | Mechanism |
-|---|---|
-| browser → BFF | oRPC over HTTP (`@Implement` controllers, the public contract) |
-| BFF → service | oRPC **client** (`RPCLink`) typed by the service's contract |
+| Edge              | Mechanism                                                                        |
+| ----------------- | -------------------------------------------------------------------------------- |
+| browser → BFF     | oRPC over HTTP (`@Implement` controllers, the public contract)                   |
+| BFF → service     | oRPC **client** (`RPCLink`) typed by the service's contract                      |
 | service → service | only via the BFF's composition, or an explicit typed client with a service token |
 
 - A service exposes its contract; it does not know who calls it.

@@ -1,0 +1,22 @@
+{
+    "name": "deadline-server-timeout",
+    "category": "deadline",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/slow?delayMs=300",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-timeout-ms": "50"
+        }
+    },
+    "expect": {
+        "status": 504,
+        "errorCode": "DEADLINE_EXCEEDED",
+        "json": {
+            "code": "DEADLINE_EXCEEDED",
+            "retryable": false
+        }
+    },
+    "requires": "fake-agent"
+}

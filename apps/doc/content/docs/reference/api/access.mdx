@@ -1,6 +1,6 @@
 ---
 title: access API
-description: "Operations in the access namespace of the Deployer BFF API."
+description: 'Operations in the access namespace of the Deployer BFF API.'
 order: 1
 ---
 
@@ -30,11 +30,11 @@ Retrieve a list of accessAudits
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `action` | no | string |
-| query | `actorId` | no | string |
-| query | `targetId` | no | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| query    | `action`   | no       | string |
+| query    | `actorId`  | no       | string |
+| query    | `targetId` | no       | string |
 
 ### Response
 
@@ -50,7 +50,9 @@ curl -X GET 'https://api.example.test/access/audit/export?action=<action>&actorI
 ### TypeScript
 
 ```ts
-const result = await deployer.access.audit.export({ query: { action: '<action>', actorId: '<actorId>', targetId: '<targetId>' } })
+const result = await deployer.access.audit.export({
+    query: { action: '<action>', actorId: '<actorId>', targetId: '<targetId>' },
+})
 ```
 
 ## `access.audit.list`
@@ -62,13 +64,13 @@ Retrieve a list of accessAudits
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `action` | no | string |
-| query | `actorId` | no | string |
-| query | `targetId` | no | string |
-| query | `beforeId` | no | number |
-| query | `limit` | no | number |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| query    | `action`   | no       | string |
+| query    | `actorId`  | no       | string |
+| query    | `targetId` | no       | string |
+| query    | `beforeId` | no       | number |
+| query    | `limit`    | no       | number |
 
 ### Response
 
@@ -84,7 +86,15 @@ curl -X GET 'https://api.example.test/access/audit?action=<action>&actorId=<acto
 ### TypeScript
 
 ```ts
-const result = await deployer.access.audit.list({ query: { action: '<action>', actorId: '<actorId>', targetId: '<targetId>', beforeId: 0, limit: 0 } })
+const result = await deployer.access.audit.list({
+    query: {
+        action: '<action>',
+        actorId: '<actorId>',
+        targetId: '<targetId>',
+        beforeId: 0,
+        limit: 0,
+    },
+})
 ```
 
 ## `access.decisionLog`
@@ -96,9 +106,9 @@ Retrieve a list of accessDecisions
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -126,12 +136,12 @@ Retrieve a list of accessEffectiveExplains
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `subjectId` | yes | string |
-| query | `scope` | yes | enum (global \| project \| group \| environment \| node) |
-| query | `scopeId` | no | string |
-| query | `permission` | no | string |
+| Location | Name         | Required | Type                                                     |
+| -------- | ------------ | -------- | -------------------------------------------------------- |
+| query    | `subjectId`  | yes      | string                                                   |
+| query    | `scope`      | yes      | enum (global \| project \| group \| environment \| node) |
+| query    | `scopeId`    | no       | string                                                   |
+| query    | `permission` | no       | string                                                   |
 
 ### Response
 
@@ -147,7 +157,14 @@ curl -X GET 'https://api.example.test/access/effective?subjectId=<subjectId>&sco
 ### TypeScript
 
 ```ts
-const result = await deployer.access.effective({ query: { subjectId: '<subjectId>', scope: 'global', scopeId: '<scopeId>', permission: '<permission>' } })
+const result = await deployer.access.effective({
+    query: {
+        subjectId: '<subjectId>',
+        scope: 'global',
+        scopeId: '<scopeId>',
+        permission: '<permission>',
+    },
+})
 ```
 
 ## `access.invitations.accept`
@@ -159,11 +176,11 @@ Create a new accessInvitation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `password` | yes | string |
-| body | `token` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `name`     | yes      | string |
+| body     | `password` | yes      | string |
+| body     | `token`    | yes      | string |
 
 ### Response
 
@@ -180,7 +197,11 @@ curl -X POST 'https://api.example.test/access/invitations/accept' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.invitations.accept({ name: '<name>', password: '<password>', token: '<token>' })
+const result = await deployer.access.invitations.accept({
+    name: '<name>',
+    password: '<password>',
+    token: '<token>',
+})
 ```
 
 ## `access.invitations.create`
@@ -192,10 +213,10 @@ Create a new accessInvitation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `email` | yes | string |
-| body | `role` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| body     | `email` | yes      | string |
+| body     | `role`  | yes      | string |
 
 ### Response
 
@@ -213,7 +234,10 @@ curl -X POST 'https://api.example.test/access/invitations' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.invitations.create({ email: '<email>', role: '<role>' })
+const result = await deployer.access.invitations.create({
+    email: '<email>',
+    role: '<role>',
+})
 ```
 
 ## `access.invitations.list`
@@ -253,9 +277,9 @@ Retrieve a specific accessInvitation by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `token` | yes      | string |
 
 ### Response
 
@@ -270,7 +294,9 @@ curl -X GET 'https://api.example.test/access/invitations/preview/<token>'
 ### TypeScript
 
 ```ts
-const result = await deployer.access.invitations.preview({ params: { token: '<token>' } })
+const result = await deployer.access.invitations.preview({
+    params: { token: '<token>' },
+})
 ```
 
 ## `access.invitations.revoke`
@@ -282,9 +308,9 @@ Delete a accessInvitation by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -300,7 +326,9 @@ curl -X DELETE 'https://api.example.test/access/invitations/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.invitations.revoke({ params: { id: '<id>' } })
+const result = await deployer.access.invitations.revoke({
+    params: { id: '<id>' },
+})
 ```
 
 ## `access.keys.create`
@@ -312,12 +340,12 @@ Create a new accessApiKey in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `role` | yes | string |
-| body | `expiresInDays` | yes | number |
-| body | `scope` | yes | union |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `name`          | yes      | string |
+| body     | `role`          | yes      | string |
+| body     | `expiresInDays` | yes      | number |
+| body     | `scope`         | yes      | union  |
 
 ### Response
 
@@ -335,7 +363,12 @@ curl -X POST 'https://api.example.test/access/keys' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.keys.create({ name: '<name>', role: '<role>', expiresInDays: 0, scope: {} })
+const result = await deployer.access.keys.create({
+    name: '<name>',
+    role: '<role>',
+    expiresInDays: 0,
+    scope: {},
+})
 ```
 
 ## `access.keys.list`
@@ -375,10 +408,10 @@ Update an existing accessApiKey in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | yes | string |
+| Location | Name   | Required | Type   |
+| -------- | ------ | -------- | ------ |
+| params   | `id`   | yes      | string |
+| body     | `name` | yes      | string |
 
 ### Response
 
@@ -396,7 +429,10 @@ curl -X PUT 'https://api.example.test/access/keys/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.keys.rename({ params: { id: '<id>' }, body: { name: '<name>' } })
+const result = await deployer.access.keys.rename({
+    params: { id: '<id>' },
+    body: { name: '<name>' },
+})
 ```
 
 ## `access.keys.revoke`
@@ -408,9 +444,9 @@ Delete a accessApiKey by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -438,11 +474,11 @@ Create a new accessApiKey in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `expiresInDays` | no | number |
-| body | `overlapHours` | no | number |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `id`            | yes      | string |
+| body     | `expiresInDays` | no       | number |
+| body     | `overlapHours`  | no       | number |
 
 ### Response
 
@@ -460,7 +496,10 @@ curl -X POST 'https://api.example.test/access/keys/<id>/rotate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.keys.rotate({ params: { id: '<id>' }, body: { expiresInDays: 0, overlapHours: 0 } })
+const result = await deployer.access.keys.rotate({
+    params: { id: '<id>' },
+    body: { expiresInDays: 0, overlapHours: 0 },
+})
 ```
 
 ## `access.overview`
@@ -499,9 +538,9 @@ const result = await deployer.access.overview({})
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -528,9 +567,9 @@ const result = await deployer.access.review.cancel({ params: { id: '<id>' } })
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -559,15 +598,15 @@ Create a new accessReviewCampaign in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `scope` | yes | enum (organization \| project \| role) |
-| body | `projectId` | no | string |
-| body | `roleId` | no | string |
-| body | `recurrence` | no | enum (none \| monthly \| quarterly \| annual) |
-| body | `dueAt` | no | string |
-| body | `reviewerUserIds` | no | array |
+| Location | Name              | Required | Type                                          |
+| -------- | ----------------- | -------- | --------------------------------------------- |
+| body     | `name`            | yes      | string                                        |
+| body     | `scope`           | yes      | enum (organization \| project \| role)        |
+| body     | `projectId`       | no       | string                                        |
+| body     | `roleId`          | no       | string                                        |
+| body     | `recurrence`      | no       | enum (none \| monthly \| quarterly \| annual) |
+| body     | `dueAt`           | no       | string                                        |
+| body     | `reviewerUserIds` | no       | array                                         |
 
 ### Response
 
@@ -585,7 +624,15 @@ curl -X POST 'https://api.example.test/access/review' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.review.create({ name: '<name>', scope: 'organization', projectId: '<projectId>', roleId: '<roleId>', recurrence: 'none', dueAt: '<dueAt>', reviewerUserIds: [] })
+const result = await deployer.access.review.create({
+    name: '<name>',
+    scope: 'organization',
+    projectId: '<projectId>',
+    roleId: '<roleId>',
+    recurrence: 'none',
+    dueAt: '<dueAt>',
+    reviewerUserIds: [],
+})
 ```
 
 ## `access.review.decide`
@@ -598,12 +645,12 @@ Update an existing accessReviewItem in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `itemId` | yes | string |
-| body | `decision` | yes | enum (keep \| revoke \| flag) |
-| body | `note` | no | string |
+| Location | Name       | Required | Type                          |
+| -------- | ---------- | -------- | ----------------------------- |
+| params   | `id`       | yes      | string                        |
+| params   | `itemId`   | yes      | string                        |
+| body     | `decision` | yes      | enum (keep \| revoke \| flag) |
+| body     | `note`     | no       | string                        |
 
 ### Response
 
@@ -621,7 +668,10 @@ curl -X POST 'https://api.example.test/access/review/<id>/items/<itemId>/decisio
 ### TypeScript
 
 ```ts
-const result = await deployer.access.review.decide({ params: { id: '<id>', itemId: '<itemId>' }, body: { decision: 'keep', note: '<note>' } })
+const result = await deployer.access.review.decide({
+    params: { id: '<id>', itemId: '<itemId>' },
+    body: { decision: 'keep', note: '<note>' },
+})
 ```
 
 ## `access.review.export`
@@ -634,10 +684,10 @@ Retrieve a list of accessReviewCampaigns
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `format` | no | enum (json \| csv) |
+| Location | Name     | Required | Type               |
+| -------- | -------- | -------- | ------------------ |
+| params   | `id`     | yes      | string             |
+| query    | `format` | no       | enum (json \| csv) |
 
 ### Response
 
@@ -653,7 +703,10 @@ curl -X GET 'https://api.example.test/access/review/<id>/export?format=json' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.review.export({ params: { id: '<id>' }, query: { format: 'json' } })
+const result = await deployer.access.review.export({
+    params: { id: '<id>' },
+    query: { format: 'json' },
+})
 ```
 
 ## `access.review.get`
@@ -666,9 +719,9 @@ Retrieve a specific accessReviewCampaign by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -697,13 +750,13 @@ Retrieve a list of accessReviewCampaigns
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `status` | no | enum (draft \| active \| completed \| cancelled) |
-| query | `scope` | no | enum (organization \| project \| role) |
-| query | `roleId` | no | string |
-| query | `beforeId` | no | string |
-| query | `limit` | no | number |
+| Location | Name       | Required | Type                                             |
+| -------- | ---------- | -------- | ------------------------------------------------ |
+| query    | `status`   | no       | enum (draft \| active \| completed \| cancelled) |
+| query    | `scope`    | no       | enum (organization \| project \| role)           |
+| query    | `roleId`   | no       | string                                           |
+| query    | `beforeId` | no       | string                                           |
+| query    | `limit`    | no       | number                                           |
 
 ### Response
 
@@ -719,7 +772,15 @@ curl -X GET 'https://api.example.test/access/review?status=draft&scope=organizat
 ### TypeScript
 
 ```ts
-const result = await deployer.access.review.list({ query: { status: 'draft', scope: 'organization', roleId: '<roleId>', beforeId: '<beforeId>', limit: 0 } })
+const result = await deployer.access.review.list({
+    query: {
+        status: 'draft',
+        scope: 'organization',
+        roleId: '<roleId>',
+        beforeId: '<beforeId>',
+        limit: 0,
+    },
+})
 ```
 
 ## `access.review.retry`
@@ -730,9 +791,9 @@ const result = await deployer.access.review.list({ query: { status: 'draft', sco
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -759,9 +820,9 @@ const result = await deployer.access.review.retry({ params: { id: '<id>' } })
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -789,17 +850,17 @@ Create a new accessRoleAssignment in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `subjectType` | no | enum (user \| organization) |
-| body | `subjectId` | yes | string |
-| body | `roleId` | yes | string |
-| body | `scope` | yes | enum (global \| project \| group \| environment \| node) |
-| body | `scopeId` | no | string |
-| body | `effect` | no | enum (allow \| deny) |
-| body | `expiresAt` | no | string |
-| body | `condition` | no | object |
-| body | `reason` | no | string |
+| Location | Name          | Required | Type                                                     |
+| -------- | ------------- | -------- | -------------------------------------------------------- |
+| body     | `subjectType` | no       | enum (user \| organization)                              |
+| body     | `subjectId`   | yes      | string                                                   |
+| body     | `roleId`      | yes      | string                                                   |
+| body     | `scope`       | yes      | enum (global \| project \| group \| environment \| node) |
+| body     | `scopeId`     | no       | string                                                   |
+| body     | `effect`      | no       | enum (allow \| deny)                                     |
+| body     | `expiresAt`   | no       | string                                                   |
+| body     | `condition`   | no       | object                                                   |
+| body     | `reason`      | no       | string                                                   |
 
 ### Response
 
@@ -817,7 +878,17 @@ curl -X POST 'https://api.example.test/access/roles/assignments' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.assign({ subjectType: 'user', subjectId: '<subjectId>', roleId: '<roleId>', scope: 'global', scopeId: '<scopeId>', effect: 'allow', expiresAt: '<expiresAt>', condition: {}, reason: '<reason>' })
+const result = await deployer.access.roles.assign({
+    subjectType: 'user',
+    subjectId: '<subjectId>',
+    roleId: '<roleId>',
+    scope: 'global',
+    scopeId: '<scopeId>',
+    effect: 'allow',
+    expiresAt: '<expiresAt>',
+    condition: {},
+    reason: '<reason>',
+})
 ```
 
 ## `access.roles.assignments`
@@ -829,10 +900,10 @@ Retrieve a list of accessRoleAssignments
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `subjectId` | no | string |
-| query | `roleId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `subjectId` | no       | string |
+| query    | `roleId`    | no       | string |
 
 ### Response
 
@@ -848,7 +919,9 @@ curl -X GET 'https://api.example.test/access/roles/assignments?subjectId=<subjec
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.assignments({ query: { subjectId: '<subjectId>', roleId: '<roleId>' } })
+const result = await deployer.access.roles.assignments({
+    query: { subjectId: '<subjectId>', roleId: '<roleId>' },
+})
 ```
 
 ## `access.roles.create`
@@ -860,16 +933,16 @@ Create a new accessRole in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `label` | yes | string |
-| body | `rank` | no | number |
-| body | `description` | no | string |
-| body | `scope` | no | enum (global \| project \| group \| environment \| node) |
-| body | `resourceId` | no | string |
-| body | `permissions` | yes | array |
-| body | `template` | no | string |
+| Location | Name          | Required | Type                                                     |
+| -------- | ------------- | -------- | -------------------------------------------------------- |
+| body     | `name`        | yes      | string                                                   |
+| body     | `label`       | yes      | string                                                   |
+| body     | `rank`        | no       | number                                                   |
+| body     | `description` | no       | string                                                   |
+| body     | `scope`       | no       | enum (global \| project \| group \| environment \| node) |
+| body     | `resourceId`  | no       | string                                                   |
+| body     | `permissions` | yes      | array                                                    |
+| body     | `template`    | no       | string                                                   |
 
 ### Response
 
@@ -887,7 +960,16 @@ curl -X POST 'https://api.example.test/access/roles' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.create({ name: '<name>', label: '<label>', rank: 0, description: '<description>', scope: 'global', resourceId: '<resourceId>', permissions: [], template: '<template>' })
+const result = await deployer.access.roles.create({
+    name: '<name>',
+    label: '<label>',
+    rank: 0,
+    description: '<description>',
+    scope: 'global',
+    resourceId: '<resourceId>',
+    permissions: [],
+    template: '<template>',
+})
 ```
 
 ## `access.roles.delete`
@@ -899,9 +981,9 @@ Delete a accessRole by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -929,11 +1011,11 @@ Retrieve a list of accessRoleAssignments
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `subjectId` | yes | string |
-| query | `scope` | yes | enum (global \| project \| group \| environment \| node) |
-| query | `scopeId` | no | string |
+| Location | Name        | Required | Type                                                     |
+| -------- | ----------- | -------- | -------------------------------------------------------- |
+| query    | `subjectId` | yes      | string                                                   |
+| query    | `scope`     | yes      | enum (global \| project \| group \| environment \| node) |
+| query    | `scopeId`   | no       | string                                                   |
 
 ### Response
 
@@ -949,7 +1031,9 @@ curl -X GET 'https://api.example.test/access/roles/effective?subjectId=<subjectI
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.effective({ query: { subjectId: '<subjectId>', scope: 'global', scopeId: '<scopeId>' } })
+const result = await deployer.access.roles.effective({
+    query: { subjectId: '<subjectId>', scope: 'global', scopeId: '<scopeId>' },
+})
 ```
 
 ## `access.roles.list`
@@ -1017,10 +1101,10 @@ Retrieve a specific accessRoleCapabilityDiff by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `slug` | yes | string |
-| query | `roleId` | no | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `slug`   | yes      | string |
+| query    | `roleId` | no       | string |
 
 ### Response
 
@@ -1036,7 +1120,10 @@ curl -X GET 'https://api.example.test/access/role-templates/<slug>/diff?roleId=<
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.templateDiff({ params: { slug: '<slug>' }, query: { roleId: '<roleId>' } })
+const result = await deployer.access.roles.templateDiff({
+    params: { slug: '<slug>' },
+    query: { roleId: '<roleId>' },
+})
 ```
 
 ## `access.roles.templates`
@@ -1048,9 +1135,9 @@ Retrieve a list of accessRoleTemplatess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `scope` | no | enum (global \| project \| group \| environment \| node) |
+| Location | Name    | Required | Type                                                     |
+| -------- | ------- | -------- | -------------------------------------------------------- |
+| query    | `scope` | no       | enum (global \| project \| group \| environment \| node) |
 
 ### Response
 
@@ -1066,7 +1153,9 @@ curl -X GET 'https://api.example.test/access/role-templates?scope=global' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.templates({ query: { scope: 'global' } })
+const result = await deployer.access.roles.templates({
+    query: { scope: 'global' },
+})
 ```
 
 ## `access.roles.unassign`
@@ -1078,9 +1167,9 @@ Delete a accessRoleAssignment by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1108,15 +1197,15 @@ Update specific fields of accessRole
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `label` | no | string |
-| body | `rank` | no | number |
-| body | `description` | no | string |
-| body | `scope` | no | enum (global \| project \| group \| environment \| node) |
-| body | `resourceId` | no | string |
-| body | `permissions` | no | array |
+| Location | Name          | Required | Type                                                     |
+| -------- | ------------- | -------- | -------------------------------------------------------- |
+| params   | `id`          | yes      | string                                                   |
+| body     | `label`       | no       | string                                                   |
+| body     | `rank`        | no       | number                                                   |
+| body     | `description` | no       | string                                                   |
+| body     | `scope`       | no       | enum (global \| project \| group \| environment \| node) |
+| body     | `resourceId`  | no       | string                                                   |
+| body     | `permissions` | no       | array                                                    |
 
 ### Response
 
@@ -1134,7 +1223,17 @@ curl -X PATCH 'https://api.example.test/access/roles/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.roles.update({ params: { id: '<id>' }, body: { label: '<label>', rank: 0, description: '<description>', scope: 'global', resourceId: '<resourceId>', permissions: [] } })
+const result = await deployer.access.roles.update({
+    params: { id: '<id>' },
+    body: {
+        label: '<label>',
+        rank: 0,
+        description: '<description>',
+        scope: 'global',
+        resourceId: '<resourceId>',
+        permissions: [],
+    },
+})
 ```
 
 ## `access.simulate`
@@ -1146,12 +1245,12 @@ Create a new accessSimulation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `subjectId` | yes | string |
-| body | `scope` | yes | enum (global \| project \| group \| environment \| node) |
-| body | `scopeId` | no | string |
-| body | `change` | yes | object |
+| Location | Name        | Required | Type                                                     |
+| -------- | ----------- | -------- | -------------------------------------------------------- |
+| body     | `subjectId` | yes      | string                                                   |
+| body     | `scope`     | yes      | enum (global \| project \| group \| environment \| node) |
+| body     | `scopeId`   | no       | string                                                   |
+| body     | `change`    | yes      | object                                                   |
 
 ### Response
 
@@ -1169,7 +1268,12 @@ curl -X POST 'https://api.example.test/access/simulate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.simulate({ subjectId: '<subjectId>', scope: 'global', scopeId: '<scopeId>', change: {} })
+const result = await deployer.access.simulate({
+    subjectId: '<subjectId>',
+    scope: 'global',
+    scopeId: '<scopeId>',
+    change: {},
+})
 ```
 
 ## `access.users.delete`
@@ -1181,9 +1285,9 @@ Delete a accessUser by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1211,9 +1315,9 @@ Retrieve a specific accessUser by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1241,15 +1345,15 @@ Retrieve a list of accessUsers
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `role` | no | string |
-| query | `status` | no | enum (all \| suspended) |
-| query | `sort` | no | enum (name \| email \| createdAt) |
-| query | `direction` | no | enum (asc \| desc) |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name        | Required | Type                              |
+| -------- | ----------- | -------- | --------------------------------- |
+| query    | `q`         | no       | string                            |
+| query    | `role`      | no       | string                            |
+| query    | `status`    | no       | enum (all \| suspended)           |
+| query    | `sort`      | no       | enum (name \| email \| createdAt) |
+| query    | `direction` | no       | enum (asc \| desc)                |
+| query    | `limit`     | no       | number                            |
+| query    | `offset`    | no       | number                            |
 
 ### Response
 
@@ -1265,7 +1369,17 @@ curl -X GET 'https://api.example.test/access/users?q=<q>&role=<role>&status=all&
 ### TypeScript
 
 ```ts
-const result = await deployer.access.users.list({ query: { q: '<q>', role: '<role>', status: 'all', sort: 'name', direction: 'asc', limit: 0, offset: 0 } })
+const result = await deployer.access.users.list({
+    query: {
+        q: '<q>',
+        role: '<role>',
+        status: 'all',
+        sort: 'name',
+        direction: 'asc',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `access.users.revokeSession`
@@ -1277,10 +1391,10 @@ Delete a accessUser by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `sessionId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `id`        | yes      | string |
+| params   | `sessionId` | yes      | string |
 
 ### Response
 
@@ -1296,7 +1410,9 @@ curl -X DELETE 'https://api.example.test/access/users/<id>/sessions/<sessionId>'
 ### TypeScript
 
 ```ts
-const result = await deployer.access.users.revokeSession({ params: { id: '<id>', sessionId: '<sessionId>' } })
+const result = await deployer.access.users.revokeSession({
+    params: { id: '<id>', sessionId: '<sessionId>' },
+})
 ```
 
 ## `access.users.setPassword`
@@ -1308,10 +1424,10 @@ Create a new accessUser in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `password` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `id`       | yes      | string |
+| body     | `password` | yes      | string |
 
 ### Response
 
@@ -1329,7 +1445,10 @@ curl -X POST 'https://api.example.test/access/users/<id>/password' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.users.setPassword({ params: { id: '<id>' }, body: { password: '<password>' } })
+const result = await deployer.access.users.setPassword({
+    params: { id: '<id>' },
+    body: { password: '<password>' },
+})
 ```
 
 ## `access.users.setRole`
@@ -1341,10 +1460,10 @@ Create a new accessUser in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `role` | yes | string |
+| Location | Name   | Required | Type   |
+| -------- | ------ | -------- | ------ |
+| params   | `id`   | yes      | string |
+| body     | `role` | yes      | string |
 
 ### Response
 
@@ -1362,7 +1481,10 @@ curl -X POST 'https://api.example.test/access/users/<id>/role' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.users.setRole({ params: { id: '<id>' }, body: { role: '<role>' } })
+const result = await deployer.access.users.setRole({
+    params: { id: '<id>' },
+    body: { role: '<role>' },
+})
 ```
 
 ## `access.users.setSuspension`
@@ -1374,10 +1496,10 @@ Create a new accessUser in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `suspended` | yes | boolean |
+| Location | Name        | Required | Type    |
+| -------- | ----------- | -------- | ------- |
+| params   | `id`        | yes      | string  |
+| body     | `suspended` | yes      | boolean |
 
 ### Response
 
@@ -1395,5 +1517,8 @@ curl -X POST 'https://api.example.test/access/users/<id>/suspension' \
 ### TypeScript
 
 ```ts
-const result = await deployer.access.users.setSuspension({ params: { id: '<id>' }, body: { suspended: true } })
+const result = await deployer.access.users.setSuspension({
+    params: { id: '<id>' },
+    body: { suspended: true },
+})
 ```

@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
 // Auto-generated flags — DO NOT EDIT
-export const page = true;
-export const layout = false;
+export const page = true
+export const layout = false
 
 export const Route = {
     name: 'FleetContainersContainerId',
@@ -11,7 +11,9 @@ export const Route = {
     }),
     // Search scaffolded from lib/url-state schemas — hand-maintain here.
     search: z.looseObject({
-        tab: z.enum(['overview', 'logs', 'processes', 'files', 'terminal']).optional(),
+        tab: z
+            .enum(['overview', 'logs', 'processes', 'files', 'terminal'])
+            .optional(),
         path: z.string().optional(),
         open: z.string().optional(),
     }),

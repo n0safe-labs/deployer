@@ -14,8 +14,10 @@ import type {
     FleetNodeAction,
     FleetPresence,
     FleetScheduling,
+    FleetServiceOperation,
     FleetSwarmService,
     FleetSwarmTask,
+    FleetTaskHistoryItem,
 } from '@deployer/bff-contracts'
 
 /**
@@ -712,9 +714,89 @@ export function toFleetNetwork(
 
 // ─── Engine activity, as the Events screen renders it ───────────────────────
 
+const ENGINE_EVENT_SOURCES: ReadonlySet<FleetEngineEvent['source']> = new Set([
+    'container',
+    'image',
+    'network',
+    'volume',
+    'daemon',
+    'service',
+    'node',
+    'task',
+    'secret',
+    'config',
+    'builder',
+    'unknown',
+])
+
+function engineEventSourceOf(value: string): FleetEngineEvent['source'] {
+    return ENGINE_EVENT_SOURCES.has(value as FleetEngineEvent['source'])
+        ? (value as FleetEngineEvent['source'])
+        : 'unknown'
+}
+
+/**
+ * The node record a history/event row's node id resolves to. A minimal structural shape so the
+ * cluster inventory rows pass without a cast.
+ */
+export type NodeMeta = {
+    nodeId: string
+    hostname?: string | null
+    state: 'active' | 'down'
+}
+
+type NodeFields = {
+    nodeName: string | null
+    nodeStatus: 'active' | 'down' | 'unknown' | null
+}
+
+function nodeMetaById(
+    nodes: readonly NodeMeta[] | null | undefined
+): ReadonlyMap<string, NodeMeta> {
+    return new Map((nodes ?? []).map((node) => [node.nodeId, node]))
+}
+
+/**
+ * Resolve a stored node id against the engine inventory.
+ *
+ * - no node id (older rows): both fields null — the node was not recorded.
+ * - id present but no record: `nodeName` null and `nodeStatus` `unknown` — never fabricated.
+ * - record present: the node's hostname (or short id when it has no hostname) and its state.
+ */
+function isNodeMetaMap(
+    value: readonly NodeMeta[] | ReadonlyMap<string, NodeMeta>
+): value is ReadonlyMap<string, NodeMeta> {
+    return !Array.isArray(value)
+}
+
+export function resolveNodeFields(
+    nodeId: string | null | undefined,
+    nodeMeta:
+        ReadonlyMap<string, NodeMeta> | readonly NodeMeta[] | null | undefined
+): NodeFields {
+    if (nodeId == null || nodeId === '') {
+        return { nodeName: null, nodeStatus: null }
+    }
+    const lookup: ReadonlyMap<string, NodeMeta> =
+        nodeMeta == null
+            ? new Map()
+            : isNodeMetaMap(nodeMeta)
+              ? nodeMeta
+              : nodeMetaById(nodeMeta)
+    const node = lookup.get(nodeId)
+    if (node === undefined) {
+        return { nodeName: null, nodeStatus: 'unknown' }
+    }
+    const name =
+        node.hostname != null && node.hostname !== ''
+            ? node.hostname
+            : node.nodeId.slice(0, 8)
+    return { nodeName: name, nodeStatus: node.state }
+}
+
 export type ActivitySource = {
     id: string
-    source: FleetEngineEvent['source']
+    source: string
     action: string
     actorId: string | null
     status: string
@@ -722,13 +804,19 @@ export type ActivitySource = {
     message: string | null
     actorAttributes: Readonly<Record<string, string>>
     occurredAt: string | Date
+    nodeId?: string | null
 }
 
-export function toFleetEngineEvent(entry: ActivitySource): FleetEngineEvent {
+export function toFleetEngineEvent(
+    entry: ActivitySource,
+    nodes: readonly NodeMeta[] | null = null
+): FleetEngineEvent {
+    const nodeId = entry.nodeId ?? null
+    const resolved = resolveNodeFields(nodeId, nodes)
     return {
         id: entry.id,
         at: new Date(entry.occurredAt).toISOString(),
-        source: entry.source,
+        source: engineEventSourceOf(entry.source),
         action: entry.action,
         actorId: entry.actorId,
         actorName: entry.actorAttributes.name ?? null,
@@ -736,6 +824,91 @@ export function toFleetEngineEvent(entry: ActivitySource): FleetEngineEvent {
         severity: entry.severity,
         message: entry.message,
         attributes: { ...entry.actorAttributes },
+        nodeId,
+        nodeName: resolved.nodeName,
+        nodeStatus: resolved.nodeStatus,
+    }
+}
+
+// ─── Persisted task history and service provenance ──────────────────────────
+
+export type TaskHistorySource = {
+    id: string
+    taskId: string
+    serviceId: string | null
+    serviceName: string | null
+    nodeId: string | null
+    slot: number | null
+    state: string
+    desiredState: string | null
+    previousState: string | null
+    eventKind: 'observed' | 'state-change'
+    error: string | null
+    image: string | null
+    containerId: string | null
+    occurredAt: string
+    observedAt: string
+}
+
+export function toFleetTaskHistoryItem(
+    source: TaskHistorySource,
+    nodes: readonly NodeMeta[] | null = null
+): FleetTaskHistoryItem {
+    const resolved = resolveNodeFields(source.nodeId, nodes)
+    return {
+        id: source.id,
+        taskId: source.taskId,
+        serviceId: source.serviceId,
+        serviceName: source.serviceName,
+        nodeId: source.nodeId,
+        nodeName: resolved.nodeName,
+        nodeStatus: resolved.nodeStatus,
+        slot: source.slot,
+        state: source.state,
+        desiredState: source.desiredState,
+        previousState: source.previousState,
+        eventKind: source.eventKind,
+        error: source.error,
+        image: source.image,
+        containerId: source.containerId,
+        occurredAt: source.occurredAt,
+        observedAt: source.observedAt,
+    }
+}
+
+export type ServiceOperationSource = {
+    id: string
+    serviceId: string
+    serviceName: string | null
+    nodeId: string | null
+    action: string
+    source: string
+    actorId: string | null
+    actorName: string | null
+    reason: string | null
+    detail: Record<string, unknown> | null
+    occurredAt: string
+}
+
+export function toFleetServiceOperation(
+    source: ServiceOperationSource,
+    nodes: readonly NodeMeta[] | null = null
+): FleetServiceOperation {
+    const resolved = resolveNodeFields(source.nodeId, nodes)
+    return {
+        id: source.id,
+        serviceId: source.serviceId,
+        serviceName: source.serviceName,
+        nodeId: source.nodeId,
+        nodeName: resolved.nodeName,
+        nodeStatus: resolved.nodeStatus,
+        action: source.action,
+        source: source.source,
+        actorId: source.actorId,
+        actorName: source.actorName,
+        reason: source.reason,
+        detail: source.detail,
+        occurredAt: source.occurredAt,
     }
 }
 

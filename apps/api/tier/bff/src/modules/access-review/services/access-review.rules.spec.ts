@@ -45,6 +45,7 @@ const item = (overrides: Partial<AccessReviewItem> = {}): AccessReviewItem => ({
         email: 'ada@example.com',
         scope: 'platform',
         scopeId: null,
+        groupName: null,
         effect: 'allow',
         source: 'authz',
         lastUsedAt: null,
@@ -188,6 +189,29 @@ describe('grantKeyOf', () => {
         ).not.toBe(grantKeyOf('role_grant', grantRef))
     })
 
+    it('keeps project collaborator and group grant kinds distinct', () => {
+        const collaboratorRef = {
+            ...grantRef,
+            role: 'maintainer',
+            scopeType: 'project' as const,
+            scopeId: 'project-1',
+            grantId: 'collab-1',
+        }
+        const groupRef = {
+            ...grantRef,
+            role: 'maintainer',
+            scopeType: 'group' as const,
+            scopeId: 'group-1',
+            grantId: 'group-grant-1',
+        }
+        expect(grantKeyOf('project_collaborator', collaboratorRef)).not.toBe(
+            grantKeyOf('group_grant', groupRef)
+        )
+        expect(grantKeyOf('organization_member', collaboratorRef)).not.toBe(
+            grantKeyOf('role_grant', collaboratorRef)
+        )
+    })
+
     it('keeps a platform_role holder apart from a role_grant for the same person', () => {
         // Both rows are legitimate reviewable facts: the assignment can be revoked, the
         // platform role cannot, and the keys must differ so neither dedupes the other away.
@@ -212,7 +236,11 @@ describe('grantKeyOf', () => {
 })
 
 describe('accessReviewCreateBodySchema scope rules', () => {
-    const base = { name: 'Q1 owners', recurrence: 'none' as const }
+    const base = {
+        name: 'Q1 owners',
+        recurrence: 'none' as const,
+        reviewerUserIds: ['u-admin'],
+    }
 
     it('requires projectId for a project review and roleId for a role review', () => {
         expect(
@@ -244,6 +272,24 @@ describe('accessReviewCreateBodySchema scope rules', () => {
             projectId: 'project-1',
         })
         expect(parsed.success).toBe(false)
+    })
+
+    it('requires at least one reviewer and never defaults an empty list', () => {
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                name: 'No reviewers',
+                recurrence: 'none',
+                scope: 'organization',
+            }).success
+        ).toBe(false)
+        expect(
+            accessReviewCreateBodySchema.safeParse({
+                name: 'No reviewers',
+                recurrence: 'none',
+                scope: 'organization',
+                reviewerUserIds: [],
+            }).success
+        ).toBe(false)
     })
 
     it('accepts each scope on its own terms', () => {
@@ -367,6 +413,7 @@ describe('reviewExportCsv', () => {
         const [header, row] = csv.trimEnd().split('\n')
         expect(header).toContain('last_used_at')
         expect(header).toContain('revocable')
+        expect(header).toContain('group_name')
         expect(row).toContain('2026-12-01T10:00:00.000Z')
         expect(row).toContain('false')
     })

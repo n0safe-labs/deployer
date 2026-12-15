@@ -1,0 +1,17 @@
+{
+    "name": "socket-enoent",
+    "category": "socket",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta",
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        },
+        "socket": "missing"
+    },
+    "expect": {
+        "status": 0,
+        "errorCode": "ENOENT"
+    },
+    "requires": "none"
+}

@@ -1,6 +1,6 @@
 ---
 title: ingress API
-description: "Operations in the ingress namespace of the Deployer BFF API."
+description: 'Operations in the ingress namespace of the Deployer BFF API.'
 order: 37
 ---
 
@@ -30,15 +30,15 @@ Create a new ingressChain in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `enabled` | no | boolean |
-| body | `scopeKind` | no | enum (global \| group \| service) |
-| body | `groupId` | no | string |
-| body | `serviceId` | no | string |
-| body | `entries` | no | array |
+| Location | Name          | Required | Type                              |
+| -------- | ------------- | -------- | --------------------------------- |
+| body     | `name`        | yes      | string                            |
+| body     | `description` | no       | string                            |
+| body     | `enabled`     | no       | boolean                           |
+| body     | `scopeKind`   | no       | enum (global \| group \| service) |
+| body     | `groupId`     | no       | string                            |
+| body     | `serviceId`   | no       | string                            |
+| body     | `entries`     | no       | array                             |
 
 ### Response
 
@@ -56,7 +56,15 @@ curl -X POST 'https://api.example.test/ingress/chains' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.chains.create({ name: '<name>', description: '<description>', enabled: true, scopeKind: 'global', groupId: '<groupId>', serviceId: '<serviceId>', entries: [] })
+const result = await deployer.ingress.chains.create({
+    name: '<name>',
+    description: '<description>',
+    enabled: true,
+    scopeKind: 'global',
+    groupId: '<groupId>',
+    serviceId: '<serviceId>',
+    entries: [],
+})
 ```
 
 ## `ingress.chains.get`
@@ -68,9 +76,9 @@ Retrieve a specific ingressChain by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -126,12 +134,12 @@ Create a new ingressChainPreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `envKind` | yes | string |
-| body | `groupId` | no | string |
-| body | `serviceId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `id`        | yes      | string |
+| body     | `envKind`   | yes      | string |
+| body     | `groupId`   | no       | string |
+| body     | `serviceId` | no       | string |
 
 ### Response
 
@@ -149,7 +157,14 @@ curl -X POST 'https://api.example.test/ingress/chains/<id>/preview' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.chains.preview({ params: { id: '<id>' }, body: { envKind: '<envKind>', groupId: '<groupId>', serviceId: '<serviceId>' } })
+const result = await deployer.ingress.chains.preview({
+    params: { id: '<id>' },
+    body: {
+        envKind: '<envKind>',
+        groupId: '<groupId>',
+        serviceId: '<serviceId>',
+    },
+})
 ```
 
 ## `ingress.chains.remove`
@@ -161,9 +176,9 @@ Delete a ingressChain by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -191,14 +206,14 @@ Update an existing ingressChain in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `enabled` | no | boolean |
-| body | `rowVersion` | yes | number |
-| body | `entries` | no | array |
+| Location | Name          | Required | Type    |
+| -------- | ------------- | -------- | ------- |
+| params   | `id`          | yes      | string  |
+| body     | `name`        | no       | string  |
+| body     | `description` | no       | string  |
+| body     | `enabled`     | no       | boolean |
+| body     | `rowVersion`  | yes      | number  |
+| body     | `entries`     | no       | array   |
 
 ### Response
 
@@ -216,7 +231,16 @@ curl -X PUT 'https://api.example.test/ingress/chains/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.chains.update({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', enabled: true, rowVersion: 0, entries: [] } })
+const result = await deployer.ingress.chains.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        enabled: true,
+        rowVersion: 0,
+        entries: [],
+    },
+})
 ```
 
 ## `ingress.compiled`
@@ -228,10 +252,10 @@ Retrieve a specific ingressCompiled by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `envKind` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| query    | `envKind` | yes      | string |
 
 ### Response
 
@@ -247,7 +271,10 @@ curl -X GET 'https://api.example.test/ingress/compiled?envKind=<envKind>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.compiled({ params: { id: '<id>' }, query: { envKind: '<envKind>' } })
+const result = await deployer.ingress.compiled({
+    params: { id: '<id>' },
+    query: { envKind: '<envKind>' },
+})
 ```
 
 ## `ingress.create`
@@ -259,16 +286,16 @@ Create a new ingressMiddleware in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `kind` | yes | string |
-| body | `description` | no | string |
-| body | `config` | no | record |
-| body | `enabled` | no | boolean |
-| body | `scopeKind` | no | enum (global \| group \| service) |
-| body | `groupId` | no | string |
-| body | `serviceId` | no | string |
+| Location | Name          | Required | Type                              |
+| -------- | ------------- | -------- | --------------------------------- |
+| body     | `name`        | yes      | string                            |
+| body     | `kind`        | yes      | string                            |
+| body     | `description` | no       | string                            |
+| body     | `config`      | no       | record                            |
+| body     | `enabled`     | no       | boolean                           |
+| body     | `scopeKind`   | no       | enum (global \| group \| service) |
+| body     | `groupId`     | no       | string                            |
+| body     | `serviceId`   | no       | string                            |
 
 ### Response
 
@@ -286,7 +313,16 @@ curl -X POST 'https://api.example.test/ingress/middlewares' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.create({ name: '<name>', kind: '<kind>', description: '<description>', config: {}, enabled: true, scopeKind: 'global', groupId: '<groupId>', serviceId: '<serviceId>' })
+const result = await deployer.ingress.create({
+    name: '<name>',
+    kind: '<kind>',
+    description: '<description>',
+    config: {},
+    enabled: true,
+    scopeKind: 'global',
+    groupId: '<groupId>',
+    serviceId: '<serviceId>',
+})
 ```
 
 ## `ingress.deleteValue`
@@ -298,10 +334,10 @@ Delete a ingressValue by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `valueId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| params   | `valueId` | yes      | string |
 
 ### Response
 
@@ -317,7 +353,9 @@ curl -X DELETE 'https://api.example.test/ingress/middlewares/<id>/values/<valueI
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.deleteValue({ params: { id: '<id>', valueId: '<valueId>' } })
+const result = await deployer.ingress.deleteValue({
+    params: { id: '<id>', valueId: '<valueId>' },
+})
 ```
 
 ## `ingress.get`
@@ -329,9 +367,9 @@ Retrieve a specific ingressMiddleware by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -415,12 +453,12 @@ Create a new ingressPreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `envKind` | yes | string |
-| body | `groupId` | no | string |
-| body | `serviceId` | no | string |
-| body | `definitionIds` | no | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `envKind`       | yes      | string |
+| body     | `groupId`       | no       | string |
+| body     | `serviceId`     | no       | string |
+| body     | `definitionIds` | no       | array  |
 
 ### Response
 
@@ -438,7 +476,12 @@ curl -X POST 'https://api.example.test/ingress/preview' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.preview({ envKind: '<envKind>', groupId: '<groupId>', serviceId: '<serviceId>', definitionIds: [] })
+const result = await deployer.ingress.preview({
+    envKind: '<envKind>',
+    groupId: '<groupId>',
+    serviceId: '<serviceId>',
+    definitionIds: [],
+})
 ```
 
 ## `ingress.publish`
@@ -450,11 +493,11 @@ Create a new ingressPublishResult in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `envKind` | yes | string |
-| body | `lane` | no | string |
-| body | `reason` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| body     | `envKind` | yes      | string |
+| body     | `lane`    | no       | string |
+| body     | `reason`  | yes      | string |
 
 ### Response
 
@@ -472,7 +515,11 @@ curl -X POST 'https://api.example.test/ingress/publish' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.publish({ envKind: '<envKind>', lane: '<lane>', reason: '<reason>' })
+const result = await deployer.ingress.publish({
+    envKind: '<envKind>',
+    lane: '<lane>',
+    reason: '<reason>',
+})
 ```
 
 ## `ingress.remove`
@@ -484,9 +531,9 @@ Delete a ingressMiddleware by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -514,10 +561,10 @@ Create a new ingressPublishResult in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `snapshotId` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `snapshotId` | yes      | string |
+| body     | `reason`     | yes      | string |
 
 ### Response
 
@@ -535,7 +582,10 @@ curl -X POST 'https://api.example.test/ingress/rollback' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.rollback({ snapshotId: '<snapshotId>', reason: '<reason>' })
+const result = await deployer.ingress.rollback({
+    snapshotId: '<snapshotId>',
+    reason: '<reason>',
+})
 ```
 
 ## `ingress.routes.create`
@@ -547,20 +597,20 @@ Create a new ingressRoute in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `serviceId` | yes | string |
-| body | `port` | no | number |
-| body | `externalUrl` | no | string |
-| body | `protocol` | no | enum (http \| https \| udp) |
-| body | `matcher` | yes | object |
-| body | `priority` | no | number |
-| body | `chains` | no | array |
-| body | `tls` | no | enum (inherit \| acme \| edge \| none) |
-| body | `split` | no | object |
-| body | `visibility` | no | enum (private \| public) |
-| body | `enabled` | no | boolean |
+| Location | Name          | Required | Type                                   |
+| -------- | ------------- | -------- | -------------------------------------- |
+| body     | `name`        | yes      | string                                 |
+| body     | `serviceId`   | yes      | string                                 |
+| body     | `port`        | no       | number                                 |
+| body     | `externalUrl` | no       | string                                 |
+| body     | `protocol`    | no       | enum (http \| https \| udp)            |
+| body     | `matcher`     | yes      | object                                 |
+| body     | `priority`    | no       | number                                 |
+| body     | `chains`      | no       | array                                  |
+| body     | `tls`         | no       | enum (inherit \| acme \| edge \| none) |
+| body     | `split`       | no       | object                                 |
+| body     | `visibility`  | no       | enum (private \| public)               |
+| body     | `enabled`     | no       | boolean                                |
 
 ### Response
 
@@ -578,7 +628,20 @@ curl -X POST 'https://api.example.test/ingress/routes' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.routes.create({ name: '<name>', serviceId: '<serviceId>', port: 0, externalUrl: '<externalUrl>', protocol: 'http', matcher: {}, priority: 0, chains: [], tls: 'inherit', split: {}, visibility: 'private', enabled: true })
+const result = await deployer.ingress.routes.create({
+    name: '<name>',
+    serviceId: '<serviceId>',
+    port: 0,
+    externalUrl: '<externalUrl>',
+    protocol: 'http',
+    matcher: {},
+    priority: 0,
+    chains: [],
+    tls: 'inherit',
+    split: {},
+    visibility: 'private',
+    enabled: true,
+})
 ```
 
 ## `ingress.routes.get`
@@ -590,9 +653,9 @@ Retrieve a specific ingressRoute by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -648,9 +711,9 @@ Delete a ingressRoute by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -678,21 +741,21 @@ Update an existing ingressRoute in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `port` | no | number |
-| body | `externalUrl` | no | string |
-| body | `protocol` | no | enum (http \| https) |
-| body | `matcher` | no | object |
-| body | `priority` | no | number |
-| body | `chains` | no | array |
-| body | `tls` | no | enum (inherit \| acme \| edge \| none) |
-| body | `split` | no | object |
-| body | `visibility` | no | enum (private \| public) |
-| body | `enabled` | no | boolean |
-| body | `rowVersion` | yes | number |
+| Location | Name          | Required | Type                                   |
+| -------- | ------------- | -------- | -------------------------------------- |
+| params   | `id`          | yes      | string                                 |
+| body     | `name`        | no       | string                                 |
+| body     | `port`        | no       | number                                 |
+| body     | `externalUrl` | no       | string                                 |
+| body     | `protocol`    | no       | enum (http \| https)                   |
+| body     | `matcher`     | no       | object                                 |
+| body     | `priority`    | no       | number                                 |
+| body     | `chains`      | no       | array                                  |
+| body     | `tls`         | no       | enum (inherit \| acme \| edge \| none) |
+| body     | `split`       | no       | object                                 |
+| body     | `visibility`  | no       | enum (private \| public)               |
+| body     | `enabled`     | no       | boolean                                |
+| body     | `rowVersion`  | yes      | number                                 |
 
 ### Response
 
@@ -710,7 +773,23 @@ curl -X PUT 'https://api.example.test/ingress/routes/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.routes.update({ params: { id: '<id>' }, body: { name: '<name>', port: 0, externalUrl: '<externalUrl>', protocol: 'http', matcher: {}, priority: 0, chains: [], tls: 'inherit', split: {}, visibility: 'private', enabled: true, rowVersion: 0 } })
+const result = await deployer.ingress.routes.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        port: 0,
+        externalUrl: '<externalUrl>',
+        protocol: 'http',
+        matcher: {},
+        priority: 0,
+        chains: [],
+        tls: 'inherit',
+        split: {},
+        visibility: 'private',
+        enabled: true,
+        rowVersion: 0,
+    },
+})
 ```
 
 ## `ingress.snapshots`
@@ -722,10 +801,10 @@ Retrieve a list of ingressSnapshots
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `envKind` | no | string |
-| query | `limit` | no | number |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| query    | `envKind` | no       | string |
+| query    | `limit`   | no       | number |
 
 ### Response
 
@@ -741,7 +820,9 @@ curl -X GET 'https://api.example.test/ingress/snapshots?envKind=<envKind>&limit=
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.snapshots({ query: { envKind: '<envKind>', limit: 0 } })
+const result = await deployer.ingress.snapshots({
+    query: { envKind: '<envKind>', limit: 0 },
+})
 ```
 
 ## `ingress.update`
@@ -753,14 +834,14 @@ Update an existing ingressMiddleware in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `config` | no | record |
-| body | `enabled` | no | boolean |
-| body | `rowVersion` | yes | number |
+| Location | Name          | Required | Type    |
+| -------- | ------------- | -------- | ------- |
+| params   | `id`          | yes      | string  |
+| body     | `name`        | no       | string  |
+| body     | `description` | no       | string  |
+| body     | `config`      | no       | record  |
+| body     | `enabled`     | no       | boolean |
+| body     | `rowVersion`  | yes      | number  |
 
 ### Response
 
@@ -778,7 +859,16 @@ curl -X PUT 'https://api.example.test/ingress/middlewares/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.update({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', config: {}, enabled: true, rowVersion: 0 } })
+const result = await deployer.ingress.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        config: {},
+        enabled: true,
+        rowVersion: 0,
+    },
+})
 ```
 
 ## `ingress.upsertValue`
@@ -790,15 +880,15 @@ Create a new ingressValue in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `scopeKind` | no | enum (global \| group \| service) |
-| body | `groupId` | no | string |
-| body | `serviceId` | no | string |
-| body | `envKind` | no | string |
-| body | `config` | yes | record |
-| body | `enforced` | no | boolean |
+| Location | Name        | Required | Type                              |
+| -------- | ----------- | -------- | --------------------------------- |
+| params   | `id`        | yes      | string                            |
+| body     | `scopeKind` | no       | enum (global \| group \| service) |
+| body     | `groupId`   | no       | string                            |
+| body     | `serviceId` | no       | string                            |
+| body     | `envKind`   | no       | string                            |
+| body     | `config`    | yes      | record                            |
+| body     | `enforced`  | no       | boolean                           |
 
 ### Response
 
@@ -816,7 +906,17 @@ curl -X POST 'https://api.example.test/ingress/middlewares/<id>/values' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ingress.upsertValue({ params: { id: '<id>' }, body: { scopeKind: 'global', groupId: '<groupId>', serviceId: '<serviceId>', envKind: '<envKind>', config: {}, enforced: true } })
+const result = await deployer.ingress.upsertValue({
+    params: { id: '<id>' },
+    body: {
+        scopeKind: 'global',
+        groupId: '<groupId>',
+        serviceId: '<serviceId>',
+        envKind: '<envKind>',
+        config: {},
+        enforced: true,
+    },
+})
 ```
 
 ## `ingress.values`
@@ -828,9 +928,9 @@ Retrieve a list of ingressValues
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 

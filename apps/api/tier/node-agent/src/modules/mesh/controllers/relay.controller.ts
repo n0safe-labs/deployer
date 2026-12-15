@@ -7,6 +7,10 @@ import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { parseTraceparent } from '../../../observability/trace'
+import {
+    isAdminRelayDoor,
+    relayPathControlPlaneViolation,
+} from '../../../transport/control-plane.guard'
 import { MeshNotAuthorized } from '../mesh.errors'
 import { MeshRelay, relayEvents } from '../services/relay/relay.service'
 
@@ -57,28 +61,22 @@ export class RelayController extends MeshController {
         return procedure(relay.call).effect(function* ({ input, context }) {
             const outcome = yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
-                    // The service door is for this node's own services: it must not relay a call into the
-                    // node-local `roster`/`node` procedures. `door` is read defensively so a context without
-                    // it (existing harnesses) is not refused; peer and admin doors are unchanged.
-                    //
-                    // Production service-link calls prefix the path with the
-                    // target contract's id (8 hex chars, see
-                    // `@deployer/mesh-client` `contractId`), so the group is
-                    // the segment after that optional prefix — checking only
-                    // `path[0]` would let a prefixed `roster` call through.
+                    // P0-2: control-plane groups may only be relayed from the
+                    // operator admin socket. Service and peer doors — and a
+                    // door-less legacy context — are refused, including a
+                    // contract-id-prefixed path or a nested control-plane
+                    // segment (`['relay','call']`), so a forwarded call cannot
+                    // recurse or use the agent's swarm credential against the
+                    // agent's own peer door.
                     const segments = Array.isArray(input.path) ? input.path : []
-                    const group = /^[0-9a-f]{8}$/.test(segments[0] ?? '')
-                        ? segments[1]
-                        : segments[0]
-                    if (
-                        (context as { door?: unknown }).door === 'service' &&
-                        (group === 'roster' || group === 'node')
-                    ) {
+                    const forbiddenGroup =
+                        relayPathControlPlaneViolation(segments)
+                    if (forbiddenGroup !== null && !isAdminRelayDoor(context)) {
                         return yield* Effect.fail(
                             new MeshNotAuthorized({
                                 action: 'relay',
-                                subject: group,
-                                reason: 'node-local procedures cannot be relayed from the service door',
+                                subject: forbiddenGroup,
+                                reason: 'control-plane procedures cannot be relayed from a non-admin door',
                             })
                         )
                     }

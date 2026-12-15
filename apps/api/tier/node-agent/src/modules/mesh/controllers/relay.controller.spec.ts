@@ -248,6 +248,87 @@ describe('RelayController over the wire', () => {
         ).resolves.toEqual({ lines: 3 })
     })
 
+    it('refuses a node or roster call made on the peer door too', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({
+            agent: agentFor(mesh, 'peer'),
+            target,
+        })
+
+        await expect(
+            link.call(['roster', 'credential'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        await expect(
+            link.call(['a1b2c3d4', 'node', 'state'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(replica.call).not.toHaveBeenCalled()
+    })
+
+    it('refuses nested relay calls and contract-id-prefixed relay calls on non-admin doors', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        for (const door of ['service', 'peer'] as const) {
+            const link = relayLink({ agent: agentFor(mesh, door), target })
+            await expect(
+                link.call(['relay', 'call'], {}, { context: {} })
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+            await expect(
+                link.call(['a1b2c3d4', 'relay', 'call'], {}, { context: {} })
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+            await expect(
+                link.call(
+                    ['a1b2c3d4', 'roster', 'credential'],
+                    {},
+                    {
+                        context: {},
+                    }
+                )
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        }
+        expect(replica.call).not.toHaveBeenCalled()
+    })
+
+    it('refuses directory and access control-plane relays on the service door', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+        const link = relayLink({ agent: agentFor(mesh, 'service'), target })
+
+        await expect(
+            link.call(['directory', 'register'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        await expect(
+            link.call(['access', 'verify'], {}, { context: {} })
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(replica.call).not.toHaveBeenCalled()
+    })
+
+    it('keeps the runtime mesh.node router reachable through the service door relay', async () => {
+        const replica = { call: vi.fn().mockResolvedValue({ data: [] }) }
+        const mesh = meshFixture({ replicas: { 'runtime-1': replica } })
+        await mesh.seed(runtime('runtime-1', 'A'))
+
+        const link = relayLink({ agent: agentFor(mesh, 'service'), target })
+
+        await expect(
+            link.call(
+                ['mesh', 'node', 'containers', 'list'],
+                {},
+                { context: {} }
+            )
+        ).resolves.toEqual({ data: [] })
+        expect(replica.call).toHaveBeenCalledWith(
+            ['mesh', 'node', 'containers', 'list'],
+            {},
+            expect.anything()
+        )
+    })
+
     it('relays a roster call made on the admin door: the guard is the service door only', async () => {
         const replica = { call: vi.fn().mockResolvedValue({ lines: 3 }) }
         const mesh = meshFixture({ replicas: { 'runtime-1': replica } })

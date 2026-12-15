@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { openAgentStore } from './agent-store'
+import { openAgentStore, type StoredWorkloadCredential } from './agent-store'
 import { openSqlite } from '../sqlite'
 
 const dirs: string[] = []
@@ -479,5 +479,93 @@ describe('agent store node config', () => {
             updatedAt: 1_000,
         })
         await run(second.close())
+    })
+})
+
+describe('agent store workload credentials', () => {
+    const credential = (
+        overrides: Partial<StoredWorkloadCredential> = {}
+    ): StoredWorkloadCredential => ({
+        credentialId: 'credential-1',
+        tokenHash: 'a'.repeat(64),
+        organizationId: 'org-1',
+        projectId: 'project-1',
+        workloadId: 'service-1:production',
+        serviceId: 'service-1',
+        deploymentId: 'deployment-1',
+        environment: 'production',
+        nodeId: 'node-a',
+        scopes: ['identity', 'discovery', 'logs.read'],
+        status: 'active',
+        generation: 1,
+        issuedAt: 1_000,
+        expiresAt: 9_000,
+        rotatedFrom: null,
+        overlapExpiresAt: null,
+        revokedAt: null,
+        ...overrides,
+    })
+
+    it('starts with no projection and no sync state, then stores a snapshot and records sync', async () => {
+        const store = await openAgentStore(freshDir())
+
+        expect(await run(store.workloadCredentialSyncState())).toBeNull()
+        expect(await run(store.workloadCredentials())).toEqual([])
+        expect(await run(store.workloadCredential('credential-1'))).toBeNull()
+
+        await run(store.replaceWorkloadCredentials([credential()], 5_000))
+
+        expect(await run(store.workloadCredentialSyncState())).toEqual({
+            syncedAt: 5_000,
+        })
+        expect(await run(store.workloadCredential('credential-1'))).toEqual(
+            credential()
+        )
+        await run(store.close())
+    })
+
+    it('replaces the snapshot transactionally, keeps revoked rows explicit and survives a reopen', async () => {
+        const dir = freshDir()
+        const store = await openAgentStore(dir)
+        await run(
+            store.replaceWorkloadCredentials(
+                [
+                    credential(),
+                    credential({
+                        credentialId: 'credential-2',
+                        status: 'retiring',
+                        generation: 2,
+                        overlapExpiresAt: 8_000,
+                    }),
+                ],
+                5_000
+            )
+        )
+
+        await run(
+            store.replaceWorkloadCredentials(
+                [
+                    credential({
+                        status: 'revoked',
+                        revokedAt: 6_000,
+                    }),
+                ],
+                6_000
+            )
+        )
+        expect(await run(store.workloadCredentials())).toEqual([
+            credential({ status: 'revoked', revokedAt: 6_000 }),
+        ])
+        expect(await run(store.workloadCredential('credential-2'))).toBeNull()
+        expect(await run(store.workloadCredentialSyncState())).toEqual({
+            syncedAt: 6_000,
+        })
+        await run(store.close())
+
+        const reopened = await openAgentStore(dir)
+        expect(await run(reopened.workloadCredential('credential-1'))).toEqual(
+            credential({ status: 'revoked', revokedAt: 6_000 })
+        )
+        await run(reopened.close())
     })
 })

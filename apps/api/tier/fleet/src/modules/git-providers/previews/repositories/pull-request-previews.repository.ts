@@ -8,7 +8,16 @@
  * fan out one status-check query per preview: the newest check for the page is
  * read in ONE bounded query and joined in memory.
  */
-import { and, desc, eq, inArray, isNotNull, lt, type SQL } from 'drizzle-orm'
+import {
+    and,
+    count,
+    desc,
+    eq,
+    inArray,
+    isNotNull,
+    lt,
+    type SQL,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
@@ -54,6 +63,34 @@ export type PullRequestPreviewFilters = {
     status?: PullRequestPreviewStatus
     connectionId?: string
     limit: number
+    offset?: number
+}
+
+type PullRequestPreviewConditionFilters = Omit<
+    PullRequestPreviewFilters,
+    'limit' | 'offset'
+>
+
+function previewConditions(filters: PullRequestPreviewConditionFilters): SQL[] {
+    const conditions: SQL[] = []
+    if (filters.projectId !== undefined) {
+        conditions.push(eq(pullRequestPreviews.projectId, filters.projectId))
+    }
+    if (filters.serviceId !== undefined) {
+        conditions.push(eq(pullRequestPreviews.serviceId, filters.serviceId))
+    }
+    if (filters.provider !== undefined) {
+        conditions.push(eq(pullRequestPreviews.provider, filters.provider))
+    }
+    if (filters.status !== undefined) {
+        conditions.push(eq(pullRequestPreviews.status, filters.status))
+    }
+    if (filters.connectionId !== undefined) {
+        conditions.push(
+            eq(pullRequestPreviews.connectionId, filters.connectionId)
+        )
+    }
+    return conditions
 }
 
 export type UpsertPullRequestPreviewInput = {
@@ -258,6 +295,41 @@ export class PullRequestPreviewsStoreImpl {
         })
     }
 
+    /** One service by id, with its stored repository URL (null when none is valid). */
+    findServiceById(serviceId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select({
+                        id: services.id,
+                        projectId: services.projectId,
+                        name: services.name,
+                        providerConfig: services.providerConfig,
+                    })
+                    .from(services)
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                if (row === undefined) return null
+                const config =
+                    row.providerConfig !== null &&
+                    typeof row.providerConfig === 'object'
+                        ? row.providerConfig
+                        : {}
+                const source = config.sourceUrl ?? config.repositoryUrl
+                if (typeof source !== 'string' || source.length === 0) {
+                    return null
+                }
+                return {
+                    id: row.id,
+                    projectId: row.projectId,
+                    name: row.name,
+                    repositoryUrl: source,
+                } satisfies LinkedServiceRow
+            })
+        })
+    }
+
     /** One row by id, whatever its state (destroy is idempotent). */
     findById(id: string) {
         return Effect.gen(function* () {
@@ -278,35 +350,7 @@ export class PullRequestPreviewsStoreImpl {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             return yield* database.use(async (db) => {
-                const conditions: SQL[] = []
-                if (filters.projectId !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.projectId, filters.projectId)
-                    )
-                }
-                if (filters.serviceId !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.serviceId, filters.serviceId)
-                    )
-                }
-                if (filters.provider !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.provider, filters.provider)
-                    )
-                }
-                if (filters.status !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.status, filters.status)
-                    )
-                }
-                if (filters.connectionId !== undefined) {
-                    conditions.push(
-                        eq(
-                            pullRequestPreviews.connectionId,
-                            filters.connectionId
-                        )
-                    )
-                }
+                const conditions = previewConditions(filters)
 
                 const rows = await db
                     .select(listProjection)
@@ -329,10 +373,42 @@ export class PullRequestPreviewsStoreImpl {
                     .where(
                         conditions.length > 0 ? and(...conditions) : undefined
                     )
-                    .orderBy(desc(pullRequestPreviews.updatedAt))
+                    .orderBy(
+                        desc(pullRequestPreviews.updatedAt),
+                        desc(pullRequestPreviews.id)
+                    )
                     .limit(filters.limit)
+                    .offset(filters.offset ?? 0)
 
                 return withStatusChecks(db, rows)
+            })
+        })
+    }
+
+    /** Total rows matching the same filters as `list`, for pagination. */
+    count(filters: PullRequestPreviewConditionFilters) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const conditions = previewConditions(filters)
+                const rows = await db
+                    .select({ count: count() })
+                    .from(pullRequestPreviews)
+                    .innerJoin(
+                        services,
+                        eq(services.id, pullRequestPreviews.serviceId)
+                    )
+                    .innerJoin(
+                        gitProviderConnections,
+                        eq(
+                            gitProviderConnections.id,
+                            pullRequestPreviews.connectionId
+                        )
+                    )
+                    .where(
+                        conditions.length > 0 ? and(...conditions) : undefined
+                    )
+                return Number(rows[0]?.count ?? 0)
             })
         })
     }

@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto'
 
+import { eq, or, sql, type SQL } from 'drizzle-orm'
+
 import type {
     RuntimeLogLevel,
     RuntimeLogStream,
 } from '@deployer/runtime-contracts'
+import type { ParsedLogSearchQuery } from '@deployer/runtime-contracts/modules/logs'
+import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 import { redactSecrets } from '@deployer/shared/core/modules/secrets/scan'
 
 /** The container metadata a persisted line carries; all of it is a deployer label. */
@@ -219,6 +223,62 @@ export function matchesRuntimeLogQuery(
     if (query.until !== undefined && at > query.until.getTime()) return false
     if (query.before !== undefined && at >= query.before.getTime()) return false
     return true
+}
+
+function escapeLogSearchLike(value: string): string {
+    return value.replace(/[\\%_]/g, '\\$&')
+}
+
+/**
+ * SQL conditions for the explorer's structured search, one per term/filter,
+ * all AND-ed by the caller with the authorization boundary and other filters.
+ * Terms are escaped `ILIKE` (negative terms `NOT ILIKE`); field filters are
+ * equality predicates, except container which matches id or name
+ * case-insensitively. Kept here so repository.explore and the pure matcher
+ * share one parsed grammar.
+ */
+export function runtimeLogSearchConditions(
+    parsed: ParsedLogSearchQuery
+): SQL[] {
+    const conditions: SQL[] = []
+    for (const term of parsed.terms) {
+        const pattern = `%${escapeLogSearchLike(term.value)}%`
+        conditions.push(
+            term.negated
+                ? sql`${runtimeLogs.message} NOT ILIKE ${pattern}`
+                : sql`${runtimeLogs.message} ILIKE ${pattern}`
+        )
+    }
+    for (const filter of parsed.filters) {
+        switch (filter.field) {
+            case 'level':
+                conditions.push(eq(runtimeLogs.level, filter.value))
+                break
+            case 'stream':
+                conditions.push(eq(runtimeLogs.stream, filter.value))
+                break
+            case 'environment':
+                conditions.push(eq(runtimeLogs.environment, filter.value))
+                break
+            case 'deployment':
+                conditions.push(eq(runtimeLogs.deploymentId, filter.value))
+                break
+            case 'project':
+                conditions.push(eq(runtimeLogs.projectId, filter.value))
+                break
+            case 'container': {
+                const wanted = filter.value.toLowerCase()
+                conditions.push(
+                    or(
+                        eq(sql`lower(${runtimeLogs.containerId})`, wanted),
+                        eq(sql`lower(${runtimeLogs.containerName})`, wanted)
+                    ) ?? sql`false`
+                )
+                break
+            }
+        }
+    }
+    return conditions
 }
 
 export const RUNTIME_LOG_RETENTION_DAYS = 7

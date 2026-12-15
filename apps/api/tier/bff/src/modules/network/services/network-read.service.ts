@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    NetworkCertificateRenewalAttempts,
     NetworkCertificates,
     NetworkDnsProviders,
     NetworkDnsRecordCheck,
@@ -12,6 +13,9 @@ import type {
     NetworkPublicIp,
     NetworkReachability,
     NetworkSwarmDataList,
+    NetworkTlsCertificateAssignments,
+    NetworkTlsCertificates,
+    NetworkTlsSettings,
     NetworkTunnelAccount,
     NetworkTunnels,
 } from '@deployer/bff-contracts'
@@ -30,9 +34,13 @@ import { readCertificateInventory } from '../network-certificates'
 import {
     classifyTunnelAccounts,
     isStackTunnel,
+    toNetworkCertificateRenewalAttempt,
     toNetworkDnsProvider,
     toNetworkDnsRecord,
     toNetworkOverview,
+    toNetworkTlsCertificate,
+    toNetworkTlsCertificateAssignment,
+    toNetworkTlsSettings,
     toNetworkTunnel,
     unreadOverview,
 } from '../network-mappers'
@@ -538,6 +546,93 @@ class NetworkReadServiceImpl {
                 reachability.listCertificates({}),
                 new Date()
             )
+        })
+    }
+
+    /** Every uploaded/ACME certificate version, including superseded and revoked history. */
+    managedCertificates(): Effect.Effect<
+        NetworkTlsCertificates,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const listed = yield* reachability.listTlsCertificates({})
+            return {
+                certificates: listed.certificates.map(toNetworkTlsCertificate),
+            }
+        })
+    }
+
+    /** Which active certificate serves each hostname. */
+    certificateAssignments(): Effect.Effect<
+        NetworkTlsCertificateAssignments,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const listed = yield* reachability.listTlsCertificateAssignments({})
+            return {
+                assignments: listed.assignments.map(
+                    toNetworkTlsCertificateAssignment
+                ),
+            }
+        })
+    }
+
+    /** The operator's TLS policy and ACME renewal settings. */
+    tlsSettings(): Effect.Effect<
+        NetworkTlsSettings,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            return toNetworkTlsSettings(yield* reachability.getTlsSettings({}))
+        })
+    }
+
+    /** Recent manual/automatic certificate issuance attempts. */
+    certificateAttempts(query: {
+        host?: string | undefined
+        limit?: number | undefined
+    }): Effect.Effect<
+        NetworkCertificateRenewalAttempts,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const listed = yield* reachability.listCertificateRenewalAttempts({
+                query: {
+                    ...(query.host === undefined ? {} : { host: query.host }),
+                    ...(query.limit === undefined
+                        ? {}
+                        : { limit: query.limit }),
+                },
+            })
+            return {
+                attempts: listed.attempts.map(
+                    toNetworkCertificateRenewalAttempt
+                ),
+            }
         })
     }
 }

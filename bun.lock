@@ -382,6 +382,7 @@
         "@deployer/node-agent-container": "*",
         "@deployer/node-agent-contracts": "*",
         "@deployer/orpc-utils": "*",
+        "@deployer/rate-limit": "*",
         "@deployer/runtime-app-contracts": "*",
         "@deployer/shared": "*",
         "@deployer/shared-utils": "*",
@@ -1410,6 +1411,29 @@
         "zod": "catalog:utils",
       },
     },
+    "packages/contracts/runtime-protocol": {
+      "name": "@deployer/runtime-protocol",
+      "version": "0.0.0",
+      "dependencies": {
+        "@deployer/runtime-app-contracts": "*",
+        "@orpc/contract": "catalog:orpc",
+        "@orpc/openapi": "catalog:orpc",
+        "@orpc/zod": "catalog:orpc",
+        "zod": "catalog:utils",
+      },
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "@types/node": "catalog:build",
+        "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+    },
     "packages/contracts/setup": {
       "name": "@deployer/setup-contracts",
       "version": "0.0.0",
@@ -2079,7 +2103,7 @@
     },
     "packages/runtime-sdk": {
       "name": "@deployer/runtime-sdk",
-      "version": "0.0.0",
+      "version": "1.0.0",
       "dependencies": {
         "@deployer/orpc-utils": "*",
         "@deployer/runtime-app-contracts": "*",
@@ -2107,7 +2131,11 @@
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
+        "@orpc/server": "catalog:orpc",
       },
+      "optionalPeers": [
+        "@orpc/server",
+      ],
     },
     "packages/schema": {
       "name": "@deployer/schema",
@@ -3000,6 +3028,8 @@
     "@deployer/runtime-app-contracts": ["@deployer/runtime-app-contracts@workspace:packages/contracts/runtime-app"],
 
     "@deployer/runtime-contracts": ["@deployer/runtime-contracts@workspace:packages/contracts/runtime"],
+
+    "@deployer/runtime-protocol": ["@deployer/runtime-protocol@workspace:packages/contracts/runtime-protocol"],
 
     "@deployer/runtime-sdk": ["@deployer/runtime-sdk@workspace:packages/runtime-sdk"],
 

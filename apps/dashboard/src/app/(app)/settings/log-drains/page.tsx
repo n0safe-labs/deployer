@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, RefreshCw } from 'lucide-react'
+import { Plus, RefreshCw, Send } from 'lucide-react'
 import { useState } from 'react'
 
 import type { LogDrain } from '@deployer/bff-contracts'
@@ -21,6 +21,8 @@ import {
 import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useDeleteLogDrain,
+    useFlushLogDrains,
+    useLogDrainStatus,
     useLogDrains,
     useTestLogDrain,
     useToggleLogDrain,
@@ -39,6 +41,8 @@ import { LogDrainSheet } from './_components/log-drain-sheet'
 
 export default function LogDrainsPage() {
     const query = useLogDrains()
+    const status = useLogDrainStatus()
+    const flush = useFlushLogDrains()
     const test = useTestLogDrain()
     const toggle = useToggleLogDrain()
     const remove = useDeleteLogDrain()
@@ -46,6 +50,27 @@ export default function LogDrainsPage() {
     const [doomed, setDoomed] = useState<LogDrain | null>(null)
 
     const drains = query.data?.drains ?? []
+    const statusRows =
+        status.data?.drains ??
+        drains.map((drain) => ({
+            id: drain.id,
+            name: drain.name,
+            enabled: drain.enabled,
+            lastDelivery: drain.lastDelivery,
+        }))
+    const queueStats = status.data?.queue ?? query.data?.queue
+    const enabledCount = statusRows.filter((drain) => drain.enabled).length
+    const latestDelivery = statusRows
+        .flatMap((drain) =>
+            drain.lastDelivery === null
+                ? []
+                : [{ drainName: drain.name, delivery: drain.lastDelivery }]
+        )
+        .sort(
+            (left, right) =>
+                new Date(right.delivery.createdAt).getTime() -
+                new Date(left.delivery.createdAt).getTime()
+        )[0]
     // Log-drain configuration is platform-administrator only. A member who opens
     // the route sees the denial, not an outage, and is not offered a control that
     // would only answer 403.
@@ -141,9 +166,21 @@ export default function LogDrainsPage() {
         <PageFrame>
             <PageHeader
                 title="Log drains"
-                description="Copy deployment logs to an HTTP webhook, a Loki instance or an OTLP collector. Service/container logs are not forwarded yet; the local deployment log is always the record."
+                description="Copy deployment logs and service/container logs to an HTTP webhook, a Loki instance or an OTLP collector. Delivery errors are recorded redacted; flush queued batches manually with Flush now. The local logs are always the record."
                 actions={
                     <>
+                        {denied ? null : (
+                            <Button
+                                variant="secondary"
+                                loading={flush.pending}
+                                onClick={() => {
+                                    flush.mutate()
+                                }}
+                            >
+                                <Send aria-hidden />
+                                Flush now
+                            </Button>
+                        )}
                         <Button
                             variant="secondary"
                             loading={query.isFetching}
@@ -169,23 +206,56 @@ export default function LogDrainsPage() {
                 }
             />
 
-            {query.data === undefined ? null : (
+            {queueStats === undefined ? null : (
                 <Panel
-                    title="Queue"
-                    description="The bounded in-process buffer. A drain outage never stops local logging; lines left unsent when the buffer is full are counted as dropped."
+                    title="Status"
+                    description="The bounded in-process buffer and the latest recorded delivery. A drain outage never stops local logging; lines left unsent when the buffer is full are counted as dropped."
                 >
                     <div className="text-muted-foreground flex flex-wrap gap-x-6 gap-y-1 px-4 text-sm">
                         <span>
                             <span className="text-foreground font-medium">
-                                {query.data.queue.depth}
+                                {enabledCount}
                             </span>{' '}
-                            waiting · capacity {query.data.queue.capacity}
+                            of {statusRows.length} drains enabled
                         </span>
                         <span>
                             <span className="text-foreground font-medium">
-                                {query.data.queue.dropped}
+                                {queueStats.depth}
+                            </span>{' '}
+                            waiting · capacity {queueStats.capacity}
+                        </span>
+                        <span>
+                            <span className="text-foreground font-medium">
+                                {queueStats.dropped}
                             </span>{' '}
                             dropped since start
+                        </span>
+                        <span>
+                            Last delivery:{' '}
+                            {latestDelivery === undefined ? (
+                                'none yet'
+                            ) : (
+                                <span className="inline-flex items-center gap-1">
+                                    <StatusMark
+                                        {...DELIVERY_STATUS[
+                                            latestDelivery.delivery.status
+                                        ]}
+                                    />
+                                    <span className="text-foreground">
+                                        {latestDelivery.drainName}
+                                    </span>
+                                    <Time
+                                        value={
+                                            latestDelivery.delivery.createdAt
+                                        }
+                                    />
+                                    {latestDelivery.delivery.statusCode === null
+                                        ? null
+                                        : ` · HTTP ${String(
+                                              latestDelivery.delivery.statusCode
+                                          )}`}
+                                </span>
+                            )}
                         </span>
                     </div>
                 </Panel>
@@ -277,7 +347,7 @@ export default function LogDrainsPage() {
                     if (!open) setDoomed(null)
                 }}
                 title={`Delete ${doomed?.name ?? 'log drain'}?`}
-                consequence="The destination and its delivery history are removed. New deployment log lines stop being copied there; local logs are not affected."
+                consequence="The destination and its delivery history are removed. New deployment and service log lines stop being copied there; local logs are not affected."
                 confirmLabel="Delete log drain"
                 destructive
                 pending={remove.pending}

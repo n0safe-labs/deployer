@@ -1,6 +1,6 @@
 ---
 title: onboarding API
-description: "Operations in the onboarding namespace of the Deployer BFF API."
+description: 'Operations in the onboarding namespace of the Deployer BFF API.'
 order: 48
 ---
 
@@ -58,9 +58,9 @@ Create a new onboardingState in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `stepId` | yes | enum (create_project \| create_service_from_sample \| create_environment) |
+| Location | Name     | Required | Type                                                                      |
+| -------- | -------- | -------- | ------------------------------------------------------------------------- |
+| body     | `stepId` | yes      | enum (create_project \| create_service_from_sample \| create_environment) |
 
 ### Response
 
@@ -78,7 +78,9 @@ curl -X POST 'https://api.example.test/onboarding/guided-steps' \
 ### TypeScript
 
 ```ts
-const result = await deployer.onboarding.runGuidedStep({ stepId: 'create_project' })
+const result = await deployer.onboarding.runGuidedStep({
+    stepId: 'create_project',
+})
 ```
 
 ## `onboarding.runHealthSweep`
@@ -118,9 +120,9 @@ Retrieve a list of onboardingStates
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | — | — | (none) |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| query    | —    | —        | (none) |
 
 ### Response
 

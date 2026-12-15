@@ -46,6 +46,8 @@ export {
     serviceVolumeTypeSchema,
     type ServiceVolumeType,
     serviceVolumeSchema,
+    SERVICE_VOLUME_BIND_ALLOWLIST,
+    serviceVolumeSourceViolation,
     type ServiceVolume,
     type ServiceVolumeInput,
     type ResolvedServiceVolume,

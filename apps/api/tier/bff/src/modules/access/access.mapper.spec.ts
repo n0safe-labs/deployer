@@ -15,6 +15,7 @@ import {
     toIso,
     toRoleBase,
     toRoleEffectiveExplain,
+    toRoleSimulation,
     toUserRow,
     userFilter,
     viewerOf,
@@ -460,6 +461,117 @@ describe('toRoleEffectiveExplain unattributed access', () => {
             toRoleEffectiveExplain({ ...base, unattributed: undefined })
                 .unattributed
         ).toEqual([])
+    })
+})
+
+describe('toRoleEffectiveExplain and toRoleSimulation new identity fields', () => {
+    const base = {
+        subjectId: 'u1',
+        scope: 'project',
+        scopeId: 'p1',
+        permission: 'service:deploy',
+        allowed: true,
+        builtIn: ['role:read'],
+        custom: ['service:deploy'],
+        permissions: ['role:read', 'service:deploy'],
+        denied: [],
+        sources: ['group:group-1'],
+        decisions: [
+            {
+                permission: 'service:deploy',
+                allowed: false,
+                reason: 'condition not satisfied: missing request fact',
+                grantId: 'group:g-1',
+                expiresAt: null,
+                conditions: ['only from 10.0.0.0/8'],
+                conditionRefusal: 'missing-request-fact' as const,
+            },
+        ],
+        grants: [
+            {
+                id: 'group:g-1',
+                source: 'group' as const,
+                role: 'Owners (maintainer)',
+                permissions: ['service:deploy'],
+                scope: 'group',
+                scopeId: 'group-1',
+                effect: 'allow' as const,
+                expiresAt: null,
+                notBefore: null,
+                condition: {
+                    kind: 'unknown' as const,
+                    summary:
+                        'unknown condition kind "geo" (refused, fail-closed)',
+                },
+                inherited: false,
+            },
+        ],
+        unattributed: [
+            {
+                source: 'group' as const,
+                detail: 'group "Owners" grants viewer on a group outside scope',
+                permissions: [],
+            },
+        ],
+    }
+
+    it('maps a group grant, unknown condition and conditionRefusal', () => {
+        const explain = toRoleEffectiveExplain(base)
+        expect(explain.grants[0]).toMatchObject({
+            source: 'group',
+            condition: { kind: 'unknown' },
+        })
+        expect(explain.decisions[0]?.conditionRefusal).toBe(
+            'missing-request-fact'
+        )
+        expect(explain.unattributed).toEqual(base.unattributed)
+    })
+
+    it('defaults conditionRefusal to null when old identity omits it', () => {
+        const explain = toRoleEffectiveExplain({
+            ...base,
+            decisions: [
+                {
+                    permission: 'service:deploy',
+                    allowed: true,
+                    reason: 'allowed',
+                    grantId: 'g-1',
+                    expiresAt: null,
+                    conditions: [],
+                },
+            ],
+        })
+        expect(explain.decisions[0]?.conditionRefusal).toBeNull()
+    })
+
+    it('maps simulation unattributed and defaults it to an empty list', () => {
+        const mapped = toRoleSimulation({
+            subjectId: 'u1',
+            scope: 'project',
+            scopeId: 'p1',
+            applied: false,
+            before: [],
+            after: [],
+            added: [],
+            removed: [],
+            denied: [],
+            decisions: [],
+            unattributed: base.unattributed,
+        })
+        expect(mapped.unattributed).toEqual(base.unattributed)
+        const legacy = toRoleSimulation({
+            subjectId: 'u1',
+            scope: 'project',
+            scopeId: 'p1',
+            applied: false,
+            before: [],
+            after: [],
+            added: [],
+            removed: [],
+            denied: [],
+            decisions: [],
+        })
+        expect(legacy.unattributed).toEqual([])
     })
 })
 

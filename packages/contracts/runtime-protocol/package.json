@@ -1,0 +1,54 @@
+{
+    "name": "@deployer/runtime-protocol",
+    "version": "0.0.0",
+    "private": true,
+    "main": "./index.ts",
+    "types": "./index.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./index.ts",
+            "default": "./index.ts"
+        },
+        "./*": {
+            "types": "./dist/types/*.d.ts",
+            "import": "./*.ts",
+            "default": "./*.ts"
+        }
+    },
+    "scripts": {
+        "clean": "rm -rf dist",
+        "build": "bun --bun pkg-build",
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "test": "bun --bun vitest run",
+        "test:watch": "bun --bun vitest",
+        "type-check": "bun check --no-script",
+        "generate": "bun --bun scripts/generate.ts",
+        "check-drift": "bun --bun scripts/check-drift.ts",
+        "conformance": "bun --bun scripts/conformance.ts",
+        "build:types": "bun --bun pkg-build --types"
+    },
+    "dependencies": {
+        "@deployer/runtime-app-contracts": "*",
+        "@orpc/contract": "catalog:orpc",
+        "@orpc/openapi": "catalog:orpc",
+        "@orpc/zod": "catalog:orpc",
+        "zod": "catalog:utils"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "@types/node": "catalog:build",
+        "chokidar": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing"
+    },
+    "description": "Generated OpenAPI/JSON Schema, language-neutral conformance vectors, fake agent and conformance runner for the Deployer Runtime Protocol v1."
+}

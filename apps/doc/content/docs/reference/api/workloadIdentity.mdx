@@ -1,6 +1,6 @@
 ---
 title: workloadIdentity API
-description: "Operations in the workloadIdentity namespace of the Deployer BFF API."
+description: 'Operations in the workloadIdentity namespace of the Deployer BFF API.'
 order: 76
 ---
 
@@ -30,19 +30,19 @@ Create a new workloadIdentity in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `issuer` | yes | string |
-| body | `subject` | yes | string |
-| body | `audience` | yes | string |
-| body | `name` | yes | string |
-| body | `projectId` | no | string |
-| body | `environmentId` | no | string |
-| body | `serviceId` | no | string |
-| body | `grantedRole` | yes | string |
-| body | `allowedScopes` | no | array |
-| body | `maxTtlSeconds` | no | number |
-| body | `expiresAt` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `issuer`        | yes      | string |
+| body     | `subject`       | yes      | string |
+| body     | `audience`      | yes      | string |
+| body     | `name`          | yes      | string |
+| body     | `projectId`     | no       | string |
+| body     | `environmentId` | no       | string |
+| body     | `serviceId`     | no       | string |
+| body     | `grantedRole`   | yes      | string |
+| body     | `allowedScopes` | no       | array  |
+| body     | `maxTtlSeconds` | no       | number |
+| body     | `expiresAt`     | no       | string |
 
 ### Response
 
@@ -60,7 +60,19 @@ curl -X POST 'https://api.example.test/workload-identities' \
 ### TypeScript
 
 ```ts
-const result = await deployer.workloadIdentity.create({ issuer: '<issuer>', subject: '<subject>', audience: '<audience>', name: '<name>', projectId: '<projectId>', environmentId: '<environmentId>', serviceId: '<serviceId>', grantedRole: '<grantedRole>', allowedScopes: [], maxTtlSeconds: 0, expiresAt: '<expiresAt>' })
+const result = await deployer.workloadIdentity.create({
+    issuer: '<issuer>',
+    subject: '<subject>',
+    audience: '<audience>',
+    name: '<name>',
+    projectId: '<projectId>',
+    environmentId: '<environmentId>',
+    serviceId: '<serviceId>',
+    grantedRole: '<grantedRole>',
+    allowedScopes: [],
+    maxTtlSeconds: 0,
+    expiresAt: '<expiresAt>',
+})
 ```
 
 ## `workloadIdentity.exchange`
@@ -72,15 +84,15 @@ Create a new workloadExchange in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `token` | yes | string |
-| body | `identityId` | no | string |
-| body | `issuer` | no | string |
-| body | `audience` | no | string |
-| body | `projectId` | no | string |
-| body | `environmentId` | no | string |
-| body | `scopes` | no | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `token`         | yes      | string |
+| body     | `identityId`    | no       | string |
+| body     | `issuer`        | no       | string |
+| body     | `audience`      | no       | string |
+| body     | `projectId`     | no       | string |
+| body     | `environmentId` | no       | string |
+| body     | `scopes`        | no       | array  |
 
 ### Response
 
@@ -97,7 +109,15 @@ curl -X POST 'https://api.example.test/workload-identities/exchange' \
 ### TypeScript
 
 ```ts
-const result = await deployer.workloadIdentity.exchange({ token: '<token>', identityId: '<identityId>', issuer: '<issuer>', audience: '<audience>', projectId: '<projectId>', environmentId: '<environmentId>', scopes: [] })
+const result = await deployer.workloadIdentity.exchange({
+    token: '<token>',
+    identityId: '<identityId>',
+    issuer: '<issuer>',
+    audience: '<audience>',
+    projectId: '<projectId>',
+    environmentId: '<environmentId>',
+    scopes: [],
+})
 ```
 
 ## `workloadIdentity.list`
@@ -137,9 +157,9 @@ Create a new workloadIdentity in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -155,7 +175,9 @@ curl -X POST 'https://api.example.test/workload-identities/<id>/revoke' \
 ### TypeScript
 
 ```ts
-const result = await deployer.workloadIdentity.revoke({ params: { id: '<id>' } })
+const result = await deployer.workloadIdentity.revoke({
+    params: { id: '<id>' },
+})
 ```
 
 ## `workloadIdentity.update`
@@ -167,21 +189,21 @@ Update an existing workloadIdentity in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `issuer` | no | string |
-| body | `subject` | no | string |
-| body | `audience` | no | string |
-| body | `projectId` | no | string |
-| body | `environmentId` | no | string |
-| body | `serviceId` | no | string |
-| body | `grantedRole` | no | string |
-| body | `allowedScopes` | no | array |
-| body | `maxTtlSeconds` | no | number |
-| body | `status` | no | enum (active \| disabled \| revoked) |
-| body | `expiresAt` | no | string |
+| Location | Name            | Required | Type                                 |
+| -------- | --------------- | -------- | ------------------------------------ |
+| params   | `id`            | yes      | string                               |
+| body     | `name`          | no       | string                               |
+| body     | `issuer`        | no       | string                               |
+| body     | `subject`       | no       | string                               |
+| body     | `audience`      | no       | string                               |
+| body     | `projectId`     | no       | string                               |
+| body     | `environmentId` | no       | string                               |
+| body     | `serviceId`     | no       | string                               |
+| body     | `grantedRole`   | no       | string                               |
+| body     | `allowedScopes` | no       | array                                |
+| body     | `maxTtlSeconds` | no       | number                               |
+| body     | `status`        | no       | enum (active \| disabled \| revoked) |
+| body     | `expiresAt`     | no       | string                               |
 
 ### Response
 
@@ -199,5 +221,21 @@ curl -X PUT 'https://api.example.test/workload-identities/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.workloadIdentity.update({ params: { id: '<id>' }, body: { name: '<name>', issuer: '<issuer>', subject: '<subject>', audience: '<audience>', projectId: '<projectId>', environmentId: '<environmentId>', serviceId: '<serviceId>', grantedRole: '<grantedRole>', allowedScopes: [], maxTtlSeconds: 0, status: 'active', expiresAt: '<expiresAt>' } })
+const result = await deployer.workloadIdentity.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        issuer: '<issuer>',
+        subject: '<subject>',
+        audience: '<audience>',
+        projectId: '<projectId>',
+        environmentId: '<environmentId>',
+        serviceId: '<serviceId>',
+        grantedRole: '<grantedRole>',
+        allowedScopes: [],
+        maxTtlSeconds: 0,
+        status: 'active',
+        expiresAt: '<expiresAt>',
+    },
+})
 ```

@@ -15,6 +15,7 @@ export const platformAuditEndpoints = {
     retentionPolicies: orpc.audit.retentionPolicies,
     retentionUpdate: orpc.audit.retentionUpdate,
     retentionEnforce: orpc.audit.retentionEnforce,
+    retentionEnforceAll: orpc.audit.retentionEnforceAll,
     holds: orpc.audit.holds,
     holdCreate: orpc.audit.holdCreate,
     holdRelease: orpc.audit.holdRelease,

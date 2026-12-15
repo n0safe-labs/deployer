@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
     DECISION_LOG_LIMIT,
     grantConditionJson,
+    groupChainNextId,
+    parseGrantCondition,
     retentionCutoff,
 } from './role.repository'
 
@@ -64,6 +66,76 @@ describe('role repository helpers', () => {
                     null
                 )
             ).toEqual({ ownerId: 'u1', kind: 'owner' })
+        })
+    })
+
+    describe('parseGrantCondition', () => {
+        const emptyRow = {
+            conditionJson: null,
+            conditionKind: null,
+            conditionParams: null,
+            conditionReason: null,
+        }
+
+        it('keeps a raw jsonb condition with an unknown kind as unknown', () => {
+            expect(
+                parseGrantCondition({
+                    ...emptyRow,
+                    conditionJson: { kind: 'geo', region: 'eu' },
+                })
+            ).toEqual({
+                kind: 'unknown',
+                params: { region: 'eu', rawKind: 'geo' },
+                reason: null,
+            })
+        })
+
+        it('keeps a reason-only deny as a plain deny (no condition)', () => {
+            expect(
+                parseGrantCondition({
+                    ...emptyRow,
+                    conditionJson: { reason: 'incident lockdown' },
+                })
+            ).toBeNull()
+        })
+
+        it('reads the typed sibling row for known kinds', () => {
+            expect(
+                parseGrantCondition({
+                    conditionJson: null,
+                    conditionKind: 'ip',
+                    conditionParams: { ip: '10.0.0.1' },
+                    conditionReason: null,
+                })
+            ).toEqual({
+                kind: 'ip',
+                params: { ip: '10.0.0.1' },
+                reason: null,
+            })
+        })
+    })
+
+    describe('groupChainNextId', () => {
+        it('stops at a project root even when it has a parent above the project', () => {
+            expect(
+                groupChainNextId({
+                    parentId: 'above-project',
+                    projectId: 'project-1',
+                })
+            ).toBeNull()
+        })
+
+        it('follows parentId for a group that does not declare a project', () => {
+            expect(
+                groupChainNextId({ parentId: 'root-group', projectId: null })
+            ).toBe('root-group')
+        })
+
+        it('stops when a group row is missing or has no parent', () => {
+            expect(groupChainNextId(undefined)).toBeNull()
+            expect(
+                groupChainNextId({ parentId: null, projectId: null })
+            ).toBeNull()
         })
     })
 })

@@ -20,6 +20,8 @@ import {
     type NewAccessReviewCampaign,
     type NewAccessReviewEvent,
     type NewAccessReviewItem,
+    type ProjectCollaboratorAccessRow,
+    type ProjectGroupGrantAccessRow,
 } from '../repositories/access-review.repository'
 
 import { AccessReviewService } from './access-review.service'
@@ -40,6 +42,7 @@ const grantSnapshot = {
     email: 'ada@example.com',
     scope: 'platform' as const,
     scopeId: null,
+    groupName: null,
     effect: 'allow' as const,
     source: 'authz',
     lastUsedAt: null,
@@ -64,7 +67,7 @@ function campaignRow(
         status: 'active',
         recurrence: 'none',
         dueAt: new Date('2026-12-20T00:00:00.000Z'),
-        reviewerUserIds: [],
+        reviewerUserIds: ['u-admin'],
         createdBy: 'u-admin',
         startedAt: new Date('2026-12-01T00:00:00.000Z'),
         completedAt: null,
@@ -109,6 +112,8 @@ interface RepoState {
 function makeRepository(initial: {
     campaign: AccessReviewCampaignRow
     items?: readonly AccessReviewItemRow[]
+    collaborators?: readonly ProjectCollaboratorAccessRow[]
+    groupGrants?: readonly ProjectGroupGrantAccessRow[]
 }) {
     const state: RepoState = {
         campaigns: [initial.campaign],
@@ -282,6 +287,18 @@ function makeRepository(initial: {
         insertEvent: vi.fn((event: NewAccessReviewEvent) =>
             Effect.sync(() => {
                 state.events.push(event)
+            })
+        ),
+        listProjectCollaborators: vi.fn((projectId: string) =>
+            Effect.sync(() => {
+                void projectId
+                return [...(initial.collaborators ?? [])]
+            })
+        ),
+        listProjectGroupGrants: vi.fn((projectId: string) =>
+            Effect.sync(() => {
+                void projectId
+                return [...(initial.groupGrants ?? [])]
             })
         ),
     }
@@ -458,6 +475,8 @@ function makeAudit() {
 function makeService(input: {
     campaign: AccessReviewCampaignRow
     items?: readonly AccessReviewItemRow[]
+    collaborators?: readonly ProjectCollaboratorAccessRow[]
+    groupGrants?: readonly ProjectGroupGrantAccessRow[]
     identity?: ReturnType<typeof makeIdentity>
     audit?: ReturnType<typeof makeAudit>
     latestActivity?: ReadonlyMap<string, Date>
@@ -931,7 +950,7 @@ describe('AccessReviewService role-scoped campaigns', () => {
                     scope: 'role',
                     roleId: 'role-1',
                     recurrence: 'none',
-                    reviewerUserIds: [],
+                    reviewerUserIds: ['u-1'],
                 }
             )
         )
@@ -971,7 +990,7 @@ describe('AccessReviewService role-scoped campaigns', () => {
                         scope: 'role',
                         roleId: 'ghost-role',
                         recurrence: 'none',
-                        reviewerUserIds: [],
+                        reviewerUserIds: ['u-1'],
                     }
                 )
             )
@@ -1414,6 +1433,122 @@ describe('AccessReviewService role-scoped campaigns', () => {
     })
 })
 
+describe('AccessReviewService reviewer directory and create validation', () => {
+    it('returns the active organization directory sorted by name with role labels', async () => {
+        const identity = makeIdentity({
+            members: [
+                {
+                    userId: 'u-2',
+                    name: 'Grace Hopper',
+                    email: 'grace@example.com',
+                    role: 'owner',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-1',
+                    name: 'Ada Lovelace',
+                    email: 'ada@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+        })
+        const { service } = makeService({ campaign: campaignRow(), identity })
+        const answer = await Effect.runPromise(service.reviewers())
+        expect(answer).toEqual({
+            organizationId: 'org-1',
+            reviewers: [
+                {
+                    id: 'u-1',
+                    name: 'Ada Lovelace',
+                    email: 'ada@example.com',
+                    role: 'admin',
+                    roleLabel: 'Admin',
+                },
+                {
+                    id: 'u-2',
+                    name: 'Grace Hopper',
+                    email: 'grace@example.com',
+                    role: 'owner',
+                    roleLabel: 'Owner',
+                },
+            ],
+        })
+    })
+
+    it('answers an explicit null organization and empty list without an active org', async () => {
+        const identity = makeIdentity({ organizations: [] })
+        const { service } = makeService({ campaign: campaignRow(), identity })
+        const answer = await Effect.runPromise(service.reviewers())
+        expect(answer).toEqual({ organizationId: null, reviewers: [] })
+    })
+
+    it('refuses create with no reviewer, unknown reviewer, and dedupes valid ids', async () => {
+        const identity = makeIdentity()
+        const { service, store } = makeService({
+            campaign: campaignRow(),
+            identity,
+        })
+        const empty = await Effect.runPromise(
+            Effect.result(
+                service.create(
+                    { id: 'u-admin', label: 'Admin' },
+                    {
+                        name: 'No reviewers',
+                        scope: 'organization',
+                        recurrence: 'none',
+                        reviewerUserIds: [],
+                    }
+                )
+            )
+        )
+        expect(Result.isFailure(empty)).toBe(true)
+        if (Result.isFailure(empty)) {
+            expect(empty.failure._tag).toBe('AccessReviewReviewerRequiredError')
+        }
+
+        const unknown = await Effect.runPromise(
+            Effect.result(
+                service.create(
+                    { id: 'u-admin', label: 'Admin' },
+                    {
+                        name: 'Ghost reviewer',
+                        scope: 'organization',
+                        recurrence: 'none',
+                        reviewerUserIds: ['u-1', 'u-ghost'],
+                    }
+                )
+            )
+        )
+        expect(Result.isFailure(unknown)).toBe(true)
+        if (Result.isFailure(unknown)) {
+            expect(unknown.failure._tag).toBe(
+                'AccessReviewUnknownReviewerError'
+            )
+        }
+        expect(store.repository.insertCampaign).not.toHaveBeenCalled()
+
+        const detail = await Effect.runPromise(
+            service.create(
+                { id: 'u-admin', label: 'Admin' },
+                {
+                    name: 'Deduped reviewers',
+                    scope: 'organization',
+                    recurrence: 'none',
+                    reviewerUserIds: ['u-1', 'u-1'],
+                }
+            )
+        )
+        expect(detail.campaign.reviewerUserIds).toEqual(['u-1'])
+        const created = store.state.events.find(
+            (event) => event.kind === 'campaign-created'
+        )
+        expect(created?.detail).toMatchObject({
+            reviewerUserIds: ['u-1'],
+        })
+    })
+})
+
 describe('AccessReviewService platform_role revokes', () => {
     const platformItem = (
         overrides: Partial<AccessReviewItemRow> = {}
@@ -1505,6 +1640,404 @@ describe('AccessReviewService platform_role revokes', () => {
         )
         expect(identity.unassign).not.toHaveBeenCalled()
         expect(identity.remove).not.toHaveBeenCalled()
+    })
+})
+
+describe('AccessReviewService reviewer gate', () => {
+    it('refuses decide, complete, retry and cancel for a non-reviewer before state checks', async () => {
+        const { service, store } = makeService({
+            campaign: campaignRow({ reviewerUserIds: ['u-other'] }),
+            items: [itemRow({ decision: null })],
+        })
+        const actor = { id: 'u-admin', label: 'Admin' }
+        const decideOutcome = await Effect.runPromise(
+            Effect.result(
+                service.decide(actor, 'campaign-1', 'item-1', {
+                    decision: 'keep',
+                })
+            )
+        )
+        expect(Result.isFailure(decideOutcome)).toBe(true)
+        if (Result.isFailure(decideOutcome)) {
+            expect(decideOutcome.failure._tag).toBe(
+                'AccessReviewNotReviewerError'
+            )
+        }
+        const completeOutcome = await Effect.runPromise(
+            Effect.result(service.complete(actor, 'campaign-1'))
+        )
+        expect(Result.isFailure(completeOutcome)).toBe(true)
+        if (Result.isFailure(completeOutcome)) {
+            expect(completeOutcome.failure._tag).toBe(
+                'AccessReviewNotReviewerError'
+            )
+        }
+        const retryOutcome = await Effect.runPromise(
+            Effect.result(service.retry(actor, 'campaign-1'))
+        )
+        expect(Result.isFailure(retryOutcome)).toBe(true)
+        if (Result.isFailure(retryOutcome)) {
+            expect(retryOutcome.failure._tag).toBe(
+                'AccessReviewNotReviewerError'
+            )
+        }
+        const cancelOutcome = await Effect.runPromise(
+            Effect.result(service.cancel(actor, 'campaign-1'))
+        )
+        expect(Result.isFailure(cancelOutcome)).toBe(true)
+        if (Result.isFailure(cancelOutcome)) {
+            expect(cancelOutcome.failure._tag).toBe(
+                'AccessReviewNotReviewerError'
+            )
+        }
+        expect(store.repository.findItems).not.toHaveBeenCalled()
+        expect(store.repository.findItem).not.toHaveBeenCalled()
+        expect(store.repository.setDecision).not.toHaveBeenCalled()
+        expect(store.state.campaigns[0]?.status).toBe('active')
+        expect(store.state.items[0]?.decision).toBeNull()
+    })
+})
+
+describe('AccessReviewService project snapshots', () => {
+    it('freezes collaborators and group grants, dedupes the 0108 mirror and labels role subjects', async () => {
+        const identity = makeIdentity({ members: [], assignments: [] })
+        const { service, store, auditRepository } = makeService({
+            campaign: campaignRow({
+                scope: 'project',
+                projectId: 'project-1',
+                status: 'draft',
+                startedAt: null,
+            }),
+            identity,
+            collaborators: [
+                {
+                    id: 'collab-1',
+                    userId: 'u-1',
+                    role: 'maintainer',
+                    name: 'Ada Lovelace',
+                    email: 'ada@example.com',
+                },
+            ],
+            groupGrants: [
+                {
+                    id: 'gg-root-mirror',
+                    groupId: 'group-root',
+                    groupName: 'Payments',
+                    rootGroup: true,
+                    subjectType: 'user',
+                    subjectId: 'u-1',
+                    role: 'maintainer',
+                    name: 'Ada Lovelace',
+                    email: 'ada@example.com',
+                },
+                {
+                    id: 'gg-sub',
+                    groupId: 'group-sub',
+                    groupName: 'API',
+                    rootGroup: false,
+                    subjectType: 'user',
+                    subjectId: 'u-2',
+                    role: 'developer',
+                    name: 'Grace Hopper',
+                    email: 'grace@example.com',
+                },
+                {
+                    id: 'gg-role',
+                    groupId: 'group-root',
+                    groupName: 'Payments',
+                    rootGroup: true,
+                    subjectType: 'role',
+                    subjectId: 'owner',
+                    role: 'maintainer',
+                    name: null,
+                    email: null,
+                },
+            ],
+            latestActivity: new Map([
+                ['u-1', new Date('2026-12-05T10:00:00.000Z')],
+                ['u-2', new Date('2026-12-06T09:00:00.000Z')],
+            ]),
+        })
+
+        const detail = await Effect.runPromise(
+            service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+
+        expect(store.repository.listProjectCollaborators).toHaveBeenCalledWith(
+            'project-1'
+        )
+        expect(store.repository.listProjectGroupGrants).toHaveBeenCalledWith(
+            'project-1'
+        )
+        expect(detail.items).toHaveLength(3)
+        expect(
+            detail.items.some(
+                (item) => item.grantRef.grantId === 'gg-root-mirror'
+            )
+        ).toBe(false)
+
+        const collaborator = detail.items.find(
+            (item) => item.grantKind === 'project_collaborator'
+        )
+        expect(collaborator?.subjectUserId).toBe('u-1')
+        expect(collaborator?.grantRef).toEqual({
+            organizationId: 'org-1',
+            role: 'maintainer',
+            scopeType: 'project',
+            scopeId: 'project-1',
+            grantId: 'collab-1',
+        })
+        expect(collaborator?.grantSnapshot).toMatchObject({
+            kind: 'project_collaborator',
+            role: 'maintainer',
+            roleLabel: 'Maintainer',
+            name: 'Ada Lovelace',
+            email: 'ada@example.com',
+            scope: 'project',
+            scopeId: 'project-1',
+            effect: 'allow',
+            source: 'project_collaborator',
+            groupName: null,
+            lastUsedAt: '2026-12-05T10:00:00.000Z',
+            revocable: true,
+            revokeBlockedReason: null,
+        })
+
+        const subgroup = detail.items.find(
+            (item) => item.grantRef.grantId === 'gg-sub'
+        )
+        expect(subgroup?.grantKind).toBe('group_grant')
+        expect(subgroup?.subjectUserId).toBe('u-2')
+        expect(subgroup?.grantRef).toEqual({
+            organizationId: 'org-1',
+            role: 'developer',
+            scopeType: 'group',
+            scopeId: 'group-sub',
+            grantId: 'gg-sub',
+        })
+        expect(subgroup?.grantSnapshot).toMatchObject({
+            kind: 'group_grant',
+            role: 'developer',
+            roleLabel: 'Developer',
+            name: 'Grace Hopper',
+            email: 'grace@example.com',
+            scope: 'group',
+            scopeId: 'group-sub',
+            source: 'group',
+            groupName: 'API',
+            lastUsedAt: '2026-12-06T09:00:00.000Z',
+            revocable: true,
+            revokeBlockedReason: null,
+        })
+
+        const roleGrant = detail.items.find(
+            (item) => item.grantRef.grantId === 'gg-role'
+        )
+        expect(roleGrant?.subjectUserId).toBe('role:owner')
+        expect(roleGrant?.subjectLabel).toBe('Role owner')
+        expect(roleGrant?.grantRef).toEqual({
+            organizationId: 'org-1',
+            role: 'maintainer',
+            scopeType: 'group',
+            scopeId: 'group-root',
+            grantId: 'gg-role',
+        })
+        expect(roleGrant?.grantSnapshot).toMatchObject({
+            kind: 'group_grant',
+            role: 'maintainer',
+            roleLabel: 'Maintainer',
+            name: 'Role owner',
+            email: null,
+            scope: 'group',
+            scopeId: 'group-root',
+            source: 'group',
+            groupName: 'Payments',
+            lastUsedAt: null,
+            revocable: true,
+            revokeBlockedReason: null,
+        })
+        expect(auditRepository.latestActivityByActor).toHaveBeenCalledWith([
+            'u-1',
+            'u-2',
+        ])
+    })
+})
+
+describe('AccessReviewService new grant kinds apply', () => {
+    const projectCampaign = (): AccessReviewCampaignRow =>
+        campaignRow({ scope: 'project', projectId: 'project-1' })
+
+    const collaboratorItem = (
+        overrides: Partial<AccessReviewItemRow> = {}
+    ): AccessReviewItemRow =>
+        itemRow({
+            id: 'item-collab',
+            grantKey: 'collab',
+            subjectUserId: 'u-1',
+            subjectLabel: 'Ada Lovelace',
+            grantKind: 'project_collaborator',
+            grantRef: {
+                organizationId: 'org-1',
+                role: 'maintainer',
+                scopeType: 'project',
+                scopeId: 'project-1',
+                grantId: 'collab-1',
+            },
+            grantSnapshot: {
+                ...grantSnapshot,
+                kind: 'project_collaborator',
+                role: 'maintainer',
+                roleLabel: 'Maintainer',
+                scope: 'project',
+                scopeId: 'project-1',
+                source: 'project_collaborator',
+            },
+            decision: 'revoke',
+            ...overrides,
+        })
+
+    const groupItem = (
+        overrides: Partial<AccessReviewItemRow> = {}
+    ): AccessReviewItemRow =>
+        itemRow({
+            id: 'item-group',
+            grantKey: 'group',
+            subjectUserId: 'role:owner',
+            subjectLabel: 'Role owner',
+            grantKind: 'group_grant',
+            grantRef: {
+                organizationId: 'org-1',
+                role: 'maintainer',
+                scopeType: 'group',
+                scopeId: 'group-root',
+                grantId: 'gg-role',
+            },
+            grantSnapshot: {
+                ...grantSnapshot,
+                kind: 'group_grant',
+                role: 'maintainer',
+                roleLabel: 'Maintainer',
+                name: 'Role owner',
+                email: null,
+                scope: 'group',
+                scopeId: 'group-root',
+                source: 'group',
+                groupName: 'Payments',
+            },
+            decision: 'revoke',
+            ...overrides,
+        })
+
+    it('revokes project collaborator and group grant items through identity unassign', async () => {
+        const identity = makeIdentity()
+        const { service, store, audit } = makeService({
+            campaign: projectCampaign(),
+            items: [collaboratorItem(), groupItem()],
+            identity,
+        })
+
+        const result = await Effect.runPromise(
+            service.complete({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+
+        expect(result.outcome).toBe('completed')
+        expect(result.revoked).toBe(2)
+        expect(identity.unassign).toHaveBeenCalledWith({
+            params: { id: 'collab-1' },
+        })
+        expect(identity.unassign).toHaveBeenCalledWith({
+            params: { id: 'gg-role' },
+        })
+        expect(store.state.items.every((item) => item.appliedAt !== null)).toBe(
+            true
+        )
+        expect(
+            store.state.events.filter((event) => event.kind === 'applied')
+        ).toHaveLength(2)
+        expect(audit.recordQuietly).toHaveBeenCalledTimes(1)
+    })
+
+    it('fails a new-kind revoke with no grant id as partial with a manual path', async () => {
+        for (const [kind, screen] of [
+            ['project_collaborator', 'project'],
+            ['group_grant', 'group'],
+        ] as const) {
+            const identity = makeIdentity()
+            const item =
+                kind === 'project_collaborator'
+                    ? collaboratorItem({
+                          grantRef: {
+                              ...collaboratorItem().grantRef,
+                              grantId: null,
+                          },
+                      })
+                    : groupItem({
+                          grantRef: {
+                              ...groupItem().grantRef,
+                              grantId: null,
+                          },
+                      })
+            const { service, store, audit } = makeService({
+                campaign: projectCampaign(),
+                items: [item],
+                identity,
+            })
+
+            const result = await Effect.runPromise(
+                service.complete(
+                    { id: 'u-admin', label: 'Admin' },
+                    'campaign-1'
+                )
+            )
+
+            expect(result.outcome).toBe('partial')
+            expect(result.failed[0]?.error).toContain('no identity revoke path')
+            expect(result.failed[0]?.error).toContain(
+                `remove it on the ${screen} screen`
+            )
+            expect(store.state.items[0]?.appliedAt).toBeNull()
+            expect(store.state.items[0]?.applyError).toContain(
+                'no identity revoke path'
+            )
+            expect(identity.unassign).not.toHaveBeenCalled()
+            expect(store.state.events.map((event) => event.kind)).toContain(
+                'apply-failed'
+            )
+            expect(store.state.campaigns[0]?.status).toBe('active')
+            expect(audit.recordQuietly).not.toHaveBeenCalled()
+        }
+    })
+})
+
+describe('AccessReviewService legacy snapshots', () => {
+    it('fills missing lastUsedAt, revocable, revokeBlockedReason and groupName', async () => {
+        const legacySnapshot = {
+            kind: 'role_grant',
+            role: 'admin',
+            roleLabel: 'Admin',
+            name: 'Ada Lovelace',
+            email: 'ada@example.com',
+            scope: 'platform',
+            scopeId: null,
+            effect: 'allow',
+            source: 'authz',
+        }
+        const { service } = makeService({
+            campaign: campaignRow(),
+            items: [
+                itemRow({
+                    decision: 'keep',
+                    grantSnapshot: legacySnapshot,
+                }),
+            ],
+        })
+        const detail = await Effect.runPromise(service.get('campaign-1'))
+        expect(detail.items[0]?.grantSnapshot).toMatchObject({
+            lastUsedAt: null,
+            revocable: true,
+            revokeBlockedReason: null,
+            groupName: null,
+        })
     })
 })
 

@@ -37,6 +37,7 @@ import { PlatformAuditLegalHoldInvalidError } from '../platform-audit.legal-hold
 import { PlatformAuditLegalHoldNotFoundError } from '../platform-audit.legal-hold-not-found.error'
 import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
+import { PlatformAuditRetentionPolicyInvalidError } from '../platform-audit.retention-policy-invalid.error'
 import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
     PlatformAuditRetentionRepository,
@@ -157,7 +158,7 @@ export type PlatformAuditServiceShape = {
         actor: PlatformAuditActor
     ) => Effect.Effect<
         PlatformAuditRetentionPolicy,
-        StorageFailure,
+        PlatformAuditRetentionPolicyInvalidError | StorageFailure,
         | PlatformAuditRepository
         | PlatformAuditRetentionRepository
         | DatabasePort
@@ -402,6 +403,7 @@ function toRetentionPolicy(
         scope: row.scope,
         enabled: row.enabled,
         retentionDays: row.retentionDays,
+        retentionHours: row.retentionHours,
         maxRows: row.maxRows,
         updatedBy: row.updatedBy,
         createdAt: row.createdAt.toISOString(),
@@ -423,6 +425,7 @@ function toEnforcementRun(
         blockedByHold: row.blockedByHold,
         checkpointId: row.checkpointId,
         error: row.error,
+        notChecked: [...(row.notChecked ?? [])],
         startedAt: row.startedAt.toISOString(),
         finishedAt: isoOrNull(row.finishedAt),
     }
@@ -663,16 +666,60 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
     ): ReturnType<PlatformAuditServiceShape['updateRetention']> {
         return Effect.gen({ self: this }, function* () {
             const retentionRepository = yield* PlatformAuditRetentionRepository
+            const longWindow =
+                input.scope === 'platform_audit' ||
+                input.scope === 'auth_audit' ||
+                input.scope === 'runtime_logs'
+            const minimumDays = longWindow ? 7 : 1
+            if (
+                !Number.isSafeInteger(input.retentionDays) ||
+                input.retentionDays < minimumDays ||
+                input.retentionDays > 3_650
+            ) {
+                return yield* new PlatformAuditRetentionPolicyInvalidError({
+                    reason: `retentionDays must be an integer in [${String(minimumDays)}, 3650].`,
+                })
+            }
+            const retentionHours = input.retentionHours ?? null
+            if (input.scope === 'metric_samples') {
+                if (
+                    retentionHours !== null &&
+                    (!Number.isSafeInteger(retentionHours) ||
+                        retentionHours < 1 ||
+                        retentionHours > 720)
+                ) {
+                    return yield* new PlatformAuditRetentionPolicyInvalidError({
+                        reason: 'retentionHours must be an integer in [1, 720].',
+                    })
+                }
+            } else if (retentionHours !== null) {
+                return yield* new PlatformAuditRetentionPolicyInvalidError({
+                    reason: 'retentionHours is only configurable for metric_samples.',
+                })
+            }
+            if (input.scope !== 'runtime_logs' && input.maxRows != null) {
+                return yield* new PlatformAuditRetentionPolicyInvalidError({
+                    reason: 'maxRows bounds the runtime log store; the other scopes have no row cap.',
+                })
+            }
+            const maxRows =
+                input.scope === 'runtime_logs' ? (input.maxRows ?? null) : null
+            if (
+                maxRows !== null &&
+                (!Number.isSafeInteger(maxRows) ||
+                    maxRows < 10_000 ||
+                    maxRows > 5_000_000)
+            ) {
+                return yield* new PlatformAuditRetentionPolicyInvalidError({
+                    reason: 'maxRows must be an integer in [10000, 5000000].',
+                })
+            }
             const row = yield* retentionRepository.upsertPolicy({
                 scope: input.scope,
                 enabled: input.enabled,
                 retentionDays: input.retentionDays,
-                // The audit trails have no row cap; storing one would imply a
-                // policy the pruner does not honour.
-                maxRows:
-                    input.scope === 'runtime_logs'
-                        ? (input.maxRows ?? null)
-                        : null,
+                retentionHours,
+                maxRows,
                 updatedBy: actor.userId ?? actor.label,
             })
             yield* this.recordQuietly({
@@ -681,7 +728,11 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 action: 'retention.policy.updated',
                 resourceType: 'retention_policy',
                 resourceId: row.id,
-                summary: `Set ${input.scope} retention to ${String(input.retentionDays)} days (${input.enabled ? 'enabled' : 'disabled'})`,
+                summary: `Set ${input.scope} retention to ${
+                    input.scope === 'metric_samples' && retentionHours !== null
+                        ? `${String(retentionHours)} hours`
+                        : `${String(input.retentionDays)} days`
+                } (${input.enabled ? 'enabled' : 'disabled'})`,
                 metadata: {
                     method: 'PUT',
                     path: '/audit/retention',
@@ -690,6 +741,7 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                         'scope',
                         'enabled',
                         'retentionDays',
+                        'retentionHours',
                         'maxRows',
                     ],
                 },

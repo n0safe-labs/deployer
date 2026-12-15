@@ -160,6 +160,8 @@ export type TraefikConfig = {
     readonly acmeEmail: () => string | undefined
     /** DNS-01 instead of HTTP-01 when the operator configured a DNS provider (NET-030). */
     readonly acmeDns?: () => AcmeDnsChallengeConfig | null
+    /** Persisted ACME resolver flags from tls_settings; null falls back to env-derived flags. */
+    readonly acmeArgs?: () => Effect.Effect<readonly string[] | null>
     readonly entrypoints: LaneEntrypoints
     readonly acmeResolver: string
     /** `MANAGED_TRAEFIK_ENABLED=true`: the deployment owns the ingress. */
@@ -241,12 +243,24 @@ export function makeTraefikSupervisor({
     /** The lanes and edge plan in effect, cached because the spec is built synchronously. Seeded to local-only: a spec built before the first read publishes NOTHING on the host. */
     const lanesRef = Ref.makeUnsafe<IngressLanes>(defaultIngressLanes())
     const planRef = Ref.makeUnsafe<EdgeIngressPlanInput>(NO_EDGE)
+    const acmeArgsRef = Ref.makeUnsafe<readonly string[] | null>(null)
     const lanes = () => Ref.getUnsafe(lanesRef)
     const plan = () => Ref.getUnsafe(planRef)
     const reload: Effect.Effect<void, unknown> = config.lanes.pipe(
         Effect.flatMap((next) =>
             Ref.set(lanesRef, next).pipe(
-                Effect.andThen(Ref.set(planRef, config.edgePlan(next)))
+                Effect.andThen(Ref.set(planRef, config.edgePlan(next))),
+                Effect.andThen(
+                    config.acmeArgs === undefined
+                        ? Effect.void
+                        : config
+                              .acmeArgs()
+                              .pipe(
+                                  Effect.flatMap((args) =>
+                                      Ref.set(acmeArgsRef, args)
+                                  )
+                              )
+                )
             )
         )
     )
@@ -316,15 +330,17 @@ export function makeTraefikSupervisor({
                               // A real certificate, not Traefik's self-signed default. DNS-01 when a
                               // DNS provider is configured (wildcards, multi-node), else HTTP-01 on
                               // `public` (which an ACME edge publishes as :80).
-                              `--certificatesresolvers.${config.acmeResolver}.acme.email=${acme.email}`,
-                              `--certificatesresolvers.${config.acmeResolver}.acme.storage=${TRAEFIK_ACME_STORAGE_PATH}`,
-                              ...(acme.dns === null
-                                  ? [
-                                        `--certificatesresolvers.${config.acmeResolver}.acme.httpchallenge.entrypoint=${entrypoints.public.name}`,
-                                    ]
-                                  : [
-                                        `--certificatesresolvers.${config.acmeResolver}.acme.dnschallenge.provider=${acme.dns.provider}`,
-                                    ]),
+                              ...(Ref.getUnsafe(acmeArgsRef) ?? [
+                                  `--certificatesresolvers.${config.acmeResolver}.acme.email=${acme.email}`,
+                                  `--certificatesresolvers.${config.acmeResolver}.acme.storage=${TRAEFIK_ACME_STORAGE_PATH}`,
+                                  ...(acme.dns === null
+                                      ? [
+                                            `--certificatesresolvers.${config.acmeResolver}.acme.httpchallenge.entrypoint=${entrypoints.public.name}`,
+                                        ]
+                                      : [
+                                            `--certificatesresolvers.${config.acmeResolver}.acme.dnschallenge.provider=${acme.dns.provider}`,
+                                        ]),
+                              ]),
                           ]),
                 ]
                 const endpointPorts = edgePorts()

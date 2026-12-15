@@ -100,6 +100,18 @@ export class LogDrainsController {
             })
     }
 
+    @Implement(contract.flush)
+    flush() {
+        return procedure(contract.flush)
+            .use(requireAuth())
+            .use(requirePlatformRole([...LOG_DRAIN_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const drains = yield* LogDrainsService
+                return yield* drains.flush()
+            })
+    }
+
     @Implement(contract.deliveries)
     deliveries() {
         return procedure(contract.deliveries)

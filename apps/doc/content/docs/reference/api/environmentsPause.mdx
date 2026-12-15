@@ -1,6 +1,6 @@
 ---
 title: environmentsPause API
-description: "Operations in the environmentsPause namespace of the Deployer BFF API."
+description: 'Operations in the environmentsPause namespace of the Deployer BFF API.'
 order: 28
 ---
 
@@ -30,10 +30,10 @@ Retrieve a specific environmentPauseState by their environmentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `environmentId` | yes | string |
-| params | `projectId` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `environmentId` | yes      | string |
+| params   | `projectId`     | yes      | string |
 
 ### Response
 
@@ -49,7 +49,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/environments/<environ
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsPause.getState({ params: { environmentId: '<environmentId>', projectId: '<projectId>' } })
+const result = await deployer.environmentsPause.getState({
+    params: { environmentId: '<environmentId>', projectId: '<projectId>' },
+})
 ```
 
 ## `environmentsPause.pause`
@@ -61,10 +63,10 @@ Create a new environmentPauseState in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `environmentId` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `projectId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
 
 ### Response
 
@@ -80,7 +82,9 @@ curl -X POST 'https://api.example.test/projects/<projectId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsPause.pause({ params: { projectId: '<projectId>', environmentId: '<environmentId>' } })
+const result = await deployer.environmentsPause.pause({
+    params: { projectId: '<projectId>', environmentId: '<environmentId>' },
+})
 ```
 
 ## `environmentsPause.resume`
@@ -92,10 +96,10 @@ Create a new environmentPauseState in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `environmentId` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `projectId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
 
 ### Response
 
@@ -111,5 +115,7 @@ curl -X POST 'https://api.example.test/projects/<projectId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsPause.resume({ params: { projectId: '<projectId>', environmentId: '<environmentId>' } })
+const result = await deployer.environmentsPause.resume({
+    params: { projectId: '<projectId>', environmentId: '<environmentId>' },
+})
 ```

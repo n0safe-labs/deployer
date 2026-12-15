@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45ff9a627a783411).
- * Operations generated: 895.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:bf5ab06346d0f948).
+ * Operations generated: 961.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -67,6 +67,7 @@ import type {
     AccessReviewListResponse,
     AccessReviewRetryRequest,
     AccessReviewRetryResponse,
+    AccessReviewReviewersResponse,
     AccessReviewStartRequest,
     AccessReviewStartResponse,
     AccessRolesAssignRequest,
@@ -137,7 +138,11 @@ import type {
     AlertsDeleteRuleResponse,
     AlertsDeleteSilenceRequest,
     AlertsDeleteSilenceResponse,
+    AlertsDryRunRuleRequest,
+    AlertsDryRunRuleResponse,
     AlertsMaintenanceResponse,
+    AlertsRuleHistoryRequest,
+    AlertsRuleHistoryResponse,
     AlertsRulesResponse,
     AlertsUpdateMaintenanceRequest,
     AlertsUpdateMaintenanceResponse,
@@ -173,6 +178,8 @@ import type {
     AuditListResponse,
     AuditPruneRequest,
     AuditPruneResponse,
+    AuditRetentionEnforceAllRequest,
+    AuditRetentionEnforceAllResponse,
     AuditRetentionEnforceRequest,
     AuditRetentionEnforceResponse,
     AuditRetentionPoliciesResponse,
@@ -394,6 +401,8 @@ import type {
     ContainersTerminalOpenResponse,
     ContainersTerminalStreamEvent,
     ContainersTerminalStreamRequest,
+    DatabasesBackupDestinationStatusRequest,
+    DatabasesBackupDestinationStatusResponse,
     DatabasesBackupDrillRequest,
     DatabasesBackupDrillResponse,
     DatabasesBackupExecutionListRequest,
@@ -404,8 +413,16 @@ import type {
     DatabasesBackupScheduleCreateResponse,
     DatabasesBackupScheduleDeleteRequest,
     DatabasesBackupScheduleDeleteResponse,
+    DatabasesBackupScheduleEventsRequest,
+    DatabasesBackupScheduleEventsResponse,
     DatabasesBackupScheduleListRequest,
     DatabasesBackupScheduleListResponse,
+    DatabasesBackupSchedulePauseRequest,
+    DatabasesBackupSchedulePauseResponse,
+    DatabasesBackupScheduleResumeRequest,
+    DatabasesBackupScheduleResumeResponse,
+    DatabasesBackupScheduleUpdateRequest,
+    DatabasesBackupScheduleUpdateResponse,
     DatabasesBranchesCloneRequest,
     DatabasesBranchesCloneResponse,
     DatabasesBranchesCreateRequest,
@@ -617,10 +634,15 @@ import type {
     FleetContainersResponse,
     FleetDeleteAllocationRequest,
     FleetDeleteAllocationResponse,
+    FleetEventRetentionResponse,
+    FleetForceUpdateSwarmServiceRequest,
+    FleetForceUpdateSwarmServiceResponse,
     FleetImageScanEvent,
     FleetImageScanHistoryRequest,
     FleetImageScanHistoryResponse,
+    FleetImageScanPolicyResponse,
     FleetImageScanRequest,
+    FleetImageScanRollupResponse,
     FleetImagesRequest,
     FleetImagesResponse,
     FleetIssueGuestRequest,
@@ -662,6 +684,8 @@ import type {
     FleetSaveAllocationResponse,
     FleetScaleSwarmServiceRequest,
     FleetScaleSwarmServiceResponse,
+    FleetServiceProvenanceRequest,
+    FleetServiceProvenanceResponse,
     FleetSetCapacityRequest,
     FleetSetCapacityResponse,
     FleetSwarmEventsRequest,
@@ -671,8 +695,14 @@ import type {
     FleetSwarmServiceRequest,
     FleetSwarmServiceResponse,
     FleetSwarmServicesResponse,
+    FleetTasksRequest,
+    FleetTasksResponse,
     FleetTriggerNodeEvacuationRequest,
     FleetTriggerNodeEvacuationResponse,
+    FleetUpdateEventRetentionRequest,
+    FleetUpdateEventRetentionResponse,
+    FleetUpdateImageScanPolicyRequest,
+    FleetUpdateImageScanPolicyResponse,
     FleetUpdateNodeRequest,
     FleetUpdateNodeResponse,
     FleetVolumesRequest,
@@ -931,6 +961,8 @@ import type {
     LogDrainsDeleteResponse,
     LogDrainsDeliveriesRequest,
     LogDrainsDeliveriesResponse,
+    LogDrainsFlushRequest,
+    LogDrainsFlushResponse,
     LogDrainsListResponse,
     LogDrainsStatusResponse,
     LogDrainsTestRequest,
@@ -972,7 +1004,14 @@ import type {
     MetricsTraceSearchRequest,
     MetricsTraceSearchResponse,
     MetricsTraceStatusResponse,
+    NetworkAssignCertificateRequest,
+    NetworkAssignCertificateResponse,
+    NetworkCertificateAssignmentsResponse,
+    NetworkCertificateAttemptsRequest,
+    NetworkCertificateAttemptsResponse,
     NetworkCertificatesResponse,
+    NetworkCheckCertificateReachabilityRequest,
+    NetworkCheckCertificateReachabilityResponse,
     NetworkCheckHostnameRequest,
     NetworkCheckHostnameResponse,
     NetworkCheckLaneRequest,
@@ -994,6 +1033,9 @@ import type {
     NetworkDnsZonesResponse,
     NetworkInspectDomainRequest,
     NetworkInspectDomainResponse,
+    NetworkIssueCertificateRequest,
+    NetworkIssueCertificateResponse,
+    NetworkManagedCertificatesResponse,
     NetworkMountSwarmDataRequest,
     NetworkMountSwarmDataResponse,
     NetworkOverviewResponse,
@@ -1019,6 +1061,8 @@ import type {
     NetworkReplaceDnsTokenResponse,
     NetworkResumePublicLaneRequest,
     NetworkResumePublicLaneResponse,
+    NetworkRevokeCertificateRequest,
+    NetworkRevokeCertificateResponse,
     NetworkRotateSwarmDataRequest,
     NetworkRotateSwarmDataResponse,
     NetworkServePublicLaneRequest,
@@ -1032,6 +1076,7 @@ import type {
     NetworkSwarmDataResponse,
     NetworkTeardownPublicLaneRequest,
     NetworkTeardownPublicLaneResponse,
+    NetworkTlsSettingsResponse,
     NetworkTunnelsResponse,
     NetworkUnmountSwarmDataRequest,
     NetworkUnmountSwarmDataResponse,
@@ -1039,6 +1084,10 @@ import type {
     NetworkUpdateDnsProviderResponse,
     NetworkUpdateDnsRecordRequest,
     NetworkUpdateDnsRecordResponse,
+    NetworkUpdateTlsSettingsRequest,
+    NetworkUpdateTlsSettingsResponse,
+    NetworkUploadCertificateRequest,
+    NetworkUploadCertificateResponse,
     NetworkVerifyDnsProviderRequest,
     NetworkVerifyDnsProviderResponse,
     NotificationsAcknowledgeRequest,
@@ -1111,6 +1160,14 @@ import type {
     OrganizationsUpdateResponse,
     PlatformHealthResponse,
     PlatformSummaryResponse,
+    PreviewsAccessRequest,
+    PreviewsAccessResponse,
+    PreviewsActionsRequest,
+    PreviewsActionsResponse,
+    PreviewsApprovalsRequest,
+    PreviewsApprovalsResponse,
+    PreviewsApproveRequest,
+    PreviewsApproveResponse,
     PreviewsConnectionsBranchesRequest,
     PreviewsConnectionsBranchesResponse,
     PreviewsConnectionsCreateRequest,
@@ -1128,12 +1185,34 @@ import type {
     PreviewsConnectionsRepositoriesResponse,
     PreviewsConnectionsUpdateRequest,
     PreviewsConnectionsUpdateResponse,
+    PreviewsDependencyBindingsRequest,
+    PreviewsDependencyBindingsResponse,
+    PreviewsExtendRequest,
+    PreviewsExtendResponse,
     PreviewsGetRequest,
     PreviewsGetResponse,
     PreviewsListRequest,
     PreviewsListResponse,
+    PreviewsRedeployRequest,
+    PreviewsRedeployResponse,
+    PreviewsRejectRequest,
+    PreviewsRejectResponse,
+    PreviewsRemoveDependencyBindingRequest,
+    PreviewsRemoveDependencyBindingResponse,
     PreviewsRemoveRequest,
     PreviewsRemoveResponse,
+    PreviewsRemoveSecretBindingRequest,
+    PreviewsRemoveSecretBindingResponse,
+    PreviewsRetryRequest,
+    PreviewsRetryResponse,
+    PreviewsSecretBindingsRequest,
+    PreviewsSecretBindingsResponse,
+    PreviewsTriggerRequest,
+    PreviewsTriggerResponse,
+    PreviewsUpsertDependencyBindingRequest,
+    PreviewsUpsertDependencyBindingResponse,
+    PreviewsUpsertSecretBindingRequest,
+    PreviewsUpsertSecretBindingResponse,
     ProjectsAddDomainRequest,
     ProjectsAddDomainResponse,
     ProjectsArchiveRequest,
@@ -1322,6 +1401,32 @@ import type {
     RequestsGetResponse,
     RequestsStreamEvent,
     RequestsStreamRequest,
+    RunbooksApproveRequest,
+    RunbooksApproveResponse,
+    RunbooksCancelRequest,
+    RunbooksCancelResponse,
+    RunbooksCreateRequest,
+    RunbooksCreateResponse,
+    RunbooksDeleteRequest,
+    RunbooksDeleteResponse,
+    RunbooksGetRequest,
+    RunbooksGetResponse,
+    RunbooksGetRunRequest,
+    RunbooksGetRunResponse,
+    RunbooksListActionsRequest,
+    RunbooksListActionsResponse,
+    RunbooksListRequest,
+    RunbooksListResponse,
+    RunbooksListRunsRequest,
+    RunbooksListRunsResponse,
+    RunbooksRejectRequest,
+    RunbooksRejectResponse,
+    RunbooksReplaceActionsRequest,
+    RunbooksReplaceActionsResponse,
+    RunbooksTriggerRequest,
+    RunbooksTriggerResponse,
+    RunbooksUpdateRequest,
+    RunbooksUpdateResponse,
     SavedViewsCreateRequest,
     SavedViewsCreateResponse,
     SavedViewsFavouriteCreateRequest,
@@ -1345,6 +1450,25 @@ import type {
     SavedViewsUpdateResponse,
     SearchGetRequest,
     SearchGetResponse,
+    SecretRotationHealthResponse,
+    SecretRotationLeasesRevealRequest,
+    SecretRotationLeasesRevealResponse,
+    SecretRotationPoliciesCreateRequest,
+    SecretRotationPoliciesCreateResponse,
+    SecretRotationPoliciesDeleteRequest,
+    SecretRotationPoliciesDeleteResponse,
+    SecretRotationPoliciesGetRequest,
+    SecretRotationPoliciesGetResponse,
+    SecretRotationPoliciesLeasesRequest,
+    SecretRotationPoliciesLeasesResponse,
+    SecretRotationPoliciesListRequest,
+    SecretRotationPoliciesListResponse,
+    SecretRotationPoliciesRotateNowRequest,
+    SecretRotationPoliciesRotateNowResponse,
+    SecretRotationPoliciesRunsRequest,
+    SecretRotationPoliciesRunsResponse,
+    SecretRotationPoliciesUpdateRequest,
+    SecretRotationPoliciesUpdateResponse,
     SecretsProvidersDeleteRequest,
     SecretsProvidersDeleteResponse,
     SecretsProvidersGetRequest,
@@ -1842,8 +1966,10 @@ export class GeneratedDeployerClient {
     readonly registries: RegistriesNamespace
     readonly releases: ReleasesNamespace
     readonly requests: RequestsNamespace
+    readonly runbooks: RunbooksNamespace
     readonly savedViews: SavedViewsNamespace
     readonly search: SearchNamespace
+    readonly secretRotation: SecretRotationNamespace
     readonly secretsProviders: SecretsProvidersNamespace
     readonly serviceBuild: ServiceBuildNamespace
     readonly serviceHealth: ServiceHealthNamespace
@@ -2182,6 +2308,17 @@ export class GeneratedDeployerClient {
                             hasBody: false,
                         },
                         input,
+                        options
+                    ),
+                reviewers: (options?: GeneratedCallOptions) =>
+                    this.request<AccessReviewReviewersResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/access/reviewers',
+                            procedure: 'access.review.reviewers',
+                            hasBody: false,
+                        },
+                        undefined,
                         options
                     ),
             },
@@ -2720,6 +2857,34 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            dryRunRule: (
+                input: AlertsDryRunRuleRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<AlertsDryRunRuleResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/alerts/rules/dry-run',
+                        procedure: 'alerts.dryRunRule',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            ruleHistory: (
+                input?: AlertsRuleHistoryRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<AlertsRuleHistoryResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/alerts/rules/history',
+                        procedure: 'alerts.ruleHistory',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             deleteRule: (
                 input: AlertsDeleteRuleRequest,
                 options?: GeneratedCallOptions
@@ -3020,6 +3185,20 @@ export class GeneratedDeployerClient {
                         method: 'POST',
                         pathTemplate: '/audit/retention/enforce',
                         procedure: 'audit.retentionEnforce',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            retentionEnforceAll: (
+                input: AuditRetentionEnforceAllRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<AuditRetentionEnforceAllResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/audit/retention/enforce-all',
+                        procedure: 'audit.retentionEnforceAll',
                         hasBody: true,
                     },
                     input,
@@ -4813,6 +4992,49 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            backupScheduleUpdate: (
+                input: DatabasesBackupScheduleUpdateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesBackupScheduleUpdateResponse>(
+                    {
+                        method: 'PATCH',
+                        pathTemplate: '/databases/backups/schedules/{id}',
+                        procedure: 'databases.backupScheduleUpdate',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            backupSchedulePause: (
+                input: DatabasesBackupSchedulePauseRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesBackupSchedulePauseResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/databases/backups/schedules/{id}/pause',
+                        procedure: 'databases.backupSchedulePause',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            backupScheduleResume: (
+                input: DatabasesBackupScheduleResumeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesBackupScheduleResumeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/databases/backups/schedules/{id}/resume',
+                        procedure: 'databases.backupScheduleResume',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             findById: (
                 input: DatabasesFindByIdRequest,
                 options?: GeneratedCallOptions
@@ -4855,6 +5077,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            backupDestinationStatus: (
+                input: DatabasesBackupDestinationStatusRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesBackupDestinationStatusResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/databases/{id}/backups/destination',
+                        procedure: 'databases.backupDestinationStatus',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             backupDrill: (
                 input: DatabasesBackupDrillRequest,
                 options?: GeneratedCallOptions
@@ -4865,6 +5101,20 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/databases/{id}/backups/drill',
                         procedure: 'databases.backupDrill',
                         hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            backupScheduleEvents: (
+                input: DatabasesBackupScheduleEventsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesBackupScheduleEventsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/databases/{id}/backups/schedule-events',
+                        procedure: 'databases.backupScheduleEvents',
+                        hasBody: false,
                     },
                     input,
                     options
@@ -6212,6 +6462,31 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            eventRetention: (options?: GeneratedCallOptions) =>
+                this.request<FleetEventRetentionResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/events/retention',
+                        procedure: 'fleet.eventRetention',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            updateEventRetention: (
+                input: FleetUpdateEventRetentionRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<FleetUpdateEventRetentionResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/events/retention',
+                        procedure: 'fleet.updateEventRetention',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             issueGuest: (
                 input: FleetIssueGuestRequest,
                 options?: GeneratedCallOptions
@@ -6308,6 +6583,42 @@ export class GeneratedDeployerClient {
                         hasBody: false,
                     },
                     input,
+                    options
+                ),
+            imageScanPolicy: (options?: GeneratedCallOptions) =>
+                this.request<FleetImageScanPolicyResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/images/scan-policy',
+                        procedure: 'fleet.imageScanPolicy',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            updateImageScanPolicy: (
+                input: FleetUpdateImageScanPolicyRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<FleetUpdateImageScanPolicyResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/images/scan-policy',
+                        procedure: 'fleet.updateImageScanPolicy',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            imageScanRollup: (options?: GeneratedCallOptions) =>
+                this.request<FleetImageScanRollupResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/images/scan-rollup',
+                        procedure: 'fleet.imageScanRollup',
+                        hasBody: false,
+                    },
+                    undefined,
                     options
                 ),
             issueJoinToken: (
@@ -6550,6 +6861,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            serviceProvenance: (
+                input?: FleetServiceProvenanceRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<FleetServiceProvenanceResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/service-provenance',
+                        procedure: 'fleet.serviceProvenance',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             swarmEvents: (
                 input?: FleetSwarmEventsRequest,
                 options?: GeneratedCallOptions
@@ -6603,6 +6928,20 @@ export class GeneratedDeployerClient {
                     undefined,
                     options
                 ),
+            forceUpdateSwarmService: (
+                input: FleetForceUpdateSwarmServiceRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<FleetForceUpdateSwarmServiceResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/swarm/services/force-update',
+                        procedure: 'fleet.forceUpdateSwarmService',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             removeSwarmService: (
                 input: FleetRemoveSwarmServiceRequest,
                 options?: GeneratedCallOptions
@@ -6641,6 +6980,20 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/fleet/swarm/services/scale',
                         procedure: 'fleet.scaleSwarmService',
                         hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            tasks: (
+                input?: FleetTasksRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<FleetTasksResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/tasks',
+                        procedure: 'fleet.tasks',
+                        hasBody: false,
                     },
                     input,
                     options
@@ -8558,6 +8911,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            flush: (
+                input?: LogDrainsFlushRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<LogDrainsFlushResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/log-drains/flush',
+                        procedure: 'logDrains.flush',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             status: (options?: GeneratedCallOptions) =>
                 this.request<LogDrainsStatusResponse>(
                     {
@@ -8891,6 +9258,113 @@ export class GeneratedDeployerClient {
                         hasBody: false,
                     },
                     undefined,
+                    options
+                ),
+            certificateAttempts: (
+                input?: NetworkCertificateAttemptsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkCertificateAttemptsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/network/certificates/attempts',
+                        procedure: 'network.certificateAttempts',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            checkCertificateReachability: (
+                input: NetworkCheckCertificateReachabilityRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkCheckCertificateReachabilityResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/network/certificates/check',
+                        procedure: 'network.checkCertificateReachability',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            issueCertificate: (
+                input: NetworkIssueCertificateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkIssueCertificateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/network/certificates/issue',
+                        procedure: 'network.issueCertificate',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            managedCertificates: (options?: GeneratedCallOptions) =>
+                this.request<NetworkManagedCertificatesResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/network/certificates/managed',
+                        procedure: 'network.managedCertificates',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            assignCertificate: (
+                input: NetworkAssignCertificateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkAssignCertificateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/network/certificates/managed/assign',
+                        procedure: 'network.assignCertificate',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            certificateAssignments: (options?: GeneratedCallOptions) =>
+                this.request<NetworkCertificateAssignmentsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate:
+                            '/network/certificates/managed/assignments',
+                        procedure: 'network.certificateAssignments',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            revokeCertificate: (
+                input: NetworkRevokeCertificateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkRevokeCertificateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/network/certificates/managed/revoke',
+                        procedure: 'network.revokeCertificate',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            uploadCertificate: (
+                input: NetworkUploadCertificateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkUploadCertificateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/network/certificates/managed/upload',
+                        procedure: 'network.uploadCertificate',
+                        hasBody: true,
+                    },
+                    input,
                     options
                 ),
             refreshCertificates: (
@@ -9349,6 +9823,31 @@ export class GeneratedDeployerClient {
                         method: 'POST',
                         pathTemplate: '/network/swarm/data/unmount',
                         procedure: 'network.unmountSwarmData',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            tlsSettings: (options?: GeneratedCallOptions) =>
+                this.request<NetworkTlsSettingsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/network/tls/settings',
+                        procedure: 'network.tlsSettings',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            updateTlsSettings: (
+                input: NetworkUpdateTlsSettingsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<NetworkUpdateTlsSettingsResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/network/tls/settings',
+                        procedure: 'network.updateTlsSettings',
                         hasBody: true,
                     },
                     input,
@@ -10083,12 +10582,211 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            dependencyBindings: (
+                input: PreviewsDependencyBindingsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsDependencyBindingsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/previews/bindings/dependencies',
+                        procedure: 'previews.dependencyBindings',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            upsertDependencyBinding: (
+                input: PreviewsUpsertDependencyBindingRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsUpsertDependencyBindingResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/bindings/dependencies',
+                        procedure: 'previews.upsertDependencyBinding',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            removeDependencyBinding: (
+                input: PreviewsRemoveDependencyBindingRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsRemoveDependencyBindingResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/previews/bindings/dependencies/{id}/remove',
+                        procedure: 'previews.removeDependencyBinding',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            secretBindings: (
+                input: PreviewsSecretBindingsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsSecretBindingsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/previews/bindings/secrets',
+                        procedure: 'previews.secretBindings',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            upsertSecretBinding: (
+                input: PreviewsUpsertSecretBindingRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsUpsertSecretBindingResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/bindings/secrets',
+                        procedure: 'previews.upsertSecretBinding',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            removeSecretBinding: (
+                input: PreviewsRemoveSecretBindingRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsRemoveSecretBindingResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/bindings/secrets/{id}/remove',
+                        procedure: 'previews.removeSecretBinding',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            approvals: (
+                input?: PreviewsApprovalsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsApprovalsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/previews/queue/approvals',
+                        procedure: 'previews.approvals',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            approve: (
+                input: PreviewsApproveRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsApproveResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/previews/queue/approvals/{approvalId}/approve',
+                        procedure: 'previews.approve',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            reject: (
+                input: PreviewsRejectRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsRejectResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/previews/queue/approvals/{approvalId}/reject',
+                        procedure: 'previews.reject',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            trigger: (
+                input: PreviewsTriggerRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsTriggerResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/trigger/manual',
+                        procedure: 'previews.trigger',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             get: (input: PreviewsGetRequest, options?: GeneratedCallOptions) =>
                 this.request<PreviewsGetResponse>(
                     {
                         method: 'GET',
                         pathTemplate: '/previews/{id}',
                         procedure: 'previews.get',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            access: (
+                input: PreviewsAccessRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsAccessResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/previews/{id}/access',
+                        procedure: 'previews.access',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            actions: (
+                input: PreviewsActionsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsActionsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/previews/{id}/actions',
+                        procedure: 'previews.actions',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            extend: (
+                input: PreviewsExtendRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsExtendResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/{id}/extend',
+                        procedure: 'previews.extend',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            redeploy: (
+                input: PreviewsRedeployRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsRedeployResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/{id}/redeploy',
+                        procedure: 'previews.redeploy',
                         hasBody: false,
                     },
                     input,
@@ -10104,6 +10802,20 @@ export class GeneratedDeployerClient {
                         pathTemplate: '/previews/{id}/remove',
                         procedure: 'previews.remove',
                         hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            retry: (
+                input: PreviewsRetryRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<PreviewsRetryResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/previews/{id}/retry',
+                        procedure: 'previews.retry',
+                        hasBody: false,
                     },
                     input,
                     options
@@ -11472,6 +12184,187 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.runbooks = {
+            list: (
+                input?: RunbooksListRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksListResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/runbooks',
+                        procedure: 'runbooks.list',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            create: (
+                input: RunbooksCreateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksCreateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/runbooks',
+                        procedure: 'runbooks.create',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            get: (input: RunbooksGetRequest, options?: GeneratedCallOptions) =>
+                this.request<RunbooksGetResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/runbooks/{id}',
+                        procedure: 'runbooks.get',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            delete: (
+                input: RunbooksDeleteRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksDeleteResponse>(
+                    {
+                        method: 'DELETE',
+                        pathTemplate: '/runbooks/{id}',
+                        procedure: 'runbooks.delete',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            update: (
+                input: RunbooksUpdateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksUpdateResponse>(
+                    {
+                        method: 'PATCH',
+                        pathTemplate: '/runbooks/{id}',
+                        procedure: 'runbooks.update',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            listActions: (
+                input: RunbooksListActionsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksListActionsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/runbooks/{id}/actions',
+                        procedure: 'runbooks.listActions',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            replaceActions: (
+                input: RunbooksReplaceActionsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksReplaceActionsResponse>(
+                    {
+                        method: 'PUT',
+                        pathTemplate: '/runbooks/{id}/actions',
+                        procedure: 'runbooks.replaceActions',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            trigger: (
+                input: RunbooksTriggerRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksTriggerResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/runbooks/{id}/run',
+                        procedure: 'runbooks.trigger',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            listRuns: (
+                input: RunbooksListRunsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksListRunsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/runbooks/{id}/runs',
+                        procedure: 'runbooks.listRuns',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            getRun: (
+                input: RunbooksGetRunRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksGetRunResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/runbooks/{id}/runs/{runId}',
+                        procedure: 'runbooks.getRun',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            approve: (
+                input: RunbooksApproveRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksApproveResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/runbooks/{id}/runs/{runId}/approve',
+                        procedure: 'runbooks.approve',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            cancel: (
+                input: RunbooksCancelRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksCancelResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/runbooks/{id}/runs/{runId}/cancel',
+                        procedure: 'runbooks.cancel',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            reject: (
+                input: RunbooksRejectRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<RunbooksRejectResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/runbooks/{id}/runs/{runId}/reject',
+                        procedure: 'runbooks.reject',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.savedViews = {
             favouriteList: (options?: GeneratedCallOptions) =>
                 this.request<SavedViewsFavouriteListResponse>(
@@ -11635,6 +12528,156 @@ export class GeneratedDeployerClient {
                         hasBody: false,
                     },
                     input,
+                    options
+                ),
+        }
+        this.secretRotation = {
+            leases: {
+                reveal: (
+                    input: SecretRotationLeasesRevealRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationLeasesRevealResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate:
+                                '/secret-rotation/leases/{leaseId}/reveal',
+                            procedure: 'secretRotation.leases.reveal',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+            },
+            policies: {
+                list: (
+                    input?: SecretRotationPoliciesListRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesListResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate: '/secret-rotation/policies',
+                            procedure: 'secretRotation.policies.list',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                create: (
+                    input: SecretRotationPoliciesCreateRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesCreateResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate: '/secret-rotation/policies',
+                            procedure: 'secretRotation.policies.create',
+                            hasBody: true,
+                        },
+                        input,
+                        options
+                    ),
+                get: (
+                    input: SecretRotationPoliciesGetRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesGetResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate:
+                                '/secret-rotation/policies/{policyId}',
+                            procedure: 'secretRotation.policies.get',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                update: (
+                    input: SecretRotationPoliciesUpdateRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesUpdateResponse>(
+                        {
+                            method: 'PUT',
+                            pathTemplate:
+                                '/secret-rotation/policies/{policyId}',
+                            procedure: 'secretRotation.policies.update',
+                            hasBody: true,
+                        },
+                        input,
+                        options
+                    ),
+                delete: (
+                    input: SecretRotationPoliciesDeleteRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesDeleteResponse>(
+                        {
+                            method: 'DELETE',
+                            pathTemplate:
+                                '/secret-rotation/policies/{policyId}',
+                            procedure: 'secretRotation.policies.delete',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                leases: (
+                    input: SecretRotationPoliciesLeasesRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesLeasesResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate:
+                                '/secret-rotation/policies/{policyId}/leases',
+                            procedure: 'secretRotation.policies.leases',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                rotateNow: (
+                    input: SecretRotationPoliciesRotateNowRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesRotateNowResponse>(
+                        {
+                            method: 'POST',
+                            pathTemplate:
+                                '/secret-rotation/policies/{policyId}/rotate-now',
+                            procedure: 'secretRotation.policies.rotateNow',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+                runs: (
+                    input: SecretRotationPoliciesRunsRequest,
+                    options?: GeneratedCallOptions
+                ) =>
+                    this.request<SecretRotationPoliciesRunsResponse>(
+                        {
+                            method: 'GET',
+                            pathTemplate:
+                                '/secret-rotation/policies/{policyId}/runs',
+                            procedure: 'secretRotation.policies.runs',
+                            hasBody: false,
+                        },
+                        input,
+                        options
+                    ),
+            },
+            health: (options?: GeneratedCallOptions) =>
+                this.request<SecretRotationHealthResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/secret-rotation/health',
+                        procedure: 'secretRotation.health',
+                        hasBody: false,
+                    },
+                    undefined,
                     options
                 ),
         }
@@ -14676,6 +15719,10 @@ export interface AccessReviewNamespace {
         input: AccessReviewRetryRequest,
         options?: GeneratedCallOptions
     ): Promise<AccessReviewRetryResponse>
+    /** List accessReviewReviewerss */
+    reviewers(
+        options?: GeneratedCallOptions
+    ): Promise<AccessReviewReviewersResponse>
     start(
         input: AccessReviewStartRequest,
         options?: GeneratedCallOptions
@@ -14864,10 +15911,20 @@ export interface AlertsNamespace {
         input: AlertsDeleteSilenceRequest,
         options?: GeneratedCallOptions
     ): Promise<AlertsDeleteSilenceResponse>
+    /** Create a new alertRuleDryRun */
+    dryRunRule(
+        input: AlertsDryRunRuleRequest,
+        options?: GeneratedCallOptions
+    ): Promise<AlertsDryRunRuleResponse>
     /** Get alertMaintenanceOverview by id */
     maintenance(
         options?: GeneratedCallOptions
     ): Promise<AlertsMaintenanceResponse>
+    /** List alertRuleHistorys */
+    ruleHistory(
+        input?: AlertsRuleHistoryRequest,
+        options?: GeneratedCallOptions
+    ): Promise<AlertsRuleHistoryResponse>
     /** Get alertRulesOverview by id */
     rules(options?: GeneratedCallOptions): Promise<AlertsRulesResponse>
     /** Partially update alertMaintenanceWindowUpdate */
@@ -14927,6 +15984,11 @@ export interface AuditNamespace {
         input: AuditRetentionEnforceRequest,
         options?: GeneratedCallOptions
     ): Promise<AuditRetentionEnforceResponse>
+    /** Run retention enforcement across every BFF-owned scope */
+    retentionEnforceAll(
+        input: AuditRetentionEnforceAllRequest,
+        options?: GeneratedCallOptions
+    ): Promise<AuditRetentionEnforceAllResponse>
     /** List platformAuditRetentions */
     retentionPolicies(
         options?: GeneratedCallOptions
@@ -15600,6 +16662,11 @@ export interface ContainersNamespace {
 
 export interface DatabasesNamespace {
     branches: DatabasesBranchesNamespace
+    /** Get databaseBackupSchedule by id */
+    backupDestinationStatus(
+        input: DatabasesBackupDestinationStatusRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesBackupDestinationStatusResponse>
     /** Create a new databaseBackupDrill */
     backupDrill(
         input: DatabasesBackupDrillRequest,
@@ -15626,10 +16693,30 @@ export interface DatabasesNamespace {
         options?: GeneratedCallOptions
     ): Promise<DatabasesBackupScheduleDeleteResponse>
     /** List databaseBackupSchedules */
+    backupScheduleEvents(
+        input: DatabasesBackupScheduleEventsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesBackupScheduleEventsResponse>
+    /** List databaseBackupSchedules */
     backupScheduleList(
         input?: DatabasesBackupScheduleListRequest,
         options?: GeneratedCallOptions
     ): Promise<DatabasesBackupScheduleListResponse>
+    /** Create a new databaseBackupSchedule */
+    backupSchedulePause(
+        input: DatabasesBackupSchedulePauseRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesBackupSchedulePauseResponse>
+    /** Create a new databaseBackupSchedule */
+    backupScheduleResume(
+        input: DatabasesBackupScheduleResumeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesBackupScheduleResumeResponse>
+    /** Update an existing databaseBackupSchedule */
+    backupScheduleUpdate(
+        input: DatabasesBackupScheduleUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesBackupScheduleUpdateResponse>
     /** Get databaseConnectionHelper by id */
     connectionHelper(
         input: DatabasesConnectionHelperRequest,
@@ -16207,6 +17294,15 @@ export interface FleetNamespace {
         input: FleetDeleteAllocationRequest,
         options?: GeneratedCallOptions
     ): Promise<FleetDeleteAllocationResponse>
+    /** List fleetEventRetentions */
+    eventRetention(
+        options?: GeneratedCallOptions
+    ): Promise<FleetEventRetentionResponse>
+    /** Create a new fleetForceUpdateSwarmService */
+    forceUpdateSwarmService(
+        input: FleetForceUpdateSwarmServiceRequest,
+        options?: GeneratedCallOptions
+    ): Promise<FleetForceUpdateSwarmServiceResponse>
     /** List fleetImagess */
     images(
         input?: FleetImagesRequest,
@@ -16222,6 +17318,14 @@ export interface FleetNamespace {
         input: FleetImageScanHistoryRequest,
         options?: GeneratedCallOptions
     ): Promise<FleetImageScanHistoryResponse>
+    /** List fleetImageScanPolicys */
+    imageScanPolicy(
+        options?: GeneratedCallOptions
+    ): Promise<FleetImageScanPolicyResponse>
+    /** List fleetImageScanRollups */
+    imageScanRollup(
+        options?: GeneratedCallOptions
+    ): Promise<FleetImageScanRollupResponse>
     /** Create a new fleetIssueGuest */
     issueGuest(
         input: FleetIssueGuestRequest,
@@ -16322,6 +17426,11 @@ export interface FleetNamespace {
         input: FleetScaleSwarmServiceRequest,
         options?: GeneratedCallOptions
     ): Promise<FleetScaleSwarmServiceResponse>
+    /** List fleetServiceProvenances */
+    serviceProvenance(
+        input?: FleetServiceProvenanceRequest,
+        options?: GeneratedCallOptions
+    ): Promise<FleetServiceProvenanceResponse>
     /** Create a new fleetSetCapacity */
     setCapacity(
         input: FleetSetCapacityRequest,
@@ -16346,11 +17455,26 @@ export interface FleetNamespace {
     swarmServices(
         options?: GeneratedCallOptions
     ): Promise<FleetSwarmServicesResponse>
+    /** List fleetTaskss */
+    tasks(
+        input?: FleetTasksRequest,
+        options?: GeneratedCallOptions
+    ): Promise<FleetTasksResponse>
     /** Create a new fleetTriggerNodeEvacuation */
     triggerNodeEvacuation(
         input: FleetTriggerNodeEvacuationRequest,
         options?: GeneratedCallOptions
     ): Promise<FleetTriggerNodeEvacuationResponse>
+    /** Create a new fleetUpdateEventRetention */
+    updateEventRetention(
+        input: FleetUpdateEventRetentionRequest,
+        options?: GeneratedCallOptions
+    ): Promise<FleetUpdateEventRetentionResponse>
+    /** Create a new fleetUpdateImageScanPolicy */
+    updateImageScanPolicy(
+        input: FleetUpdateImageScanPolicyRequest,
+        options?: GeneratedCallOptions
+    ): Promise<FleetUpdateImageScanPolicyResponse>
     /** Create a new fleetUpdateNode */
     updateNode(
         input: FleetUpdateNodeRequest,
@@ -17067,6 +18191,11 @@ export interface LogDrainsNamespace {
         input?: LogDrainsDeliveriesRequest,
         options?: GeneratedCallOptions
     ): Promise<LogDrainsDeliveriesResponse>
+    /** Create a new logDrainFlush */
+    flush(
+        input?: LogDrainsFlushRequest,
+        options?: GeneratedCallOptions
+    ): Promise<LogDrainsFlushResponse>
     /** Get logDrainList by id */
     list(options?: GeneratedCallOptions): Promise<LogDrainsListResponse>
     /** Get logDrainStatus by id */
@@ -17190,10 +18319,29 @@ export interface MetricsNamespace {
 }
 
 export interface NetworkNamespace {
+    /** Create a new networkTlsCertificateAssignResult */
+    assignCertificate(
+        input: NetworkAssignCertificateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkAssignCertificateResponse>
+    /** List networkTlsCertificateAssignmentss */
+    certificateAssignments(
+        options?: GeneratedCallOptions
+    ): Promise<NetworkCertificateAssignmentsResponse>
+    /** List networkCertificateRenewalAttemptss */
+    certificateAttempts(
+        input?: NetworkCertificateAttemptsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkCertificateAttemptsResponse>
     /** List networkCertificatess */
     certificates(
         options?: GeneratedCallOptions
     ): Promise<NetworkCertificatesResponse>
+    /** Create a new networkCertificateReachabilityCheck */
+    checkCertificateReachability(
+        input: NetworkCheckCertificateReachabilityRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkCheckCertificateReachabilityResponse>
     /** Create a new networkHostnameCheck */
     checkHostname(
         input: NetworkCheckHostnameRequest,
@@ -17248,6 +18396,15 @@ export interface NetworkNamespace {
         input: NetworkInspectDomainRequest,
         options?: GeneratedCallOptions
     ): Promise<NetworkInspectDomainResponse>
+    /** Create a new networkIssueCertificateOutput */
+    issueCertificate(
+        input: NetworkIssueCertificateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkIssueCertificateResponse>
+    /** List networkTlsCertificatess */
+    managedCertificates(
+        options?: GeneratedCallOptions
+    ): Promise<NetworkManagedCertificatesResponse>
     /** Create a new networkSwarmDataMount */
     mountSwarmData(
         input: NetworkMountSwarmDataRequest,
@@ -17311,6 +18468,11 @@ export interface NetworkNamespace {
         input?: NetworkResumePublicLaneRequest,
         options?: GeneratedCallOptions
     ): Promise<NetworkResumePublicLaneResponse>
+    /** Create a new networkTlsCertificateRevokeResult */
+    revokeCertificate(
+        input: NetworkRevokeCertificateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkRevokeCertificateResponse>
     /** Create a new networkSwarmDataRotate */
     rotateSwarmData(
         input: NetworkRotateSwarmDataRequest,
@@ -17343,6 +18505,10 @@ export interface NetworkNamespace {
         input?: NetworkTeardownPublicLaneRequest,
         options?: GeneratedCallOptions
     ): Promise<NetworkTeardownPublicLaneResponse>
+    /** List networkTlsSettingss */
+    tlsSettings(
+        options?: GeneratedCallOptions
+    ): Promise<NetworkTlsSettingsResponse>
     /** List networkTunnelss */
     tunnels(options?: GeneratedCallOptions): Promise<NetworkTunnelsResponse>
     /** Create a new networkSwarmDataMount */
@@ -17360,6 +18526,16 @@ export interface NetworkNamespace {
         input: NetworkUpdateDnsRecordRequest,
         options?: GeneratedCallOptions
     ): Promise<NetworkUpdateDnsRecordResponse>
+    /** Create a new networkTlsSettingsUpdateResult */
+    updateTlsSettings(
+        input: NetworkUpdateTlsSettingsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkUpdateTlsSettingsResponse>
+    /** Create a new networkTlsCertificateUploadResult */
+    uploadCertificate(
+        input: NetworkUploadCertificateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<NetworkUploadCertificateResponse>
     /** Create a new networkDnsProvider */
     verifyDnsProvider(
         input: NetworkVerifyDnsProviderRequest,
@@ -17560,6 +18736,36 @@ export interface PlatformNamespace {
 
 export interface PreviewsNamespace {
     connections: PreviewsConnectionsNamespace
+    /** Get previewsAccess by id */
+    access(
+        input: PreviewsAccessRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsAccessResponse>
+    /** List previewsActionss */
+    actions(
+        input: PreviewsActionsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsActionsResponse>
+    /** List previewsApprovalss */
+    approvals(
+        input?: PreviewsApprovalsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsApprovalsResponse>
+    /** Create a new previewsApprovalDecision */
+    approve(
+        input: PreviewsApproveRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsApproveResponse>
+    /** List previewsDependencyBindingss */
+    dependencyBindings(
+        input: PreviewsDependencyBindingsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsDependencyBindingsResponse>
+    /** Create a new previewsExtend */
+    extend(
+        input: PreviewsExtendRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsExtendResponse>
     /** Get previewsPreview by id */
     get(
         input: PreviewsGetRequest,
@@ -17570,11 +18776,56 @@ export interface PreviewsNamespace {
         input?: PreviewsListRequest,
         options?: GeneratedCallOptions
     ): Promise<PreviewsListResponse>
+    /** Create a new previewsOperatorOutcome */
+    redeploy(
+        input: PreviewsRedeployRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsRedeployResponse>
+    /** Create a new previewsApprovalDecision */
+    reject(
+        input: PreviewsRejectRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsRejectResponse>
     /** Create a new previewsRemoved */
     remove(
         input: PreviewsRemoveRequest,
         options?: GeneratedCallOptions
     ): Promise<PreviewsRemoveResponse>
+    /** Create a new previewsRemoveBinding */
+    removeDependencyBinding(
+        input: PreviewsRemoveDependencyBindingRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsRemoveDependencyBindingResponse>
+    /** Create a new previewsRemoveBinding */
+    removeSecretBinding(
+        input: PreviewsRemoveSecretBindingRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsRemoveSecretBindingResponse>
+    /** Create a new previewsOperatorOutcome */
+    retry(
+        input: PreviewsRetryRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsRetryResponse>
+    /** List previewsSecretBindingss */
+    secretBindings(
+        input: PreviewsSecretBindingsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsSecretBindingsResponse>
+    /** Create a new previewsOperatorOutcome */
+    trigger(
+        input: PreviewsTriggerRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsTriggerResponse>
+    /** Create a new previewsDependencyBinding */
+    upsertDependencyBinding(
+        input: PreviewsUpsertDependencyBindingRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsUpsertDependencyBindingResponse>
+    /** Create a new previewsSecretBinding */
+    upsertSecretBinding(
+        input: PreviewsUpsertSecretBindingRequest,
+        options?: GeneratedCallOptions
+    ): Promise<PreviewsUpsertSecretBindingResponse>
 }
 
 export interface PreviewsConnectionsNamespace {
@@ -18137,6 +19388,74 @@ export interface RequestsNamespace {
     ): AsyncIterable<RequestsStreamEvent>
 }
 
+export interface RunbooksNamespace {
+    /** Create a new runbookRun */
+    approve(
+        input: RunbooksApproveRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksApproveResponse>
+    /** Create a new runbookRun */
+    cancel(
+        input: RunbooksCancelRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksCancelResponse>
+    /** Create a new runbook */
+    create(
+        input: RunbooksCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksCreateResponse>
+    /** Delete runbook */
+    delete(
+        input: RunbooksDeleteRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksDeleteResponse>
+    /** Get runbook by id */
+    get(
+        input: RunbooksGetRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksGetResponse>
+    /** Get runbookRunDetail by runId */
+    getRun(
+        input: RunbooksGetRunRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksGetRunResponse>
+    /** List runbooks */
+    list(
+        input?: RunbooksListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksListResponse>
+    /** List runbookActions */
+    listActions(
+        input: RunbooksListActionsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksListActionsResponse>
+    /** List runbookRuns */
+    listRuns(
+        input: RunbooksListRunsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksListRunsResponse>
+    /** Create a new runbookRun */
+    reject(
+        input: RunbooksRejectRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksRejectResponse>
+    /** Update an existing runbookAction */
+    replaceActions(
+        input: RunbooksReplaceActionsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksReplaceActionsResponse>
+    /** Create a new runbookRun */
+    trigger(
+        input: RunbooksTriggerRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksTriggerResponse>
+    /** Partially update runbook */
+    update(
+        input: RunbooksUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<RunbooksUpdateResponse>
+}
+
 export interface SavedViewsNamespace {
     /** Save a view, replacing the filters of a same-named view */
     create(
@@ -18200,6 +19519,66 @@ export interface SearchNamespace {
         input?: SearchGetRequest,
         options?: GeneratedCallOptions
     ): Promise<SearchGetResponse>
+}
+
+export interface SecretRotationNamespace {
+    leases: SecretRotationLeasesNamespace
+    policies: SecretRotationPoliciesNamespace
+    /** Read the scheduler lease and staleness */
+    health(
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationHealthResponse>
+}
+
+export interface SecretRotationLeasesNamespace {
+    /** Reveal the one-time credential of a lease (refused after the first reveal) */
+    reveal(
+        input: SecretRotationLeasesRevealRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationLeasesRevealResponse>
+}
+
+export interface SecretRotationPoliciesNamespace {
+    /** Create a scheduled rotation policy */
+    create(
+        input: SecretRotationPoliciesCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesCreateResponse>
+    /** Delete a policy and revoke its live lease */
+    delete(
+        input: SecretRotationPoliciesDeleteRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesDeleteResponse>
+    /** Read one rotation policy */
+    get(
+        input: SecretRotationPoliciesGetRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesGetResponse>
+    /** Read the leases issued for a policy */
+    leases(
+        input: SecretRotationPoliciesLeasesRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesLeasesResponse>
+    /** List rotation policies */
+    list(
+        input?: SecretRotationPoliciesListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesListResponse>
+    /** Rotate once now, through the same engine the clock uses */
+    rotateNow(
+        input: SecretRotationPoliciesRotateNowRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesRotateNowResponse>
+    /** Read the rotation run ledger */
+    runs(
+        input: SecretRotationPoliciesRunsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesRunsResponse>
+    /** Update a rotation policy (re-arms the next due time) */
+    update(
+        input: SecretRotationPoliciesUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SecretRotationPoliciesUpdateResponse>
 }
 
 export interface SecretsProvidersNamespace {

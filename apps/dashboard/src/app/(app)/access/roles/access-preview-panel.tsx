@@ -41,11 +41,18 @@ import {
     GRANT_CONDITION_LABEL,
     localDateTimeToIso,
     simulationSummary,
+    unattributedSourceLabel,
     type GrantConditionKind,
 } from '@/domains/access/models/template-model'
 
 type ChangeKind = 'grant' | 'revoke'
 type ConditionKind = 'none' | GrantConditionKind
+
+interface UnattributedEntry {
+    source: string
+    detail: string
+    permissions: readonly string[]
+}
 
 function permissionsOf(text: string): string[] {
     return [
@@ -66,17 +73,34 @@ function sourceLabel(row: {
     return row.role === null ? row.source : `${row.source} · ${row.role}`
 }
 
-function unattributedSourceLabel(source: string): string {
-    switch (source) {
-        case 'group':
-            return 'Group grant'
-        case 'undeclared':
-            return 'Undeclared capability'
-        case 'unresolved-role':
-            return 'Missing role'
-        default:
-            return source
-    }
+function UnattributedAlert({
+    entries,
+    context,
+}: {
+    entries: readonly UnattributedEntry[]
+    context: 'explain' | 'simulate'
+}) {
+    return (
+        <InlineAlert tone="warn" title="Not attributed">
+            <ul className="list-disc space-y-1 pl-5">
+                {entries.map((entry, index) => (
+                    <li
+                        key={`${entry.source}-${entry.detail}-${String(index)}`}
+                    >
+                        <span className="font-medium">
+                            {unattributedSourceLabel(entry.source, context)}
+                        </span>
+                        {`: ${entry.detail}`}
+                        {entry.permissions.length === 0 ? null : (
+                            <span className="block font-mono text-xs">
+                                {entry.permissions.join(', ')}
+                            </span>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </InlineAlert>
+    )
 }
 
 function decisionMark(row: { allowed: boolean }) {
@@ -109,6 +133,8 @@ export function AccessPreviewPanel({
     const [scope, setScope] = useState<RoleScope>('global')
     const [scopeId, setScopeId] = useState('')
     const [permission, setPermission] = useState('')
+    const [requestIp, setRequestIp] = useState('')
+    const [requestEnvironmentKind, setRequestEnvironmentKind] = useState('')
 
     const [kind, setKind] = useState<ChangeKind>('grant')
     const [roleId, setRoleId] = useState('')
@@ -127,6 +153,8 @@ export function AccessPreviewPanel({
         scope,
         scopeId,
         permission,
+        requestIp,
+        requestEnvironmentKind,
     })
     const simulate = useSimulateAccess()
     const decisions = useDecisionLog(20)
@@ -160,6 +188,10 @@ export function AccessPreviewPanel({
             ...(needsResource && scopeId.trim() !== ''
                 ? { scopeId: scopeId.trim() }
                 : {}),
+            ...(requestIp.trim() === '' ? {} : { requestIp: requestIp.trim() }),
+            ...(requestEnvironmentKind.trim() === ''
+                ? {}
+                : { requestEnvironmentKind: requestEnvironmentKind.trim() }),
             change: {
                 kind,
                 roleId: roleId === '' ? null : roleId,
@@ -237,6 +269,36 @@ export function AccessPreviewPanel({
                             mono
                             autoComplete="off"
                             placeholder="service:deploy"
+                        />
+                    </Field>
+                    <Field
+                        label="Request IP"
+                        optional
+                        hint="Request fact used to evaluate IP conditions. If left blank, a condition needing it is refused, never allowed optimistically."
+                    >
+                        <TextInput
+                            value={requestIp}
+                            onChange={(event) => {
+                                setRequestIp(event.target.value)
+                            }}
+                            mono
+                            autoComplete="off"
+                            placeholder="203.0.113.7"
+                        />
+                    </Field>
+                    <Field
+                        label="Environment kind"
+                        optional
+                        hint="Request fact used to evaluate environment conditions, such as staging or production. If left blank, a condition needing it is refused, never allowed optimistically."
+                    >
+                        <TextInput
+                            value={requestEnvironmentKind}
+                            onChange={(event) => {
+                                setRequestEnvironmentKind(event.target.value)
+                            }}
+                            mono
+                            autoComplete="off"
+                            placeholder="production"
                         />
                     </Field>
                     <Field label="Scope" required>
@@ -391,30 +453,15 @@ export function AccessPreviewPanel({
                     Every visible permission is attributed to a grant.
                 </p>
             ) : (
-                <InlineAlert tone="warn" title="Not attributed">
-                    <ul className="list-disc space-y-1 pl-5">
-                        {data.unattributed.map((entry, index) => (
-                            <li
-                                key={`${entry.source}-${entry.detail}-${String(index)}`}
-                            >
-                                <span className="font-medium">
-                                    {unattributedSourceLabel(entry.source)}
-                                </span>
-                                {`: ${entry.detail}`}
-                                {entry.permissions.length === 0 ? null : (
-                                    <span className="block font-mono text-xs">
-                                        {entry.permissions.join(', ')}
-                                    </span>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                </InlineAlert>
+                <UnattributedAlert
+                    entries={data.unattributed}
+                    context="explain"
+                />
             )}
 
             <Panel
                 title="Simulate a change"
-                description="Preview only — nothing is saved. The server evaluates the change against the same merge the gate uses and returns applied: false."
+                description="Preview only — nothing is saved. The server evaluates the change against the same merge the gate uses and returns applied: false. Folded group grants contribute permissions; unmapped or out-of-scope group grants are reported as unattributed."
                 padded
             >
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -667,6 +714,12 @@ export function AccessPreviewPanel({
                             <p>{summary.removed}.</p>
                             <p>{summary.denied}.</p>
                         </InlineAlert>
+                        {simulation.unattributed.length === 0 ? null : (
+                            <UnattributedAlert
+                                entries={simulation.unattributed}
+                                context="simulate"
+                            />
+                        )}
                         <DataTable
                             caption="Simulated decisions"
                             rows={simulation.decisions}

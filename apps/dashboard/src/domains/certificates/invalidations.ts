@@ -1,23 +1,40 @@
 'use client'
 
-import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
+import type { QueryKey } from '@tanstack/react-query'
+
+import {
+    defineInvalidations,
+    type KeysOf,
+} from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 
-import { certificatesEndpoints } from './endpoints'
+import { certificatesEndpoints, type CertificatesEndpoints } from './endpoints'
 
 /**
- * The fresh inventory after a probe. Breadth restored to the pre-migration
- * scope: the whole network namespace (`orpc.network.key()`, formerly
- * `const NETWORK = [orpc.network.key()]`), kept verbatim alongside the
- * certificate inventory's own key so nothing the old scope refreshed is
- * narrowed.
+ * The fresh certificate state after a write. Every mutation invalidates the
+ * probe inventory, the managed certificate/assignment/settings/attempt reads
+ * and the whole network namespace, matching the previous broad network scope.
  */
+function certificateKeys(keys: KeysOf<CertificatesEndpoints>): QueryKey[] {
+    return [
+        keys.certificates(),
+        keys.managedCertificates(),
+        keys.certificateAssignments(),
+        keys.tlsSettings(),
+        keys.certificateAttempts(),
+        orpc.network.key(),
+    ]
+}
+
 export const certificatesInvalidations = defineInvalidations(
     certificatesEndpoints,
     {
-        refreshCertificates: ({ keys }) => [
-            keys.certificates(),
-            orpc.network.key(),
-        ],
+        refreshCertificates: ({ keys }) => certificateKeys(keys),
+        uploadCertificate: ({ keys }) => certificateKeys(keys),
+        assignCertificate: ({ keys }) => certificateKeys(keys),
+        revokeCertificate: ({ keys }) => certificateKeys(keys),
+        updateTlsSettings: ({ keys }) => certificateKeys(keys),
+        checkCertificateReachability: ({ keys }) => certificateKeys(keys),
+        issueCertificate: ({ keys }) => certificateKeys(keys),
     }
 )

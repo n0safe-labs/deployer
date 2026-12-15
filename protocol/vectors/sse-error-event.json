@@ -1,0 +1,32 @@
+{
+    "name": "sse-error-event",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/sse/error",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "error",
+                    "data": {
+                        "code": "UNAVAILABLE",
+                        "reason": "stream_unavailable",
+                        "retryable": true
+                    }
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

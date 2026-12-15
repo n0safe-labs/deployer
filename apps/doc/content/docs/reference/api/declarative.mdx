@@ -1,6 +1,6 @@
 ---
 title: declarative API
-description: "Operations in the declarative namespace of the Deployer BFF API."
+description: 'Operations in the declarative namespace of the Deployer BFF API.'
 order: 19
 ---
 
@@ -30,15 +30,15 @@ Create a new declarativeApply in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `document` | yes | unknown |
-| body | `expectedPlanHash` | yes | string |
-| body | `environment` | no | string |
-| body | `pullRequestNumber` | no | number |
-| body | `branch` | no | string |
-| body | `environmentVariables` | no | record |
+| Location | Name                   | Required | Type    |
+| -------- | ---------------------- | -------- | ------- |
+| params   | `projectId`            | yes      | string  |
+| body     | `document`             | yes      | unknown |
+| body     | `expectedPlanHash`     | yes      | string  |
+| body     | `environment`          | no       | string  |
+| body     | `pullRequestNumber`    | no       | number  |
+| body     | `branch`               | no       | string  |
+| body     | `environmentVariables` | no       | record  |
 
 ### Response
 
@@ -56,7 +56,17 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/apply' \
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.apply({ params: { projectId: '<projectId>' }, body: { document: '<document>', expectedPlanHash: '<expectedPlanHash>', environment: '<environment>', pullRequestNumber: 0, branch: '<branch>', environmentVariables: {} } })
+const result = await deployer.declarative.apply({
+    params: { projectId: '<projectId>' },
+    body: {
+        document: '<document>',
+        expectedPlanHash: '<expectedPlanHash>',
+        environment: '<environment>',
+        pullRequestNumber: 0,
+        branch: '<branch>',
+        environmentVariables: {},
+    },
+})
 ```
 
 ## `declarative.drift`
@@ -68,9 +78,9 @@ Retrieve a specific declarativeDrift by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -86,7 +96,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/declarative/drift' \
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.drift({ params: { projectId: '<projectId>' } })
+const result = await deployer.declarative.drift({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `declarative.environments.clone`
@@ -98,13 +110,13 @@ Create a new declarativeEnvironmentClone in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `target` | yes | union |
-| body | `copy` | no | object |
-| body | `dryRun` | no | boolean |
+| Location | Name            | Required | Type    |
+| -------- | --------------- | -------- | ------- |
+| params   | `projectId`     | yes      | string  |
+| params   | `environmentId` | yes      | string  |
+| body     | `target`        | yes      | union   |
+| body     | `copy`          | no       | object  |
+| body     | `dryRun`        | no       | boolean |
 
 ### Response
 
@@ -122,7 +134,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/environm
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.environments.clone({ params: { projectId: '<projectId>', environmentId: '<environmentId>' }, body: { target: {}, copy: {}, dryRun: true } })
+const result = await deployer.declarative.environments.clone({
+    params: { projectId: '<projectId>', environmentId: '<environmentId>' },
+    body: { target: {}, copy: {}, dryRun: true },
+})
 ```
 
 ## `declarative.environments.list`
@@ -134,9 +149,9 @@ Retrieve a list of declarativeEnvironmentss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | no       | string |
 
 ### Response
 
@@ -152,7 +167,9 @@ curl -X GET 'https://api.example.test/declarative/environments?projectId=<projec
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.environments.list({ query: { projectId: '<projectId>' } })
+const result = await deployer.declarative.environments.list({
+    query: { projectId: '<projectId>' },
+})
 ```
 
 ## `declarative.environments.pause`
@@ -164,12 +181,12 @@ Update an existing declarativeEnvironmentPause in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `paused` | yes | boolean |
-| body | `confirm` | yes | literal true |
+| Location | Name            | Required | Type         |
+| -------- | --------------- | -------- | ------------ |
+| params   | `projectId`     | yes      | string       |
+| params   | `environmentId` | yes      | string       |
+| body     | `paused`        | yes      | boolean      |
+| body     | `confirm`       | yes      | literal true |
 
 ### Response
 
@@ -187,7 +204,10 @@ curl -X PUT 'https://api.example.test/projects/<projectId>/declarative/environme
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.environments.pause({ params: { projectId: '<projectId>', environmentId: '<environmentId>' }, body: { paused: true, confirm: true } })
+const result = await deployer.declarative.environments.pause({
+    params: { projectId: '<projectId>', environmentId: '<environmentId>' },
+    body: { paused: true, confirm: true },
+})
 ```
 
 ## `declarative.environments.promote`
@@ -199,12 +219,12 @@ Create a new declarativeEnvironmentPromote in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `deploymentId` | yes | string |
-| body | `note` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `projectId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
+| body     | `deploymentId`  | yes      | string |
+| body     | `note`          | no       | string |
 
 ### Response
 
@@ -222,7 +242,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/environm
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.environments.promote({ params: { projectId: '<projectId>', environmentId: '<environmentId>' }, body: { deploymentId: '<deploymentId>', note: '<note>' } })
+const result = await deployer.declarative.environments.promote({
+    params: { projectId: '<projectId>', environmentId: '<environmentId>' },
+    body: { deploymentId: '<deploymentId>', note: '<note>' },
+})
 ```
 
 ## `declarative.history`
@@ -234,12 +257,12 @@ Retrieve a list of declarativeHistorys
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
-| query | `operation` | no | enum (plan \| apply) |
+| Location | Name        | Required | Type                 |
+| -------- | ----------- | -------- | -------------------- |
+| params   | `projectId` | yes      | string               |
+| query    | `limit`     | no       | number               |
+| query    | `offset`    | no       | number               |
+| query    | `operation` | no       | enum (plan \| apply) |
 
 ### Response
 
@@ -255,7 +278,10 @@ curl -X GET 'https://api.example.test/projects/<projectId>/declarative/history?l
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.history({ params: { projectId: '<projectId>' }, query: { limit: 0, offset: 0, operation: 'plan' } })
+const result = await deployer.declarative.history({
+    params: { projectId: '<projectId>' },
+    query: { limit: 0, offset: 0, operation: 'plan' },
+})
 ```
 
 ## `declarative.matrix.copy`
@@ -267,13 +293,13 @@ Create a new declarativeMatrix in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `fromEnvironmentId` | yes | string |
-| body | `toEnvironmentId` | yes | string |
-| body | `keys` | no | array |
-| body | `dryRun` | no | boolean |
+| Location | Name                | Required | Type    |
+| -------- | ------------------- | -------- | ------- |
+| params   | `projectId`         | yes      | string  |
+| body     | `fromEnvironmentId` | yes      | string  |
+| body     | `toEnvironmentId`   | yes      | string  |
+| body     | `keys`              | no       | array   |
+| body     | `dryRun`            | no       | boolean |
 
 ### Response
 
@@ -291,7 +317,15 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/matrix/c
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.matrix.copy({ params: { projectId: '<projectId>' }, body: { fromEnvironmentId: '<fromEnvironmentId>', toEnvironmentId: '<toEnvironmentId>', keys: [], dryRun: true } })
+const result = await deployer.declarative.matrix.copy({
+    params: { projectId: '<projectId>' },
+    body: {
+        fromEnvironmentId: '<fromEnvironmentId>',
+        toEnvironmentId: '<toEnvironmentId>',
+        keys: [],
+        dryRun: true,
+    },
+})
 ```
 
 ## `declarative.matrix.preview`
@@ -303,11 +337,11 @@ Create a new declarativeMatrix in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `rows` | yes | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `projectId`     | yes      | string |
+| body     | `environmentId` | yes      | string |
+| body     | `rows`          | yes      | array  |
 
 ### Response
 
@@ -325,7 +359,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/matrix/p
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.matrix.preview({ params: { projectId: '<projectId>' }, body: { environmentId: '<environmentId>', rows: [] } })
+const result = await deployer.declarative.matrix.preview({
+    params: { projectId: '<projectId>' },
+    body: { environmentId: '<environmentId>', rows: [] },
+})
 ```
 
 ## `declarative.matrix.read`
@@ -337,9 +374,9 @@ Retrieve a specific declarativeMatrix by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -355,7 +392,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/declarative/matrix' \
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.matrix.read({ params: { projectId: '<projectId>' } })
+const result = await deployer.declarative.matrix.read({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `declarative.matrix.save`
@@ -367,12 +406,12 @@ Update an existing declarativeMatrix in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `rows` | yes | array |
-| body | `expectedHash` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `projectId`     | yes      | string |
+| body     | `environmentId` | yes      | string |
+| body     | `rows`          | yes      | array  |
+| body     | `expectedHash`  | yes      | string |
 
 ### Response
 
@@ -390,7 +429,14 @@ curl -X PUT 'https://api.example.test/projects/<projectId>/declarative/matrix' \
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.matrix.save({ params: { projectId: '<projectId>' }, body: { environmentId: '<environmentId>', rows: [], expectedHash: '<expectedHash>' } })
+const result = await deployer.declarative.matrix.save({
+    params: { projectId: '<projectId>' },
+    body: {
+        environmentId: '<environmentId>',
+        rows: [],
+        expectedHash: '<expectedHash>',
+    },
+})
 ```
 
 ## `declarative.plan`
@@ -402,14 +448,14 @@ Create a new declarativePlan in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `document` | yes | unknown |
-| body | `environment` | no | string |
-| body | `pullRequestNumber` | no | number |
-| body | `branch` | no | string |
-| body | `environmentVariables` | no | record |
+| Location | Name                   | Required | Type    |
+| -------- | ---------------------- | -------- | ------- |
+| params   | `projectId`            | yes      | string  |
+| body     | `document`             | yes      | unknown |
+| body     | `environment`          | no       | string  |
+| body     | `pullRequestNumber`    | no       | number  |
+| body     | `branch`               | no       | string  |
+| body     | `environmentVariables` | no       | record  |
 
 ### Response
 
@@ -427,7 +473,16 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/plan' \
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.plan({ params: { projectId: '<projectId>' }, body: { document: '<document>', environment: '<environment>', pullRequestNumber: 0, branch: '<branch>', environmentVariables: {} } })
+const result = await deployer.declarative.plan({
+    params: { projectId: '<projectId>' },
+    body: {
+        document: '<document>',
+        environment: '<environment>',
+        pullRequestNumber: 0,
+        branch: '<branch>',
+        environmentVariables: {},
+    },
+})
 ```
 
 ## `declarative.secrets.create`
@@ -439,13 +494,13 @@ Create a new declarativeSecret in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `name` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `variableId` | yes | string |
-| body | `description` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `projectId`     | yes      | string |
+| body     | `name`          | yes      | string |
+| body     | `environmentId` | yes      | string |
+| body     | `variableId`    | yes      | string |
+| body     | `description`   | no       | string |
 
 ### Response
 
@@ -463,7 +518,15 @@ curl -X POST 'https://api.example.test/projects/<projectId>/declarative/secrets'
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.secrets.create({ params: { projectId: '<projectId>' }, body: { name: '<name>', environmentId: '<environmentId>', variableId: '<variableId>', description: '<description>' } })
+const result = await deployer.declarative.secrets.create({
+    params: { projectId: '<projectId>' },
+    body: {
+        name: '<name>',
+        environmentId: '<environmentId>',
+        variableId: '<variableId>',
+        description: '<description>',
+    },
+})
 ```
 
 ## `declarative.secrets.list`
@@ -475,9 +538,9 @@ Retrieve a list of declarativeSecrets
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -493,7 +556,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/declarative/secrets' 
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.secrets.list({ params: { projectId: '<projectId>' } })
+const result = await deployer.declarative.secrets.list({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `declarative.secrets.remove`
@@ -505,10 +570,10 @@ Delete a declarativeSecret by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `name` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
+| params   | `name`      | yes      | string |
 
 ### Response
 
@@ -524,5 +589,7 @@ curl -X DELETE 'https://api.example.test/projects/<projectId>/declarative/secret
 ### TypeScript
 
 ```ts
-const result = await deployer.declarative.secrets.remove({ params: { projectId: '<projectId>', name: '<name>' } })
+const result = await deployer.declarative.secrets.remove({
+    params: { projectId: '<projectId>', name: '<name>' },
+})
 ```

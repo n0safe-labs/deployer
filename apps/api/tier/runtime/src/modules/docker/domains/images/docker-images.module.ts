@@ -29,6 +29,10 @@ import {
     DockerImages,
 } from './orchestration/docker-images.service'
 import { DockerImageAutoScanListenerService } from './queue/docker-image-auto-scan-listener.service'
+import {
+    DOCKER_IMAGE_SCAN_POLICY_SCHEDULER,
+    startDockerImageScanPolicyScheduler,
+} from './queue/docker-image-scan-policy.scheduler'
 import { DockerImageSecurityScanService } from './security/docker-image-security-scan.service'
 
 import type { DockerImageSecurityScanServiceShape } from './security/docker-image-security-scan.service'
@@ -108,6 +112,11 @@ export class DockerImagesModule extends createModuleContext({
             ],
         },
         serviceLifecycle(DockerImageAutoScanListenerService),
+        {
+            provide: DOCKER_IMAGE_SCAN_POLICY_SCHEDULER,
+            useFactory: startDockerImageScanPolicyScheduler,
+            inject: [EffectHost],
+        },
     ],
     exports: [
         DockerImageSecurityScanService,

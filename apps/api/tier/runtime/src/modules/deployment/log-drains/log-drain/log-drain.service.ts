@@ -5,6 +5,7 @@ import type {
     LogDrainCreateBody,
     LogDrainDeliveries,
     LogDrainDelivery,
+    LogDrainFlushResult,
     LogDrainList,
     LogDrainStatus,
     LogDrainTestResult,
@@ -46,6 +47,7 @@ export type LogDrainServiceShape = {
     ) => Effect.Effect<LogDrain, unknown>
     readonly remove: (id: string) => Effect.Effect<{ deleted: true }, unknown>
     readonly test: (id: string) => Effect.Effect<LogDrainTestResult, unknown>
+    readonly flush: () => Effect.Effect<LogDrainFlushResult, unknown>
     readonly deliveries: (input: {
         drainId?: string | undefined
         status?: 'retrying' | 'delivered' | 'failed' | 'dead-letter' | undefined
@@ -281,6 +283,12 @@ export class LogDrainService extends Context.Service<
                             : Effect.fail(error)
                     )
                 )
+            })
+        }
+
+        flush(): ReturnType<LogDrainServiceShape['flush']> {
+            return Effect.gen({ self: this }, function* () {
+                return yield* attempt(() => this.dispatcher.flushNow())
             })
         }
 

@@ -1,6 +1,6 @@
 ---
 title: serviceHealth API
-description: "Operations in the serviceHealth namespace of the Deployer BFF API."
+description: 'Operations in the serviceHealth namespace of the Deployer BFF API.'
 order: 62
 ---
 
@@ -30,9 +30,9 @@ Retrieve a specific serviceHealthComponents by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -48,7 +48,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/components' \
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceHealth.components({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.serviceHealth.components({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `serviceHealth.health`
@@ -60,9 +62,9 @@ Retrieve a specific serviceHealth by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -78,5 +80,7 @@ curl -X GET 'https://api.example.test/services/<serviceId>/health' \
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceHealth.health({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.serviceHealth.health({
+    params: { serviceId: '<serviceId>' },
+})
 ```

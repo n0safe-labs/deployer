@@ -1,36 +1,63 @@
 'use client'
 
+import type {
+    DatabaseBackupScheduleDestination,
+    DatabaseBackupScheduleDetail,
+} from '@deployer/bff-contracts'
 import {
     errorMessage,
     Field,
     FormSheet,
+    InlineAlert,
     rules,
+    Select,
     Switch,
     TextInput,
     useFormState,
 } from '@deployer/ui/dashboard'
 
-import { useCreateDatabaseBackupSchedule } from '@/domains/databases/hooks'
+import { databaseCopy } from '@/domains/databases/copy'
+import {
+    useCreateDatabaseBackupSchedule,
+    useUpdateDatabaseBackupSchedule,
+} from '@/domains/databases/hooks'
+import { backupSchedulePausedBy } from '@/domains/databases/models/backup-model'
 
-/** Add a cron schedule. The runtime owns the scheduler, retention and destinations. */
+function initialValues(schedule: DatabaseBackupScheduleDetail | null) {
+    return {
+        cron: schedule?.cron ?? '0 3 * * *',
+        enabled: schedule?.enabled ?? true,
+        retentionCount: String(schedule?.retentionCount ?? 7),
+        retentionDays: String(schedule?.retentionDays ?? 0),
+        maxStorageBytes: String(schedule?.maxStorageBytes ?? 0),
+        destination: schedule?.destination ?? 'local',
+    }
+}
+
+/**
+ * Add a cron schedule, or edit one in place. The runtime owns the scheduler,
+ * retention and destinations; this sheet only sends the stored fields back.
+ */
 export function BackupScheduleSheet({
     databaseId,
+    schedule = null,
     open,
     onOpenChange,
 }: {
     databaseId: string
+    /** The schedule to edit; omitted/`null` creates a new one. */
+    schedule?: DatabaseBackupScheduleDetail | null
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
+    const copy = databaseCopy.backup.schedule
+    const editing = schedule !== null
     const create = useCreateDatabaseBackupSchedule()
+    const update = useUpdateDatabaseBackupSchedule()
+    const pending = editing ? update.pending : create.pending
+    const error = editing ? update.error : create.error
     const form = useFormState({
-        initial: {
-            cron: '0 3 * * *',
-            enabled: true,
-            retentionCount: '7',
-            retentionDays: '0',
-            maxStorageBytes: '0',
-        },
+        initial: initialValues(schedule),
         rules: {
             cron: [
                 rules.required('Enter a cron expression'),
@@ -67,25 +94,41 @@ export function BackupScheduleSheet({
             onOpenChange={(next) => {
                 if (!next) close()
             }}
-            title="Add backup schedule"
-            description="The runtime evaluates the cron in UTC and keeps the newest backups by count and age. A manual Back up now uses the same engine without a schedule."
-            submitLabel="Add schedule"
-            pending={create.pending}
-            error={create.error ? errorMessage(create.error) : undefined}
+            title={editing ? copy.editTitle : 'Add backup schedule'}
+            description={
+                editing
+                    ? copy.editDescription
+                    : 'The runtime evaluates the cron in UTC and keeps the newest backups by count and age. A manual Back up now uses the same engine without a schedule.'
+            }
+            submitLabel={editing ? copy.editSubmit : 'Add schedule'}
+            pending={pending}
+            error={error ? errorMessage(error) : undefined}
             onSubmit={form.submit((values) => {
-                create.mutate(
-                    {
-                        databaseId,
-                        cron: values.cron.trim(),
-                        enabled: values.enabled,
-                        retentionCount: Number(values.retentionCount),
-                        retentionDays: Number(values.retentionDays),
-                        maxStorageBytes: Number(values.maxStorageBytes),
-                    },
+                const body = {
+                    cron: values.cron.trim(),
+                    enabled: values.enabled,
+                    retentionCount: Number(values.retentionCount),
+                    retentionDays: Number(values.retentionDays),
+                    maxStorageBytes: Number(values.maxStorageBytes),
+                    destination:
+                        values.destination as DatabaseBackupScheduleDestination,
+                }
+                if (schedule === null) {
+                    create.mutate({ databaseId, ...body }, { onSuccess: close })
+                    return
+                }
+                update.mutate(
+                    { scheduleId: schedule.id, input: body },
                     { onSuccess: close }
                 )
             })}
         >
+            {schedule === null || schedule.pausedAt === null ? null : (
+                <InlineAlert tone="warn" title={copy.pausedTitle}>
+                    {copy.pausedHint(backupSchedulePausedBy(schedule))}
+                </InlineAlert>
+            )}
+
             <Field
                 label="Cron expression"
                 hint="Five fields: minute hour day-of-month month day-of-week. The runtime evaluates it in UTC."
@@ -151,6 +194,34 @@ export function BackupScheduleSheet({
                     type="number"
                     inputMode="numeric"
                     min={0}
+                />
+            </Field>
+
+            <Field
+                label={copy.destinationLabel}
+                hint={copy.destinationHint}
+                required
+            >
+                <Select
+                    value={form.values.destination}
+                    onValueChange={(value) => {
+                        form.set(
+                            'destination',
+                            value as DatabaseBackupScheduleDestination
+                        )
+                    }}
+                    options={[
+                        {
+                            value: 'local',
+                            label: copy.destinationLocal,
+                            description: copy.destinationLocalDescription,
+                        },
+                        {
+                            value: 's3',
+                            label: copy.destinationS3,
+                            description: copy.destinationS3Description,
+                        },
+                    ]}
                 />
             </Field>
         </FormSheet>

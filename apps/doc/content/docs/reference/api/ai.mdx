@@ -1,6 +1,6 @@
 ---
 title: ai API
-description: "Operations in the ai namespace of the Deployer BFF API."
+description: 'Operations in the ai namespace of the Deployer BFF API.'
 order: 3
 ---
 
@@ -31,10 +31,10 @@ Retrieve a specific aiControl by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | — | — | (none) |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
+| query    | —    | —        | (none) |
 
 ### Response
 
@@ -63,10 +63,10 @@ Create a new aiControlSet in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | yes | boolean |
-| body | `reason` | no | string |
+| Location | Name      | Required | Type    |
+| -------- | --------- | -------- | ------- |
+| body     | `enabled` | yes      | boolean |
+| body     | `reason`  | no       | string  |
 
 ### Response
 
@@ -84,7 +84,10 @@ curl -X POST 'https://api.example.test/ai/control' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ai.controlSet({ enabled: true, reason: '<reason>' })
+const result = await deployer.ai.controlSet({
+    enabled: true,
+    reason: '<reason>',
+})
 ```
 
 ## `ai.status`
@@ -97,10 +100,10 @@ Retrieve a specific aiStatus by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | — | — | (none) |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
+| query    | —    | —        | (none) |
 
 ### Response
 
@@ -129,13 +132,13 @@ Create a new aiSuggestion in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (incident_summary \| failure_explanation \| runbook_step) |
-| body | `incidentId` | no | string |
-| body | `releaseId` | no | string |
-| body | `logExcerpt` | no | string |
-| body | `question` | no | string |
+| Location | Name         | Required | Type                                                           |
+| -------- | ------------ | -------- | -------------------------------------------------------------- |
+| body     | `kind`       | yes      | enum (incident_summary \| failure_explanation \| runbook_step) |
+| body     | `incidentId` | no       | string                                                         |
+| body     | `releaseId`  | no       | string                                                         |
+| body     | `logExcerpt` | no       | string                                                         |
+| body     | `question`   | no       | string                                                         |
 
 ### Response
 
@@ -153,7 +156,13 @@ curl -X POST 'https://api.example.test/ai/suggest' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ai.suggest({ kind: 'incident_summary', incidentId: '<incidentId>', releaseId: '<releaseId>', logExcerpt: '<logExcerpt>', question: '<question>' })
+const result = await deployer.ai.suggest({
+    kind: 'incident_summary',
+    incidentId: '<incidentId>',
+    releaseId: '<releaseId>',
+    logExcerpt: '<logExcerpt>',
+    question: '<question>',
+})
 ```
 
 ## `ai.suggestion`
@@ -166,9 +175,9 @@ Retrieve a specific aiSuggestionGet by their suggestionId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `suggestionId` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `suggestionId` | yes      | string |
 
 ### Response
 
@@ -184,7 +193,9 @@ curl -X GET 'https://api.example.test/ai/suggestions/<suggestionId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ai.suggestion({ params: { suggestionId: '<suggestionId>' } })
+const result = await deployer.ai.suggestion({
+    params: { suggestionId: '<suggestionId>' },
+})
 ```
 
 ## `ai.suggestions`
@@ -197,14 +208,14 @@ Retrieve a list of aiSuggestionLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `kind` | no | enum (incident_summary \| failure_explanation \| runbook_step) |
-| query | `inputKind` | no | enum (incident \| release \| logs) |
-| query | `releaseId` | no | string |
-| query | `incidentId` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name         | Required | Type                                                           |
+| -------- | ------------ | -------- | -------------------------------------------------------------- |
+| query    | `kind`       | no       | enum (incident_summary \| failure_explanation \| runbook_step) |
+| query    | `inputKind`  | no       | enum (incident \| release \| logs)                             |
+| query    | `releaseId`  | no       | string                                                         |
+| query    | `incidentId` | no       | string                                                         |
+| query    | `limit`      | no       | number                                                         |
+| query    | `offset`     | no       | number                                                         |
 
 ### Response
 
@@ -220,7 +231,16 @@ curl -X GET 'https://api.example.test/ai/suggestions?kind=incident_summary&input
 ### TypeScript
 
 ```ts
-const result = await deployer.ai.suggestions({ query: { kind: 'incident_summary', inputKind: 'incident', releaseId: '<releaseId>', incidentId: '<incidentId>', limit: 0, offset: 0 } })
+const result = await deployer.ai.suggestions({
+    query: {
+        kind: 'incident_summary',
+        inputKind: 'incident',
+        releaseId: '<releaseId>',
+        incidentId: '<incidentId>',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `ai.usage`
@@ -233,11 +253,11 @@ Retrieve a specific aiUsage by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `since` | no | date |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `id`    | yes      | string |
+| query    | `since` | no       | date   |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -253,5 +273,8 @@ curl -X GET 'https://api.example.test/ai/usage?since=<since>&limit=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.ai.usage({ params: { id: '<id>' }, query: { since: '<since>', limit: 0 } })
+const result = await deployer.ai.usage({
+    params: { id: '<id>' },
+    query: { since: '<since>', limit: 0 },
+})
 ```

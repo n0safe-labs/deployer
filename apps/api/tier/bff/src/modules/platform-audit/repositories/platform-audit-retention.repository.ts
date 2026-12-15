@@ -1,10 +1,17 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
     PlatformAuditLegalHoldCreate,
     PlatformAuditLegalHoldsQuery,
 } from '@deployer/bff-contracts'
+import {
+    metricRollups,
+    metricSamples,
+} from '@deployer/schema/global/platform/metric-sample'
+import { dockerRuntimeActivities } from '@deployer/schema/global/runtime/docker-runtime-activity'
+import { logDrainDeliveries } from '@deployer/schema/global/runtime/log-drain'
+import { requestEvents } from '@deployer/schema/global/runtime/request-events'
 import {
     auditLegalHolds,
     retentionEnforcementRuns,
@@ -23,11 +30,14 @@ import {
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import type { PrunableRetentionScope } from '../retention-scopes'
+
 /** The fields a policy upsert may write; `updated_by` is the acting account. */
 export type RetentionPolicyUpsert = {
     readonly scope: RetentionScope
     readonly enabled: boolean
     readonly retentionDays: number
+    readonly retentionHours?: number | null
     readonly maxRows: number | null
     readonly updatedBy: string | null
 }
@@ -48,6 +58,7 @@ export type RetentionRunRecord = {
     readonly blockedByHold: number | null
     readonly checkpointId: number | null
     readonly error: string | null
+    readonly notChecked?: readonly string[]
     readonly startedAt: Date
     readonly finishedAt: Date | null
 }
@@ -132,6 +143,20 @@ export type PlatformAuditRetentionRepositoryShape = {
     readonly recordRun: (
         input: RetentionRunRecord
     ) => Effect.Effect<RetentionEnforcementRunRow, StorageFailure, DatabasePort>
+
+    /**
+     * Delete rows older than `cutoff` from one BFF-owned retention target.
+     * Missing target tables surface as StorageFailure with the driver cause so
+     * the enforcement worker can record a typed degraded run.
+     */
+    readonly pruneScope: (input: {
+        readonly scope: PrunableRetentionScope
+        readonly cutoff: Date
+    }) => Effect.Effect<
+        { readonly deleted: number },
+        StorageFailure,
+        DatabasePort
+    >
 }
 
 /** Holds are a review surface, not an unbounded export; a page of 500 is plenty. */
@@ -190,6 +215,7 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                         scope: input.scope,
                         enabled: input.enabled,
                         retentionDays: input.retentionDays,
+                        retentionHours: input.retentionHours ?? null,
                         maxRows: input.maxRows,
                         updatedBy: input.updatedBy,
                     })
@@ -198,6 +224,7 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                         set: {
                             enabled: input.enabled,
                             retentionDays: input.retentionDays,
+                            retentionHours: input.retentionHours ?? null,
                             maxRows: input.maxRows,
                             updatedBy: input.updatedBy,
                             updatedAt: new Date(),
@@ -405,6 +432,7 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                         blockedByHold: input.blockedByHold,
                         checkpointId: input.checkpointId,
                         error: input.error,
+                        notChecked: [...(input.notChecked ?? [])],
                         startedAt: input.startedAt,
                         finishedAt: input.finishedAt,
                     })
@@ -417,6 +445,62 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                 }
                 return written
             })
+        })
+    }
+
+    pruneScope(input: {
+        readonly scope: PrunableRetentionScope
+        readonly cutoff: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['pruneScope']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const deleted = yield* storage(database, async (db) => {
+                switch (input.scope) {
+                    case 'metric_samples': {
+                        const rows = await db
+                            .delete(metricSamples)
+                            .where(lt(metricSamples.observedAt, input.cutoff))
+                            .returning({ id: metricSamples.id })
+                        return rows.length
+                    }
+                    case 'metric_rollups': {
+                        const rows = await db
+                            .delete(metricRollups)
+                            .where(lt(metricRollups.bucketStart, input.cutoff))
+                            .returning({ id: metricRollups.id })
+                        return rows.length
+                    }
+                    case 'docker_activity': {
+                        const rows = await db
+                            .delete(dockerRuntimeActivities)
+                            .where(
+                                lt(
+                                    dockerRuntimeActivities.occurredAt,
+                                    input.cutoff
+                                )
+                            )
+                            .returning({ id: dockerRuntimeActivities.id })
+                        return rows.length
+                    }
+                    case 'request_events': {
+                        const rows = await db
+                            .delete(requestEvents)
+                            .where(lt(requestEvents.occurredAt, input.cutoff))
+                            .returning({ id: requestEvents.id })
+                        return rows.length
+                    }
+                    case 'log_drain_deliveries': {
+                        const rows = await db
+                            .delete(logDrainDeliveries)
+                            .where(
+                                lt(logDrainDeliveries.createdAt, input.cutoff)
+                            )
+                            .returning({ id: logDrainDeliveries.id })
+                        return rows.length
+                    }
+                }
+            })
+            return { deleted }
         })
     }
 }

@@ -762,7 +762,7 @@ export function toRoleCapabilityDiff(
 
 export interface IdentityRoleGrant {
     id: string
-    source: 'built-in' | 'role' | 'direct'
+    source: 'built-in' | 'role' | 'direct' | 'group'
     role: string | null
     permissions: readonly string[]
     scope: string
@@ -771,7 +771,7 @@ export interface IdentityRoleGrant {
     expiresAt: DateLike | null
     notBefore: DateLike | null
     condition: {
-        kind: 'owner' | 'environment' | 'time' | 'ip'
+        kind: 'owner' | 'environment' | 'time' | 'ip' | 'unknown'
         summary: string
     } | null
     inherited: boolean
@@ -808,6 +808,13 @@ export interface IdentityEffectiveDecision {
     grantId: string | null
     expiresAt: DateLike | null
     conditions: readonly string[]
+    /** Optional only so an identity build that predates the field still maps as no refusal. */
+    conditionRefusal?:
+        | 'missing-request-fact'
+        | 'unknown-condition'
+        | 'condition-not-met'
+        | null
+        | undefined
 }
 
 export function toEffectiveDecision(
@@ -820,6 +827,7 @@ export function toEffectiveDecision(
         grantId: decision.grantId,
         expiresAt: toIsoOrNull(decision.expiresAt),
         conditions: [...decision.conditions],
+        conditionRefusal: decision.conditionRefusal ?? null,
     }
 }
 
@@ -891,6 +899,11 @@ export interface IdentityRoleSimulation {
     removed: readonly string[]
     denied: readonly string[]
     decisions: readonly IdentityEffectiveDecision[]
+    /**
+     * Optional only so an identity build that predates the field still maps: its absence means
+     * "not reported", carried as an empty list rather than invented entries.
+     */
+    unattributed?: readonly IdentityUnattributedAccess[] | undefined
 }
 
 export function toRoleSimulation(
@@ -907,6 +920,7 @@ export function toRoleSimulation(
         removed: [...simulation.removed],
         denied: [...simulation.denied],
         decisions: simulation.decisions.map(toEffectiveDecision),
+        unattributed: (simulation.unattributed ?? []).map(toUnattributedAccess),
     }
 }
 

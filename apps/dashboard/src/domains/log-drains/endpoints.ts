@@ -10,11 +10,13 @@ import { orpc } from '@/lib/orpc'
  */
 export const logDrainsEndpoints = {
     list: orpc.logDrains.list,
+    status: orpc.logDrains.status,
     deliveries: orpc.logDrains.deliveries,
     create: orpc.logDrains.create,
     update: orpc.logDrains.update,
     delete: orpc.logDrains.delete,
     test: orpc.logDrains.test,
+    flush: orpc.logDrains.flush,
     projectsList: orpc.projects.list,
     groupsTree: orpc.groups.tree,
 } as const

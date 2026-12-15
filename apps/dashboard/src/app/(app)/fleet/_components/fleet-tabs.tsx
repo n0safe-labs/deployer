@@ -28,6 +28,8 @@ const ITEMS = [
     { href: FleetMembership(), label: 'Membership' },
     { href: FleetMesh(), label: 'Mesh' },
     { href: FleetServices(), label: 'Services' },
+    // Literal path: the generated FleetTasks helper lands when routes/index.ts is regenerated.
+    { href: '/fleet/tasks', label: 'Tasks' },
     { href: FleetContainers(), label: 'Containers' },
     { href: FleetNetworks(), label: 'Networks' },
     { href: FleetImages(), label: 'Images' },

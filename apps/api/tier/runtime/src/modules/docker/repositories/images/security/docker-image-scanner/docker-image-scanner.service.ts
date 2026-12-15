@@ -7,6 +7,9 @@ import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import type { DockerImageScannerResult } from '@deployer/contracts-entities'
 import {
+    DockerInvalid,
+    DockerNotFound,
+    DockerUnavailable,
     type DockerEngineShape,
     type DockerHostShape,
     type ScannerPoolShape,
@@ -177,8 +180,9 @@ export class DockerImageScannerService {
                 return scanResult
             })
             .catch((error: unknown) => {
+                const failure = this.classifyScannerError(error)
                 this.logger.warn(
-                    `Image vulnerability scan failed for ${inspectId}: ${this.formatError(error)}`
+                    `Image vulnerability scan failed for ${inspectId}: ${failure.error}`
                 )
 
                 const executedAt = new Date().toISOString()
@@ -190,27 +194,27 @@ export class DockerImageScannerService {
                         scanners: [
                             {
                                 scanner: 'trivy',
-                                status: 'failed',
+                                status: failure.status,
                                 findingsCount: 0,
                                 durationMs: null,
                                 executedAt,
-                                error: this.formatError(error),
+                                error: failure.error,
                             },
                             {
                                 scanner: 'grype',
-                                status: 'failed',
+                                status: failure.status,
                                 findingsCount: 0,
                                 durationMs: null,
                                 executedAt,
-                                error: this.formatError(error),
+                                error: failure.error,
                             },
                             {
                                 scanner: 'dive',
-                                status: 'failed',
+                                status: failure.status,
                                 findingsCount: 0,
                                 durationMs: null,
                                 executedAt,
-                                error: this.formatError(error),
+                                error: failure.error,
                             },
                         ],
                         layerEfficiency: null,
@@ -342,12 +346,13 @@ export class DockerImageScannerService {
             options.onEvent?.(
                 buildScanEvent({
                     imageId,
-                    type: 'complete',
-                    stage: 'completed',
+                    type: 'error',
+                    stage: 'error',
                     scanner: null,
-                    progress: 100,
-                    message: 'No scan targets available',
-                    logLine: null,
+                    progress: null,
+                    message:
+                        'Security scan failed: no vulnerability scanner completed',
+                    logLine: 'No scan targets available',
                     scanSummary: {
                         ...scanSummary,
                         cached: false,
@@ -487,6 +492,7 @@ export class DockerImageScannerService {
     ): Promise<ScannerRunResult> {
         const startedAt = Date.now()
         let lastError: string | null = null
+        let lastFailureStatus: 'failed' | 'unavailable' = 'failed'
         const imageId = options?.imageId ?? scanTargets[0] ?? 'unknown-image'
 
         for (const target of scanTargets) {
@@ -590,6 +596,7 @@ export class DockerImageScannerService {
                     )
                 }
                 if (result.exitCode !== 0) {
+                    lastFailureStatus = 'failed'
                     lastError = `exit_code_${String(result.exitCode)}`
                     this.logger.debug(
                         `Trivy scan returned exit code ${String(result.exitCode)} for ${target}`
@@ -626,9 +633,11 @@ export class DockerImageScannerService {
 
                 return completed
             } catch (error) {
-                lastError = this.formatError(error)
+                const failure = this.classifyScannerError(error)
+                lastFailureStatus = failure.status
+                lastError = failure.error
                 this.logger.debug(
-                    `Trivy scan attempt failed for ${target}: ${this.formatError(error)}`
+                    `Trivy scan attempt failed for ${target}: ${failure.error}`
                 )
             }
         }
@@ -638,7 +647,7 @@ export class DockerImageScannerService {
             layerEfficiency: null,
             scannerResult: {
                 scanner: 'trivy',
-                status: 'failed',
+                status: lastFailureStatus,
                 findingsCount: 0,
                 durationMs: Date.now() - startedAt,
                 executedAt: new Date().toISOString(),
@@ -653,7 +662,10 @@ export class DockerImageScannerService {
                 stage: 'error',
                 scanner: 'trivy',
                 progress: null,
-                message: 'Trivy scan failed',
+                message:
+                    lastFailureStatus === 'unavailable'
+                        ? 'Trivy scan unavailable'
+                        : 'Trivy scan failed',
                 logLine: failedResult.scannerResult.error,
                 scannerResult: failedResult.scannerResult,
             })
@@ -668,6 +680,7 @@ export class DockerImageScannerService {
     ): Promise<ScannerRunResult> {
         const startedAt = Date.now()
         let lastError: string | null = null
+        let lastFailureStatus: 'failed' | 'unavailable' = 'failed'
         const imageId = options?.imageId ?? scanTargets[0] ?? 'unknown-image'
 
         for (const target of scanTargets) {
@@ -732,6 +745,7 @@ export class DockerImageScannerService {
                     }
                 )
                 if (result.exitCode !== 0) {
+                    lastFailureStatus = 'failed'
                     lastError = `exit_code_${String(result.exitCode)}`
                     this.logger.debug(
                         `Grype scan returned exit code ${String(result.exitCode)} for ${target}`
@@ -768,9 +782,11 @@ export class DockerImageScannerService {
 
                 return completed
             } catch (error) {
-                lastError = this.formatError(error)
+                const failure = this.classifyScannerError(error)
+                lastFailureStatus = failure.status
+                lastError = failure.error
                 this.logger.debug(
-                    `Grype scan attempt failed for ${target}: ${this.formatError(error)}`
+                    `Grype scan attempt failed for ${target}: ${failure.error}`
                 )
             }
         }
@@ -780,7 +796,7 @@ export class DockerImageScannerService {
             layerEfficiency: null,
             scannerResult: {
                 scanner: 'grype',
-                status: 'failed',
+                status: lastFailureStatus,
                 findingsCount: 0,
                 durationMs: Date.now() - startedAt,
                 executedAt: new Date().toISOString(),
@@ -795,7 +811,10 @@ export class DockerImageScannerService {
                 stage: 'error',
                 scanner: 'grype',
                 progress: null,
-                message: 'Grype scan failed',
+                message:
+                    lastFailureStatus === 'unavailable'
+                        ? 'Grype scan unavailable'
+                        : 'Grype scan failed',
                 logLine: failedResult.scannerResult.error,
                 scannerResult: failedResult.scannerResult,
             })
@@ -810,6 +829,7 @@ export class DockerImageScannerService {
     ): Promise<ScannerRunResult> {
         const startedAt = Date.now()
         let lastError: string | null = null
+        let lastFailureStatus: 'failed' | 'unavailable' = 'failed'
         const imageId = options?.imageId ?? scanTargets[0] ?? 'unknown-image'
 
         for (const target of scanTargets) {
@@ -877,6 +897,7 @@ export class DockerImageScannerService {
                         }
                     )
                     if (result.exitCode !== 0) {
+                        lastFailureStatus = 'failed'
                         lastError = `exit_code_${String(result.exitCode)}`
                         this.logger.debug(
                             `Dive scan returned exit code ${String(result.exitCode)} for ${candidate}`
@@ -921,9 +942,11 @@ export class DockerImageScannerService {
 
                     return completed
                 } catch (error) {
-                    lastError = this.formatError(error)
+                    const failure = this.classifyScannerError(error)
+                    lastFailureStatus = failure.status
+                    lastError = failure.error
                     this.logger.debug(
-                        `Dive scan attempt failed for ${candidate}: ${this.formatError(error)}`
+                        `Dive scan attempt failed for ${candidate}: ${failure.error}`
                     )
                 }
             }
@@ -934,7 +957,7 @@ export class DockerImageScannerService {
             layerEfficiency: null,
             scannerResult: {
                 scanner: 'dive',
-                status: 'failed',
+                status: lastFailureStatus,
                 findingsCount: 0,
                 durationMs: Date.now() - startedAt,
                 executedAt: new Date().toISOString(),
@@ -949,7 +972,10 @@ export class DockerImageScannerService {
                 stage: 'error',
                 scanner: 'dive',
                 progress: null,
-                message: 'Dive scan failed',
+                message:
+                    lastFailureStatus === 'unavailable'
+                        ? 'Dive scan unavailable'
+                        : 'Dive scan failed',
                 logLine: failedResult.scannerResult.error,
                 scannerResult: failedResult.scannerResult,
             })
@@ -1351,6 +1377,26 @@ export class DockerImageScannerService {
 
     private ensureScanner(scanner: ScannerType): Promise<boolean> {
         return runPromiseUnwrapped(this.scannerPool.ensureRunning(scanner))
+    }
+
+    private classifyScannerError(error: unknown): {
+        readonly status: 'failed' | 'unavailable'
+        readonly error: string
+    } {
+        const message = this.formatError(error)
+        if (error instanceof DockerUnavailable) {
+            return {
+                status: 'unavailable',
+                error: `Docker unavailable: ${message}`,
+            }
+        }
+        if (error instanceof DockerNotFound || error instanceof DockerInvalid) {
+            return {
+                status: 'unavailable',
+                error: `scanner image unavailable: ${message}`,
+            }
+        }
+        return { status: 'failed', error: message }
     }
 
     private formatError(error: unknown): string {

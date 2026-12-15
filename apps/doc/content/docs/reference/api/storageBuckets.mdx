@@ -1,6 +1,6 @@
 ---
 title: storageBuckets API
-description: "Operations in the storageBuckets namespace of the Deployer BFF API."
+description: 'Operations in the storageBuckets namespace of the Deployer BFF API.'
 order: 69
 ---
 
@@ -31,9 +31,9 @@ Delete a storageBucketCorsDelete by bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -49,7 +49,9 @@ curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>/cors' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.cors.delete({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.cors.delete({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.cors.get`
@@ -62,9 +64,9 @@ Retrieve a specific storageBucketCors by their bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -80,7 +82,9 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/cors' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.cors.get({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.cors.get({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.cors.put`
@@ -93,10 +97,10 @@ Update an existing storageBucketCors in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `rules` | yes | array |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
+| body     | `rules`    | yes      | array  |
 
 ### Response
 
@@ -114,7 +118,10 @@ curl -X PUT 'https://api.example.test/storage/buckets/<bucketId>/cors' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.cors.put({ params: { bucketId: '<bucketId>' }, body: { rules: [] } })
+const result = await deployer.storageBuckets.cors.put({
+    params: { bucketId: '<bucketId>' },
+    body: { rules: [] },
+})
 ```
 
 ## `storageBuckets.create`
@@ -127,16 +134,16 @@ Create a new storageBucket in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `projectId` | no | string |
-| body | `prefix` | no | string |
-| body | `region` | no | string |
-| body | `cors` | no | array |
-| body | `lifecycle` | no | array |
-| body | `retentionDays` | no | number |
-| body | `credentials` | no | object |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `name`          | yes      | string |
+| body     | `projectId`     | no       | string |
+| body     | `prefix`        | no       | string |
+| body     | `region`        | no       | string |
+| body     | `cors`          | no       | array  |
+| body     | `lifecycle`     | no       | array  |
+| body     | `retentionDays` | no       | number |
+| body     | `credentials`   | no       | object |
 
 ### Response
 
@@ -154,7 +161,16 @@ curl -X POST 'https://api.example.test/storage/buckets' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.create({ name: '<name>', projectId: '<projectId>', prefix: '<prefix>', region: '<region>', cors: [], lifecycle: [], retentionDays: 0, credentials: {} })
+const result = await deployer.storageBuckets.create({
+    name: '<name>',
+    projectId: '<projectId>',
+    prefix: '<prefix>',
+    region: '<region>',
+    cors: [],
+    lifecycle: [],
+    retentionDays: 0,
+    credentials: {},
+})
 ```
 
 ## `storageBuckets.delete`
@@ -167,10 +183,10 @@ Delete a storageBucket by bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `force` | no | boolean |
+| Location | Name       | Required | Type    |
+| -------- | ---------- | -------- | ------- |
+| params   | `bucketId` | yes      | string  |
+| body     | `force`    | no       | boolean |
 
 ### Response
 
@@ -188,7 +204,10 @@ curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.delete({ params: { bucketId: '<bucketId>' }, body: { force: true } })
+const result = await deployer.storageBuckets.delete({
+    params: { bucketId: '<bucketId>' },
+    body: { force: true },
+})
 ```
 
 ## `storageBuckets.get`
@@ -201,9 +220,9 @@ Retrieve a specific storageBucket by their bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -219,7 +238,9 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.get({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.get({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.health`
@@ -232,9 +253,9 @@ Retrieve a specific storageBucketHealth by their bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -250,7 +271,9 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/health' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.health({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.health({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.lifecycle.delete`
@@ -263,9 +286,9 @@ Delete a storageBucketLifecycleDelete by bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -281,7 +304,9 @@ curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>/lifecycle' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.lifecycle.delete({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.lifecycle.delete({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.lifecycle.get`
@@ -294,9 +319,9 @@ Retrieve a specific storageBucketLifecycle by their bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -312,7 +337,9 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/lifecycle' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.lifecycle.get({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.lifecycle.get({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.lifecycle.put`
@@ -325,11 +352,11 @@ Update an existing storageBucketLifecycle in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `rules` | no | array |
-| body | `retentionDays` | no | number |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `bucketId`      | yes      | string |
+| body     | `rules`         | no       | array  |
+| body     | `retentionDays` | no       | number |
 
 ### Response
 
@@ -347,7 +374,10 @@ curl -X PUT 'https://api.example.test/storage/buckets/<bucketId>/lifecycle' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.lifecycle.put({ params: { bucketId: '<bucketId>' }, body: { rules: [], retentionDays: 0 } })
+const result = await deployer.storageBuckets.lifecycle.put({
+    params: { bucketId: '<bucketId>' },
+    body: { rules: [], retentionDays: 0 },
+})
 ```
 
 ## `storageBuckets.list`
@@ -360,14 +390,14 @@ Retrieve a specific storageBucket by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `projectId` | no | string |
-| query | `status` | no | enum (provisioning \| ready \| degraded \| failed \| deleting) |
-| query | `name` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name        | Required | Type                                                           |
+| -------- | ----------- | -------- | -------------------------------------------------------------- |
+| params   | `id`        | yes      | string                                                         |
+| query    | `projectId` | no       | string                                                         |
+| query    | `status`    | no       | enum (provisioning \| ready \| degraded \| failed \| deleting) |
+| query    | `name`      | no       | string                                                         |
+| query    | `limit`     | no       | number                                                         |
+| query    | `offset`    | no       | number                                                         |
 
 ### Response
 
@@ -383,7 +413,16 @@ curl -X GET 'https://api.example.test/storage/buckets?projectId=<projectId>&stat
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.list({ params: { id: '<id>' }, query: { projectId: '<projectId>', status: 'provisioning', name: '<name>', limit: 0, offset: 0 } })
+const result = await deployer.storageBuckets.list({
+    params: { id: '<id>' },
+    query: {
+        projectId: '<projectId>',
+        status: 'provisioning',
+        name: '<name>',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `storageBuckets.measure`
@@ -396,9 +435,9 @@ Create a new storageBucketMeasure in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -414,7 +453,9 @@ curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/measure' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.measure({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.measure({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.measureAll`
@@ -456,11 +497,11 @@ Create a new storageBucketPresignGet in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `key` | yes | string |
-| body | `expiresSeconds` | yes | number |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| params   | `bucketId`       | yes      | string |
+| body     | `key`            | yes      | string |
+| body     | `expiresSeconds` | yes      | number |
 
 ### Response
 
@@ -478,7 +519,10 @@ curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/presign/get' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.presignGet({ params: { bucketId: '<bucketId>' }, body: { key: '<key>', expiresSeconds: 0 } })
+const result = await deployer.storageBuckets.presignGet({
+    params: { bucketId: '<bucketId>' },
+    body: { key: '<key>', expiresSeconds: 0 },
+})
 ```
 
 ## `storageBuckets.presignPut`
@@ -491,12 +535,12 @@ Create a new storageBucketPresignPut in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `key` | yes | string |
-| body | `expiresSeconds` | yes | number |
-| body | `contentType` | no | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| params   | `bucketId`       | yes      | string |
+| body     | `key`            | yes      | string |
+| body     | `expiresSeconds` | yes      | number |
+| body     | `contentType`    | no       | string |
 
 ### Response
 
@@ -514,7 +558,10 @@ curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/presign/put' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.presignPut({ params: { bucketId: '<bucketId>' }, body: { key: '<key>', expiresSeconds: 0, contentType: '<contentType>' } })
+const result = await deployer.storageBuckets.presignPut({
+    params: { bucketId: '<bucketId>' },
+    body: { key: '<key>', expiresSeconds: 0, contentType: '<contentType>' },
+})
 ```
 
 ## `storageBuckets.rotateCredentials`
@@ -527,9 +574,9 @@ Create a new storageBucketRotate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -545,7 +592,9 @@ curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/credentials/ro
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.rotateCredentials({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storageBuckets.rotateCredentials({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storageBuckets.usage`
@@ -558,10 +607,10 @@ Retrieve a specific storageBucketUsage by their bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| query | `limit` | no | number |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
+| query    | `limit`    | no       | number |
 
 ### Response
 
@@ -577,5 +626,8 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/usage?limit=0' 
 ### TypeScript
 
 ```ts
-const result = await deployer.storageBuckets.usage({ params: { bucketId: '<bucketId>' }, query: { limit: 0 } })
+const result = await deployer.storageBuckets.usage({
+    params: { bucketId: '<bucketId>' },
+    query: { limit: 0 },
+})
 ```

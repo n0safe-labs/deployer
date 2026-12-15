@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { Context, Effect, Stream } from 'effect'
+import z from 'zod/v4'
 
 import { runPromiseUnwrapped, runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -21,7 +22,11 @@ import type {
     SwarmConfigView,
     SwarmParticipationInput,
 } from '@deployer/contracts-entities'
-import { DockerEngine, resolveSwarmNodeRole } from '@deployer/docker'
+import {
+    DockerEngine,
+    resolveSwarmNodeRole,
+    type DockerEngineShape,
+} from '@deployer/docker'
 import {
     type ClusterImagePruneResult,
     type ClusterNodeAvailability,
@@ -29,10 +34,17 @@ import {
     type ClusterNodeRemoveStage,
     type ClusterNodeRole,
     type ClusterLeaveSwarmResult,
+    type ClusterForceUpdateResult,
     type ClusterMasterView,
+    type ClusterServiceOperation,
+    type ClusterServiceOperationPage,
+    type ClusterServiceOperationQuery,
     type ClusterServiceRemoveResult,
     type ClusterServiceRollbackResult,
     type ClusterServiceScaleResult,
+    type ClusterTaskHistoryItem,
+    type ClusterTaskHistoryPage,
+    type ClusterTaskHistoryQuery,
     type ClusterNodeLabelsPatch,
 } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
@@ -43,6 +55,11 @@ import {
     withPlatformRole,
 } from '@deployer/node-state'
 import type { ClusterNodesRow } from '@deployer/schema/local'
+import type {
+    DockerServiceOperationRow,
+    DockerTaskHistoryRow,
+} from '@deployer/schema/global/runtime/docker-runtime-activity'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     checkNodeOperationQuorum,
@@ -66,6 +83,8 @@ import {
     SwarmFleetPort,
     SwarmParticipationPort,
 } from '../../cluster.ports'
+import { FleetHistoryRepository } from '../../repositories/fleet-history.repository'
+import { recordServiceOperationBestEffort } from '../service-operations/record-service-operation'
 
 type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
 
@@ -123,6 +142,53 @@ const sameCreatedAt = (
  *
  * Each member names the ports it yields; there is no combined record.
  */
+const serviceUpdateSpecSchema = z
+    .object({
+        ID: z.string().min(1),
+        Version: z.object({ Index: z.number() }).loose(),
+        Spec: z.record(z.string(), z.unknown()),
+    })
+    .loose()
+
+const isRecordValue = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const mapTaskHistoryRow = (
+    row: DockerTaskHistoryRow
+): ClusterTaskHistoryItem => ({
+    id: row.id,
+    taskId: row.taskId,
+    serviceId: row.serviceId,
+    serviceName: row.serviceName,
+    nodeId: row.nodeId,
+    slot: row.slot,
+    state: row.state,
+    desiredState: row.desiredState,
+    previousState: row.previousState,
+    eventKind: row.eventKind === 'state-change' ? 'state-change' : 'observed',
+    error: row.error,
+    image: row.image,
+    containerId: row.containerId,
+    occurredAt: row.occurredAt.toISOString(),
+    observedAt: row.observedAt.toISOString(),
+})
+
+const mapServiceOperationRow = (
+    row: DockerServiceOperationRow
+): ClusterServiceOperation => ({
+    id: row.id,
+    serviceId: row.serviceId,
+    serviceName: row.serviceName,
+    nodeId: row.nodeId,
+    action: row.action,
+    source: row.source,
+    actorId: row.actorId,
+    actorName: row.actorName,
+    reason: row.reason,
+    detail: row.detail ?? null,
+    occurredAt: row.occurredAt.toISOString(),
+})
+
 export type ClusterServiceShape = {
     /** Swarm participation read-model (mode/policy/engine state). */
     readonly getSwarmConfig: () => Effect.Effect<
@@ -271,6 +337,26 @@ export type ClusterServiceShape = {
         ClusterServiceRollbackResult,
         unknown,
         SwarmClusterPort | DockerEngine
+    >
+    /** Bump `TaskTemplate.ForceUpdate` so the scheduler starts fresh tasks. */
+    readonly forceUpdateService: (
+        serviceId: string
+    ) => Effect.Effect<ClusterForceUpdateResult, unknown, DockerEngine>
+    /** Persisted task-state observations, newest first, with filters and paging. */
+    readonly listTaskHistory: (
+        query: ClusterTaskHistoryQuery
+    ) => Effect.Effect<
+        ClusterTaskHistoryPage,
+        unknown,
+        FleetHistoryRepository | DatabasePort
+    >
+    /** Persisted service operation provenance, newest first, with filters and paging. */
+    readonly listServiceOperations: (
+        query: ClusterServiceOperationQuery
+    ) => Effect.Effect<
+        ClusterServiceOperationPage,
+        unknown,
+        FleetHistoryRepository | DatabasePort
     >
     /** Prune unused images on this engine and report what was freed. */
     readonly pruneImages: (
@@ -846,9 +932,18 @@ export class ClusterService extends Context.Service<
                 yield* cluster.scaleSwarmService(serviceId, replicas)
                 // Answer from the engine: the write is the request, the inspect is the outcome.
                 const after = yield* cluster.inspectSwarmService(serviceId)
+                const confirmed = after.Spec.Mode?.Replicated?.Replicas ?? 0
+                yield* recordServiceOperationBestEffort({
+                    serviceId,
+                    serviceName: after.Spec.Name?.trim() || null,
+                    action: 'scale',
+                    source: 'fleet.cluster',
+                    reason: null,
+                    detail: { replicas: confirmed },
+                })
                 return {
                     serviceId,
-                    replicas: after.Spec.Mode?.Replicated?.Replicas ?? 0,
+                    replicas: confirmed,
                 }
             })
         }
@@ -858,7 +953,18 @@ export class ClusterService extends Context.Service<
         ): ReturnType<ClusterServiceShape['removeService']> {
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
+                const before = yield* cluster
+                    .inspectSwarmService(serviceId)
+                    .pipe(Effect.orElseSucceed(() => null))
                 yield* cluster.removeSwarmService(serviceId)
+                yield* recordServiceOperationBestEffort({
+                    serviceId,
+                    serviceName: before?.Spec.Name?.trim() || null,
+                    action: 'remove',
+                    source: 'fleet.cluster',
+                    reason: null,
+                    detail: null,
+                })
                 return { serviceId, removed: true }
             })
         }
@@ -873,9 +979,116 @@ export class ClusterService extends Context.Service<
                 // Docker applies a rollback as an update: the spec's version advances. Report the
                 // engine's own evidence instead of assuming the write landed.
                 const after = yield* cluster.inspectSwarmService(serviceId)
+                const rolledBack = after.Version.Index > before.Version.Index
+                yield* recordServiceOperationBestEffort({
+                    serviceId,
+                    serviceName: after.Spec.Name?.trim() || null,
+                    action: 'rollback',
+                    source: 'fleet.cluster',
+                    reason: null,
+                    detail: { rolledBack },
+                })
                 return {
                     serviceId,
-                    rolledBack: after.Version.Index > before.Version.Index,
+                    rolledBack,
+                }
+            })
+        }
+
+        forceUpdateService(
+            serviceId: string
+        ): ReturnType<ClusterServiceShape['forceUpdateService']> {
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                const inspected = yield* engine.swarmServices.inspect(serviceId)
+                const current = serviceUpdateSpecSchema.parse(inspected)
+                const template = current.Spec.TaskTemplate
+                if (!isRecordValue(template)) {
+                    return yield* Effect.fail(
+                        new SwarmInvalid({
+                            reason: `Service '${serviceId}' has no TaskTemplate to force-update`,
+                        })
+                    )
+                }
+                const previous =
+                    typeof template.ForceUpdate === 'number'
+                        ? template.ForceUpdate
+                        : 0
+                const next = previous + 1
+                const updateSpec = {
+                    ...current.Spec,
+                    TaskTemplate: {
+                        ...template,
+                        ForceUpdate: next,
+                    },
+                } as unknown as Parameters<
+                    DockerEngineShape['swarmServices']['update']
+                >[2]
+                yield* engine.swarmServices.update(
+                    current.ID,
+                    current.Version.Index,
+                    updateSpec
+                )
+                // Confirm from the engine when it answers; the update already landed otherwise.
+                const after = yield* engine.swarmServices
+                    .inspect(serviceId)
+                    .pipe(Effect.orElseSucceed(() => null))
+                let confirmed = next
+                if (after !== null) {
+                    const parsedAfter = serviceUpdateSpecSchema.safeParse(after)
+                    if (parsedAfter.success) {
+                        const afterTemplate = parsedAfter.data.Spec.TaskTemplate
+                        if (
+                            isRecordValue(afterTemplate) &&
+                            typeof afterTemplate.ForceUpdate === 'number'
+                        ) {
+                            confirmed = afterTemplate.ForceUpdate
+                        }
+                    }
+                }
+                const rawName = current.Spec.Name
+                const serviceName =
+                    typeof rawName === 'string' && rawName.trim() !== ''
+                        ? rawName.trim()
+                        : null
+                yield* recordServiceOperationBestEffort({
+                    serviceId,
+                    serviceName,
+                    action: 'force-update',
+                    source: 'fleet.cluster',
+                    reason: null,
+                    detail: { forceUpdate: confirmed },
+                })
+                return { serviceId, forceUpdate: confirmed }
+            })
+        }
+
+        listTaskHistory(
+            query: ClusterTaskHistoryQuery
+        ): ReturnType<ClusterServiceShape['listTaskHistory']> {
+            return Effect.gen(function* () {
+                const repo = yield* FleetHistoryRepository
+                const page = yield* repo.listTaskHistory(query)
+                return {
+                    items: page.items.map(mapTaskHistoryRow),
+                    total: page.total,
+                    limit: page.limit,
+                    offset: page.offset,
+                }
+            })
+        }
+
+        listServiceOperations(
+            query: ClusterServiceOperationQuery
+        ): ReturnType<ClusterServiceShape['listServiceOperations']> {
+            return Effect.gen(function* () {
+                const repo = yield* FleetHistoryRepository
+                const page = yield* repo.listServiceOperations(query)
+                return {
+                    items: page.items.map(mapServiceOperationRow),
+                    total: page.total,
+                    limit: page.limit,
+                    offset: page.offset,
                 }
             })
         }

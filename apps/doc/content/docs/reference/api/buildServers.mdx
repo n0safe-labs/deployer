@@ -1,6 +1,6 @@
 ---
 title: buildServers API
-description: "Operations in the buildServers namespace of the Deployer BFF API."
+description: 'Operations in the buildServers namespace of the Deployer BFF API.'
 order: 12
 ---
 
@@ -118,18 +118,18 @@ Create a new buildServerConfig in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | no | boolean |
-| body | `name` | yes | string |
-| body | `url` | yes | string |
-| body | `allowInsecure` | no | boolean |
-| body | `concurrency` | no | number |
-| body | `fallbackPolicy` | no | enum (fail \| local) |
-| body | `label` | no | string |
-| body | `caCertificate` | no | string |
-| body | `clientCertificate` | no | string |
-| body | `clientKey` | no | string |
+| Location | Name                | Required | Type                 |
+| -------- | ------------------- | -------- | -------------------- |
+| body     | `enabled`           | no       | boolean              |
+| body     | `name`              | yes      | string               |
+| body     | `url`               | yes      | string               |
+| body     | `allowInsecure`     | no       | boolean              |
+| body     | `concurrency`       | no       | number               |
+| body     | `fallbackPolicy`    | no       | enum (fail \| local) |
+| body     | `label`             | no       | string               |
+| body     | `caCertificate`     | no       | string               |
+| body     | `clientCertificate` | no       | string               |
+| body     | `clientKey`         | no       | string               |
 
 ### Response
 
@@ -147,5 +147,16 @@ curl -X PUT 'https://api.example.test/build-servers' \
 ### TypeScript
 
 ```ts
-const result = await deployer.buildServers.update({ enabled: true, name: '<name>', url: '<url>', allowInsecure: true, concurrency: 0, fallbackPolicy: 'fail', label: '<label>', caCertificate: '<caCertificate>', clientCertificate: '<clientCertificate>', clientKey: '<clientKey>' })
+const result = await deployer.buildServers.update({
+    enabled: true,
+    name: '<name>',
+    url: '<url>',
+    allowInsecure: true,
+    concurrency: 0,
+    fallbackPolicy: 'fail',
+    label: '<label>',
+    caCertificate: '<caCertificate>',
+    clientCertificate: '<clientCertificate>',
+    clientKey: '<clientKey>',
+})
 ```

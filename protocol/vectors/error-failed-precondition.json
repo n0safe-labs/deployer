@@ -1,0 +1,23 @@
+{
+    "name": "error-failed-precondition",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/FAILED_PRECONDITION",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

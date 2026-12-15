@@ -1,7 +1,8 @@
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { standard } from '@deployer/orpc-utils'
 
+import { runtimeErrorContracts } from '../meta/protocol'
 import { runtimeServiceSchema } from './service'
 
 const runtimeServiceOps = standard.zod(runtimeServiceSchema, 'runtimeService')
@@ -14,5 +15,5 @@ export const runtimeListServicesContract = runtimeServiceOps
     .path('/v1/discovery/services')
     .input(z.object({}))
     .output(z.object({ services: z.array(runtimeServiceSchema) }))
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [...runtimeErrorContracts(e)])
     .build()

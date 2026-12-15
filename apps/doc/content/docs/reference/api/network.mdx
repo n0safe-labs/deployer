@@ -1,6 +1,6 @@
 ---
 title: network API
-description: "Operations in the network namespace of the Deployer BFF API."
+description: 'Operations in the network namespace of the Deployer BFF API.'
 order: 46
 ---
 
@@ -58,10 +58,10 @@ Create a new networkHostnameCheck in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `domain` | yes | string |
-| body | `expectedIp` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `domain`     | yes      | string |
+| body     | `expectedIp` | no       | string |
 
 ### Response
 
@@ -79,7 +79,10 @@ curl -X POST 'https://api.example.test/network/checks/hostname' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.checkHostname({ domain: '<domain>', expectedIp: '<expectedIp>' })
+const result = await deployer.network.checkHostname({
+    domain: '<domain>',
+    expectedIp: '<expectedIp>',
+})
 ```
 
 ## `network.checkLane`
@@ -91,9 +94,9 @@ Create a new networkLaneCheck in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `lane` | yes | enum (local \| private \| public) |
+| Location | Name   | Required | Type                              |
+| -------- | ------ | -------- | --------------------------------- |
+| body     | `lane` | yes      | enum (local \| private \| public) |
 
 ### Response
 
@@ -123,12 +126,12 @@ Create a new networkDnsProvider in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `providerType` | yes | string |
-| body | `apiToken` | yes | string |
-| body | `accountEmail` | no | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| body     | `name`         | yes      | string |
+| body     | `providerType` | yes      | string |
+| body     | `apiToken`     | yes      | string |
+| body     | `accountEmail` | no       | string |
 
 ### Response
 
@@ -146,7 +149,12 @@ curl -X POST 'https://api.example.test/network/dns/providers/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.createDnsProvider({ name: '<name>', providerType: '<providerType>', apiToken: '<apiToken>', accountEmail: '<accountEmail>' })
+const result = await deployer.network.createDnsProvider({
+    name: '<name>',
+    providerType: '<providerType>',
+    apiToken: '<apiToken>',
+    accountEmail: '<accountEmail>',
+})
 ```
 
 ## `network.createDnsRecord`
@@ -158,15 +166,15 @@ Create a new networkDnsRecord in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `zoneId` | yes | string |
-| body | `type` | yes | enum (A \| AAAA \| CNAME \| TXT) |
-| body | `name` | yes | string |
-| body | `content` | yes | string |
-| body | `ttl` | no | number |
-| body | `proxied` | no | boolean |
+| Location | Name         | Required | Type                             |
+| -------- | ------------ | -------- | -------------------------------- |
+| body     | `providerId` | yes      | string                           |
+| body     | `zoneId`     | yes      | string                           |
+| body     | `type`       | yes      | enum (A \| AAAA \| CNAME \| TXT) |
+| body     | `name`       | yes      | string                           |
+| body     | `content`    | yes      | string                           |
+| body     | `ttl`        | no       | number                           |
+| body     | `proxied`    | no       | boolean                          |
 
 ### Response
 
@@ -184,7 +192,15 @@ curl -X POST 'https://api.example.test/network/dns/records/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.createDnsRecord({ providerId: '<providerId>', zoneId: '<zoneId>', type: 'A', name: '<name>', content: '<content>', ttl: 0, proxied: true })
+const result = await deployer.network.createDnsRecord({
+    providerId: '<providerId>',
+    zoneId: '<zoneId>',
+    type: 'A',
+    name: '<name>',
+    content: '<content>',
+    ttl: 0,
+    proxied: true,
+})
 ```
 
 ## `network.createSwarmData`
@@ -196,12 +212,12 @@ Create a new networkSwarmData in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (secret \| config) |
-| body | `name` | yes | string |
-| body | `data` | yes | string |
-| body | `labels` | no | record |
+| Location | Name     | Required | Type                    |
+| -------- | -------- | -------- | ----------------------- |
+| body     | `kind`   | yes      | enum (secret \| config) |
+| body     | `name`   | yes      | string                  |
+| body     | `data`   | yes      | string                  |
+| body     | `labels` | no       | record                  |
 
 ### Response
 
@@ -219,7 +235,12 @@ curl -X POST 'https://api.example.test/network/swarm/data/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.createSwarmData({ kind: 'secret', name: '<name>', data: '<data>', labels: {} })
+const result = await deployer.network.createSwarmData({
+    kind: 'secret',
+    name: '<name>',
+    data: '<data>',
+    labels: {},
+})
 ```
 
 ## `network.createTunnel`
@@ -231,11 +252,11 @@ Create a new networkCreatedTunnel in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `name` | yes | string |
-| body | `hostname` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `providerId` | yes      | string |
+| body     | `name`       | yes      | string |
+| body     | `hostname`   | no       | string |
 
 ### Response
 
@@ -253,7 +274,11 @@ curl -X POST 'https://api.example.test/network/tunnels/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.createTunnel({ providerId: '<providerId>', name: '<name>', hostname: '<hostname>' })
+const result = await deployer.network.createTunnel({
+    providerId: '<providerId>',
+    name: '<name>',
+    hostname: '<hostname>',
+})
 ```
 
 ## `network.dnsProviders`
@@ -293,13 +318,13 @@ Retrieve a list of networkDnsRecordChecks
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `providerId` | yes | string |
-| query | `zoneId` | yes | string |
-| query | `recordName` | yes | string |
-| query | `recordType` | no | enum (A \| AAAA \| CNAME \| TXT) |
-| query | `recordContent` | no | string |
+| Location | Name            | Required | Type                             |
+| -------- | --------------- | -------- | -------------------------------- |
+| query    | `providerId`    | yes      | string                           |
+| query    | `zoneId`        | yes      | string                           |
+| query    | `recordName`    | yes      | string                           |
+| query    | `recordType`    | no       | enum (A \| AAAA \| CNAME \| TXT) |
+| query    | `recordContent` | no       | string                           |
 
 ### Response
 
@@ -315,7 +340,15 @@ curl -X GET 'https://api.example.test/network/dns/records/check?providerId=<prov
 ### TypeScript
 
 ```ts
-const result = await deployer.network.dnsRecordCheck({ query: { providerId: '<providerId>', zoneId: '<zoneId>', recordName: '<recordName>', recordType: 'A', recordContent: '<recordContent>' } })
+const result = await deployer.network.dnsRecordCheck({
+    query: {
+        providerId: '<providerId>',
+        zoneId: '<zoneId>',
+        recordName: '<recordName>',
+        recordType: 'A',
+        recordContent: '<recordContent>',
+    },
+})
 ```
 
 ## `network.dnsRecords`
@@ -327,14 +360,14 @@ Retrieve a list of networkDnsRecordss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `providerId` | yes | string |
-| query | `zoneId` | yes | string |
-| query | `type` | no | enum (A \| AAAA \| CNAME \| TXT) |
-| query | `name` | no | string |
-| query | `page` | no | number |
-| query | `pageSize` | no | number |
+| Location | Name         | Required | Type                             |
+| -------- | ------------ | -------- | -------------------------------- |
+| query    | `providerId` | yes      | string                           |
+| query    | `zoneId`     | yes      | string                           |
+| query    | `type`       | no       | enum (A \| AAAA \| CNAME \| TXT) |
+| query    | `name`       | no       | string                           |
+| query    | `page`       | no       | number                           |
+| query    | `pageSize`   | no       | number                           |
 
 ### Response
 
@@ -350,7 +383,16 @@ curl -X GET 'https://api.example.test/network/dns/records?providerId=<providerId
 ### TypeScript
 
 ```ts
-const result = await deployer.network.dnsRecords({ query: { providerId: '<providerId>', zoneId: '<zoneId>', type: 'A', name: '<name>', page: 0, pageSize: 0 } })
+const result = await deployer.network.dnsRecords({
+    query: {
+        providerId: '<providerId>',
+        zoneId: '<zoneId>',
+        type: 'A',
+        name: '<name>',
+        page: 0,
+        pageSize: 0,
+    },
+})
 ```
 
 ## `network.dnsZones`
@@ -362,9 +404,9 @@ Retrieve a list of networkDnsZoness
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `providerId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `providerId` | yes      | string |
 
 ### Response
 
@@ -380,7 +422,9 @@ curl -X GET 'https://api.example.test/network/dns/zones?providerId=<providerId>'
 ### TypeScript
 
 ```ts
-const result = await deployer.network.dnsZones({ query: { providerId: '<providerId>' } })
+const result = await deployer.network.dnsZones({
+    query: { providerId: '<providerId>' },
+})
 ```
 
 ## `network.inspectDomain`
@@ -392,10 +436,10 @@ Retrieve a list of networkDomains
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `providerId` | yes | string |
-| query | `domain` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `providerId` | yes      | string |
+| query    | `domain`     | yes      | string |
 
 ### Response
 
@@ -411,7 +455,9 @@ curl -X GET 'https://api.example.test/network/domain?providerId=<providerId>&dom
 ### TypeScript
 
 ```ts
-const result = await deployer.network.inspectDomain({ query: { providerId: '<providerId>', domain: '<domain>' } })
+const result = await deployer.network.inspectDomain({
+    query: { providerId: '<providerId>', domain: '<domain>' },
+})
 ```
 
 ## `network.mountSwarmData`
@@ -423,15 +469,15 @@ Create a new networkSwarmDataMount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (secret \| config) |
-| body | `serviceName` | yes | string |
-| body | `name` | yes | string |
-| body | `target` | no | string |
-| body | `uid` | no | string |
-| body | `gid` | no | string |
-| body | `mode` | no | number |
+| Location | Name          | Required | Type                    |
+| -------- | ------------- | -------- | ----------------------- |
+| body     | `kind`        | yes      | enum (secret \| config) |
+| body     | `serviceName` | yes      | string                  |
+| body     | `name`        | yes      | string                  |
+| body     | `target`      | no       | string                  |
+| body     | `uid`         | no       | string                  |
+| body     | `gid`         | no       | string                  |
+| body     | `mode`        | no       | number                  |
 
 ### Response
 
@@ -449,7 +495,15 @@ curl -X POST 'https://api.example.test/network/swarm/data/mount' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.mountSwarmData({ kind: 'secret', serviceName: '<serviceName>', name: '<name>', target: '<target>', uid: '<uid>', gid: '<gid>', mode: 0 })
+const result = await deployer.network.mountSwarmData({
+    kind: 'secret',
+    serviceName: '<serviceName>',
+    name: '<name>',
+    target: '<target>',
+    uid: '<uid>',
+    gid: '<gid>',
+    mode: 0,
+})
 ```
 
 ## `network.overview`
@@ -517,10 +571,10 @@ Create a new networkDomain in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `domain` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `providerId` | yes      | string |
+| body     | `domain`     | yes      | string |
 
 ### Response
 
@@ -538,7 +592,10 @@ curl -X POST 'https://api.example.test/network/domain/prepare' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.prepareDomain({ providerId: '<providerId>', domain: '<domain>' })
+const result = await deployer.network.prepareDomain({
+    providerId: '<providerId>',
+    domain: '<domain>',
+})
 ```
 
 ## `network.probeReachability`
@@ -662,9 +719,9 @@ Create a new networkOk in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -694,11 +751,11 @@ Create a new networkOk in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `zoneId` | yes | string |
-| body | `id` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `providerId` | yes      | string |
+| body     | `zoneId`     | yes      | string |
+| body     | `id`         | yes      | string |
 
 ### Response
 
@@ -716,7 +773,11 @@ curl -X POST 'https://api.example.test/network/dns/records/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.removeDnsRecord({ providerId: '<providerId>', zoneId: '<zoneId>', id: '<id>' })
+const result = await deployer.network.removeDnsRecord({
+    providerId: '<providerId>',
+    zoneId: '<zoneId>',
+    id: '<id>',
+})
 ```
 
 ## `network.removeSwarmData`
@@ -728,10 +789,10 @@ Create a new networkSwarmDataRemove in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (secret \| config) |
-| body | `name` | yes | string |
+| Location | Name   | Required | Type                    |
+| -------- | ------ | -------- | ----------------------- |
+| body     | `kind` | yes      | enum (secret \| config) |
+| body     | `name` | yes      | string                  |
 
 ### Response
 
@@ -749,7 +810,10 @@ curl -X POST 'https://api.example.test/network/swarm/data/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.removeSwarmData({ kind: 'secret', name: '<name>' })
+const result = await deployer.network.removeSwarmData({
+    kind: 'secret',
+    name: '<name>',
+})
 ```
 
 ## `network.removeTunnel`
@@ -761,10 +825,10 @@ Create a new networkOk in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `id` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `providerId` | yes      | string |
+| body     | `id`         | yes      | string |
 
 ### Response
 
@@ -782,7 +846,10 @@ curl -X POST 'https://api.example.test/network/tunnels/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.removeTunnel({ providerId: '<providerId>', id: '<id>' })
+const result = await deployer.network.removeTunnel({
+    providerId: '<providerId>',
+    id: '<id>',
+})
 ```
 
 ## `network.replaceDnsToken`
@@ -794,10 +861,10 @@ Create a new networkDnsProvider in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `apiToken` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `id`       | yes      | string |
+| body     | `apiToken` | yes      | string |
 
 ### Response
 
@@ -815,7 +882,10 @@ curl -X POST 'https://api.example.test/network/dns/providers/replace-token' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.replaceDnsToken({ id: '<id>', apiToken: '<apiToken>' })
+const result = await deployer.network.replaceDnsToken({
+    id: '<id>',
+    apiToken: '<apiToken>',
+})
 ```
 
 ## `network.resumePublicLane`
@@ -855,11 +925,11 @@ Create a new networkSwarmDataRotate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (secret \| config) |
-| body | `name` | yes | string |
-| body | `data` | yes | string |
+| Location | Name   | Required | Type                    |
+| -------- | ------ | -------- | ----------------------- |
+| body     | `kind` | yes      | enum (secret \| config) |
+| body     | `name` | yes      | string                  |
+| body     | `data` | yes      | string                  |
 
 ### Response
 
@@ -877,7 +947,11 @@ curl -X POST 'https://api.example.test/network/swarm/data/rotate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.rotateSwarmData({ kind: 'secret', name: '<name>', data: '<data>' })
+const result = await deployer.network.rotateSwarmData({
+    kind: 'secret',
+    name: '<name>',
+    data: '<data>',
+})
 ```
 
 ## `network.servePublicLane`
@@ -889,13 +963,13 @@ Create a new networkOverview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `provider` | yes | string |
-| body | `domain` | yes | string |
-| body | `acknowledgedInboundPorts` | yes | boolean |
-| body | `surfaces` | no | object |
-| body | `options` | yes | record |
+| Location | Name                       | Required | Type    |
+| -------- | -------------------------- | -------- | ------- |
+| body     | `provider`                 | yes      | string  |
+| body     | `domain`                   | yes      | string  |
+| body     | `acknowledgedInboundPorts` | yes      | boolean |
+| body     | `surfaces`                 | no       | object  |
+| body     | `options`                  | yes      | record  |
 
 ### Response
 
@@ -913,7 +987,13 @@ curl -X POST 'https://api.example.test/network/lanes/public/serve' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.servePublicLane({ provider: '<provider>', domain: '<domain>', acknowledgedInboundPorts: true, surfaces: {}, options: {} })
+const result = await deployer.network.servePublicLane({
+    provider: '<provider>',
+    domain: '<domain>',
+    acknowledgedInboundPorts: true,
+    surfaces: {},
+    options: {},
+})
 ```
 
 ## `network.setConsoleVisibility`
@@ -925,9 +1005,9 @@ Create a new networkOverview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `visibility` | yes | enum (private \| public) |
+| Location | Name         | Required | Type                     |
+| -------- | ------------ | -------- | ------------------------ |
+| body     | `visibility` | yes      | enum (private \| public) |
 
 ### Response
 
@@ -945,7 +1025,9 @@ curl -X POST 'https://api.example.test/network/console' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.setConsoleVisibility({ visibility: 'private' })
+const result = await deployer.network.setConsoleVisibility({
+    visibility: 'private',
+})
 ```
 
 ## `network.setPrivateLane`
@@ -957,10 +1039,10 @@ Create a new networkOverview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | yes | boolean |
-| body | `exposeOnLan` | no | boolean |
+| Location | Name          | Required | Type    |
+| -------- | ------------- | -------- | ------- |
+| body     | `enabled`     | yes      | boolean |
+| body     | `exposeOnLan` | no       | boolean |
 
 ### Response
 
@@ -978,7 +1060,10 @@ curl -X POST 'https://api.example.test/network/lanes/private' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.setPrivateLane({ enabled: true, exposeOnLan: true })
+const result = await deployer.network.setPrivateLane({
+    enabled: true,
+    exposeOnLan: true,
+})
 ```
 
 ## `network.setReachabilityConfig`
@@ -990,9 +1075,9 @@ Create a new networkReachability in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `publicAddress` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `publicAddress` | yes      | string |
 
 ### Response
 
@@ -1010,7 +1095,9 @@ curl -X POST 'https://api.example.test/network/reachability/config' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.setReachabilityConfig({ publicAddress: '<publicAddress>' })
+const result = await deployer.network.setReachabilityConfig({
+    publicAddress: '<publicAddress>',
+})
 ```
 
 ## `network.swarmData`
@@ -1106,11 +1193,11 @@ Create a new networkSwarmDataMount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (secret \| config) |
-| body | `serviceName` | yes | string |
-| body | `name` | yes | string |
+| Location | Name          | Required | Type                    |
+| -------- | ------------- | -------- | ----------------------- |
+| body     | `kind`        | yes      | enum (secret \| config) |
+| body     | `serviceName` | yes      | string                  |
+| body     | `name`        | yes      | string                  |
 
 ### Response
 
@@ -1128,7 +1215,11 @@ curl -X POST 'https://api.example.test/network/swarm/data/unmount' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.unmountSwarmData({ kind: 'secret', serviceName: '<serviceName>', name: '<name>' })
+const result = await deployer.network.unmountSwarmData({
+    kind: 'secret',
+    serviceName: '<serviceName>',
+    name: '<name>',
+})
 ```
 
 ## `network.updateDnsProvider`
@@ -1140,13 +1231,13 @@ Create a new networkDnsProvider in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `name` | no | string |
-| body | `isActive` | no | boolean |
-| body | `dnsManagement` | no | boolean |
-| body | `tunnelManagement` | no | boolean |
+| Location | Name               | Required | Type    |
+| -------- | ------------------ | -------- | ------- |
+| body     | `id`               | yes      | string  |
+| body     | `name`             | no       | string  |
+| body     | `isActive`         | no       | boolean |
+| body     | `dnsManagement`    | no       | boolean |
+| body     | `tunnelManagement` | no       | boolean |
 
 ### Response
 
@@ -1164,7 +1255,13 @@ curl -X POST 'https://api.example.test/network/dns/providers/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.updateDnsProvider({ id: '<id>', name: '<name>', isActive: true, dnsManagement: true, tunnelManagement: true })
+const result = await deployer.network.updateDnsProvider({
+    id: '<id>',
+    name: '<name>',
+    isActive: true,
+    dnsManagement: true,
+    tunnelManagement: true,
+})
 ```
 
 ## `network.updateDnsRecord`
@@ -1176,16 +1273,16 @@ Create a new networkDnsRecord in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `zoneId` | yes | string |
-| body | `id` | yes | string |
-| body | `type` | yes | enum (A \| AAAA \| CNAME \| TXT) |
-| body | `name` | yes | string |
-| body | `content` | yes | string |
-| body | `ttl` | no | number |
-| body | `proxied` | no | boolean |
+| Location | Name         | Required | Type                             |
+| -------- | ------------ | -------- | -------------------------------- |
+| body     | `providerId` | yes      | string                           |
+| body     | `zoneId`     | yes      | string                           |
+| body     | `id`         | yes      | string                           |
+| body     | `type`       | yes      | enum (A \| AAAA \| CNAME \| TXT) |
+| body     | `name`       | yes      | string                           |
+| body     | `content`    | yes      | string                           |
+| body     | `ttl`        | no       | number                           |
+| body     | `proxied`    | no       | boolean                          |
 
 ### Response
 
@@ -1203,7 +1300,16 @@ curl -X POST 'https://api.example.test/network/dns/records/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.network.updateDnsRecord({ providerId: '<providerId>', zoneId: '<zoneId>', id: '<id>', type: 'A', name: '<name>', content: '<content>', ttl: 0, proxied: true })
+const result = await deployer.network.updateDnsRecord({
+    providerId: '<providerId>',
+    zoneId: '<zoneId>',
+    id: '<id>',
+    type: 'A',
+    name: '<name>',
+    content: '<content>',
+    ttl: 0,
+    proxied: true,
+})
 ```
 
 ## `network.verifyDnsProvider`
@@ -1215,9 +1321,9 @@ Create a new networkDnsProvider in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 

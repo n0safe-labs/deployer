@@ -497,9 +497,24 @@ export function evaluateAlertRules(input: {
 // claim the condition held before anyone evaluated it — exactly the false
 // precision `durationSeconds` exists to prevent. A missing/stale reading clears
 // the clock: "could not read" is not "still true".
+//
+// ── MISSING VS NOT CHECKED ──────────────────────────────────────────────────
+// `missing: true` means the source was readable and simply had no fresh sample
+// for this condition (absence/no-data). `notChecked` means the source itself
+// was unavailable, denied or unsupported for this kind/scope, so we have no
+// evidence either way. Both block firing; only `notChecked` tells the caller to
+// retain the persisted duration clock instead of clearing it, and recovery
+// must skip both.
 
 /** The signal kinds a multi-condition rule reads. */
-export type MetricConditionKind = 'metric' | 'health' | 'slo'
+export type MetricConditionKind =
+    'metric' | 'health' | 'slo' | 'budget' | 'engine'
+
+/** Typed source-unavailable fact on a condition evaluation. */
+export type MetricConditionNotChecked = {
+    readonly source: string
+    readonly reason: string
+}
 
 /** One enabled condition of an AND rule, as stored. */
 export type MetricCondition = {
@@ -538,6 +553,8 @@ export type MetricConditionEvaluation = {
     readonly reading: MetricConditionReading | null
     /** The reading was absent or older than `staleAfterMs`. */
     readonly missing: boolean
+    /** The source could not be read/denied/unsupported; no evidence either way. */
+    readonly notChecked: MetricConditionNotChecked | null
 }
 
 /** The AND of every enabled condition of one rule. */
@@ -552,6 +569,8 @@ export type MetricRuleEvaluation = {
     readonly evaluations: readonly MetricConditionEvaluation[]
     /** The metrics that could not be read (absent or stale). */
     readonly missing: readonly string[]
+    /** Enabled conditions whose source was unavailable/denied/unsupported. */
+    readonly notChecked: readonly MetricConditionNotChecked[]
 }
 
 /** The compile-checked comparator vocabulary, used to reject a bad stored value. */
@@ -582,6 +601,7 @@ function isComparator(value: unknown): value is AlertRuleComparator {
 export function evaluateMetricCondition(input: {
     readonly condition: MetricCondition
     readonly reading: MetricConditionReading | null
+    readonly notChecked?: MetricConditionNotChecked | null | undefined
     readonly state: MetricConditionState | null
     readonly at: Date
     readonly staleAfterMs: number
@@ -596,6 +616,20 @@ export function evaluateMetricCondition(input: {
             lastValue: reading?.value ?? null,
             reading,
             missing: false,
+            notChecked: null,
+        }
+    }
+
+    if (input.notChecked !== null && input.notChecked !== undefined) {
+        return {
+            condition,
+            held: false,
+            firing: false,
+            conditionSince: null,
+            lastValue: null,
+            reading: null,
+            missing: false,
+            notChecked: input.notChecked,
         }
     }
 
@@ -608,6 +642,7 @@ export function evaluateMetricCondition(input: {
             lastValue: null,
             reading: null,
             missing: true,
+            notChecked: null,
         }
     }
 
@@ -624,6 +659,7 @@ export function evaluateMetricCondition(input: {
             lastValue: reading.value,
             reading,
             missing: true,
+            notChecked: null,
         }
     }
 
@@ -641,6 +677,7 @@ export function evaluateMetricCondition(input: {
             lastValue: reading.value,
             reading,
             missing: false,
+            notChecked: null,
         }
     }
 
@@ -658,6 +695,7 @@ export function evaluateMetricCondition(input: {
         lastValue: reading.value,
         reading,
         missing: false,
+        notChecked: null,
     }
 }
 
@@ -672,6 +710,7 @@ export function evaluateMetricConditions(input: {
     readonly conditions: readonly MetricCondition[]
     readonly readings: ReadonlyMap<string, MetricConditionReading>
     readonly states: ReadonlyMap<string, MetricConditionState>
+    readonly notChecked?: ReadonlyMap<string, MetricConditionNotChecked>
     readonly at: Date
     readonly staleAfterMs: number
 }): MetricRuleEvaluation {
@@ -679,6 +718,7 @@ export function evaluateMetricConditions(input: {
         evaluateMetricCondition({
             condition,
             reading: input.readings.get(condition.id) ?? null,
+            notChecked: input.notChecked?.get(condition.id) ?? null,
             state: input.states.get(condition.id) ?? null,
             at: input.at,
             staleAfterMs: input.staleAfterMs,
@@ -703,7 +743,16 @@ export function evaluateMetricConditions(input: {
                 .map((entry) => entry.condition.metric)
         ),
     ]
-    return { held, firing, conditionSince, evaluations, missing }
+    const seenNotChecked = new Set<string>()
+    const notChecked: MetricConditionNotChecked[] = []
+    for (const entry of enabled) {
+        if (entry.notChecked === null) continue
+        const key = `${entry.notChecked.source}\u0000${entry.notChecked.reason}`
+        if (seenNotChecked.has(key)) continue
+        seenNotChecked.add(key)
+        notChecked.push(entry.notChecked)
+    }
+    return { held, firing, conditionSince, evaluations, missing, notChecked }
 }
 
 /**
@@ -735,7 +784,16 @@ export function metricConditionProblems(
         )
 
     const seen = new Set<string>()
+    const signalKinds: Readonly<Record<MetricConditionKind, true>> = {
+        metric: true,
+        health: true,
+        slo: true,
+        budget: true,
+        engine: true,
+    }
     for (const condition of conditions) {
+        if (!Object.hasOwn(signalKinds, condition.kind))
+            problems.push('a condition needs a known signal kind')
         const metric = condition.metric.trim()
         if (metric === '')
             problems.push('a condition needs a metric or signal key')

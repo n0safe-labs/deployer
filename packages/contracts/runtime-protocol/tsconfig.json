@@ -1,0 +1,21 @@
+{
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "module": "ES2022",
+        "moduleResolution": "bundler",
+        "types": ["node"],
+        "paths": {
+            "@deployer/runtime-protocol/*": ["./*"],
+            "@deployer/runtime-app-contracts": ["../runtime-app/index.ts"],
+            "@deployer/runtime-app-contracts/*": ["../runtime-app/*"]
+        }
+    },
+    "include": [
+        "pkg-build.config.ts",
+        "vitest.config.mts",
+        "src/**/*",
+        "scripts/**/*",
+        "index.ts"
+    ],
+    "exclude": ["node_modules", "dist", ".turbo"]
+}

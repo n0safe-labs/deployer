@@ -116,4 +116,66 @@ describe('MeshDirectory', () => {
 
         expect(result).toMatchObject({ value: { replica: { nodeId: 'C' } } })
     })
+
+    it('refuses a forged replica address targeting the agent peer door or control paths', async () => {
+        const mesh = meshFixture({
+            nodeId: 'A',
+            advertise: 'ws://agent-a:3105/mesh/ws',
+        })
+
+        for (const address of [
+            'ws://agent-a:3105/mesh/ws',
+            'ws://any-host:3106/mesh/ws',
+            'ws://runtime-1/run/deployer-node/agent.sock',
+            'http://runtime-1:3106/mesh/ws',
+            'unix:///run/deployer-runtime/runtime.sock',
+        ]) {
+            const result = await mesh.settle(
+                register(registration({ address }))
+            )
+            expect(result).toMatchObject({
+                error: { _tag: 'MeshNotAuthorized' },
+            })
+        }
+        expect(
+            (await mesh.run(new MeshDirectory.live().snapshot())).length
+        ).toBe(0)
+    })
+
+    it('refuses a replica address that matches a known peer agent endpoint', async () => {
+        const mesh = meshFixture({
+            nodeId: 'A',
+            advertise: 'ws://agent-a:4100/mesh/ws',
+            nodes: { B: { call: () => Promise.reject(new Error('unused')) } },
+        })
+
+        const result = await mesh.settle(
+            register(registration({ address: 'ws://B/mesh/ws' }))
+        )
+
+        expect(result).toMatchObject({
+            error: { _tag: 'MeshNotAuthorized' },
+        })
+    })
+
+    it('refuses to hijack another node’s replica id and cannot unregister a remote replica', async () => {
+        const mesh = meshFixture({ nodeId: 'A' })
+        await mesh.seed(
+            replicaRecord({
+                service: 'runtime',
+                replicaId: 'runtime-3',
+                nodeId: 'C',
+            })
+        )
+
+        const hijack = await mesh.settle(
+            register(registration({ replicaId: 'runtime-3' }))
+        )
+        expect(hijack).toMatchObject({
+            error: { _tag: 'MeshNotAuthorized' },
+        })
+        expect(
+            await mesh.run(new MeshDirectory.live().unregister('runtime-3'))
+        ).toBe(false)
+    })
 })

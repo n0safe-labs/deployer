@@ -94,7 +94,7 @@ describe('workload auth on the unix transport', () => {
         expect(response.json()).toMatchObject({ code: 'UNAUTHENTICATED' })
     })
 
-    it("maps a provider's UnixAuthError to its status and code", async () => {
+    it("maps a provider's UnixAuthError to its canonical status and code with reason", async () => {
         const transport = await start({
             verify: () =>
                 Promise.reject(
@@ -112,7 +112,8 @@ describe('workload auth on the unix transport', () => {
 
         expect(response.status).toBe(403)
         expect(response.json()).toMatchObject({
-            code: 'SCOPE_MISSING',
+            code: 'PERMISSION_DENIED',
+            reason: 'SCOPE_MISSING',
             message: 'The workload may not call this route.',
             requestId: expect.any(String),
         })
@@ -129,7 +130,7 @@ describe('workload auth on the unix transport', () => {
 
         expect(response.status).toBe(500)
         expect(response.json()).toMatchObject({
-            code: 'INTERNAL_SERVER_ERROR',
+            code: 'INTERNAL',
             message: 'Internal server error',
         })
         expect(response.body).not.toContain('super-secret-token')

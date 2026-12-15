@@ -16,9 +16,9 @@ import { fleetInvalidations } from '../invalidations'
 
 /**
  * Data hooks for the Fleet workload screens: swarm services, this node's networks, and the
- * engine event list. They replace the sample builders the screens used to run on; a capability
- * the API does not serve yet (network writes, service force-update, per-service update history)
- * is rendered as an honest empty state on the page, never synthesised here.
+ * persisted event list. They replace the sample builders the screens used to run on; a
+ * capability the API does not serve yet (network writes) is rendered as an honest empty state
+ * on the page, never synthesised here.
  */
 
 export type {
@@ -63,6 +63,7 @@ export function useFleetSwarmNetworks() {
 export function useFleetSwarmEvents(args: {
     sources: readonly string[]
     q: string
+    nodeId?: string | undefined
     limit: number
     offset: number
 }) {
@@ -73,6 +74,9 @@ export function useFleetSwarmEvents(args: {
                     limit: args.limit,
                     offset: args.offset,
                     ...(args.q.trim() === '' ? {} : { q: args.q.trim() }),
+                    ...(args.nodeId === undefined || args.nodeId === ''
+                        ? {}
+                        : { nodeId: args.nodeId }),
                     ...(args.sources.length === 0
                         ? {}
                         : {

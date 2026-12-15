@@ -1,6 +1,6 @@
 ---
 title: fleet API
-description: "Operations in the fleet namespace of the Deployer BFF API."
+description: 'Operations in the fleet namespace of the Deployer BFF API.'
 order: 30
 ---
 
@@ -30,12 +30,12 @@ Retrieve a list of fleetActivitys
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
-| query | `status` | no | enum (queued \| running \| completed \| error \| info) |
-| query | `source` | no | string |
+| Location | Name     | Required | Type                                                   |
+| -------- | -------- | -------- | ------------------------------------------------------ |
+| query    | `limit`  | no       | number                                                 |
+| query    | `offset` | no       | number                                                 |
+| query    | `status` | no       | enum (queued \| running \| completed \| error \| info) |
+| query    | `source` | no       | string                                                 |
 
 ### Response
 
@@ -51,7 +51,9 @@ curl -X GET 'https://api.example.test/fleet/activity?limit=0&offset=0&status=que
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.activity({ query: { limit: 0, offset: 0, status: 'queued', source: '<source>' } })
+const result = await deployer.fleet.activity({
+    query: { limit: 0, offset: 0, status: 'queued', source: '<source>' },
+})
 ```
 
 ## `fleet.activityStream`
@@ -63,10 +65,10 @@ Retrieve a list of fleetActivityStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `status` | no | enum (queued \| running \| completed \| error \| info) |
-| query | `source` | no | string |
+| Location | Name     | Required | Type                                                   |
+| -------- | -------- | -------- | ------------------------------------------------------ |
+| query    | `status` | no       | enum (queued \| running \| completed \| error \| info) |
+| query    | `source` | no       | string                                                 |
 
 ### Response
 
@@ -82,7 +84,9 @@ curl -X GET 'https://api.example.test/fleet/activity/stream?status=queued&source
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.activityStream({ query: { status: 'queued', source: '<source>' } })
+const result = await deployer.fleet.activityStream({
+    query: { status: 'queued', source: '<source>' },
+})
 ```
 
 This procedure streams; iterate the result instead of awaiting a single value.
@@ -96,9 +100,9 @@ Retrieve a list of fleetAdmissionss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `status` | no | enum (pending \| approved \| rejected \| cancelled) |
+| Location | Name     | Required | Type                                                |
+| -------- | -------- | -------- | --------------------------------------------------- |
+| query    | `status` | no       | enum (pending \| approved \| rejected \| cancelled) |
 
 ### Response
 
@@ -126,11 +130,11 @@ Create a new fleetApplyNodeLifecycle in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `action` | yes | enum (drain \| pause \| activate) |
-| body | `confirmToken` | yes | string |
+| Location | Name           | Required | Type                              |
+| -------- | -------------- | -------- | --------------------------------- |
+| body     | `nodeId`       | yes      | string                            |
+| body     | `action`       | yes      | enum (drain \| pause \| activate) |
+| body     | `confirmToken` | yes      | string                            |
 
 ### Response
 
@@ -148,7 +152,11 @@ curl -X POST 'https://api.example.test/fleet/nodes/lifecycle/apply' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.applyNodeLifecycle({ nodeId: '<nodeId>', action: 'drain', confirmToken: '<confirmToken>' })
+const result = await deployer.fleet.applyNodeLifecycle({
+    nodeId: '<nodeId>',
+    action: 'drain',
+    confirmToken: '<confirmToken>',
+})
 ```
 
 ## `fleet.changeNode`
@@ -160,10 +168,10 @@ Create a new fleetChangeNode in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `action` | yes | enum (drain \| pause \| activate \| promote \| demote \| remove) |
+| Location | Name     | Required | Type                                                             |
+| -------- | -------- | -------- | ---------------------------------------------------------------- |
+| body     | `nodeId` | yes      | string                                                           |
+| body     | `action` | yes      | enum (drain \| pause \| activate \| promote \| demote \| remove) |
 
 ### Response
 
@@ -181,7 +189,10 @@ curl -X POST 'https://api.example.test/fleet/nodes/change' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.changeNode({ nodeId: '<nodeId>', action: 'drain' })
+const result = await deployer.fleet.changeNode({
+    nodeId: '<nodeId>',
+    action: 'drain',
+})
 ```
 
 ## `fleet.containerAction`
@@ -193,10 +204,10 @@ Create a new fleetContainerAction in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `containerId` | yes | string |
-| body | `action` | yes | enum (start \| stop \| restart \| pause \| unpause \| kill \| remove) |
+| Location | Name          | Required | Type                                                                  |
+| -------- | ------------- | -------- | --------------------------------------------------------------------- |
+| body     | `containerId` | yes      | string                                                                |
+| body     | `action`      | yes      | enum (start \| stop \| restart \| pause \| unpause \| kill \| remove) |
 
 ### Response
 
@@ -214,7 +225,10 @@ curl -X POST 'https://api.example.test/fleet/containers/action' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.containerAction({ containerId: '<containerId>', action: 'start' })
+const result = await deployer.fleet.containerAction({
+    containerId: '<containerId>',
+    action: 'start',
+})
 ```
 
 ## `fleet.containerLogs`
@@ -226,10 +240,10 @@ Retrieve a list of fleetContainerLogss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `containerId` | yes | string |
-| query | `tail` | no | number |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| query    | `containerId` | yes      | string |
+| query    | `tail`        | no       | number |
 
 ### Response
 
@@ -245,7 +259,9 @@ curl -X GET 'https://api.example.test/fleet/containers/logs?containerId=<contain
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.containerLogs({ query: { containerId: '<containerId>', tail: 0 } })
+const result = await deployer.fleet.containerLogs({
+    query: { containerId: '<containerId>', tail: 0 },
+})
 ```
 
 ## `fleet.containers`
@@ -257,14 +273,14 @@ Retrieve a list of fleetContainerss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
-| query | `status` | no | enum (created \| running \| paused \| restarting \| exited \| dead \| unknown) |
-| query | `sort` | no | enum (name \| status \| createdAt \| updatedAt) |
-| query | `direction` | no | enum (asc \| desc) |
+| Location | Name        | Required | Type                                                                           |
+| -------- | ----------- | -------- | ------------------------------------------------------------------------------ |
+| query    | `q`         | no       | string                                                                         |
+| query    | `limit`     | no       | number                                                                         |
+| query    | `offset`    | no       | number                                                                         |
+| query    | `status`    | no       | enum (created \| running \| paused \| restarting \| exited \| dead \| unknown) |
+| query    | `sort`      | no       | enum (name \| status \| createdAt \| updatedAt)                                |
+| query    | `direction` | no       | enum (asc \| desc)                                                             |
 
 ### Response
 
@@ -280,7 +296,16 @@ curl -X GET 'https://api.example.test/fleet/containers?q=<q>&limit=0&offset=0&st
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.containers({ query: { q: '<q>', limit: 0, offset: 0, status: 'created', sort: 'name', direction: 'asc' } })
+const result = await deployer.fleet.containers({
+    query: {
+        q: '<q>',
+        limit: 0,
+        offset: 0,
+        status: 'created',
+        sort: 'name',
+        direction: 'asc',
+    },
+})
 ```
 
 ## `fleet.deleteAllocation`
@@ -292,9 +317,9 @@ Create a new fleetDeleteAllocation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serverNodeId` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| body     | `serverNodeId` | yes      | string |
 
 ### Response
 
@@ -312,7 +337,9 @@ curl -X POST 'https://api.example.test/fleet/nodes/allocation/delete' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.deleteAllocation({ serverNodeId: '<serverNodeId>' })
+const result = await deployer.fleet.deleteAllocation({
+    serverNodeId: '<serverNodeId>',
+})
 ```
 
 ## `fleet.images`
@@ -324,11 +351,11 @@ Retrieve a list of fleetImagess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `q`      | no       | string |
+| query    | `limit`  | no       | number |
+| query    | `offset` | no       | number |
 
 ### Response
 
@@ -344,7 +371,9 @@ curl -X GET 'https://api.example.test/fleet/images?q=<q>&limit=0&offset=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.images({ query: { q: '<q>', limit: 0, offset: 0 } })
+const result = await deployer.fleet.images({
+    query: { q: '<q>', limit: 0, offset: 0 },
+})
 ```
 
 ## `fleet.imageScan`
@@ -356,12 +385,12 @@ Retrieve a list of fleetImageScanEvents
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `imageId` | yes | string |
-| query | `forceScan` | no | boolean |
-| query | `maxCacheAgeMs` | no | number |
-| query | `refreshIntervalMs` | no | number |
+| Location | Name                | Required | Type    |
+| -------- | ------------------- | -------- | ------- |
+| query    | `imageId`           | yes      | string  |
+| query    | `forceScan`         | no       | boolean |
+| query    | `maxCacheAgeMs`     | no       | number  |
+| query    | `refreshIntervalMs` | no       | number  |
 
 ### Response
 
@@ -377,7 +406,14 @@ curl -X GET 'https://api.example.test/fleet/images/scan?imageId=<imageId>&forceS
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.imageScan({ query: { imageId: '<imageId>', forceScan: true, maxCacheAgeMs: 0, refreshIntervalMs: 0 } })
+const result = await deployer.fleet.imageScan({
+    query: {
+        imageId: '<imageId>',
+        forceScan: true,
+        maxCacheAgeMs: 0,
+        refreshIntervalMs: 0,
+    },
+})
 ```
 
 ## `fleet.imageScanHistory`
@@ -389,11 +425,11 @@ Retrieve a list of fleetImageScanHistorys
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `imageId` | yes | string |
-| query | `limit` | no | number |
-| query | `cursor` | no | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| query    | `imageId` | yes      | string |
+| query    | `limit`   | no       | number |
+| query    | `cursor`  | no       | string |
 
 ### Response
 
@@ -409,7 +445,9 @@ curl -X GET 'https://api.example.test/fleet/images/scan-history?imageId=<imageId
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.imageScanHistory({ query: { imageId: '<imageId>', limit: 0, cursor: '<cursor>' } })
+const result = await deployer.fleet.imageScanHistory({
+    query: { imageId: '<imageId>', limit: 0, cursor: '<cursor>' },
+})
 ```
 
 ## `fleet.issueGuest`
@@ -421,11 +459,11 @@ Create a new fleetIssueGuest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `ttlMinutes` | no | number |
-| body | `nodeId` | no | string |
-| body | `scope` | no | array |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `ttlMinutes` | no       | number |
+| body     | `nodeId`     | no       | string |
+| body     | `scope`      | no       | array  |
 
 ### Response
 
@@ -443,7 +481,11 @@ curl -X POST 'https://api.example.test/fleet/guests/issue' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.issueGuest({ ttlMinutes: 0, nodeId: '<nodeId>', scope: [] })
+const result = await deployer.fleet.issueGuest({
+    ttlMinutes: 0,
+    nodeId: '<nodeId>',
+    scope: [],
+})
 ```
 
 ## `fleet.issueJoinToken`
@@ -455,10 +497,10 @@ Create a new fleetIssueJoinToken in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `ttlMinutes` | no | number |
-| body | `nodeId` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `ttlMinutes` | no       | number |
+| body     | `nodeId`     | no       | string |
 
 ### Response
 
@@ -476,7 +518,10 @@ curl -X POST 'https://api.example.test/fleet/join-tokens/issue' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.issueJoinToken({ ttlMinutes: 0, nodeId: '<nodeId>' })
+const result = await deployer.fleet.issueJoinToken({
+    ttlMinutes: 0,
+    nodeId: '<nodeId>',
+})
 ```
 
 ## `fleet.membership`
@@ -488,9 +533,9 @@ Retrieve a list of fleetMemberships
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `nodeIds` | no | array |
+| Location | Name      | Required | Type  |
+| -------- | --------- | -------- | ----- |
+| query    | `nodeIds` | no       | array |
 
 ### Response
 
@@ -518,9 +563,9 @@ Retrieve a list of fleetNodeDetails
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `nodeId` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `nodeId` | yes      | string |
 
 ### Response
 
@@ -604,16 +649,16 @@ Create a new fleetPlanRegionFailover in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `environmentId` | no | string |
-| body | `projectId` | no | string |
-| body | `fromRegion` | yes | string |
-| body | `regions` | yes | array |
-| body | `allowCrossRegionFailover` | no | boolean |
-| body | `availableRegions` | no | array |
-| body | `healthyRegions` | no | array |
-| body | `replicas` | no | number |
+| Location | Name                       | Required | Type    |
+| -------- | -------------------------- | -------- | ------- |
+| body     | `environmentId`            | no       | string  |
+| body     | `projectId`                | no       | string  |
+| body     | `fromRegion`               | yes      | string  |
+| body     | `regions`                  | yes      | array   |
+| body     | `allowCrossRegionFailover` | no       | boolean |
+| body     | `availableRegions`         | no       | array   |
+| body     | `healthyRegions`           | no       | array   |
+| body     | `replicas`                 | no       | number  |
 
 ### Response
 
@@ -631,7 +676,16 @@ curl -X POST 'https://api.example.test/fleet/regions/failover/plan' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.planRegionFailover({ environmentId: '<environmentId>', projectId: '<projectId>', fromRegion: '<fromRegion>', regions: [], allowCrossRegionFailover: true, availableRegions: [], healthyRegions: [], replicas: 0 })
+const result = await deployer.fleet.planRegionFailover({
+    environmentId: '<environmentId>',
+    projectId: '<projectId>',
+    fromRegion: '<fromRegion>',
+    regions: [],
+    allowCrossRegionFailover: true,
+    availableRegions: [],
+    healthyRegions: [],
+    replicas: 0,
+})
 ```
 
 ## `fleet.platformServices`
@@ -671,10 +725,10 @@ Create a new fleetPreviewNodeLifecycle in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `action` | yes | enum (drain \| pause \| activate) |
+| Location | Name     | Required | Type                              |
+| -------- | -------- | -------- | --------------------------------- |
+| body     | `nodeId` | yes      | string                            |
+| body     | `action` | yes      | enum (drain \| pause \| activate) |
 
 ### Response
 
@@ -692,7 +746,10 @@ curl -X POST 'https://api.example.test/fleet/nodes/lifecycle/preview' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.previewNodeLifecycle({ nodeId: '<nodeId>', action: 'drain' })
+const result = await deployer.fleet.previewNodeLifecycle({
+    nodeId: '<nodeId>',
+    action: 'drain',
+})
 ```
 
 ## `fleet.pruneImages`
@@ -704,10 +761,10 @@ Create a new fleetPruneImages in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `all` | no | boolean |
+| Location | Name     | Required | Type    |
+| -------- | -------- | -------- | ------- |
+| body     | `nodeId` | yes      | string  |
+| body     | `all`    | no       | boolean |
 
 ### Response
 
@@ -725,7 +782,10 @@ curl -X POST 'https://api.example.test/fleet/images/prune' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.pruneImages({ nodeId: '<nodeId>', all: true })
+const result = await deployer.fleet.pruneImages({
+    nodeId: '<nodeId>',
+    all: true,
+})
 ```
 
 ## `fleet.pullImage`
@@ -737,10 +797,10 @@ Create a new fleetPullImage in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `reference` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `nodeId`    | yes      | string |
+| body     | `reference` | yes      | string |
 
 ### Response
 
@@ -758,7 +818,10 @@ curl -X POST 'https://api.example.test/fleet/images/pull' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.pullImage({ nodeId: '<nodeId>', reference: '<reference>' })
+const result = await deployer.fleet.pullImage({
+    nodeId: '<nodeId>',
+    reference: '<reference>',
+})
 ```
 
 ## `fleet.regionFailoverDecisions`
@@ -770,10 +833,10 @@ Retrieve a list of fleetRegionFailoverDecisionss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `environmentId` | no | string |
-| query | `limit` | no | number |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| query    | `environmentId` | no       | string |
+| query    | `limit`         | no       | number |
 
 ### Response
 
@@ -789,7 +852,9 @@ curl -X GET 'https://api.example.test/fleet/regions/failover/decisions?environme
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.regionFailoverDecisions({ query: { environmentId: '<environmentId>', limit: 0 } })
+const result = await deployer.fleet.regionFailoverDecisions({
+    query: { environmentId: '<environmentId>', limit: 0 },
+})
 ```
 
 ## `fleet.removeSwarmService`
@@ -801,9 +866,9 @@ Create a new fleetRemoveSwarmService in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `serviceId` | yes      | string |
 
 ### Response
 
@@ -821,7 +886,9 @@ curl -X POST 'https://api.example.test/fleet/swarm/services/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.removeSwarmService({ serviceId: '<serviceId>' })
+const result = await deployer.fleet.removeSwarmService({
+    serviceId: '<serviceId>',
+})
 ```
 
 ## `fleet.removeVolume`
@@ -833,11 +900,11 @@ Create a new fleetRemoveVolume in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `name` | yes | string |
-| body | `createdAt` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `nodeId`    | yes      | string |
+| body     | `name`      | yes      | string |
+| body     | `createdAt` | yes      | string |
 
 ### Response
 
@@ -855,7 +922,11 @@ curl -X POST 'https://api.example.test/fleet/volumes/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.removeVolume({ nodeId: '<nodeId>', name: '<name>', createdAt: '<createdAt>' })
+const result = await deployer.fleet.removeVolume({
+    nodeId: '<nodeId>',
+    name: '<name>',
+    createdAt: '<createdAt>',
+})
 ```
 
 ## `fleet.resolveAdmission`
@@ -867,12 +938,12 @@ Create a new fleetResolveAdmission in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `requestId` | yes | string |
-| body | `decision` | yes | enum (approved \| rejected) |
-| body | `reviewerNote` | no | string |
-| body | `nodeId` | no | string |
+| Location | Name           | Required | Type                        |
+| -------- | -------------- | -------- | --------------------------- |
+| body     | `requestId`    | yes      | string                      |
+| body     | `decision`     | yes      | enum (approved \| rejected) |
+| body     | `reviewerNote` | no       | string                      |
+| body     | `nodeId`       | no       | string                      |
 
 ### Response
 
@@ -890,7 +961,12 @@ curl -X POST 'https://api.example.test/fleet/admissions/resolve' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.resolveAdmission({ requestId: '<requestId>', decision: 'approved', reviewerNote: '<reviewerNote>', nodeId: '<nodeId>' })
+const result = await deployer.fleet.resolveAdmission({
+    requestId: '<requestId>',
+    decision: 'approved',
+    reviewerNote: '<reviewerNote>',
+    nodeId: '<nodeId>',
+})
 ```
 
 ## `fleet.retryOverlay`
@@ -930,9 +1006,9 @@ Create a new fleetRevokeGuest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| body     | `nodeId` | yes      | string |
 
 ### Response
 
@@ -962,9 +1038,9 @@ Create a new fleetRevokeJoinToken in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -994,9 +1070,9 @@ Create a new fleetRollbackSwarmService in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `serviceId` | yes      | string |
 
 ### Response
 
@@ -1014,7 +1090,9 @@ curl -X POST 'https://api.example.test/fleet/swarm/services/rollback' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.rollbackSwarmService({ serviceId: '<serviceId>' })
+const result = await deployer.fleet.rollbackSwarmService({
+    serviceId: '<serviceId>',
+})
 ```
 
 ## `fleet.saveAllocation`
@@ -1026,14 +1104,14 @@ Create a new fleetSaveAllocation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serverNodeId` | yes | string |
-| body | `mode` | yes | enum (dedicated_full \| dedicated_slice \| shared_slice) |
-| body | `cpuMillicores` | yes | number |
-| body | `memoryMb` | yes | number |
-| body | `maxServices` | yes | number |
-| body | `isEnabled` | yes | boolean |
+| Location | Name            | Required | Type                                                     |
+| -------- | --------------- | -------- | -------------------------------------------------------- |
+| body     | `serverNodeId`  | yes      | string                                                   |
+| body     | `mode`          | yes      | enum (dedicated_full \| dedicated_slice \| shared_slice) |
+| body     | `cpuMillicores` | yes      | number                                                   |
+| body     | `memoryMb`      | yes      | number                                                   |
+| body     | `maxServices`   | yes      | number                                                   |
+| body     | `isEnabled`     | yes      | boolean                                                  |
 
 ### Response
 
@@ -1051,7 +1129,14 @@ curl -X POST 'https://api.example.test/fleet/nodes/allocation' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.saveAllocation({ serverNodeId: '<serverNodeId>', mode: 'dedicated_full', cpuMillicores: 0, memoryMb: 0, maxServices: 0, isEnabled: true })
+const result = await deployer.fleet.saveAllocation({
+    serverNodeId: '<serverNodeId>',
+    mode: 'dedicated_full',
+    cpuMillicores: 0,
+    memoryMb: 0,
+    maxServices: 0,
+    isEnabled: true,
+})
 ```
 
 ## `fleet.scaleSwarmService`
@@ -1063,10 +1148,10 @@ Create a new fleetScaleSwarmService in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceId` | yes | string |
-| body | `replicas` | yes | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `serviceId` | yes      | string |
+| body     | `replicas`  | yes      | number |
 
 ### Response
 
@@ -1084,7 +1169,10 @@ curl -X POST 'https://api.example.test/fleet/swarm/services/scale' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.scaleSwarmService({ serviceId: '<serviceId>', replicas: 0 })
+const result = await deployer.fleet.scaleSwarmService({
+    serviceId: '<serviceId>',
+    replicas: 0,
+})
 ```
 
 ## `fleet.setCapacity`
@@ -1096,11 +1184,11 @@ Create a new fleetSetCapacity in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serverNodeId` | yes | string |
-| body | `maxCpuMillicores` | yes | number |
-| body | `maxMemoryMb` | yes | number |
+| Location | Name               | Required | Type   |
+| -------- | ------------------ | -------- | ------ |
+| body     | `serverNodeId`     | yes      | string |
+| body     | `maxCpuMillicores` | yes      | number |
+| body     | `maxMemoryMb`      | yes      | number |
 
 ### Response
 
@@ -1118,7 +1206,11 @@ curl -X POST 'https://api.example.test/fleet/nodes/capacity' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.setCapacity({ serverNodeId: '<serverNodeId>', maxCpuMillicores: 0, maxMemoryMb: 0 })
+const result = await deployer.fleet.setCapacity({
+    serverNodeId: '<serverNodeId>',
+    maxCpuMillicores: 0,
+    maxMemoryMb: 0,
+})
 ```
 
 ## `fleet.swarmEvents`
@@ -1130,12 +1222,12 @@ Retrieve a list of fleetEngineEventss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
-| query | `sources` | no | array |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| query    | `q`       | no       | string |
+| query    | `limit`   | no       | number |
+| query    | `offset`  | no       | number |
+| query    | `sources` | no       | array  |
 
 ### Response
 
@@ -1151,7 +1243,9 @@ curl -X GET 'https://api.example.test/fleet/swarm/events?q=<q>&limit=0&offset=0&
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.swarmEvents({ query: { q: '<q>', limit: 0, offset: 0, sources: [] } })
+const result = await deployer.fleet.swarmEvents({
+    query: { q: '<q>', limit: 0, offset: 0, sources: [] },
+})
 ```
 
 ## `fleet.swarmNetworks`
@@ -1163,10 +1257,10 @@ Retrieve a list of fleetNetworkss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `limit`  | no       | number |
+| query    | `offset` | no       | number |
 
 ### Response
 
@@ -1182,7 +1276,9 @@ curl -X GET 'https://api.example.test/fleet/swarm/networks?limit=0&offset=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.swarmNetworks({ query: { limit: 0, offset: 0 } })
+const result = await deployer.fleet.swarmNetworks({
+    query: { limit: 0, offset: 0 },
+})
 ```
 
 ## `fleet.swarmService`
@@ -1194,9 +1290,9 @@ Retrieve a list of fleetSwarmServiceDetails
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `serviceName` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| query    | `serviceName` | yes      | string |
 
 ### Response
 
@@ -1212,7 +1308,9 @@ curl -X GET 'https://api.example.test/fleet/swarm/service?serviceName=<serviceNa
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.swarmService({ query: { serviceName: '<serviceName>' } })
+const result = await deployer.fleet.swarmService({
+    query: { serviceName: '<serviceName>' },
+})
 ```
 
 ## `fleet.swarmServices`
@@ -1252,12 +1350,12 @@ Create a new fleetTriggerNodeEvacuation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | no | string |
-| body | `dryRun` | no | boolean |
-| body | `gracePeriodMs` | no | number |
-| body | `maxServicesPerSweep` | no | number |
+| Location | Name                  | Required | Type    |
+| -------- | --------------------- | -------- | ------- |
+| body     | `nodeId`              | no       | string  |
+| body     | `dryRun`              | no       | boolean |
+| body     | `gracePeriodMs`       | no       | number  |
+| body     | `maxServicesPerSweep` | no       | number  |
 
 ### Response
 
@@ -1275,7 +1373,12 @@ curl -X POST 'https://api.example.test/fleet/nodes/evacuation/trigger' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.triggerNodeEvacuation({ nodeId: '<nodeId>', dryRun: true, gracePeriodMs: 0, maxServicesPerSweep: 0 })
+const result = await deployer.fleet.triggerNodeEvacuation({
+    nodeId: '<nodeId>',
+    dryRun: true,
+    gracePeriodMs: 0,
+    maxServicesPerSweep: 0,
+})
 ```
 
 ## `fleet.updateNode`
@@ -1287,12 +1390,12 @@ Create a new fleetUpdateNode in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `nodeId` | yes | string |
-| body | `platformRole` | no | enum (both \| control \| worker) |
-| body | `ingress` | no | boolean |
-| body | `labels` | no | record |
+| Location | Name           | Required | Type                             |
+| -------- | -------------- | -------- | -------------------------------- |
+| body     | `nodeId`       | yes      | string                           |
+| body     | `platformRole` | no       | enum (both \| control \| worker) |
+| body     | `ingress`      | no       | boolean                          |
+| body     | `labels`       | no       | record                           |
 
 ### Response
 
@@ -1310,7 +1413,12 @@ curl -X POST 'https://api.example.test/fleet/nodes/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.updateNode({ nodeId: '<nodeId>', platformRole: 'both', ingress: true, labels: {} })
+const result = await deployer.fleet.updateNode({
+    nodeId: '<nodeId>',
+    platformRole: 'both',
+    ingress: true,
+    labels: {},
+})
 ```
 
 ## `fleet.volumes`
@@ -1322,11 +1430,11 @@ Retrieve a list of fleetVolumess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `q`      | no       | string |
+| query    | `limit`  | no       | number |
+| query    | `offset` | no       | number |
 
 ### Response
 
@@ -1342,5 +1450,7 @@ curl -X GET 'https://api.example.test/fleet/volumes?q=<q>&limit=0&offset=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.fleet.volumes({ query: { q: '<q>', limit: 0, offset: 0 } })
+const result = await deployer.fleet.volumes({
+    query: { q: '<q>', limit: 0, offset: 0 },
+})
 ```

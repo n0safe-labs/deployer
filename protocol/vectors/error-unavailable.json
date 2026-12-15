@@ -1,0 +1,23 @@
+{
+    "name": "error-unavailable",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/UNAVAILABLE",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 503,
+        "errorCode": "UNAVAILABLE",
+        "json": {
+            "code": "UNAVAILABLE"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

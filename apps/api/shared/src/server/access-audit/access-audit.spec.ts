@@ -115,12 +115,28 @@ describe('enforceAccessAudit', () => {
         }).toThrow('remove them')
     })
 
-    it('is off when asked, and reports when no mode is given', () => {
+    it('is off when asked, and strict when no mode is given', () => {
         expect(() => {
             enforceAccessAudit(modules, { mode: 'off' })
         }).not.toThrow()
         expect(() => {
             enforceAccessAudit(modules)
-        }).not.toThrow()
+        }).toThrow('Controller.sneaky')
+    })
+
+    it('refuses report/off in production', () => {
+        const previous = process.env.NODE_ENV
+        process.env.NODE_ENV = 'production'
+        try {
+            expect(() => {
+                enforceAccessAudit(modules, { mode: 'report' })
+            }).toThrow("mode 'report' is refused in production")
+            expect(() => {
+                enforceAccessAudit(modules, { mode: 'off' })
+            }).toThrow("mode 'off' is refused in production")
+        } finally {
+            if (previous === undefined) delete process.env.NODE_ENV
+            else process.env.NODE_ENV = previous
+        }
     })
 })

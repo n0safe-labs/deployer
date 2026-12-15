@@ -63,7 +63,15 @@ export const logsExplorerQuerySchema = z.object({
     environment: z.string().trim().min(1).max(100).optional(),
     levels: z.array(runtimeLogLevelSchema).min(1).max(3).optional(),
     streams: z.array(runtimeLogStreamSchema).min(1).max(2).optional(),
-    /** Literal, case-insensitive substring of the message. */
+    /**
+     * Structured search (up to 512 characters): bare terms and `"quoted
+     * phrases"` match the message case-insensitively, `-term` / `-"phrase"`
+     * exclude matches, and `level:`, `stream:`, `environment:`,
+     * `deployment:`, `project:` and `container:` filter those columns.
+     * Unknown `key:value` and malformed values stay literal terms; an unclosed
+     * quote reads the rest of the query as one phrase. See the runtime
+     * contract's `parseLogSearchQuery`.
+     */
     search: z.string().trim().min(1).max(512).optional(),
     since: z.coerce.date().optional(),
     until: z.coerce.date().optional(),

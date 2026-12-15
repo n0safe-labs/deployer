@@ -1,6 +1,6 @@
 ---
 title: dockerCleanup API
-description: "Operations in the dockerCleanup namespace of the Deployer BFF API."
+description: 'Operations in the dockerCleanup namespace of the Deployer BFF API.'
 order: 22
 ---
 
@@ -60,10 +60,10 @@ Create a new dockerCleanupRun in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `dryRun` | no | boolean |
-| body | `nodeId` | yes | string |
+| Location | Name     | Required | Type    |
+| -------- | -------- | -------- | ------- |
+| body     | `dryRun` | no       | boolean |
+| body     | `nodeId` | yes      | string  |
 
 ### Response
 
@@ -81,7 +81,10 @@ curl -X POST 'https://api.example.test/cleanup/run' \
 ### TypeScript
 
 ```ts
-const result = await deployer.dockerCleanup.run({ dryRun: true, nodeId: '<nodeId>' })
+const result = await deployer.dockerCleanup.run({
+    dryRun: true,
+    nodeId: '<nodeId>',
+})
 ```
 
 ## `dockerCleanup.runDetail`
@@ -94,9 +97,9 @@ Retrieve a specific dockerCleanupRun by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -112,7 +115,9 @@ curl -X GET 'https://api.example.test/cleanup/runs/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.dockerCleanup.runDetail({ params: { id: '<id>' } })
+const result = await deployer.dockerCleanup.runDetail({
+    params: { id: '<id>' },
+})
 ```
 
 ## `dockerCleanup.runs`
@@ -125,9 +130,9 @@ Retrieve a list of dockerCleanupRuns
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -185,18 +190,18 @@ Create a new dockerCleanupPolicy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | no | boolean |
-| body | `dryRun` | no | boolean |
-| body | `diskThresholdPercent` | no | number |
-| body | `minFreeBytes` | no | number |
-| body | `intervalSeconds` | no | number |
-| body | `minAgeHours` | no | number |
-| body | `danglingImagesOnly` | no | boolean |
-| body | `scopes` | no | object |
-| body | `exclusions` | no | array |
-| body | `nodeId` | yes | string |
+| Location | Name                   | Required | Type    |
+| -------- | ---------------------- | -------- | ------- |
+| body     | `enabled`              | no       | boolean |
+| body     | `dryRun`               | no       | boolean |
+| body     | `diskThresholdPercent` | no       | number  |
+| body     | `minFreeBytes`         | no       | number  |
+| body     | `intervalSeconds`      | no       | number  |
+| body     | `minAgeHours`          | no       | number  |
+| body     | `danglingImagesOnly`   | no       | boolean |
+| body     | `scopes`               | no       | object  |
+| body     | `exclusions`           | no       | array   |
+| body     | `nodeId`               | yes      | string  |
 
 ### Response
 
@@ -214,5 +219,16 @@ curl -X PATCH 'https://api.example.test/cleanup/policy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.dockerCleanup.updatePolicy({ enabled: true, dryRun: true, diskThresholdPercent: 0, minFreeBytes: 0, intervalSeconds: 0, minAgeHours: 0, danglingImagesOnly: true, scopes: {}, exclusions: [], nodeId: '<nodeId>' })
+const result = await deployer.dockerCleanup.updatePolicy({
+    enabled: true,
+    dryRun: true,
+    diskThresholdPercent: 0,
+    minFreeBytes: 0,
+    intervalSeconds: 0,
+    minAgeHours: 0,
+    danglingImagesOnly: true,
+    scopes: {},
+    exclusions: [],
+    nodeId: '<nodeId>',
+})
 ```

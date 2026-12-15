@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { RetentionPolicyRow } from '@deployer/schema/global/platform/retention'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { OBSERVABILITY_ENV_DEFAULTS } from '../../observability/observability.env'
@@ -52,12 +53,29 @@ type Recorder = {
     prunedRollups: Date[]
 }
 
+const policyRow = (
+    scope: 'metric_samples' | 'metric_rollups',
+    patch: Partial<RetentionPolicyRow> = {}
+): RetentionPolicyRow => ({
+    id: '11111111-1111-4111-8111-111111111111',
+    scope,
+    enabled: true,
+    retentionDays: scope === 'metric_rollups' ? 30 : 2,
+    retentionHours: scope === 'metric_samples' ? 48 : null,
+    maxRows: null,
+    updatedBy: null,
+    createdAt: new Date(NOW),
+    updatedAt: new Date(NOW),
+    ...patch,
+})
+
 function fakeRepository(
     options: {
         raw?: readonly MetricSeriesBucket[]
         rollup?: readonly MetricSeriesBucket[]
         oldestSample?: Date | null
         oldestRollup?: Date | null
+        policies?: readonly RetentionPolicyRow[]
     } = {}
 ): { repository: MetricStoreRepositoryShape; calls: Recorder } {
     const calls: Recorder = {
@@ -80,6 +98,7 @@ function fakeRepository(
         oldestSampleAt: () => Effect.succeed(options.oldestSample ?? null),
         newestSampleAt: () => Effect.succeed(null),
         oldestRollupAt: () => Effect.succeed(options.oldestRollup ?? null),
+        readRetentionPolicies: () => Effect.succeed(options.policies ?? []),
         listCatalog: () =>
             Effect.succeed([
                 {
@@ -115,8 +134,10 @@ function fakeRepository(
     return { repository, calls }
 }
 
-function service(): InstanceType<typeof MetricStoreService.live> {
-    return new MetricStoreService.live({ env: ENV, now: () => new Date(NOW) })
+function service(
+    env: typeof ENV = ENV
+): InstanceType<typeof MetricStoreService.live> {
+    return new MetricStoreService.live({ env, now: () => new Date(NOW) })
 }
 
 function run<A, E>(
@@ -345,5 +366,121 @@ describe('MetricStoreService.maintain', () => {
         ])
         expect(calls.prunedSamples).toEqual([new Date(NOW - 48 * HOUR)])
         expect(calls.prunedRollups).toEqual([new Date(NOW - 30 * DAY)])
+    })
+
+    it('uses stored policy over the environment and parks disabled scopes', async () => {
+        const { repository, calls } = fakeRepository({
+            policies: [
+                policyRow('metric_samples', {
+                    retentionHours: 6,
+                    retentionDays: 365,
+                }),
+                policyRow('metric_rollups', { enabled: false }),
+            ],
+        })
+        await run(
+            repository,
+            service({ ...ENV, rawRetentionHours: 240 }).maintain(new Date(NOW))
+        )
+        expect(calls.prunedSamples).toEqual([new Date(NOW - 6 * HOUR)])
+        expect(calls.prunedRollups).toEqual([])
+    })
+
+    it('reports an invalid stored policy error and keeps the safe fallback', async () => {
+        const { repository, calls } = fakeRepository({
+            policies: [
+                policyRow('metric_samples', { retentionHours: 999 }),
+                policyRow('metric_rollups', { retentionDays: 0 }),
+            ],
+        })
+        const status = await run(repository, service().status())
+        expect(status.configurationError).toContain(
+            'retention_policies.metric_samples'
+        )
+        expect(status.rawRetentionHours).toBe(48)
+        expect(status.rollupRetentionDays).toBe(30)
+        expect(status.rawRetentionSource).toBe('policy')
+        await run(repository, service().maintain(new Date(NOW)))
+        expect(calls.prunedSamples).toEqual([new Date(NOW - 48 * HOUR)])
+        expect(calls.prunedRollups).toEqual([new Date(NOW - 30 * DAY)])
+    })
+})
+
+describe('MetricStoreService retention policy source', () => {
+    it('reports stored policy values and source in status', async () => {
+        const { repository } = fakeRepository({
+            policies: [
+                policyRow('metric_samples', { retentionHours: 12 }),
+                policyRow('metric_rollups', { retentionDays: 90 }),
+            ],
+        })
+        const status = await run(repository, service().status())
+        expect(status.rawRetentionHours).toBe(12)
+        expect(status.rawRetentionSource).toBe('policy')
+        expect(status.rollupRetentionDays).toBe(90)
+        expect(status.rollupRetentionSource).toBe('policy')
+        expect(status.configurationError).toBeNull()
+    })
+
+    it('reports environment and default sources when no row exists', async () => {
+        const { repository } = fakeRepository()
+        const fromEnv = await run(
+            repository,
+            service({
+                ...ENV,
+                rawRetentionHours: 24,
+                rollupRetentionDays: 45,
+            }).status()
+        )
+        expect(fromEnv.rawRetentionHours).toBe(24)
+        expect(fromEnv.rawRetentionSource).toBe('environment')
+        expect(fromEnv.rollupRetentionDays).toBe(45)
+        expect(fromEnv.rollupRetentionSource).toBe('environment')
+
+        const previousRaw = process.env.OBSERVABILITY_RAW_RETENTION_HOURS
+        const previousRollup = process.env.OBSERVABILITY_ROLLUP_RETENTION_DAYS
+        delete process.env.OBSERVABILITY_RAW_RETENTION_HOURS
+        delete process.env.OBSERVABILITY_ROLLUP_RETENTION_DAYS
+        try {
+            const byDefault = await run(
+                repository,
+                new MetricStoreService.live({
+                    now: () => new Date(NOW),
+                }).status()
+            )
+            expect(byDefault.rawRetentionHours).toBe(48)
+            expect(byDefault.rawRetentionSource).toBe('default')
+            expect(byDefault.rollupRetentionDays).toBe(30)
+            expect(byDefault.rollupRetentionSource).toBe('default')
+        } finally {
+            if (previousRaw === undefined) {
+                delete process.env.OBSERVABILITY_RAW_RETENTION_HOURS
+            } else {
+                process.env.OBSERVABILITY_RAW_RETENTION_HOURS = previousRaw
+            }
+            if (previousRollup === undefined) {
+                delete process.env.OBSERVABILITY_ROLLUP_RETENTION_DAYS
+            } else {
+                process.env.OBSERVABILITY_ROLLUP_RETENTION_DAYS = previousRollup
+            }
+        }
+    })
+
+    it('uses policy raw retention in querySeries instead of env', async () => {
+        const { repository, calls } = fakeRepository({
+            oldestSample: new Date(NOW - 5 * HOUR),
+            policies: [policyRow('metric_samples', { retentionHours: 4 })],
+        })
+        await run(
+            repository,
+            service({ ...ENV, rawRetentionHours: 240 }).querySeries({
+                metric: 'container.cpu',
+                serviceId: null,
+                from: new Date(NOW - 10 * HOUR).toISOString(),
+                to: new Date(NOW).toISOString(),
+                stepSeconds: 60,
+            })
+        )
+        expect(calls.raw[0]?.from).toEqual(new Date(NOW - 4 * HOUR))
     })
 })

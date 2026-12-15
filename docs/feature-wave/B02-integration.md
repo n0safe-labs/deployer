@@ -9,11 +9,11 @@ Migration slots owned by B02: **0122, 0123, 0124 only**. B01 owns 0119–0121 an
 its timestamps start at `20261209200000`; the B02 timestamps sort after them
 and stay strictly increasing.
 
-| Slot | Directory | Purpose |
-| --- | --- | --- |
+| Slot | Directory                                        | Purpose                            |
+| ---- | ------------------------------------------------ | ---------------------------------- |
 | 0122 | `20261209210000_0122_release_policy_enforcement` | `deployment_trigger_events` ledger |
-| 0123 | `20261209211000_0123_service_compose_reviews` | server compose-review baseline |
-| 0124 | `20261209212000_0124_deployment_schedule_state` | deployment schedule state |
+| 0123 | `20261209211000_0123_service_compose_reviews`    | server compose-review baseline     |
+| 0124 | `20261209212000_0124_deployment_schedule_state`  | deployment schedule state          |
 
 ## 1. Production API image needs `git`
 
@@ -354,6 +354,7 @@ confirmed", and queued/awaiting/running are worded as in progress.
 Required runtime mapper edit (not owned): in
 `apps/api/tier/runtime/src/modules/deployment/services/deployment-release-set.service.ts`
 rollback, capture each created deployment's `status` and set:
+
 - entry `status` from that deployment;
 - set `status: 'in_progress'` while any entry is not terminal;
 - `succeeded` only when every entry is `succeeded`;
@@ -414,22 +415,22 @@ loads. Header actions cannot submit a stale id. No app-route change is needed.
 
 Targeted tests run sequentially (all pass):
 
-| Workspace | Command | Result |
-| --- | --- | --- |
-| project | 7 spec files (mirror, policy repository, manifest diff/service, publish, PR client, compose domain) | **83 passed** |
-| runtime | 14 spec files (gate, all push/release sources, event-trigger ledger, deploy hook, queue gates, schedule plan/source/scheduler) | **131 passed** |
-| dashboard | 5 spec files (volumes, compose source, compose server gate, release rules, release-set rollback model) | **66 passed** |
+| Workspace | Command                                                                                                                        | Result         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------- |
+| project   | 7 spec files (mirror, policy repository, manifest diff/service, publish, PR client, compose domain)                            | **83 passed**  |
+| runtime   | 14 spec files (gate, all push/release sources, event-trigger ledger, deploy hook, queue gates, schedule plan/source/scheduler) | **131 passed** |
+| dashboard | 5 spec files (volumes, compose source, compose server gate, release rules, release-set rollback model)                         | **66 passed**  |
 
 Type gates (sequential):
 
-| Workspace | Command | Result |
-| --- | --- | --- |
-| `packages/nest/schema` | `bun check --no-script` | **pass** (108 files) |
-| `packages/contracts/project` | `bun check --no-script` | **pass** (163 files) |
-| `apps/api/tier/project` | `bun check --no-script` | **pass** (483 files) |
-| `packages/contracts/bff` | `bun check --no-script` | **1 pre-existing B01 error** in `modules/organizations.ts` (`organizationSwitchBodySchema` missing), not B02 |
-| `apps/api/tier/runtime` | `bun check --no-script` | **22 errors, none in B02 code**: 3 are `src/main.ts` unmet requirements from the not-yet-applied `DeploymentTriggerEventStore` provider (§3); the rest are B01 tenancy/egress WIP (`workload-egress`, `container-tenancy`, e2e fixtures, probe fixture) |
-| `apps/dashboard` | `bun check --no-script` | **4 errors, none in B02 code except the documented P0 call-site**: 3 B01 organizations files + `domains/services-index/hooks.ts:415` missing `environmentId` (§8.1, out of B02 ownership) |
+| Workspace                    | Command                 | Result                                                                                                                                                                                                                                                  |
+| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/nest/schema`       | `bun check --no-script` | **pass** (108 files)                                                                                                                                                                                                                                    |
+| `packages/contracts/project` | `bun check --no-script` | **pass** (163 files)                                                                                                                                                                                                                                    |
+| `apps/api/tier/project`      | `bun check --no-script` | **pass** (483 files)                                                                                                                                                                                                                                    |
+| `packages/contracts/bff`     | `bun check --no-script` | **1 pre-existing B01 error** in `modules/organizations.ts` (`organizationSwitchBodySchema` missing), not B02                                                                                                                                            |
+| `apps/api/tier/runtime`      | `bun check --no-script` | **22 errors, none in B02 code**: 3 are `src/main.ts` unmet requirements from the not-yet-applied `DeploymentTriggerEventStore` provider (§3); the rest are B01 tenancy/egress WIP (`workload-egress`, `container-tenancy`, e2e fixtures, probe fixture) |
+| `apps/dashboard`             | `bun check --no-script` | **4 errors, none in B02 code except the documented P0 call-site**: 3 B01 organizations files + `domains/services-index/hooks.ts:415` missing `environmentId` (§8.1, out of B02 ownership)                                                               |
 
 `bun run build:types` was run for `@deployer/project-contracts` and
 `@deployer/bff-contracts` so the app gates see the new fields.

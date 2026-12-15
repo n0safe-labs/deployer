@@ -1,0 +1,27 @@
+{
+    "name": "unary-success",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/unary",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "x-request-id": "conformance-unary"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json",
+            "x-request-id": "conformance-unary",
+            "x-deployer-runtime-version": "1"
+        },
+        "json": {
+            "ok": true,
+            "protocolVersion": 1,
+            "message": "conformance"
+        }
+    },
+    "requires": "fake-agent"
+}

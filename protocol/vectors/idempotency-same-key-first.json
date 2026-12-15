@@ -1,0 +1,24 @@
+{
+    "name": "idempotency-same-key-first",
+    "category": "idempotency",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/idempotent",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-seed"
+        },
+        "body": "{\"value\":1}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "ok": true,
+            "value": 1,
+            "idempotencyKey": "idem-seed"
+        }
+    },
+    "requires": "fake-agent"
+}

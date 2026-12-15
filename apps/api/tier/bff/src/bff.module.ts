@@ -85,11 +85,13 @@ import { ProjectsModule } from './modules/projects/projects.module'
 import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
 import { ReleasesModule } from './modules/releases/releases.module'
+import { RunbooksModule } from './modules/runbooks/runbooks.module'
 import { RequestsModule } from './modules/requests/requests.module'
 import { SavedViewsModule } from './modules/saved-views/saved-views.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 import { SearchModule } from './modules/search/search.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
+import { SecretRotationModule } from './modules/secret-rotation/secret-rotation.module'
 import { ServiceBuildModule } from './modules/service-build/service-build.module'
 import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
 import { ServiceObservabilityModule } from './modules/service-observability/service-observability.module'
@@ -236,6 +238,8 @@ export class BffModule extends createModuleContext({
         ServiceObservabilityModule,
         ServiceHealthTabsModule,
         SchedulesModule,
+        RunbooksModule,
+        SecretRotationModule,
         ProjectsModule,
         UploadsModule,
         ProvisioningModule,

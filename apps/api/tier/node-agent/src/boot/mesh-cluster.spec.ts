@@ -5,6 +5,8 @@ import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
+    agentLink,
+    createMeshClient,
     openWebSocketConnection,
     pooledLink,
     relayLink,
@@ -17,6 +19,7 @@ import type { AgentLoadShape } from '@/modules/mesh/services/agent-load/agent-lo
 import {
     adminClient,
     type BootedAgent,
+    type NodeAgentClient,
     bootAgent,
     peerClient,
     removeDataDir,
@@ -57,6 +60,11 @@ const bootAgentNamed = (nodeId: string, seeds: string[] = []) =>
         env: { MESH_SWARM_CIDR: '127.0.0.0/8' },
         agentLoad: IDLE_LOAD,
     })
+
+const localClient = (agent: Agent) =>
+    createMeshClient<NodeAgentClient>(
+        agentLink(agent.transport.localSocketPath)
+    )
 
 const linkTo = (agent: Agent) =>
     pooledLink<ClientContext>({
@@ -114,7 +122,7 @@ describe('mesh cluster over real sockets', () => {
 
         a = await bootAgentNamed('node-a')
         const registered = await Effect.runPromise(
-            peerClient(a, SECRET).directory.register({
+            localClient(a).directory.register({
                 service: 'runtime',
                 replicaId: 'runtime-1',
                 address: replica.address,
@@ -229,8 +237,9 @@ describe('mesh cluster over real sockets', () => {
         const c = await bootAgentNamed('node-c')
         try {
             const peerC = peerClient(c, SECRET)
+            const localC = localClient(c)
             await Effect.runPromise(
-                peerC.directory.register({
+                localC.directory.register({
                     service: 'billing',
                     replicaId: 'billing-1',
                     address: replica.address,
@@ -238,7 +247,7 @@ describe('mesh cluster over real sockets', () => {
                 })
             )
             await Effect.runPromise(
-                peerC.directory.register({
+                localC.directory.register({
                     service: 'billing',
                     replicaId: 'billing-2',
                     address: replica.address,

@@ -1,0 +1,23 @@
+{
+    "name": "error-aborted",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/ABORTED",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 408,
+        "errorCode": "ABORTED",
+        "json": {
+            "code": "ABORTED"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

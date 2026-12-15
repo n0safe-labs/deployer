@@ -8,28 +8,60 @@ import {
 
 import type {
     AlertRuleCreate,
+    AlertRuleDryRunInput,
     AlertRuleUpdate,
     AlertSilenceCreate,
     AlertSilenceUpdate,
 } from '@deployer/bff-contracts/modules/alerts'
 
+import {
+    alertRuleHistoryQuery,
+    type AlertRuleHistoryFilter,
+} from '@/domains/alerts/model'
 import { useQuery } from '@/lib/query/tanstack'
 
 import { alertOrpc } from './client'
 
-const RULES = [alertOrpc.rules.key()] as const
+const RULES = alertOrpc.rules.key()
+const HISTORY = alertOrpc.ruleHistory.key()
 
 /**
- * Rules, silences and the last evaluation in one read.
+ * Rules, silences and the persisted evaluator heartbeat in one read.
  *
- * The BFF evaluates platform alerts while composing this overview, so a read is
- * also the dispatch trigger. One query for the whole control panel keeps a page
- * load from evaluating twice.
+ * Read-only: the background worker owns evaluation and dispatch. One query for
+ * the whole control panel keeps a page load from reading twice.
  */
 export function useAlertRulesOverview() {
     return useQuery({
         ...alertOrpc.rules.queryOptions({ input: {} }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * Persisted match history, recent test runs and the evaluator status.
+ *
+ * GET query-only read with optional rule/source filters and a fixed limit.
+ * Manual refresh only: no polling or refetch interval.
+ */
+export function useAlertRuleHistory(filter: AlertRuleHistoryFilter = {}) {
+    return useQuery({
+        ...alertOrpc.ruleHistory.queryOptions({
+            input: { query: alertRuleHistoryQuery(filter) },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** Evaluate a draft or saved rule without saving or dispatching. */
+export function useDryRunAlertRule() {
+    const queryClient = useQueryClient()
+    return useMutation({
+        mutationFn: (input: AlertRuleDryRunInput) =>
+            alertOrpc.dryRunRule.call(input),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: HISTORY })
+        },
     })
 }
 

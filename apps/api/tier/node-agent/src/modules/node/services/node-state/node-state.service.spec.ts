@@ -234,10 +234,13 @@ describe('NodeState', () => {
         const serialized = JSON.stringify(publicState)
         for (const secret of [
             'platformSecret',
+            'platformSecretPrevious',
             'databaseUrl',
             'peerServiceToken',
             'joinToken',
             'swarmConfig',
+            'edge.',
+            'sealed-secret',
             // Quoted: `configured` itself contains the substring `config`.
             '"config"',
         ]) {

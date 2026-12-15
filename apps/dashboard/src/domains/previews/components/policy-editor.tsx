@@ -12,6 +12,7 @@ import {
 } from '../../tree/settings-previews/previews'
 import { resolveSetting } from '../../tree/settings-previews/settings'
 
+import { previewCopy } from '../copy'
 import { ChoiceSelect, type Choice } from './fields'
 import { SourceLine } from './source-line'
 
@@ -201,13 +202,8 @@ export function PreviewPolicyEditor({
 
     return (
         <div className="space-y-5">
-            <InlineAlert
-                tone="warn"
-                title="Stored, but not enforced by the preview engine"
-            >
-                These settings are stored for the preview policy, but the
-                preview engine does not enforce them yet. Do not rely on them as
-                a security boundary.
+            <InlineAlert tone="info" title={previewCopy.policy.enforcedTitle}>
+                {previewCopy.policy.enforcedBody}
             </InlineAlert>
             {problems.length > 0 ? (
                 <InlineAlert

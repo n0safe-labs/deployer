@@ -5,6 +5,7 @@ import {
     toRuntimeActivityEntity,
     inferRuntimeActivitySeverity,
     inferRuntimeActivityStatus,
+    resolveRuntimeActivityNodeId,
     RUNTIME_ACTIVITY_ACTION_MAX_LENGTH,
     toNullableNonEmptyString,
     toProgress,
@@ -62,6 +63,7 @@ describe('runtime activity mapping', () => {
         } as never
 
         const record = buildRuntimeActivityRecord(event, now)
+        expect(record.nodeId).toBeNull()
         expect(record.flowId).toBe('image-scan-run:img-1')
         expect(record.dependsOnFlowId).toBe('image-scan-queue:img-1')
         expect(record.category).toBe('image-scanning')
@@ -76,6 +78,66 @@ describe('runtime activity mapping', () => {
                 { ...(event as object), action: 'scan_queued' } as never,
                 now
             ).dependsOnFlowId
+        ).toBeNull()
+    })
+
+    it('records the node an event happened on without inventing one', () => {
+        const now = new Date('2026-10-02T00:00:00.000Z')
+        const event = (over: Record<string, unknown> = {}) =>
+            ({
+                type: 'docker_event',
+                eventId: 'e-node',
+                scope: null,
+                from: null,
+                nodeId: null,
+                timestampNano: null,
+                source: 'container',
+                action: 'start',
+                actorId: 'c1',
+                timestamp: '2026-10-01T00:00:00.000Z',
+                actorAttributes: {},
+                payload: {
+                    containerId: 'c1',
+                    containerName: null,
+                    image: null,
+                    exitCode: null,
+                    signal: null,
+                },
+                raw: {},
+                ...over,
+            }) as never
+
+        expect(
+            buildRuntimeActivityRecord(event({ nodeId: 'node-1' }), now).nodeId
+        ).toBe('node-1')
+        expect(
+            buildRuntimeActivityRecord(
+                event({ actorAttributes: { meshNodeId: 'mesh-node' } }),
+                now
+            ).nodeId
+        ).toBe('mesh-node')
+        expect(
+            buildRuntimeActivityRecord(
+                event({
+                    actorAttributes: {
+                        'com.docker.swarm.node.id': 'swarm-node',
+                    },
+                }),
+                now
+            ).nodeId
+        ).toBe('swarm-node')
+        expect(buildRuntimeActivityRecord(event(), now).nodeId).toBeNull()
+        expect(
+            resolveRuntimeActivityNodeId({
+                nodeId: 'node-1',
+                actorAttributes: { meshNodeId: 'mesh-node' },
+            })
+        ).toBe('node-1')
+        expect(
+            resolveRuntimeActivityNodeId({
+                nodeId: '   ',
+                actorAttributes: {},
+            })
         ).toBeNull()
     })
 
@@ -174,6 +236,7 @@ describe('runtime activity mapping', () => {
             source: 'bogus',
             action: 'a',
             actorId: null,
+            nodeId: null,
             status: 'info',
             category: 'runtime-event',
             severity: 'info',

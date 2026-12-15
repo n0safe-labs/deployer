@@ -31,23 +31,24 @@ precedent). No snippet needed unless the integrator wants explicit entries.
 
 Worker B's actual writers **differ for `oidc_workload_identities`**:
 
-| Table | Applied claim | Actual writer (file evidence) |
-|---|---|---|
-| `status_pages` | `bff` | BFF `status-page-store.repository.ts` (`ensurePageForRoot`) ✓ |
-| `status_page_components` | `bff` | **Nobody yet** — BFF reads only (`findPublishedBySlug`); no writer in this bundle |
-| `status_page_incidents` | `bff` | BFF store `createIncident` ✓ |
-| `status_page_incident_updates` | `bff` | BFF store `addIncidentUpdate` ✓ |
-| `status_page_subscribers` | `bff` | BFF store `createSubscriber`/`setSubscriberStatus` ✓ |
-| `status_page_deliveries` | `bff` | BFF store `recordDelivery` ✓ |
-| `chatops_connections` | `bff` | BFF `chatops.repository.ts` `createConnection`/`updateConnection` ✓ |
-| `chatops_invocations` | `bff` | BFF `chatops.repository.ts` `insertInvocation`/`updateInvocation` ✓ |
-| `oidc_workload_identities` | `identity` | **BFF** — module lives in `apps/api/tier/bff/src/modules/workload-identity/`; `workload-identity.repository.ts` writes registrations, `last_exchanged_at`, revocations. Conflicts with the claim and with the schema docblock (`workload-identity.ts` "owned by identity: sole writer"). |
+| Table                          | Applied claim | Actual writer (file evidence)                                                                                                                                                                                                                                                            |
+| ------------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status_pages`                 | `bff`         | BFF `status-page-store.repository.ts` (`ensurePageForRoot`) ✓                                                                                                                                                                                                                            |
+| `status_page_components`       | `bff`         | **Nobody yet** — BFF reads only (`findPublishedBySlug`); no writer in this bundle                                                                                                                                                                                                        |
+| `status_page_incidents`        | `bff`         | BFF store `createIncident` ✓                                                                                                                                                                                                                                                             |
+| `status_page_incident_updates` | `bff`         | BFF store `addIncidentUpdate` ✓                                                                                                                                                                                                                                                          |
+| `status_page_subscribers`      | `bff`         | BFF store `createSubscriber`/`setSubscriberStatus` ✓                                                                                                                                                                                                                                     |
+| `status_page_deliveries`       | `bff`         | BFF store `recordDelivery` ✓                                                                                                                                                                                                                                                             |
+| `chatops_connections`          | `bff`         | BFF `chatops.repository.ts` `createConnection`/`updateConnection` ✓                                                                                                                                                                                                                      |
+| `chatops_invocations`          | `bff`         | BFF `chatops.repository.ts` `insertInvocation`/`updateInvocation` ✓                                                                                                                                                                                                                      |
+| `oidc_workload_identities`     | `identity`    | **BFF** — module lives in `apps/api/tier/bff/src/modules/workload-identity/`; `workload-identity.repository.ts` writes registrations, `last_exchanged_at`, revocations. Conflicts with the claim and with the schema docblock (`workload-identity.ts` "owned by identity: sole writer"). |
 
 Action for primary: either move the claim to `bff` (or a shared claim with a
->40-char reason), or relocate the module to the identity tier. The port shape is
-tier-neutral (Worker B report). Also assign a writer for curated
-`status_page_components` rows if the dashboard is to edit them (currently no UI
-writes them; Worker C did not build a components editor).
+
+> 40-char reason), or relocate the module to the identity tier. The port shape is
+> tier-neutral (Worker B report). Also assign a writer for curated
+> `status_page_components` rows if the dashboard is to edit them (currently no UI
+> writes them; Worker C did not build a components editor).
 
 ## 2. Migrations (0173–0175)
 
@@ -56,11 +57,11 @@ Hand-written, idempotent SQL (`CREATE TABLE/INDEX IF NOT EXISTS`,
 (60/60, 32/32, 20/20 columns in order). Never generated with
 `db:global:generate` (would mint a rejected journal layout).
 
-| Dir | Tables |
-|---|---|
-| `packages/schema/migrations/global/20261213130000_0173_status_pages/migration.sql` | `status_pages`, `status_page_components`, `status_page_incidents`, `status_page_incident_updates`, `status_page_subscribers`, `status_page_deliveries` |
-| `packages/schema/migrations/global/20261213131000_0174_chatops_connections/migration.sql` | `chatops_connections`, `chatops_invocations` |
-| `packages/schema/migrations/global/20261213132000_0175_oidc_workload_identities/migration.sql` | `oidc_workload_identities` |
+| Dir                                                                                            | Tables                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/schema/migrations/global/20261213130000_0173_status_pages/migration.sql`             | `status_pages`, `status_page_components`, `status_page_incidents`, `status_page_incident_updates`, `status_page_subscribers`, `status_page_deliveries` |
+| `packages/schema/migrations/global/20261213131000_0174_chatops_connections/migration.sql`      | `chatops_connections`, `chatops_invocations`                                                                                                           |
+| `packages/schema/migrations/global/20261213132000_0175_oidc_workload_identities/migration.sql` | `oidc_workload_identities`                                                                                                                             |
 
 Schema TS: `packages/schema/src/global/platform/{status-page,chatops-connection,workload-identity}.ts`.
 Conventions: `uuid … defaultRandom()` PKs, `organization_id text NOT NULL`
@@ -142,9 +143,12 @@ And give the urlencoded parser a `verify` hook (Slack slash commands are
 `application/x-www-form-urlencoded`; today it retains nothing):
 
 ```ts
-express.urlencoded({ verify: (req, _res, buf) => {
-  if (req.headers['x-slack-signature'] !== undefined) (req as { rawBody?: Buffer }).rawBody = buf
-} })
+express.urlencoded({
+    verify: (req, _res, buf) => {
+        if (req.headers['x-slack-signature'] !== undefined)
+            (req as { rawBody?: Buffer }).rawBody = buf
+    },
+})
 ```
 
 Teams needs no raw-body entry (Bot Framework JWT in `Authorization`, verified
@@ -221,6 +225,7 @@ unnecessary. The bundle's "one owned exception" was therefore **not used**.
 new subpaths resolve via the wildcard).
 
 **Worker B — contracts + BFF** (no dashboard/schema/barrel edits):
+
 - `packages/contracts/bff/modules/status-page.ts` extended;
   `chatops.ts`, `workload-identity.ts` new.
 - Status-page BFF (`apps/api/tier/bff/src/modules/status-page/**`): canonical
@@ -271,21 +276,21 @@ C reconciled to B's real procedure names (table in its report).
 
 ## 5. Validation (exact, sequential — one workspace at a time)
 
-| Command | Result |
-|---|---|
-| Worker A: `bun fmt <3 schema files>`; python TS↔SQL parity | formatted; 60/60, 32/32, 20/20 columns match, 0 unmatched index/check names |
-| Worker A: `cd packages/schema && bun check --no-script` | ✓ no type errors (160 files) |
-| Worker A: `bun --bun vitest run src/__tests__/global-migrations.spec.ts src/ownership/table-ownership.spec.ts` | ✓ 17/17 (at that time vacuous for ownership — barrels unapplied) |
-| Worker A: `cd packages/schema && bun run build` | ✓ 148 files → dist; new subpaths + migrations verified in dist |
-| **Manager re-run (post-barrel):** schema targeted vitest | ✓ **17/17** (now non-vacuous: applied ownership claims exercised) |
-| **Manager re-run (post-barrel):** `cd packages/schema && bun check --no-script` | ✓ **no type errors (160 files)** |
-| Worker B: `cd packages/contracts/bff && bun check --no-script` | ✓ no type errors (93 files) |
-| Worker B: BFF targeted vitest (3 new specs + 4 pre-existing status specs + `authz-declarations.spec.ts`) | ✓ **8 files, 64 tests** (RSA/Ed25519 generated in-spec; no network/Docker) |
-| Worker B: `bun check src/modules/status-page src/modules/chatops src/modules/workload-identity` (in BFF) | ✓ scoped dirs clean (275 files); full-workspace check: 59 errors in 23 unrelated parallel-tree files, 0 in C09 files |
-| Worker B/C: `bun fmt` on touched files | ✓ formatted, specs re-run green |
-| Worker C: `bun --bun vitest run src/domains/status-page/model.spec.ts` | ✓ 11/11 |
-| Worker C: dashboard `bun check --no-script` | ✗ expected until §3.1 + contracts `build:types`: TS2339 `orpc.chatops`/`orpc.workloadIdentity` in exactly C's two hook files; full-tree errors dominated by unrelated in-flight workers |
-| **Manager: `bun run check:access-requirements` (root)** | ✗ exit 1, **sole missing = unrelated** `apps/api/tier/runtime/src/modules/schedules/controllers/schedule.controller.ts:119 validate()`; 201 controllers / 1741 procedures, 1691 declared, 0 ambiguous; C09's 18 procedures (status-page 13, chatops admin 5, workload 5) each declared exactly once; **legacy ledger unchanged (5 controllers / 49 procedures), `stale: []`** |
+| Command                                                                                                        | Result                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker A: `bun fmt <3 schema files>`; python TS↔SQL parity                                                     | formatted; 60/60, 32/32, 20/20 columns match, 0 unmatched index/check names                                                                                                                                                                                                                                                                                                   |
+| Worker A: `cd packages/schema && bun check --no-script`                                                        | ✓ no type errors (160 files)                                                                                                                                                                                                                                                                                                                                                  |
+| Worker A: `bun --bun vitest run src/__tests__/global-migrations.spec.ts src/ownership/table-ownership.spec.ts` | ✓ 17/17 (at that time vacuous for ownership — barrels unapplied)                                                                                                                                                                                                                                                                                                              |
+| Worker A: `cd packages/schema && bun run build`                                                                | ✓ 148 files → dist; new subpaths + migrations verified in dist                                                                                                                                                                                                                                                                                                                |
+| **Manager re-run (post-barrel):** schema targeted vitest                                                       | ✓ **17/17** (now non-vacuous: applied ownership claims exercised)                                                                                                                                                                                                                                                                                                             |
+| **Manager re-run (post-barrel):** `cd packages/schema && bun check --no-script`                                | ✓ **no type errors (160 files)**                                                                                                                                                                                                                                                                                                                                              |
+| Worker B: `cd packages/contracts/bff && bun check --no-script`                                                 | ✓ no type errors (93 files)                                                                                                                                                                                                                                                                                                                                                   |
+| Worker B: BFF targeted vitest (3 new specs + 4 pre-existing status specs + `authz-declarations.spec.ts`)       | ✓ **8 files, 64 tests** (RSA/Ed25519 generated in-spec; no network/Docker)                                                                                                                                                                                                                                                                                                    |
+| Worker B: `bun check src/modules/status-page src/modules/chatops src/modules/workload-identity` (in BFF)       | ✓ scoped dirs clean (275 files); full-workspace check: 59 errors in 23 unrelated parallel-tree files, 0 in C09 files                                                                                                                                                                                                                                                          |
+| Worker B/C: `bun fmt` on touched files                                                                         | ✓ formatted, specs re-run green                                                                                                                                                                                                                                                                                                                                               |
+| Worker C: `bun --bun vitest run src/domains/status-page/model.spec.ts`                                         | ✓ 11/11                                                                                                                                                                                                                                                                                                                                                                       |
+| Worker C: dashboard `bun check --no-script`                                                                    | ✗ expected until §3.1 + contracts `build:types`: TS2339 `orpc.chatops`/`orpc.workloadIdentity` in exactly C's two hook files; full-tree errors dominated by unrelated in-flight workers                                                                                                                                                                                       |
+| **Manager: `bun run check:access-requirements` (root)**                                                        | ✗ exit 1, **sole missing = unrelated** `apps/api/tier/runtime/src/modules/schedules/controllers/schedule.controller.ts:119 validate()`; 201 controllers / 1741 procedures, 1691 declared, 0 ambiguous; C09's 18 procedures (status-page 13, chatops admin 5, workload 5) each declared exactly once; **legacy ledger unchanged (5 controllers / 49 procedures), `stale: []`** |
 
 ## 6. Degraded paths / known gaps (honest list)
 
@@ -315,8 +320,8 @@ C reconciled to B's real procedure names (table in its report).
    `oidc_workload_identities` claim per §1 first).
 2. `feat(bff): C09 status subscriptions/incident updates, ChatOps, OIDC workload exchange`
    — contracts (`status-page.ts` edits + `chatops.ts` + `workload-identity.ts`)
-   + BFF modules (`status-page/**`, `chatops/**`, `workload-identity/**`), with
-   §3.1 + §3.2 + §3.3 applied in the same change.
+    - BFF modules (`status-page/**`, `chatops/**`, `workload-identity/**`), with
+      §3.1 + §3.2 + §3.3 applied in the same change.
 3. `feat(dashboard): C09 public status subscriptions, ChatOps and workload identity settings`
    — C's files (§4) + §3.4–3.7 snippets, after contracts `build:types`.
 4. `docs: C09 integration notes` — this file.

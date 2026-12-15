@@ -9,132 +9,132 @@
 # and asks the boot gate whether it should serve at all (apps/setup/AGENTS.md).
 # =====================================================================
 services:
-  setup:
-    restart: on-failure
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
-    build:
-      context: ../../../../..
-      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev:latest"
-      args:
-        - APP=@deployer/setup
-        # Package name and source directory are separate facts: see the web variant.
-        - APP_SRC_DIR=setup
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-    environment:
-      NODE_ENV: development
-      NODE_OPTIONS: --dns-result-order=ipv4first
-      APP_DIR: /app
-      DEP_OUTPUT_ROOT: /app/dep-output
-      WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
-      SETUP_PORT: "3016"
-      # Where `/setup/*` is forwarded, and who the boot gate is asked.
-      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://svc-orchestrator:3100}
-      # The full API behind `/api/auth/*`. In the v2-only stack that is bff.
-      SETUP_API_URL: http://${DEPLOYER_SETUP_API_HOST:-bff}:${DEPLOYER_SETUP_API_PORT:-3007}
-      # The one-time operator claim. The dev default is shared with
-      # svc-orchestrator so the setup proxy and the claim verifier agree; an
-      # empty value makes the setup app mint a token the orchestrator cannot know.
-      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
-      DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
-      WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
-      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
-      TURBO_TOKEN: ${TURBO_TOKEN:-}
-      TURBO_TEAM: ${TURBO_TEAM:-}
-    volumes:
-      - bun_cache_dev:/root/.bun/install/cache
-      - turbo_cache_dev:/root/.cache/turbo
-      # Turbopack filesystem cache; only `cache/` is mounted so the dist-dir lock
-      # stays on the container layer (see the web variant for the reasoning).
-      - setup_v2_next_cache_dev:/app/apps/setup/.next/dev/cache
-      # The shared internal-package output, written by `dependency-builder`. READ-ONLY.
-      - dep_output_dev:/app/dep-output:ro
-    healthcheck:
-      # THE GATE, as the old setup app answered it: `/setup/health` is the orchestrator's own
-      # health, proxied through this app, so setup's health is one source. It is 503 until the
-      # wizard's choices are persisted.
-      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:3016/setup/health || exit 1
-      start_period: 30s
-      interval: 10s
-      timeout: 5s
-      # The gate stays closed for as long as the operator takes to fill the form.
-      retries: 300
-    develop:
-      watch:
-        # Restart when Docker Compose configuration changes.
-        # NOTE the `common/` segment: this file lives at
-        # infra/docker/compose/common/dashboard/, and a rule pointing at
-        # infra/docker/compose/web/ matches nothing, so editing the watch config
-        # itself never took effect until the stack was restarted by hand.
-        - action: restart
-          path: ../../../../..
-          target: /app
-          include:
-            - infra/docker/compose/common/setup/docker-compose.config.dev.yml
-            - infra/docker/compose/docker-compose.services.dev.yml
-            - infra/docker/compose/docker-compose.dashboard.dev.yml
-        # Rebuild when critical dependency or config files change
-        - action: rebuild
-          path: ../../../../..
-          target: /app
-          include:
-            - package.json
-            - bun.lock*
-            - turbo.json
-            - apps/setup/package.json
-            - apps/setup/tsconfig.json
-            - apps/setup/tsconfig.*.json
-            - apps/setup/next.config.ts
-            - apps/setup/postcss.config.*
-            - infra/docker/builder/app/Dockerfile.app.dev
-            - infra/docker/builder/Dockerfile.base
-            - infra/docker/builder/app/entrypoint-app.sh
-            - packages/**/package.json
-            - tooling/**/package.json
-            - vendor/**/package.json
-            - infra/**/package.json
-        # Sync source code excluding node_modules and build artifacts
-        - action: sync
-          initial_sync: true
-          path: ../../../../..
-          target: /app
-          ignore:
-            - node_modules/
-            - "**/node_modules/"
-            - bun.lock*
-            - package-lock.json
-            - yarn.lock
-            - pnpm-lock.yaml
-            - "**/dist/"
-            - "**/build/"
-            - "**/.next/"
-            - "**/out/"
-            - "**/.output/"
-            - "**/.turbo/"
-            - "**/.cache/"
-            - "**/.parcel-cache/"
-            - "**/.vite/"
-            - "**/*.log"
-            # Deliberately NOT "**/logs/". That pattern reads like "log output",
-            # but `logs` is a ROUTE segment in this app
-            # (app/dashboard/**/logs/page.tsx), so it silently excluded real
-            # source from the sync: edits to the service-logs and docker-logs
-            # pages never reached the container. Log FILES are already covered
-            # by the "**/*.log" rule above.
-            - .git/
-            - .gitignore
-            - docker/
-            - Dockerfile*
-            - docker-compose*.yml
-            - .dockerignore
-            - "**/.vscode/"
-            - "**/.idea/"
-            - "**/*.swp"
-            - "**/*.swo"
-            - "**/coverage/"
-            - "**/.nyc_output/"
-            - "**/.DS_Store"
-            - "**/Thumbs.db"
+    setup:
+        restart: on-failure
+        dns:
+            - 8.8.8.8
+            - 8.8.4.4
+        build:
+            context: ../../../../..
+            dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev:latest'
+            args:
+                - APP=@deployer/setup
+                # Package name and source directory are separate facts: see the web variant.
+                - APP_SRC_DIR=setup
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+        environment:
+            NODE_ENV: development
+            NODE_OPTIONS: --dns-result-order=ipv4first
+            APP_DIR: /app
+            DEP_OUTPUT_ROOT: /app/dep-output
+            WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
+            SETUP_PORT: '3016'
+            # Where `/setup/*` is forwarded, and who the boot gate is asked.
+            ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://svc-orchestrator:3100}
+            # The full API behind `/api/auth/*`. In the v2-only stack that is bff.
+            SETUP_API_URL: http://${DEPLOYER_SETUP_API_HOST:-bff}:${DEPLOYER_SETUP_API_PORT:-3007}
+            # The one-time operator claim. The dev default is shared with
+            # svc-orchestrator so the setup proxy and the claim verifier agree; an
+            # empty value makes the setup app mint a token the orchestrator cannot know.
+            SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
+            DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
+            WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
+            CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
+            TURBO_TOKEN: ${TURBO_TOKEN:-}
+            TURBO_TEAM: ${TURBO_TEAM:-}
+        volumes:
+            - bun_cache_dev:/root/.bun/install/cache
+            - turbo_cache_dev:/root/.cache/turbo
+            # Turbopack filesystem cache; only `cache/` is mounted so the dist-dir lock
+            # stays on the container layer (see the web variant for the reasoning).
+            - setup_v2_next_cache_dev:/app/apps/setup/.next/dev/cache
+            # The shared internal-package output, written by `dependency-builder`. READ-ONLY.
+            - dep_output_dev:/app/dep-output:ro
+        healthcheck:
+            # THE GATE, as the old setup app answered it: `/setup/health` is the orchestrator's own
+            # health, proxied through this app, so setup's health is one source. It is 503 until the
+            # wizard's choices are persisted.
+            test: wget --no-verbose --tries=1 --spider http://127.0.0.1:3016/setup/health || exit 1
+            start_period: 30s
+            interval: 10s
+            timeout: 5s
+            # The gate stays closed for as long as the operator takes to fill the form.
+            retries: 300
+        develop:
+            watch:
+                # Restart when Docker Compose configuration changes.
+                # NOTE the `common/` segment: this file lives at
+                # infra/docker/compose/common/dashboard/, and a rule pointing at
+                # infra/docker/compose/web/ matches nothing, so editing the watch config
+                # itself never took effect until the stack was restarted by hand.
+                - action: restart
+                  path: ../../../../..
+                  target: /app
+                  include:
+                      - infra/docker/compose/common/setup/docker-compose.config.dev.yml
+                      - infra/docker/compose/docker-compose.services.dev.yml
+                      - infra/docker/compose/docker-compose.dashboard.dev.yml
+                # Rebuild when critical dependency or config files change
+                - action: rebuild
+                  path: ../../../../..
+                  target: /app
+                  include:
+                      - package.json
+                      - bun.lock*
+                      - turbo.json
+                      - apps/setup/package.json
+                      - apps/setup/tsconfig.json
+                      - apps/setup/tsconfig.*.json
+                      - apps/setup/next.config.ts
+                      - apps/setup/postcss.config.*
+                      - infra/docker/builder/app/Dockerfile.app.dev
+                      - infra/docker/builder/Dockerfile.base
+                      - infra/docker/builder/app/entrypoint-app.sh
+                      - packages/**/package.json
+                      - tooling/**/package.json
+                      - vendor/**/package.json
+                      - infra/**/package.json
+                # Sync source code excluding node_modules and build artifacts
+                - action: sync
+                  initial_sync: true
+                  path: ../../../../..
+                  target: /app
+                  ignore:
+                      - node_modules/
+                      - '**/node_modules/'
+                      - bun.lock*
+                      - package-lock.json
+                      - yarn.lock
+                      - pnpm-lock.yaml
+                      - '**/dist/'
+                      - '**/build/'
+                      - '**/.next/'
+                      - '**/out/'
+                      - '**/.output/'
+                      - '**/.turbo/'
+                      - '**/.cache/'
+                      - '**/.parcel-cache/'
+                      - '**/.vite/'
+                      - '**/*.log'
+                      # Deliberately NOT "**/logs/". That pattern reads like "log output",
+                      # but `logs` is a ROUTE segment in this app
+                      # (app/dashboard/**/logs/page.tsx), so it silently excluded real
+                      # source from the sync: edits to the service-logs and docker-logs
+                      # pages never reached the container. Log FILES are already covered
+                      # by the "**/*.log" rule above.
+                      - .git/
+                      - .gitignore
+                      - docker/
+                      - Dockerfile*
+                      - docker-compose*.yml
+                      - .dockerignore
+                      - '**/.vscode/'
+                      - '**/.idea/'
+                      - '**/*.swp'
+                      - '**/*.swo'
+                      - '**/coverage/'
+                      - '**/.nyc_output/'
+                      - '**/.DS_Store'
+                      - '**/Thumbs.db'

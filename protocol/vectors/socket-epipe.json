@@ -1,0 +1,17 @@
+{
+    "name": "socket-epipe",
+    "category": "socket",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/socket/close-early",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 0,
+        "errorCode": "EPIPE"
+    },
+    "requires": "fake-agent"
+}

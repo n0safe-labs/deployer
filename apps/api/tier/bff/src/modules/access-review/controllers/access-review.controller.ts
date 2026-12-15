@@ -64,6 +64,17 @@ export class AccessReviewController {
             })
     }
 
+    @Implement(review.reviewers)
+    reviewers() {
+        return procedure(review.reviewers)
+            .use(requireAuth())
+            .use(accessRequired(AccessReview.can('read')))
+            .effect(function* () {
+                const reviews = yield* AccessReviewService
+                return yield* reviews.reviewers()
+            })
+    }
+
     @Implement(review.get)
     get() {
         return procedure(review.get)

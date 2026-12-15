@@ -1,0 +1,53 @@
+{
+    "name": "sse-basic",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/sse/basic",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "cur_1",
+                    "data": {
+                        "id": "cur_1",
+                        "containerId": "cid_conformance",
+                        "containerName": "web",
+                        "at": "2026-01-01T00:00:01.000Z",
+                        "stream": "stdout",
+                        "level": "info",
+                        "text": "hello world"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "cur_2",
+                    "data": {
+                        "id": "cur_2",
+                        "containerId": "cid_conformance",
+                        "containerName": "web",
+                        "at": "2026-01-01T00:00:02.000Z",
+                        "stream": "stdout",
+                        "level": "warn",
+                        "text": "warn line"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

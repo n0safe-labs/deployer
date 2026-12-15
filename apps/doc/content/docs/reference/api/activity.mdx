@@ -1,6 +1,6 @@
 ---
 title: activity API
-description: "Operations in the activity namespace of the Deployer BFF API."
+description: 'Operations in the activity namespace of the Deployer BFF API.'
 order: 2
 ---
 
@@ -30,15 +30,15 @@ Retrieve a list of bffActivityPages
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | yes | string |
-| query | `kinds` | no | array |
-| query | `actorId` | no | string |
-| query | `from` | no | string |
-| query | `to` | no | string |
-| query | `page` | no | number |
-| query | `pageSize` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | yes      | string |
+| query    | `kinds`     | no       | array  |
+| query    | `actorId`   | no       | string |
+| query    | `from`      | no       | string |
+| query    | `to`        | no       | string |
+| query    | `page`      | no       | number |
+| query    | `pageSize`  | no       | number |
 
 ### Response
 
@@ -54,7 +54,17 @@ curl -X GET 'https://api.example.test/activity?projectId=<projectId>&kinds=[]&ac
 ### TypeScript
 
 ```ts
-const result = await deployer.activity.list({ query: { projectId: '<projectId>', kinds: [], actorId: '<actorId>', from: '<from>', to: '<to>', page: 0, pageSize: 0 } })
+const result = await deployer.activity.list({
+    query: {
+        projectId: '<projectId>',
+        kinds: [],
+        actorId: '<actorId>',
+        from: '<from>',
+        to: '<to>',
+        page: 0,
+        pageSize: 0,
+    },
+})
 ```
 
 ## `activity.watches.list`
@@ -66,9 +76,9 @@ Retrieve a list of bffWatchLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | no       | string |
 
 ### Response
 
@@ -84,7 +94,9 @@ curl -X GET 'https://api.example.test/watches?projectId=<projectId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.activity.watches.list({ query: { projectId: '<projectId>' } })
+const result = await deployer.activity.watches.list({
+    query: { projectId: '<projectId>' },
+})
 ```
 
 ## `activity.watches.unwatch`
@@ -96,10 +108,10 @@ Create a new bffWatchAck in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `resourceKind` | yes | enum (project \| service) |
-| body | `resourceId` | yes | string |
+| Location | Name           | Required | Type                      |
+| -------- | -------------- | -------- | ------------------------- |
+| body     | `resourceKind` | yes      | enum (project \| service) |
+| body     | `resourceId`   | yes      | string                    |
 
 ### Response
 
@@ -117,7 +129,10 @@ curl -X POST 'https://api.example.test/watches/unwatch' \
 ### TypeScript
 
 ```ts
-const result = await deployer.activity.watches.unwatch({ resourceKind: 'project', resourceId: '<resourceId>' })
+const result = await deployer.activity.watches.unwatch({
+    resourceKind: 'project',
+    resourceId: '<resourceId>',
+})
 ```
 
 ## `activity.watches.watch`
@@ -129,11 +144,11 @@ Create a new bffWatchWatch in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | yes | string |
-| body | `resourceKind` | yes | enum (project \| service) |
-| body | `resourceId` | yes | string |
+| Location | Name           | Required | Type                      |
+| -------- | -------------- | -------- | ------------------------- |
+| body     | `projectId`    | yes      | string                    |
+| body     | `resourceKind` | yes      | enum (project \| service) |
+| body     | `resourceId`   | yes      | string                    |
 
 ### Response
 
@@ -151,5 +166,9 @@ curl -X POST 'https://api.example.test/watches' \
 ### TypeScript
 
 ```ts
-const result = await deployer.activity.watches.watch({ projectId: '<projectId>', resourceKind: 'project', resourceId: '<resourceId>' })
+const result = await deployer.activity.watches.watch({
+    projectId: '<projectId>',
+    resourceKind: 'project',
+    resourceId: '<resourceId>',
+})
 ```

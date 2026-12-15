@@ -54,6 +54,32 @@ function timestampOf(line: string, fallback: Date): { at: Date; text: string } {
 }
 
 /**
+ * Parse one frame into a contract line, or null for a blank frame.
+ */
+export function parseRuntimeLogFrame(input: {
+    readonly container: RuntimeLogContainer
+    readonly frame: LogFrame
+    readonly readAt: Date
+    readonly index: number
+}): RuntimeLogLine | null {
+    const containerId = input.container.id
+    const containerName = input.container.name ?? containerId
+    const { at, text: raw } = timestampOf(input.frame.line, input.readAt)
+    const text = raw.trimEnd()
+    if (text.trim() === '') return null
+    const timestamp = at.toISOString()
+    return {
+        id: `${containerId}:${timestamp}:${String(input.index)}`,
+        containerId,
+        containerName,
+        at: timestamp,
+        stream: input.frame.stream,
+        level: runtimeLogLevelOf(text),
+        text,
+    }
+}
+
+/**
  * Parse one container's engine read into contract lines.
  *
  * The engine's RFC 3339 prefix is the event time; a line without one is
@@ -71,24 +97,13 @@ export function parseRuntimeLogFrames(input: {
     readonly frames: readonly LogFrame[]
     readonly readAt: Date
 }): RuntimeLogsPage['lines'] {
-    const containerId = input.container.id
-    const containerName = input.container.name ?? containerId
-
     return input.frames.flatMap((frame, index) => {
-        const { at, text: raw } = timestampOf(frame.line, input.readAt)
-        const text = raw.trimEnd()
-        if (text.trim() === '') return []
-        const timestamp = at.toISOString()
-        return [
-            {
-                id: `${containerId}:${timestamp}:${String(index)}`,
-                containerId,
-                containerName,
-                at: timestamp,
-                stream: frame.stream,
-                level: runtimeLogLevelOf(text),
-                text,
-            },
-        ]
+        const line = parseRuntimeLogFrame({
+            container: input.container,
+            frame,
+            readAt: input.readAt,
+            index,
+        })
+        return line === null ? [] : [line]
     })
 }

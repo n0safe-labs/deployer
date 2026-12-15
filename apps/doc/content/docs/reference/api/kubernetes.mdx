@@ -1,6 +1,6 @@
 ---
 title: kubernetes API
-description: "Operations in the kubernetes namespace of the Deployer BFF API."
+description: 'Operations in the kubernetes namespace of the Deployer BFF API.'
 order: 39
 ---
 
@@ -31,20 +31,20 @@ Create a new kubernetesClusterScreen in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `apiUrl` | yes | string |
-| body | `namespace` | no | string |
-| body | `authMode` | no | enum (token \| service-account) |
-| body | `token` | no | string |
-| body | `caCert` | no | string |
-| body | `routeBaseUrl` | no | string |
-| body | `ingressClass` | no | string |
-| body | `gatewayName` | no | string |
-| body | `gatewayNamespace` | no | string |
-| body | `storageClass` | no | string |
-| body | `defaultCluster` | no | boolean |
+| Location | Name               | Required | Type                            |
+| -------- | ------------------ | -------- | ------------------------------- |
+| body     | `name`             | yes      | string                          |
+| body     | `apiUrl`           | yes      | string                          |
+| body     | `namespace`        | no       | string                          |
+| body     | `authMode`         | no       | enum (token \| service-account) |
+| body     | `token`            | no       | string                          |
+| body     | `caCert`           | no       | string                          |
+| body     | `routeBaseUrl`     | no       | string                          |
+| body     | `ingressClass`     | no       | string                          |
+| body     | `gatewayName`      | no       | string                          |
+| body     | `gatewayNamespace` | no       | string                          |
+| body     | `storageClass`     | no       | string                          |
+| body     | `defaultCluster`   | no       | boolean                         |
 
 ### Response
 
@@ -62,7 +62,20 @@ curl -X POST 'https://api.example.test/kubernetes/clusters' \
 ### TypeScript
 
 ```ts
-const result = await deployer.kubernetes.create({ name: '<name>', apiUrl: '<apiUrl>', namespace: '<namespace>', authMode: 'token', token: '<token>', caCert: '<caCert>', routeBaseUrl: '<routeBaseUrl>', ingressClass: '<ingressClass>', gatewayName: '<gatewayName>', gatewayNamespace: '<gatewayNamespace>', storageClass: '<storageClass>', defaultCluster: true })
+const result = await deployer.kubernetes.create({
+    name: '<name>',
+    apiUrl: '<apiUrl>',
+    namespace: '<namespace>',
+    authMode: 'token',
+    token: '<token>',
+    caCert: '<caCert>',
+    routeBaseUrl: '<routeBaseUrl>',
+    ingressClass: '<ingressClass>',
+    gatewayName: '<gatewayName>',
+    gatewayNamespace: '<gatewayNamespace>',
+    storageClass: '<storageClass>',
+    defaultCluster: true,
+})
 ```
 
 ## `kubernetes.list`
@@ -104,9 +117,9 @@ Retrieve a specific kubernetesClusterScreen by their clusterId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `clusterId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `clusterId` | yes      | string |
 
 ### Response
 
@@ -122,7 +135,9 @@ curl -X GET 'https://api.example.test/kubernetes/clusters/<clusterId>/probe' \
 ### TypeScript
 
 ```ts
-const result = await deployer.kubernetes.probe({ params: { clusterId: '<clusterId>' } })
+const result = await deployer.kubernetes.probe({
+    params: { clusterId: '<clusterId>' },
+})
 ```
 
 ## `kubernetes.remove`
@@ -135,9 +150,9 @@ Delete a kubernetesClusterScreen by clusterId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `clusterId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `clusterId` | yes      | string |
 
 ### Response
 
@@ -153,7 +168,9 @@ curl -X DELETE 'https://api.example.test/kubernetes/clusters/<clusterId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.kubernetes.remove({ params: { clusterId: '<clusterId>' } })
+const result = await deployer.kubernetes.remove({
+    params: { clusterId: '<clusterId>' },
+})
 ```
 
 ## `kubernetes.update`
@@ -166,21 +183,21 @@ Update an existing kubernetesClusterScreen in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `clusterId` | yes | string |
-| body | `name` | no | string |
-| body | `apiUrl` | no | string |
-| body | `namespace` | no | string |
-| body | `authMode` | no | enum (token \| service-account) |
-| body | `token` | no | string |
-| body | `caCert` | no | string |
-| body | `routeBaseUrl` | no | string |
-| body | `ingressClass` | no | string |
-| body | `gatewayName` | no | string |
-| body | `gatewayNamespace` | no | string |
-| body | `storageClass` | no | string |
-| body | `defaultCluster` | no | boolean |
+| Location | Name               | Required | Type                            |
+| -------- | ------------------ | -------- | ------------------------------- |
+| params   | `clusterId`        | yes      | string                          |
+| body     | `name`             | no       | string                          |
+| body     | `apiUrl`           | no       | string                          |
+| body     | `namespace`        | no       | string                          |
+| body     | `authMode`         | no       | enum (token \| service-account) |
+| body     | `token`            | no       | string                          |
+| body     | `caCert`           | no       | string                          |
+| body     | `routeBaseUrl`     | no       | string                          |
+| body     | `ingressClass`     | no       | string                          |
+| body     | `gatewayName`      | no       | string                          |
+| body     | `gatewayNamespace` | no       | string                          |
+| body     | `storageClass`     | no       | string                          |
+| body     | `defaultCluster`   | no       | boolean                         |
 
 ### Response
 
@@ -198,5 +215,21 @@ curl -X PUT 'https://api.example.test/kubernetes/clusters/<clusterId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.kubernetes.update({ params: { clusterId: '<clusterId>' }, body: { name: '<name>', apiUrl: '<apiUrl>', namespace: '<namespace>', authMode: 'token', token: '<token>', caCert: '<caCert>', routeBaseUrl: '<routeBaseUrl>', ingressClass: '<ingressClass>', gatewayName: '<gatewayName>', gatewayNamespace: '<gatewayNamespace>', storageClass: '<storageClass>', defaultCluster: true } })
+const result = await deployer.kubernetes.update({
+    params: { clusterId: '<clusterId>' },
+    body: {
+        name: '<name>',
+        apiUrl: '<apiUrl>',
+        namespace: '<namespace>',
+        authMode: 'token',
+        token: '<token>',
+        caCert: '<caCert>',
+        routeBaseUrl: '<routeBaseUrl>',
+        ingressClass: '<ingressClass>',
+        gatewayName: '<gatewayName>',
+        gatewayNamespace: '<gatewayNamespace>',
+        storageClass: '<storageClass>',
+        defaultCluster: true,
+    },
+})
 ```

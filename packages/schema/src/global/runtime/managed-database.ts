@@ -100,14 +100,53 @@ export const databaseBackupSchedules = pgTable('database_backup_schedules', {
     maxStorageBytes: bigint('max_storage_bytes', { mode: 'number' })
         .notNull()
         .default(0),
-    /** Only the local encrypted destination ships today (FEAT-011 owns S3). */
+    /** `local` or `s3`: the schedule's offsite-copy destination (F09). */
     destination: text('destination').notNull().default('local'),
     lastRunAt: timestamp('last_run_at'),
     nextRunAt: timestamp('next_run_at'),
+    /** Paused schedules keep their config but are skipped by the due sweep. */
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    pausedBy: text('paused_by'),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
+
+/**
+ * Local audit trail for backup schedule changes (F09): create/update/pause/
+ * resume/delete. A deleted schedule sets `schedule_id` to null while the
+ * snapshot columns keep the history readable.
+ */
+export const databaseBackupScheduleEvents = pgTable(
+    'database_backup_schedule_events',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        scheduleId: uuid('schedule_id').references(
+            () => databaseBackupSchedules.id,
+            { onDelete: 'set null' }
+        ),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        cron: text('cron').notNull(),
+        kind: text('kind')
+            .$type<'created' | 'updated' | 'paused' | 'resumed' | 'deleted'>()
+            .notNull(),
+        actor: text('actor'),
+        /** A safe sentence; never a credential or artifact payload. */
+        summary: text('summary').notNull(),
+        changes: jsonb('changes').$type<Record<string, unknown> | null>(),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        index('database_backup_schedule_events_database_created_idx').on(
+            table.databaseId,
+            table.createdAt
+        ),
+    ]
+)
 
 export const databaseBackupExecutions = pgTable(
     'database_backup_executions',
@@ -133,6 +172,15 @@ export const databaseBackupExecutions = pgTable(
         storageKey: text('storage_key'),
         /** SHA-256 (hex) of the encrypted artifact; re-checked before a restore. */
         checksum: text('checksum'),
+        /** `local` or `s3`: whether this run also targeted the offsite copy. */
+        destination: text('destination')
+            .$type<'local' | 's3'>()
+            .notNull()
+            .default('local'),
+        /** Primary offsite copy state; null when no copy was attempted. */
+        remote: jsonb('remote').$type<Record<string, unknown> | null>(),
+        /** Optional secondary offsite copy state. */
+        secondary: jsonb('secondary').$type<Record<string, unknown> | null>(),
         encryption: text('encryption').notNull().default('aes-256-gcm'),
         error: text('error'),
         /** Artifacts this run pruned by the retention policy. */

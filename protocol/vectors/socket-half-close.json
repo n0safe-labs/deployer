@@ -1,0 +1,24 @@
+{
+    "name": "socket-half-close",
+    "category": "socket",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/echo",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"half\":true}",
+        "socket": "half-close"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "echo": {
+                "half": true
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

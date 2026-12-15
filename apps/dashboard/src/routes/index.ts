@@ -39,6 +39,11 @@ import * as FleetNodesNodeIdRoute from "@/app/(app)/fleet/nodes/[nodeId]/route.i
 import * as FleetProvisionRoute from "@/app/(app)/fleet/provision/route.info";
 import * as FleetServicesRoute from "@/app/(app)/fleet/services/route.info";
 import * as FleetServicesServiceNameRoute from "@/app/(app)/fleet/services/[serviceName]/route.info";
+import * as FleetTasksRoute from "@/app/(app)/fleet/tasks/route.info";
+import * as RunbooksRoute from "@/app/(app)/runbooks/route.info";
+import * as RunbooksIdRoute from "@/app/(app)/runbooks/[id]/route.info";
+import * as RunbooksIdRunsRunIdRoute from "@/app/(app)/runbooks/[id]/runs/[runId]/route.info";
+import * as SecuritySecretRotationRoute from "@/app/(app)/security/secret-rotation/route.info";
 import * as FleetVolumesRoute from "@/app/(app)/fleet/volumes/route.info";
 import * as GroupsRoute from "@/app/(app)/groups/route.info";
 import * as GroupsPathRoute from "@/app/(app)/groups/[...path]/route.info";
@@ -413,6 +418,14 @@ export const FleetServicesServiceName = makeRoute(
     ...FleetServicesServiceNameRoute.Route
   },
   { page: FleetServicesServiceNameRoute.page, layout: FleetServicesServiceNameRoute.layout }
+);
+export const FleetTasks = makeRoute(
+  "/fleet/tasks",
+  {
+    ...defaultInfo,
+    ...FleetTasksRoute.Route
+  },
+  { page: FleetTasksRoute.page, layout: FleetTasksRoute.layout }
 );
 export const FleetVolumes = makeRoute(
   "/fleet/volumes",
@@ -1294,4 +1307,37 @@ export const getHealth = makeGetRoute(
     ...HealthRoute.Route
   },
   HealthRoute.GET
+);
+
+export const Runbooks = makeRoute(
+  "/runbooks",
+  {
+    ...defaultInfo,
+    ...RunbooksRoute.Route
+  },
+  { page: RunbooksRoute.page, layout: RunbooksRoute.layout }
+);
+export const RunbooksId = makeRoute(
+  "/runbooks/[id]",
+  {
+    ...defaultInfo,
+    ...RunbooksIdRoute.Route
+  },
+  { page: RunbooksIdRoute.page, layout: RunbooksIdRoute.layout }
+);
+export const RunbooksIdRunsRunId = makeRoute(
+  "/runbooks/[id]/runs/[runId]",
+  {
+    ...defaultInfo,
+    ...RunbooksIdRunsRunIdRoute.Route
+  },
+  { page: RunbooksIdRunsRunIdRoute.page, layout: RunbooksIdRunsRunIdRoute.layout }
+);
+export const SecuritySecretRotation = makeRoute(
+  "/security/secret-rotation",
+  {
+    ...defaultInfo,
+    ...SecuritySecretRotationRoute.Route
+  },
+  { page: SecuritySecretRotationRoute.page, layout: SecuritySecretRotationRoute.layout }
 );

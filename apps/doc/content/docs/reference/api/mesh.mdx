@@ -1,6 +1,6 @@
 ---
 title: mesh API
-description: "Operations in the mesh namespace of the Deployer BFF API."
+description: 'Operations in the mesh namespace of the Deployer BFF API.'
 order: 43
 ---
 
@@ -30,9 +30,9 @@ Create a new meshDescribeAdmission in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| body     | `token` | yes      | string |
 
 ### Response
 
@@ -89,10 +89,10 @@ Create a new meshLookup in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `service` | yes | string |
-| body | `key` | no | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| body     | `service` | yes      | string |
+| body     | `key`     | no       | string |
 
 ### Response
 
@@ -110,7 +110,10 @@ curl -X POST 'https://api.example.test/fleet/mesh/lookup' \
 ### TypeScript
 
 ```ts
-const result = await deployer.mesh.lookup({ service: '<service>', key: '<key>' })
+const result = await deployer.mesh.lookup({
+    service: '<service>',
+    key: '<key>',
+})
 ```
 
 ## `mesh.peers`
@@ -122,9 +125,9 @@ Retrieve a list of meshPeerss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `nodeIds` | no | array |
+| Location | Name      | Required | Type  |
+| -------- | --------- | -------- | ----- |
+| query    | `nodeIds` | no       | array |
 
 ### Response
 
@@ -152,9 +155,9 @@ Retrieve a list of meshTopologyStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `nodeIds` | no | array |
+| Location | Name      | Required | Type  |
+| -------- | --------- | -------- | ----- |
+| query    | `nodeIds` | no       | array |
 
 ### Response
 

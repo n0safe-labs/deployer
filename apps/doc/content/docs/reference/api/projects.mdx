@@ -1,6 +1,6 @@
 ---
 title: projects API
-description: "Operations in the projects namespace of the Deployer BFF API."
+description: 'Operations in the projects namespace of the Deployer BFF API.'
 order: 53
 ---
 
@@ -30,12 +30,12 @@ Create a new projectDomainAdded in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `domain` | yes | string |
-| body | `verificationMethod` | no | enum (txt_record \| cname_record) |
-| body | `isPrimary` | no | boolean |
+| Location | Name                 | Required | Type                              |
+| -------- | -------------------- | -------- | --------------------------------- |
+| params   | `projectId`          | yes      | string                            |
+| body     | `domain`             | yes      | string                            |
+| body     | `verificationMethod` | no       | enum (txt_record \| cname_record) |
+| body     | `isPrimary`          | no       | boolean                           |
 
 ### Response
 
@@ -53,7 +53,14 @@ curl -X POST 'https://api.example.test/projects/<projectId>/domains' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.addDomain({ params: { projectId: '<projectId>' }, body: { domain: '<domain>', verificationMethod: 'txt_record', isPrimary: true } })
+const result = await deployer.projects.addDomain({
+    params: { projectId: '<projectId>' },
+    body: {
+        domain: '<domain>',
+        verificationMethod: 'txt_record',
+        isPrimary: true,
+    },
+})
 ```
 
 ## `projects.archive`
@@ -65,9 +72,9 @@ Create a new projectArchive in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -83,7 +90,9 @@ curl -X POST 'https://api.example.test/projects/<projectId>/archive' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.archive({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.archive({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.create`
@@ -95,11 +104,11 @@ Create a new project in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `baseDomain` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `name`        | yes      | string |
+| body     | `description` | no       | string |
+| body     | `baseDomain`  | no       | string |
 
 ### Response
 
@@ -117,7 +126,11 @@ curl -X POST 'https://api.example.test/projects' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.create({ name: '<name>', description: '<description>', baseDomain: '<baseDomain>' })
+const result = await deployer.projects.create({
+    name: '<name>',
+    description: '<description>',
+    baseDomain: '<baseDomain>',
+})
 ```
 
 ## `projects.get`
@@ -129,9 +142,9 @@ Retrieve a specific projectDetail by their projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -147,7 +160,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.get({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.get({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.invitations.accept`
@@ -159,9 +174,9 @@ Create a new projectInvitationAcceptResult in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `token` | yes      | string |
 
 ### Response
 
@@ -177,7 +192,9 @@ curl -X POST 'https://api.example.test/projects/invitations/<token>/accept' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.invitations.accept({ params: { token: '<token>' } })
+const result = await deployer.projects.invitations.accept({
+    params: { token: '<token>' },
+})
 ```
 
 ## `projects.invitations.create`
@@ -189,11 +206,11 @@ Create a new projectInvitationIssued in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `email` | yes | string |
-| body | `role` | yes | enum (maintainer \| deployer \| member) |
+| Location | Name        | Required | Type                                    |
+| -------- | ----------- | -------- | --------------------------------------- |
+| params   | `projectId` | yes      | string                                  |
+| body     | `email`     | yes      | string                                  |
+| body     | `role`      | yes      | enum (maintainer \| deployer \| member) |
 
 ### Response
 
@@ -211,7 +228,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/invitations' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.invitations.create({ params: { projectId: '<projectId>' }, body: { email: '<email>', role: 'maintainer' } })
+const result = await deployer.projects.invitations.create({
+    params: { projectId: '<projectId>' },
+    body: { email: '<email>', role: 'maintainer' },
+})
 ```
 
 ## `projects.invitations.list`
@@ -223,9 +243,9 @@ Retrieve a list of projectInvitations
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -241,7 +261,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/invitations' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.invitations.list({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.invitations.list({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.invitations.preview`
@@ -253,9 +275,9 @@ Retrieve a specific projectInvitationPreview by their token
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `token` | yes      | string |
 
 ### Response
 
@@ -271,7 +293,9 @@ curl -X GET 'https://api.example.test/projects/invitations/<token>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.invitations.preview({ params: { token: '<token>' } })
+const result = await deployer.projects.invitations.preview({
+    params: { token: '<token>' },
+})
 ```
 
 ## `projects.invitations.revoke`
@@ -283,10 +307,10 @@ Delete a projectInvitation by invitationId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `invitationId` | yes | string |
-| params | `projectId` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `invitationId` | yes      | string |
+| params   | `projectId`    | yes      | string |
 
 ### Response
 
@@ -302,7 +326,9 @@ curl -X DELETE 'https://api.example.test/projects/<projectId>/invitations/<invit
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.invitations.revoke({ params: { invitationId: '<invitationId>', projectId: '<projectId>' } })
+const result = await deployer.projects.invitations.revoke({
+    params: { invitationId: '<invitationId>', projectId: '<projectId>' },
+})
 ```
 
 ## `projects.list`
@@ -314,14 +340,14 @@ Retrieve a list of projectLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `search` | no | string |
-| query | `sortBy` | no | enum (updatedAt \| createdAt \| name) |
-| query | `sortDirection` | no | enum (asc \| desc) |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
-| query | `archived` | no | boolean |
+| Location | Name            | Required | Type                                  |
+| -------- | --------------- | -------- | ------------------------------------- |
+| query    | `search`        | no       | string                                |
+| query    | `sortBy`        | no       | enum (updatedAt \| createdAt \| name) |
+| query    | `sortDirection` | no       | enum (asc \| desc)                    |
+| query    | `limit`         | no       | number                                |
+| query    | `offset`        | no       | number                                |
+| query    | `archived`      | no       | boolean                               |
 
 ### Response
 
@@ -337,7 +363,16 @@ curl -X GET 'https://api.example.test/projects?search=<search>&sortBy=updatedAt&
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.list({ query: { search: '<search>', sortBy: 'updatedAt', sortDirection: 'asc', limit: 0, offset: 0, archived: true } })
+const result = await deployer.projects.list({
+    query: {
+        search: '<search>',
+        sortBy: 'updatedAt',
+        sortDirection: 'asc',
+        limit: 0,
+        offset: 0,
+        archived: true,
+    },
+})
 ```
 
 ## `projects.members.list`
@@ -349,9 +384,9 @@ Retrieve a list of projectMembers
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -367,7 +402,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/members' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.members.list({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.members.list({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.ownership.accept`
@@ -379,9 +416,9 @@ Create a new projectTransferResult in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `transferId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `transferId` | yes      | string |
 
 ### Response
 
@@ -397,7 +434,9 @@ curl -X POST 'https://api.example.test/projects/transfers/<transferId>/accept' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.ownership.accept({ params: { transferId: '<transferId>' } })
+const result = await deployer.projects.ownership.accept({
+    params: { transferId: '<transferId>' },
+})
 ```
 
 ## `projects.ownership.cancel`
@@ -409,9 +448,9 @@ Delete a projectTransferOffer by projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -427,7 +466,9 @@ curl -X DELETE 'https://api.example.test/projects/<projectId>/transfer' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.ownership.cancel({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.ownership.cancel({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.ownership.decline`
@@ -439,9 +480,9 @@ Create a new projectTransferOffer in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `transferId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `transferId` | yes      | string |
 
 ### Response
 
@@ -457,7 +498,9 @@ curl -X POST 'https://api.example.test/projects/transfers/<transferId>/decline' 
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.ownership.decline({ params: { transferId: '<transferId>' } })
+const result = await deployer.projects.ownership.decline({
+    params: { transferId: '<transferId>' },
+})
 ```
 
 ## `projects.ownership.get`
@@ -469,9 +512,9 @@ Retrieve a specific projectTransferOffer by their projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -487,7 +530,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/transfer' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.ownership.get({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.ownership.get({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.ownership.offer`
@@ -499,11 +544,11 @@ Create a new projectTransferOffer in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `userId` | yes | string |
-| body | `note` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
+| body     | `userId`    | yes      | string |
+| body     | `note`      | no       | string |
 
 ### Response
 
@@ -521,7 +566,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/transfer' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.ownership.offer({ params: { projectId: '<projectId>' }, body: { userId: '<userId>', note: '<note>' } })
+const result = await deployer.projects.ownership.offer({
+    params: { projectId: '<projectId>' },
+    body: { userId: '<userId>', note: '<note>' },
+})
 ```
 
 ## `projects.ownership.preview`
@@ -533,10 +581,10 @@ Retrieve a specific projectTransferPreview by their projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| query | `userId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
+| query    | `userId`    | yes      | string |
 
 ### Response
 
@@ -552,7 +600,10 @@ curl -X GET 'https://api.example.test/projects/<projectId>/transfer/preview?user
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.ownership.preview({ params: { projectId: '<projectId>' }, query: { userId: '<userId>' } })
+const result = await deployer.projects.ownership.preview({
+    params: { projectId: '<projectId>' },
+    query: { userId: '<userId>' },
+})
 ```
 
 ## `projects.removeDomain`
@@ -564,10 +615,10 @@ Delete a projectAck by domainId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `domainId` | yes | string |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `domainId`  | yes      | string |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -583,7 +634,9 @@ curl -X DELETE 'https://api.example.test/projects/<projectId>/domains/<domainId>
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.removeDomain({ params: { domainId: '<domainId>', projectId: '<projectId>' } })
+const result = await deployer.projects.removeDomain({
+    params: { domainId: '<domainId>', projectId: '<projectId>' },
+})
 ```
 
 ## `projects.resourceConfig.read`
@@ -595,9 +648,9 @@ Retrieve a specific projectResourceConfig by their projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -613,7 +666,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/config/resource' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.resourceConfig.read({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.resourceConfig.read({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.resourceConfig.update`
@@ -625,17 +680,17 @@ Update specific fields of projectResourceConfig
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `defaultCpuLimit` | no | string |
-| body | `defaultMemoryLimit` | no | string |
-| body | `defaultStorageLimit` | no | string |
-| body | `maxServicesPerProject` | no | number |
-| body | `maxCpuLimit` | no | string |
-| body | `maxMemoryLimit` | no | string |
-| body | `maxReplicasPerService` | no | number |
-| body | `maxStorageBytes` | no | number |
+| Location | Name                    | Required | Type   |
+| -------- | ----------------------- | -------- | ------ |
+| params   | `projectId`             | yes      | string |
+| body     | `defaultCpuLimit`       | no       | string |
+| body     | `defaultMemoryLimit`    | no       | string |
+| body     | `defaultStorageLimit`   | no       | string |
+| body     | `maxServicesPerProject` | no       | number |
+| body     | `maxCpuLimit`           | no       | string |
+| body     | `maxMemoryLimit`        | no       | string |
+| body     | `maxReplicasPerService` | no       | number |
+| body     | `maxStorageBytes`       | no       | number |
 
 ### Response
 
@@ -653,7 +708,19 @@ curl -X PATCH 'https://api.example.test/projects/<projectId>/config/resource' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.resourceConfig.update({ params: { projectId: '<projectId>' }, body: { defaultCpuLimit: '<defaultCpuLimit>', defaultMemoryLimit: '<defaultMemoryLimit>', defaultStorageLimit: '<defaultStorageLimit>', maxServicesPerProject: 0, maxCpuLimit: '<maxCpuLimit>', maxMemoryLimit: '<maxMemoryLimit>', maxReplicasPerService: 0, maxStorageBytes: 0 } })
+const result = await deployer.projects.resourceConfig.update({
+    params: { projectId: '<projectId>' },
+    body: {
+        defaultCpuLimit: '<defaultCpuLimit>',
+        defaultMemoryLimit: '<defaultMemoryLimit>',
+        defaultStorageLimit: '<defaultStorageLimit>',
+        maxServicesPerProject: 0,
+        maxCpuLimit: '<maxCpuLimit>',
+        maxMemoryLimit: '<maxMemoryLimit>',
+        maxReplicasPerService: 0,
+        maxStorageBytes: 0,
+    },
+})
 ```
 
 ## `projects.restore`
@@ -665,9 +732,9 @@ Create a new projectRestored in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -683,7 +750,9 @@ curl -X POST 'https://api.example.test/projects/<projectId>/restore' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.restore({ params: { projectId: '<projectId>' } })
+const result = await deployer.projects.restore({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `projects.transfer.clone`
@@ -695,15 +764,15 @@ Create a new projectTransferReport in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `name` | no | string |
-| body | `targetProjectId` | no | string |
-| body | `conflictPolicy` | no | enum (fail \| skip \| rename) |
-| body | `domainSuffix` | no | string |
-| body | `serviceIds` | no | array |
-| body | `serviceNames` | no | array |
+| Location | Name              | Required | Type                          |
+| -------- | ----------------- | -------- | ----------------------------- |
+| params   | `projectId`       | yes      | string                        |
+| body     | `name`            | no       | string                        |
+| body     | `targetProjectId` | no       | string                        |
+| body     | `conflictPolicy`  | no       | enum (fail \| skip \| rename) |
+| body     | `domainSuffix`    | no       | string                        |
+| body     | `serviceIds`      | no       | array                         |
+| body     | `serviceNames`    | no       | array                         |
 
 ### Response
 
@@ -721,7 +790,17 @@ curl -X POST 'https://api.example.test/projects/<projectId>/transfer/clone' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.transfer.clone({ params: { projectId: '<projectId>' }, body: { name: '<name>', targetProjectId: '<targetProjectId>', conflictPolicy: 'fail', domainSuffix: '<domainSuffix>', serviceIds: [], serviceNames: [] } })
+const result = await deployer.projects.transfer.clone({
+    params: { projectId: '<projectId>' },
+    body: {
+        name: '<name>',
+        targetProjectId: '<targetProjectId>',
+        conflictPolicy: 'fail',
+        domainSuffix: '<domainSuffix>',
+        serviceIds: [],
+        serviceNames: [],
+    },
+})
 ```
 
 ## `projects.transfer.export`
@@ -733,10 +812,10 @@ Retrieve a specific projectTransferExport by their projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| query | `format` | no | enum (json \| yaml) |
+| Location | Name        | Required | Type                |
+| -------- | ----------- | -------- | ------------------- |
+| params   | `projectId` | yes      | string              |
+| query    | `format`    | no       | enum (json \| yaml) |
 
 ### Response
 
@@ -752,7 +831,10 @@ curl -X GET 'https://api.example.test/projects/<projectId>/transfer/export?forma
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.transfer.export({ params: { projectId: '<projectId>' }, query: { format: 'json' } })
+const result = await deployer.projects.transfer.export({
+    params: { projectId: '<projectId>' },
+    query: { format: 'json' },
+})
 ```
 
 ## `projects.transfer.import`
@@ -764,14 +846,14 @@ Create a new projectTransferReport in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `content` | yes | string |
-| body | `targetProjectId` | no | string |
-| body | `targetProjectName` | no | string |
-| body | `conflictPolicy` | no | enum (fail \| skip \| rename) |
-| body | `domainSuffix` | no | string |
-| body | `dryRun` | no | boolean |
+| Location | Name                | Required | Type                          |
+| -------- | ------------------- | -------- | ----------------------------- |
+| body     | `content`           | yes      | string                        |
+| body     | `targetProjectId`   | no       | string                        |
+| body     | `targetProjectName` | no       | string                        |
+| body     | `conflictPolicy`    | no       | enum (fail \| skip \| rename) |
+| body     | `domainSuffix`      | no       | string                        |
+| body     | `dryRun`            | no       | boolean                       |
 
 ### Response
 
@@ -789,7 +871,14 @@ curl -X POST 'https://api.example.test/projects/transfer/import' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.transfer.import({ content: '<content>', targetProjectId: '<targetProjectId>', targetProjectName: '<targetProjectName>', conflictPolicy: 'fail', domainSuffix: '<domainSuffix>', dryRun: true })
+const result = await deployer.projects.transfer.import({
+    content: '<content>',
+    targetProjectId: '<targetProjectId>',
+    targetProjectName: '<targetProjectName>',
+    conflictPolicy: 'fail',
+    domainSuffix: '<domainSuffix>',
+    dryRun: true,
+})
 ```
 
 ## `projects.transfer.moveGroup`
@@ -801,12 +890,12 @@ Create a new projectTransferReport in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| body | `targetProjectId` | yes | string |
-| body | `targetGroupId` | no | string |
-| body | `conflictPolicy` | no | enum (fail \| skip \| rename) |
+| Location | Name              | Required | Type                          |
+| -------- | ----------------- | -------- | ----------------------------- |
+| params   | `groupId`         | yes      | string                        |
+| body     | `targetProjectId` | yes      | string                        |
+| body     | `targetGroupId`   | no       | string                        |
+| body     | `conflictPolicy`  | no       | enum (fail \| skip \| rename) |
 
 ### Response
 
@@ -824,7 +913,14 @@ curl -X POST 'https://api.example.test/projects/transfer/groups/<groupId>/move' 
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.transfer.moveGroup({ params: { groupId: '<groupId>' }, body: { targetProjectId: '<targetProjectId>', targetGroupId: '<targetGroupId>', conflictPolicy: 'fail' } })
+const result = await deployer.projects.transfer.moveGroup({
+    params: { groupId: '<groupId>' },
+    body: {
+        targetProjectId: '<targetProjectId>',
+        targetGroupId: '<targetGroupId>',
+        conflictPolicy: 'fail',
+    },
+})
 ```
 
 ## `projects.transfer.moveService`
@@ -836,12 +932,12 @@ Create a new projectTransferReport in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `targetProjectId` | yes | string |
-| body | `targetGroupId` | no | string |
-| body | `conflictPolicy` | no | enum (fail \| skip \| rename) |
+| Location | Name              | Required | Type                          |
+| -------- | ----------------- | -------- | ----------------------------- |
+| params   | `serviceId`       | yes      | string                        |
+| body     | `targetProjectId` | yes      | string                        |
+| body     | `targetGroupId`   | no       | string                        |
+| body     | `conflictPolicy`  | no       | enum (fail \| skip \| rename) |
 
 ### Response
 
@@ -859,7 +955,14 @@ curl -X POST 'https://api.example.test/projects/transfer/services/<serviceId>/mo
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.transfer.moveService({ params: { serviceId: '<serviceId>' }, body: { targetProjectId: '<targetProjectId>', targetGroupId: '<targetGroupId>', conflictPolicy: 'fail' } })
+const result = await deployer.projects.transfer.moveService({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        targetProjectId: '<targetProjectId>',
+        targetGroupId: '<targetGroupId>',
+        conflictPolicy: 'fail',
+    },
+})
 ```
 
 ## `projects.transfer.previewImport`
@@ -871,14 +974,14 @@ Create a new projectTransferReport in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `content` | yes | string |
-| body | `targetProjectId` | no | string |
-| body | `targetProjectName` | no | string |
-| body | `conflictPolicy` | no | enum (fail \| skip \| rename) |
-| body | `domainSuffix` | no | string |
-| body | `dryRun` | no | boolean |
+| Location | Name                | Required | Type                          |
+| -------- | ------------------- | -------- | ----------------------------- |
+| body     | `content`           | yes      | string                        |
+| body     | `targetProjectId`   | no       | string                        |
+| body     | `targetProjectName` | no       | string                        |
+| body     | `conflictPolicy`    | no       | enum (fail \| skip \| rename) |
+| body     | `domainSuffix`      | no       | string                        |
+| body     | `dryRun`            | no       | boolean                       |
 
 ### Response
 
@@ -896,7 +999,14 @@ curl -X POST 'https://api.example.test/projects/transfer/import/preview' \
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.transfer.previewImport({ content: '<content>', targetProjectId: '<targetProjectId>', targetProjectName: '<targetProjectName>', conflictPolicy: 'fail', domainSuffix: '<domainSuffix>', dryRun: true })
+const result = await deployer.projects.transfer.previewImport({
+    content: '<content>',
+    targetProjectId: '<targetProjectId>',
+    targetProjectName: '<targetProjectName>',
+    conflictPolicy: 'fail',
+    domainSuffix: '<domainSuffix>',
+    dryRun: true,
+})
 ```
 
 ## `projects.verifyDomain`
@@ -908,10 +1018,10 @@ Create a new projectDomainVerified in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `domainId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
+| params   | `domainId`  | yes      | string |
 
 ### Response
 
@@ -927,5 +1037,7 @@ curl -X POST 'https://api.example.test/projects/<projectId>/domains/<domainId>/v
 ### TypeScript
 
 ```ts
-const result = await deployer.projects.verifyDomain({ params: { projectId: '<projectId>', domainId: '<domainId>' } })
+const result = await deployer.projects.verifyDomain({
+    params: { projectId: '<projectId>', domainId: '<domainId>' },
+})
 ```

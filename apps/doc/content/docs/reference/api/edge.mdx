@@ -1,6 +1,6 @@
 ---
 title: edge API
-description: "Operations in the edge namespace of the Deployer BFF API."
+description: 'Operations in the edge namespace of the Deployer BFF API.'
 order: 23
 ---
 
@@ -31,18 +31,18 @@ Create a new edgeFunction in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | yes | string |
-| body | `serviceId` | no | string |
-| body | `name` | yes | string |
-| body | `slug` | yes | string |
-| body | `runtime` | yes | enum (javascript \| wasm \| container) |
-| body | `route` | yes | string |
-| body | `domain` | yes | pipe |
-| body | `sourceKind` | no | enum (inline \| artifact_ref) |
-| body | `source` | yes | string |
-| body | `envRefs` | no | array |
+| Location | Name         | Required | Type                                   |
+| -------- | ------------ | -------- | -------------------------------------- |
+| body     | `projectId`  | yes      | string                                 |
+| body     | `serviceId`  | no       | string                                 |
+| body     | `name`       | yes      | string                                 |
+| body     | `slug`       | yes      | string                                 |
+| body     | `runtime`    | yes      | enum (javascript \| wasm \| container) |
+| body     | `route`      | yes      | string                                 |
+| body     | `domain`     | yes      | pipe                                   |
+| body     | `sourceKind` | no       | enum (inline \| artifact_ref)          |
+| body     | `source`     | yes      | string                                 |
+| body     | `envRefs`    | no       | array                                  |
 
 ### Response
 
@@ -60,7 +60,18 @@ curl -X POST 'https://api.example.test/edge-functions' \
 ### TypeScript
 
 ```ts
-const result = await deployer.edge.create({ projectId: '<projectId>', serviceId: '<serviceId>', name: '<name>', slug: '<slug>', runtime: 'javascript', route: '<route>', domain: '<domain>', sourceKind: 'inline', source: '<source>', envRefs: [] })
+const result = await deployer.edge.create({
+    projectId: '<projectId>',
+    serviceId: '<serviceId>',
+    name: '<name>',
+    slug: '<slug>',
+    runtime: 'javascript',
+    route: '<route>',
+    domain: '<domain>',
+    sourceKind: 'inline',
+    source: '<source>',
+    envRefs: [],
+})
 ```
 
 ## `edge.delete`
@@ -73,9 +84,9 @@ Delete a edgeFunction by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -104,9 +115,9 @@ Create a new edgeFunction in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -135,10 +146,10 @@ Retrieve a list of edgeFunctions
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `id`    | yes      | string |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -154,7 +165,10 @@ curl -X GET 'https://api.example.test/edge-functions/<id>/deployments?limit=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.edge.deployments({ params: { id: '<id>' }, query: { limit: 0 } })
+const result = await deployer.edge.deployments({
+    params: { id: '<id>' },
+    query: { limit: 0 },
+})
 ```
 
 ## `edge.get`
@@ -167,9 +181,9 @@ Retrieve a specific edgeFunction by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -198,11 +212,11 @@ Retrieve a list of edgeFunctions
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `serviceId` | no | string |
-| query | `limit` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | no       | string |
+| query    | `serviceId` | no       | string |
+| query    | `limit`     | no       | number |
 
 ### Response
 
@@ -218,7 +232,9 @@ curl -X GET 'https://api.example.test/edge-functions?projectId=<projectId>&servi
 ### TypeScript
 
 ```ts
-const result = await deployer.edge.list({ query: { projectId: '<projectId>', serviceId: '<serviceId>', limit: 0 } })
+const result = await deployer.edge.list({
+    query: { projectId: '<projectId>', serviceId: '<serviceId>', limit: 0 },
+})
 ```
 
 ## `edge.rollback`
@@ -231,10 +247,10 @@ Create a new edgeFunction in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `version` | yes | number |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| body     | `version` | yes      | number |
 
 ### Response
 
@@ -252,7 +268,10 @@ curl -X POST 'https://api.example.test/edge-functions/<id>/rollback' \
 ### TypeScript
 
 ```ts
-const result = await deployer.edge.rollback({ params: { id: '<id>' }, body: { version: 0 } })
+const result = await deployer.edge.rollback({
+    params: { id: '<id>' },
+    body: { version: 0 },
+})
 ```
 
 ## `edge.update`
@@ -265,17 +284,17 @@ Update specific fields of edgeFunction
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `runtime` | no | enum (javascript \| wasm \| container) |
-| body | `route` | no | string |
-| body | `domain` | no | pipe |
-| body | `sourceKind` | no | enum (inline \| artifact_ref) |
-| body | `source` | no | string |
-| body | `envRefs` | no | array |
-| body | `expectedRowVersion` | yes | number |
+| Location | Name                 | Required | Type                                   |
+| -------- | -------------------- | -------- | -------------------------------------- |
+| params   | `id`                 | yes      | string                                 |
+| body     | `name`               | no       | string                                 |
+| body     | `runtime`            | no       | enum (javascript \| wasm \| container) |
+| body     | `route`              | no       | string                                 |
+| body     | `domain`             | no       | pipe                                   |
+| body     | `sourceKind`         | no       | enum (inline \| artifact_ref)          |
+| body     | `source`             | no       | string                                 |
+| body     | `envRefs`            | no       | array                                  |
+| body     | `expectedRowVersion` | yes      | number                                 |
 
 ### Response
 
@@ -293,7 +312,19 @@ curl -X PATCH 'https://api.example.test/edge-functions/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.edge.update({ params: { id: '<id>' }, body: { name: '<name>', runtime: 'javascript', route: '<route>', domain: '<domain>', sourceKind: 'inline', source: '<source>', envRefs: [], expectedRowVersion: 0 } })
+const result = await deployer.edge.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        runtime: 'javascript',
+        route: '<route>',
+        domain: '<domain>',
+        sourceKind: 'inline',
+        source: '<source>',
+        envRefs: [],
+        expectedRowVersion: 0,
+    },
+})
 ```
 
 ## `edge.versions`
@@ -306,9 +337,9 @@ Retrieve a specific edgeFunction by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 

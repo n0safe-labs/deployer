@@ -7,12 +7,14 @@ import {
     diffTone,
     effectiveRows,
     explainSummary,
+    GRANT_CONDITION_HINT,
     grantConditionParams,
     isRiskyPermission,
     localDateTimeToIso,
     simulationSummary,
     summarizeDiff,
     templateDiffFromSelection,
+    unattributedSourceLabel,
 } from './template-model'
 
 const template = {
@@ -187,6 +189,7 @@ describe('effectiveRows', () => {
                 grantId: 'g-1',
                 expiresAt: '2027-01-01T00:00:00.000Z',
                 conditions: [],
+                conditionRefusal: null,
             },
         ],
         unattributed: [],
@@ -223,7 +226,33 @@ describe('effectiveRows', () => {
     })
 })
 
+describe('unattributed source labels', () => {
+    it('names each source and marks residual simulate group entries as not folded', () => {
+        expect(unattributedSourceLabel('group')).toBe('Group grant')
+        expect(unattributedSourceLabel('group', 'simulate')).toBe(
+            'Group grant (not folded)'
+        )
+        expect(unattributedSourceLabel('undeclared', 'explain')).toBe(
+            'Undeclared capability'
+        )
+        expect(unattributedSourceLabel('undeclared', 'simulate')).toBe(
+            'Undeclared capability'
+        )
+        expect(unattributedSourceLabel('unresolved-role', 'simulate')).toBe(
+            'Missing role'
+        )
+        expect(unattributedSourceLabel('other-source')).toBe('other-source')
+    })
+})
+
 describe('grant condition params', () => {
+    it('says request facts are evaluated and missing facts refuse', () => {
+        expect(GRANT_CONDITION_HINT.ip).toContain('refuses')
+        expect(GRANT_CONDITION_HINT.ip).toContain('request IP')
+        expect(GRANT_CONDITION_HINT.environment).toContain('refuses')
+        expect(GRANT_CONDITION_HINT.environment).toContain('environment kind')
+    })
+
     it('sends the key the evaluator reads for each kind', () => {
         expect(grantConditionParams('owner', { ownerId: ' u-1 ' })).toEqual({
             ownerId: 'u-1',

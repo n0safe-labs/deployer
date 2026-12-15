@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:45ff9a627a783411).
- * Operations generated: 895.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:bf5ab06346d0f948).
+ * Operations generated: 961.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -608,6 +608,8 @@ export type AccessDecisionLogResponse = {
 export interface AccessEffectiveRequest {
     query: {
         permission?: string
+        requestEnvironmentKind?: string
+        requestIp?: string
         scope: 'global' | 'project' | 'group' | 'environment' | 'node'
         scopeId?: string
         subjectId: string
@@ -620,6 +622,11 @@ export type AccessEffectiveResponse = {
     custom: string[]
     decisions: {
         allowed: boolean
+        conditionRefusal:
+            | 'missing-request-fact'
+            | 'unknown-condition'
+            | 'condition-not-met'
+            | null
         conditions: string[]
         expiresAt: string | null
         grantId: string | null
@@ -629,7 +636,7 @@ export type AccessEffectiveResponse = {
     denied: string[]
     grants: {
         condition: {
-            kind: 'owner' | 'environment' | 'time' | 'ip'
+            kind: 'owner' | 'environment' | 'time' | 'ip' | 'unknown'
             summary: string
         } | null
         effect: 'allow' | 'deny'
@@ -641,7 +648,7 @@ export type AccessEffectiveResponse = {
         role: string | null
         scope: 'global' | 'project' | 'group' | 'environment' | 'node'
         scopeId: string | null
-        source: 'built-in' | 'role' | 'direct'
+        source: 'built-in' | 'role' | 'direct' | 'group'
     }[]
     permission: string | null
     permissions: string[]
@@ -1056,7 +1063,7 @@ export interface AccessReviewCreateRequest {
         name: string
         projectId?: string | null
         recurrence?: 'none' | 'monthly' | 'quarterly' | 'annual'
-        reviewerUserIds?: string[]
+        reviewerUserIds: string[]
         roleId?: string | null
         scope: 'organization' | 'project' | 'role'
     }
@@ -1103,7 +1110,12 @@ export type AccessReviewCreateResponse = {
         decidedBy: string | null
         decision: 'keep' | 'revoke' | 'flag' | null
         grantKey: string
-        grantKind: 'organization_member' | 'role_grant' | 'platform_role'
+        grantKind:
+            | 'organization_member'
+            | 'role_grant'
+            | 'platform_role'
+            | 'project_collaborator'
+            | 'group_grant'
         grantRef: {
             grantId: string | null
             organizationId: string
@@ -1120,7 +1132,13 @@ export type AccessReviewCreateResponse = {
         grantSnapshot: {
             effect: 'allow' | 'deny' | null
             email: string | null
-            kind: 'organization_member' | 'role_grant' | 'platform_role'
+            groupName: string | null
+            kind:
+                | 'organization_member'
+                | 'role_grant'
+                | 'platform_role'
+                | 'project_collaborator'
+                | 'group_grant'
             lastUsedAt: string | null
             name: string
             revocable: boolean
@@ -1165,7 +1183,12 @@ export type AccessReviewDecideResponse = {
     decidedBy: string | null
     decision: 'keep' | 'revoke' | 'flag' | null
     grantKey: string
-    grantKind: 'organization_member' | 'role_grant' | 'platform_role'
+    grantKind:
+        | 'organization_member'
+        | 'role_grant'
+        | 'platform_role'
+        | 'project_collaborator'
+        | 'group_grant'
     grantRef: {
         grantId: string | null
         organizationId: string
@@ -1182,7 +1205,13 @@ export type AccessReviewDecideResponse = {
     grantSnapshot: {
         effect: 'allow' | 'deny' | null
         email: string | null
-        kind: 'organization_member' | 'role_grant' | 'platform_role'
+        groupName: string | null
+        kind:
+            | 'organization_member'
+            | 'role_grant'
+            | 'platform_role'
+            | 'project_collaborator'
+            | 'group_grant'
         lastUsedAt: string | null
         name: string
         revocable: boolean
@@ -1272,7 +1301,12 @@ export type AccessReviewGetResponse = {
         decidedBy: string | null
         decision: 'keep' | 'revoke' | 'flag' | null
         grantKey: string
-        grantKind: 'organization_member' | 'role_grant' | 'platform_role'
+        grantKind:
+            | 'organization_member'
+            | 'role_grant'
+            | 'platform_role'
+            | 'project_collaborator'
+            | 'group_grant'
         grantRef: {
             grantId: string | null
             organizationId: string
@@ -1289,7 +1323,13 @@ export type AccessReviewGetResponse = {
         grantSnapshot: {
             effect: 'allow' | 'deny' | null
             email: string | null
-            kind: 'organization_member' | 'role_grant' | 'platform_role'
+            groupName: string | null
+            kind:
+                | 'organization_member'
+                | 'role_grant'
+                | 'platform_role'
+                | 'project_collaborator'
+                | 'group_grant'
             lastUsedAt: string | null
             name: string
             revocable: boolean
@@ -1407,6 +1447,17 @@ export type AccessReviewRetryResponse = {
     revoked: number
 }
 
+export type AccessReviewReviewersResponse = {
+    organizationId: string | null
+    reviewers: {
+        email: string
+        id: string
+        name: string
+        role: string
+        roleLabel: string
+    }[]
+}
+
 export interface AccessReviewStartRequest {
     params: {
         id: string
@@ -1454,7 +1505,12 @@ export type AccessReviewStartResponse = {
         decidedBy: string | null
         decision: 'keep' | 'revoke' | 'flag' | null
         grantKey: string
-        grantKind: 'organization_member' | 'role_grant' | 'platform_role'
+        grantKind:
+            | 'organization_member'
+            | 'role_grant'
+            | 'platform_role'
+            | 'project_collaborator'
+            | 'group_grant'
         grantRef: {
             grantId: string | null
             organizationId: string
@@ -1471,7 +1527,13 @@ export type AccessReviewStartResponse = {
         grantSnapshot: {
             effect: 'allow' | 'deny' | null
             email: string | null
-            kind: 'organization_member' | 'role_grant' | 'platform_role'
+            groupName: string | null
+            kind:
+                | 'organization_member'
+                | 'role_grant'
+                | 'platform_role'
+                | 'project_collaborator'
+                | 'group_grant'
             lastUsedAt: string | null
             name: string
             revocable: boolean
@@ -1813,6 +1875,8 @@ export interface AccessSimulateRequest {
             permissions: string[]
             roleId: string | null
         }
+        requestEnvironmentKind?: string
+        requestIp?: string
         scope: 'global' | 'project' | 'group' | 'environment' | 'node'
         scopeId?: string
         subjectId: string
@@ -1826,6 +1890,11 @@ export type AccessSimulateResponse = {
     before: string[]
     decisions: {
         allowed: boolean
+        conditionRefusal:
+            | 'missing-request-fact'
+            | 'unknown-condition'
+            | 'condition-not-met'
+            | null
         conditions: string[]
         expiresAt: string | null
         grantId: string | null
@@ -1837,6 +1906,11 @@ export type AccessSimulateResponse = {
     scope: 'global' | 'project' | 'group' | 'environment' | 'node'
     scopeId: string | null
     subjectId: string
+    unattributed: {
+        detail: string
+        permissions: string[]
+        source: 'group' | 'undeclared' | 'unresolved-role'
+    }[]
 }
 
 export interface AccessUsersDeleteRequest {
@@ -2386,7 +2460,7 @@ export interface AlertsCreateRuleRequest {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
             durationSeconds?: number
             enabled?: boolean
-            kind?: 'metric' | 'health' | 'slo'
+            kind?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
             metric: string
             threshold: number
         }[]
@@ -2422,7 +2496,7 @@ export type AlertsCreateRuleResponse = {
         durationSeconds: number
         enabled: boolean
         id: string
-        kind: 'metric' | 'health' | 'slo'
+        kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
         metric: string
         position: number
         threshold: number
@@ -2513,6 +2587,107 @@ export type AlertsDeleteSilenceResponse = {
     deleted: true
 }
 
+export interface AlertsDryRunRuleRequest {
+    body: {
+        rule?: {
+            condition?: {
+                comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | null
+                durationSeconds: number
+                eventType: string | null
+                kind:
+                    'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+                metric: string | null
+                threshold: number | null
+            }
+            conditions?: {
+                comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
+                durationSeconds?: number
+                enabled?: boolean
+                kind?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+                metric: string
+                threshold: number
+            }[]
+            cooldownSeconds?: number
+            description?: string | null
+            enabled?: boolean
+            environmentId?: string | null
+            escalationPolicyId?: string | null
+            labels?: Record<string, string>
+            name: string
+            projectId?: string | null
+            routing: {
+                allChannels: boolean
+                channelIds: string[]
+            }
+            scope: 'platform' | 'project' | 'service'
+            serviceId?: string | null
+            severity: 'critical' | 'warning' | 'info'
+        }
+        ruleId?: string
+    }
+}
+
+export type AlertsDryRunRuleResponse = {
+    conditionSince: string | null
+    evaluatedAt: string
+    firing: boolean
+    held: boolean
+    missing: string[]
+    mode: 'saved' | 'draft'
+    notChecked: {
+        conditionId: string | null
+        kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+        reason: string
+        ruleId: string | null
+        source: string
+        subjectKey: string | null
+    }[]
+    projectId: string | null
+    ruleEnabled: boolean
+    ruleId: string | null
+    ruleName: string
+    ruleScope: 'platform' | 'project' | 'service'
+    serviceId: string | null
+    subjects: {
+        conditionSince: string | null
+        conditions: {
+            comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
+            conditionId: string
+            conditionSince: string | null
+            durationSeconds: number
+            enabled: boolean
+            firing: boolean
+            held: boolean
+            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            lastValue: number | null
+            metric: string
+            missing: boolean
+            notChecked: {
+                reason: string
+                source: string
+            } | null
+            position: number
+            threshold: number
+        }[]
+        firing: boolean
+        held: boolean
+        missing: string[]
+        notChecked: {
+            conditionId: string | null
+            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            reason: string
+            ruleId: string | null
+            source: string
+            subjectKey: string | null
+        }[]
+        projectId: string | null
+        serviceId: string | null
+        subjectKey: string
+    }[]
+    testRunId: string
+    wouldFire: boolean
+}
+
 export type AlertsMaintenanceResponse = {
     activeCount: number
     deploymentHoldingCount: number
@@ -2544,6 +2719,134 @@ export type AlertsMaintenanceResponse = {
     }[]
 }
 
+export interface AlertsRuleHistoryRequest {
+    query?: {
+        limit?: number
+        ruleId?: string
+        source?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+    }
+}
+
+export type AlertsRuleHistoryResponse = {
+    evaluator: {
+        activeMatches: number
+        evaluatedRules: number
+        generatedAt: string
+        intervalSeconds: number
+        lastError: string | null
+        lastFinishedAt: string | null
+        lastStartedAt: string | null
+        lastSuccessAt: string | null
+        leaseHeld: boolean
+        notChecked: {
+            conditionId: string | null
+            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            reason: string
+            ruleId: string | null
+            source: string
+            subjectKey: string | null
+        }[]
+        platformDenied: string[]
+        platformNotChecked: string[]
+        running: boolean
+    }
+    generatedAt: string
+    matches: {
+        condition: string
+        evaluatedAt: string
+        fired: boolean
+        id: string
+        message: string
+        resourceKey: string
+        ruleId: string | null
+        ruleName: string
+        ruleScope: 'platform' | 'project' | 'service'
+        severity: 'critical' | 'warning' | 'info'
+        since: string | null
+        source: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        subjectKey: string
+        title: string
+    }[]
+    testRuns: {
+        actorLabel: string | null
+        actorUserId: string | null
+        evaluatedAt: string
+        id: string
+        input: unknown
+        mode: 'saved' | 'draft'
+        notChecked: {
+            conditionId: string | null
+            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            reason: string
+            ruleId: string | null
+            source: string
+            subjectKey: string | null
+        }[]
+        result: {
+            conditionSince: string | null
+            evaluatedAt: string
+            firing: boolean
+            held: boolean
+            missing: string[]
+            mode: 'saved' | 'draft'
+            notChecked: {
+                conditionId: string | null
+                kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+                reason: string
+                ruleId: string | null
+                source: string
+                subjectKey: string | null
+            }[]
+            projectId: string | null
+            ruleEnabled: boolean
+            ruleId: string | null
+            ruleName: string
+            ruleScope: 'platform' | 'project' | 'service'
+            serviceId: string | null
+            subjects: {
+                conditionSince: string | null
+                conditions: {
+                    comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
+                    conditionId: string
+                    conditionSince: string | null
+                    durationSeconds: number
+                    enabled: boolean
+                    firing: boolean
+                    held: boolean
+                    kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+                    lastValue: number | null
+                    metric: string
+                    missing: boolean
+                    notChecked: {
+                        reason: string
+                        source: string
+                    } | null
+                    position: number
+                    threshold: number
+                }[]
+                firing: boolean
+                held: boolean
+                missing: string[]
+                notChecked: {
+                    conditionId: string | null
+                    kind:
+                        'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+                    reason: string
+                    ruleId: string | null
+                    source: string
+                    subjectKey: string | null
+                }[]
+                projectId: string | null
+                serviceId: string | null
+                subjectKey: string
+            }[]
+            wouldFire: boolean
+        }
+        ruleId: string | null
+        ruleName: string
+    }[]
+}
+
 export type AlertsRulesResponse = {
     activeSilenceCount: number
     channels: {
@@ -2567,6 +2870,14 @@ export type AlertsRulesResponse = {
         lastStartedAt: string | null
         lastSuccessAt: string | null
         leaseHeld: boolean
+        notChecked: {
+            conditionId: string | null
+            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            reason: string
+            ruleId: string | null
+            source: string
+            subjectKey: string | null
+        }[]
         platformDenied: string[]
         platformNotChecked: string[]
         running: boolean
@@ -2603,7 +2914,7 @@ export type AlertsRulesResponse = {
             durationSeconds: number
             enabled: boolean
             id: string
-            kind: 'metric' | 'health' | 'slo'
+            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
             metric: string
             position: number
             threshold: number
@@ -2715,7 +3026,7 @@ export interface AlertsUpdateRuleRequest {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
             durationSeconds?: number
             enabled?: boolean
-            kind?: 'metric' | 'health' | 'slo'
+            kind?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
             metric: string
             threshold: number
         }[]
@@ -2751,7 +3062,7 @@ export type AlertsUpdateRuleResponse = {
         durationSeconds: number
         enabled: boolean
         id: string
-        kind: 'metric' | 'health' | 'slo'
+        kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
         metric: string
         position: number
         threshold: number
@@ -3409,9 +3720,18 @@ export type AuditRetentionResponse = {
         error: string | null
         finishedAt: string | null
         id: number
-        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+        notChecked: string[]
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
         startedAt: string
-        status: 'succeeded' | 'failed' | 'partial'
+        status: 'succeeded' | 'failed' | 'partial' | 'degraded'
         trigger: 'scheduled' | 'manual'
     } | null
     lastRun: {
@@ -3423,9 +3743,18 @@ export type AuditRetentionResponse = {
         error: string | null
         finishedAt: string | null
         id: number
-        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+        notChecked: string[]
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
         startedAt: string
-        status: 'succeeded' | 'failed' | 'partial'
+        status: 'succeeded' | 'failed' | 'partial' | 'degraded'
         trigger: 'scheduled' | 'manual'
     } | null
     latestCheckpoint: {
@@ -3460,7 +3789,15 @@ export type AuditRetentionResponse = {
 }
 
 export interface AuditRetentionEnforceRequest {
-    body: Record<string, never>
+    body: {
+        scope?:
+            | 'platform_audit'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
+    }
 }
 
 export type AuditRetentionEnforceResponse = {
@@ -3472,10 +3809,49 @@ export type AuditRetentionEnforceResponse = {
     error: string | null
     finishedAt: string | null
     id: number
-    scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+    notChecked: string[]
+    scope:
+        | 'platform_audit'
+        | 'auth_audit'
+        | 'runtime_logs'
+        | 'metric_samples'
+        | 'metric_rollups'
+        | 'docker_activity'
+        | 'request_events'
+        | 'log_drain_deliveries'
     startedAt: string
-    status: 'succeeded' | 'failed' | 'partial'
+    status: 'succeeded' | 'failed' | 'partial' | 'degraded'
     trigger: 'scheduled' | 'manual'
+}
+
+export interface AuditRetentionEnforceAllRequest {
+    body: Record<string, never>
+}
+
+export type AuditRetentionEnforceAllResponse = {
+    runs: {
+        blockedByHold: number | null
+        checkpointId: number | null
+        cutoff: string | null
+        deleted: number | null
+        eligible: number | null
+        error: string | null
+        finishedAt: string | null
+        id: number
+        notChecked: string[]
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
+        startedAt: string
+        status: 'succeeded' | 'failed' | 'partial' | 'degraded'
+        trigger: 'scheduled' | 'manual'
+    }[]
 }
 
 export type AuditRetentionPoliciesResponse = {
@@ -3485,7 +3861,16 @@ export type AuditRetentionPoliciesResponse = {
         id: string
         maxRows: number | null
         retentionDays: number
-        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+        retentionHours: number | null
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
         updatedAt: string
         updatedBy: string | null
     }[]
@@ -3496,7 +3881,16 @@ export interface AuditRetentionUpdateRequest {
         enabled: boolean
         maxRows?: number | null
         retentionDays: number
-        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+        retentionHours?: number | null
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
     }
 }
 
@@ -3506,7 +3900,16 @@ export type AuditRetentionUpdateResponse = {
     id: string
     maxRows: number | null
     retentionDays: number
-    scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+    retentionHours: number | null
+    scope:
+        | 'platform_audit'
+        | 'auth_audit'
+        | 'runtime_logs'
+        | 'metric_samples'
+        | 'metric_rollups'
+        | 'docker_activity'
+        | 'request_events'
+        | 'log_drain_deliveries'
     updatedAt: string
     updatedBy: string | null
 }
@@ -7223,6 +7626,37 @@ export type ContainersTerminalStreamEvent =
           retry?: number
       }
 
+export interface DatabasesBackupDestinationStatusRequest {
+    params: {
+        id: string
+    }
+}
+
+export type DatabasesBackupDestinationStatusResponse = {
+    configured: boolean
+    databaseId: string
+    misconfigured: boolean
+    primary: {
+        bucket: string | null
+        configured: boolean
+        endpoint: string | null
+        healthy: boolean | null
+        misconfigured: boolean
+        prefix: string | null
+        reason: string | null
+    }
+    reason: string | null
+    secondary: {
+        bucket: string | null
+        configured: boolean
+        endpoint: string | null
+        healthy: boolean | null
+        misconfigured: boolean
+        prefix: string | null
+        reason: string | null
+    }
+}
+
 export interface DatabasesBackupDrillRequest {
     params: {
         id: string
@@ -7234,10 +7668,12 @@ export interface DatabasesBackupDrillRequest {
 
 export type DatabasesBackupDrillResponse = {
     drill: {
+        artifactSource?: 'local' | 'primary' | 'secondary'
         durationMs: number
         finishedAt: string
         kind: 'database'
         message: string
+        remoteVerified?: boolean | null
         rowCount: number | null
         scratchName: string | null
         startedAt: string
@@ -7247,15 +7683,18 @@ export type DatabasesBackupDrillResponse = {
     execution: {
         checksum: string | null
         databaseId: string
+        destination: 'local' | 's3'
         encryption: string
         error: string | null
         finishedAt: string | null
         id: string
         lastDrill: {
+            artifactSource?: 'local' | 'primary' | 'secondary'
             durationMs: number
             finishedAt: string
             kind: 'database'
             message: string
+            remoteVerified?: boolean | null
             rowCount: number | null
             scratchName: string | null
             startedAt: string
@@ -7263,7 +7702,25 @@ export type DatabasesBackupDrillResponse = {
             tableCount: number | null
         } | null
         prunedCount: number
+        remote: {
+            destination: string | null
+            error: string | null
+            etag: string | null
+            objectKey: string | null
+            sizeBytes: number | null
+            status: 'not-configured' | 'ok' | 'unverified' | 'failed'
+            uploadedAt: string | null
+        }
         scheduleId: string | null
+        secondary: {
+            destination: string | null
+            error: string | null
+            etag: string | null
+            objectKey: string | null
+            sizeBytes: number | null
+            status: 'not-configured' | 'ok' | 'unverified' | 'failed'
+            uploadedAt: string | null
+        }
         sizeBytes: number
         startedAt: string
         status: 'running' | 'succeeded' | 'failed'
@@ -7283,15 +7740,18 @@ export type DatabasesBackupExecutionListResponse = {
     data: {
         checksum: string | null
         databaseId: string
+        destination: 'local' | 's3'
         encryption: string
         error: string | null
         finishedAt: string | null
         id: string
         lastDrill: {
+            artifactSource?: 'local' | 'primary' | 'secondary'
             durationMs: number
             finishedAt: string
             kind: 'database'
             message: string
+            remoteVerified?: boolean | null
             rowCount: number | null
             scratchName: string | null
             startedAt: string
@@ -7299,7 +7759,25 @@ export type DatabasesBackupExecutionListResponse = {
             tableCount: number | null
         } | null
         prunedCount: number
+        remote: {
+            destination: string | null
+            error: string | null
+            etag: string | null
+            objectKey: string | null
+            sizeBytes: number | null
+            status: 'not-configured' | 'ok' | 'unverified' | 'failed'
+            uploadedAt: string | null
+        }
         scheduleId: string | null
+        secondary: {
+            destination: string | null
+            error: string | null
+            etag: string | null
+            objectKey: string | null
+            sizeBytes: number | null
+            status: 'not-configured' | 'ok' | 'unverified' | 'failed'
+            uploadedAt: string | null
+        }
         sizeBytes: number
         startedAt: string
         status: 'running' | 'succeeded' | 'failed'
@@ -7312,6 +7790,7 @@ export interface DatabasesBackupRunRequest {
         id: string
     }
     body?: {
+        destination?: 'local' | 's3'
         scheduleId?: string
     }
 }
@@ -7319,15 +7798,18 @@ export interface DatabasesBackupRunRequest {
 export type DatabasesBackupRunResponse = {
     checksum: string | null
     databaseId: string
+    destination: 'local' | 's3'
     encryption: string
     error: string | null
     finishedAt: string | null
     id: string
     lastDrill: {
+        artifactSource?: 'local' | 'primary' | 'secondary'
         durationMs: number
         finishedAt: string
         kind: 'database'
         message: string
+        remoteVerified?: boolean | null
         rowCount: number | null
         scratchName: string | null
         startedAt: string
@@ -7335,7 +7817,25 @@ export type DatabasesBackupRunResponse = {
         tableCount: number | null
     } | null
     prunedCount: number
+    remote: {
+        destination: string | null
+        error: string | null
+        etag: string | null
+        objectKey: string | null
+        sizeBytes: number | null
+        status: 'not-configured' | 'ok' | 'unverified' | 'failed'
+        uploadedAt: string | null
+    }
     scheduleId: string | null
+    secondary: {
+        destination: string | null
+        error: string | null
+        etag: string | null
+        objectKey: string | null
+        sizeBytes: number | null
+        status: 'not-configured' | 'ok' | 'unverified' | 'failed'
+        uploadedAt: string | null
+    }
     sizeBytes: number
     startedAt: string
     status: 'running' | 'succeeded' | 'failed'
@@ -7346,6 +7846,7 @@ export interface DatabasesBackupScheduleCreateRequest {
     body: {
         cron: string
         databaseId: string
+        destination?: 'local' | 's3'
         enabled?: boolean
         maxStorageBytes?: number
         retentionCount?: number
@@ -7358,12 +7859,14 @@ export type DatabasesBackupScheduleCreateResponse = {
     createdBy: string
     cron: string
     databaseId: string
-    destination: string
+    destination: 'local' | 's3'
     enabled: boolean
     id: string
     lastRunAt: string | null
     maxStorageBytes: number
     nextRunAt: string | null
+    pausedAt: string | null
+    pausedBy: string | null
     retentionCount: number
     retentionDays: number
     updatedAt: string
@@ -7380,6 +7883,29 @@ export type DatabasesBackupScheduleDeleteResponse = {
     success: boolean
 }
 
+export interface DatabasesBackupScheduleEventsRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type DatabasesBackupScheduleEventsResponse = {
+    data: {
+        actor: string | null
+        changes: Record<string, unknown> | null
+        createdAt: string
+        cron: string
+        databaseId: string
+        id: string
+        kind: 'created' | 'updated' | 'paused' | 'resumed' | 'deleted'
+        scheduleId: string | null
+        summary: string
+    }[]
+}
+
 export interface DatabasesBackupScheduleListRequest {
     query?: {
         databaseId?: string
@@ -7392,16 +7918,101 @@ export type DatabasesBackupScheduleListResponse = {
         createdBy: string
         cron: string
         databaseId: string
-        destination: string
+        destination: 'local' | 's3'
         enabled: boolean
         id: string
         lastRunAt: string | null
         maxStorageBytes: number
         nextRunAt: string | null
+        pausedAt: string | null
+        pausedBy: string | null
         retentionCount: number
         retentionDays: number
         updatedAt: string
     }[]
+}
+
+export interface DatabasesBackupSchedulePauseRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        reason?: string
+    }
+}
+
+export type DatabasesBackupSchedulePauseResponse = {
+    createdAt: string
+    createdBy: string
+    cron: string
+    databaseId: string
+    destination: 'local' | 's3'
+    enabled: boolean
+    id: string
+    lastRunAt: string | null
+    maxStorageBytes: number
+    nextRunAt: string | null
+    pausedAt: string | null
+    pausedBy: string | null
+    retentionCount: number
+    retentionDays: number
+    updatedAt: string
+}
+
+export interface DatabasesBackupScheduleResumeRequest {
+    params: {
+        id: string
+    }
+}
+
+export type DatabasesBackupScheduleResumeResponse = {
+    createdAt: string
+    createdBy: string
+    cron: string
+    databaseId: string
+    destination: 'local' | 's3'
+    enabled: boolean
+    id: string
+    lastRunAt: string | null
+    maxStorageBytes: number
+    nextRunAt: string | null
+    pausedAt: string | null
+    pausedBy: string | null
+    retentionCount: number
+    retentionDays: number
+    updatedAt: string
+}
+
+export interface DatabasesBackupScheduleUpdateRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        cron?: string
+        destination?: 'local' | 's3'
+        enabled?: boolean
+        maxStorageBytes?: number
+        retentionCount?: number
+        retentionDays?: number
+    }
+}
+
+export type DatabasesBackupScheduleUpdateResponse = {
+    createdAt: string
+    createdBy: string
+    cron: string
+    databaseId: string
+    destination: 'local' | 's3'
+    enabled: boolean
+    id: string
+    lastRunAt: string | null
+    maxStorageBytes: number
+    nextRunAt: string | null
+    pausedAt: string | null
+    pausedBy: string | null
+    retentionCount: number
+    retentionDays: number
+    updatedAt: string
 }
 
 export interface DatabasesBranchesCloneRequest {
@@ -11951,6 +12562,26 @@ export type FleetDeleteAllocationResponse = {
     ok: boolean
 }
 
+export type FleetEventRetentionResponse = {
+    defaults: {
+        retentionDays: number
+    }
+    retentionDays: number
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export interface FleetForceUpdateSwarmServiceRequest {
+    body: {
+        serviceId: string
+    }
+}
+
+export type FleetForceUpdateSwarmServiceResponse = {
+    forceUpdate: number
+    serviceId: string
+}
+
 export interface FleetImagesRequest {
     query?: {
         limit?: number
@@ -12102,6 +12733,50 @@ export type FleetImageScanHistoryResponse = {
     }[]
     nextCursor: string | null
     notChecked: 'scan'[]
+}
+
+export type FleetImageScanPolicyResponse = {
+    historyMaxEntriesPerImage: number
+    historyRetentionDays: number
+    rescanEnabled: boolean
+    rescanMaxAgeHours: number
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export type FleetImageScanRollupResponse = {
+    affectedImages: {
+        critical: number
+        high: number
+        low: number
+        medium: number
+        total: number
+    }
+    findings: {
+        critical: number
+        high: number
+        low: number
+        medium: number
+        total: number
+        unknown: number
+    }
+    generatedAt: string
+    lastScanAt: string | null
+    policy: {
+        historyMaxEntriesPerImage: number
+        historyRetentionDays: number
+        rescanEnabled: boolean
+        rescanMaxAgeHours: number
+        updatedAt: string | null
+        updatedBy: string | null
+    }
+    totals: {
+        images: number
+        scanned: number
+        stale: number
+        unavailable: number
+        unscanned: number
+    }
 }
 
 export interface FleetIssueGuestRequest {
@@ -12736,6 +13411,39 @@ export type FleetScaleSwarmServiceResponse = {
     serviceId: string
 }
 
+export interface FleetServiceProvenanceRequest {
+    query?: {
+        action?: string
+        limit?: number
+        nodeId?: string
+        offset?: number
+        q?: string
+        serviceId?: string
+    }
+}
+
+export type FleetServiceProvenanceResponse = {
+    generatedAt: string
+    items: {
+        action: string
+        actorId: string | null
+        actorName: string | null
+        detail: Record<string, unknown> | null
+        id: string
+        nodeId: string | null
+        nodeName: string | null
+        nodeStatus: 'active' | 'down' | 'unknown' | null
+        occurredAt: string
+        reason: string | null
+        serviceId: string
+        serviceName: string | null
+        source: string
+    }[]
+    limit: number
+    offset: number
+    total: number
+}
+
 export interface FleetSetCapacityRequest {
     body: {
         maxCpuMillicores: number | null
@@ -12751,6 +13459,7 @@ export type FleetSetCapacityResponse = {
 export interface FleetSwarmEventsRequest {
     query?: {
         limit?: number
+        nodeId?: string
         offset?: number
         q?: string
         sources?: (
@@ -12780,6 +13489,9 @@ export type FleetSwarmEventsResponse = {
         attributes: Record<string, string>
         id: string
         message: string | null
+        nodeId: string | null
+        nodeName: string | null
+        nodeStatus: 'active' | 'down' | 'unknown' | null
         severity: 'info' | 'warning' | 'error'
         source:
             | 'container'
@@ -12899,6 +13611,46 @@ export type FleetSwarmServicesResponse = {
     notChecked: ('services' | 'tasks' | 'nodes')[]
 }
 
+export interface FleetTasksRequest {
+    query?: {
+        eventKind?: 'observed' | 'state-change'
+        limit?: number
+        nodeId?: string
+        offset?: number
+        q?: string
+        serviceId?: string
+        since?: string
+        state?: string
+        taskId?: string
+    }
+}
+
+export type FleetTasksResponse = {
+    generatedAt: string
+    items: {
+        containerId: string | null
+        desiredState: string | null
+        error: string | null
+        eventKind: 'observed' | 'state-change'
+        id: string
+        image: string | null
+        nodeId: string | null
+        nodeName: string | null
+        nodeStatus: 'active' | 'down' | 'unknown' | null
+        observedAt: string
+        occurredAt: string
+        previousState: string | null
+        serviceId: string | null
+        serviceName: string | null
+        slot: number | null
+        state: string
+        taskId: string
+    }[]
+    limit: number
+    offset: number
+    total: number
+}
+
 export interface FleetTriggerNodeEvacuationRequest {
     body: {
         dryRun?: boolean
@@ -12948,6 +13700,39 @@ export type FleetTriggerNodeEvacuationResponse = {
     }
     sweepId: string
     trigger: 'automatic' | 'manual'
+}
+
+export interface FleetUpdateEventRetentionRequest {
+    body: {
+        retentionDays: number
+    }
+}
+
+export type FleetUpdateEventRetentionResponse = {
+    defaults: {
+        retentionDays: number
+    }
+    retentionDays: number
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export interface FleetUpdateImageScanPolicyRequest {
+    body: {
+        historyMaxEntriesPerImage: number
+        historyRetentionDays: number
+        rescanEnabled: boolean
+        rescanMaxAgeHours: number
+    }
+}
+
+export type FleetUpdateImageScanPolicyResponse = {
+    historyMaxEntriesPerImage: number
+    historyRetentionDays: number
+    rescanEnabled: boolean
+    rescanMaxAgeHours: number
+    updatedAt: string | null
+    updatedBy: string | null
 }
 
 export interface FleetUpdateNodeRequest {
@@ -17049,6 +17834,20 @@ export type LogDrainsDeliveriesResponse = {
     nextCursor: string | null
 }
 
+export interface LogDrainsFlushRequest {
+    body?: Record<string, never>
+}
+
+export type LogDrainsFlushResponse = {
+    at: string
+    batches: number
+    queue: {
+        capacity: number
+        depth: number
+        dropped: number
+    }
+}
+
 export type LogDrainsListResponse = {
     drains: {
         batchSize: number
@@ -17722,6 +18521,7 @@ export type MetricsSeriesResponse = {
 }
 
 export type MetricsStoreStatusResponse = {
+    configurationError: string | null
     generatedAt: string
     lastError: string | null
     lastFinishedAt: string | null
@@ -17730,8 +18530,10 @@ export type MetricsStoreStatusResponse = {
     newestSampleAt: string | null
     oldestSampleAt: string | null
     rawRetentionHours: number
+    rawRetentionSource: 'policy' | 'environment' | 'default'
     rollupBucketSeconds: number
     rollupRetentionDays: number
+    rollupRetentionSource: 'policy' | 'environment' | 'default'
     running: boolean
     sampledContainers: number
     writtenSamples: number
@@ -17815,6 +18617,84 @@ export type MetricsTraceStatusResponse = {
     store: 'tempo'
 }
 
+export interface NetworkAssignCertificateRequest {
+    body: {
+        certificateId: string
+        hostname: string
+        projectDomainId?: string | null
+    }
+}
+
+export type NetworkAssignCertificateResponse = {
+    applied: {
+        certificateCount: number
+        detail: string | null
+        written: boolean
+    }
+    assignment: {
+        assignedAt: string
+        assignedBy: string | null
+        certificateId: string
+        hostname: string
+        id: string
+        projectDomainId: string | null
+        version: number
+    }
+}
+
+export type NetworkCertificateAssignmentsResponse = {
+    assignments: {
+        assignedAt: string
+        assignedBy: string | null
+        certificateId: string
+        hostname: string
+        id: string
+        projectDomainId: string | null
+        version: number
+    }[]
+}
+
+export interface NetworkCertificateAttemptsRequest {
+    query?: {
+        host?: string
+        limit?: number
+    }
+}
+
+export type NetworkCertificateAttemptsResponse = {
+    attempts: {
+        ca: string
+        certificateId: string | null
+        challenge: 'http-01' | 'dns-01'
+        checklist: {
+            checkedAt: string
+            checks: {
+                dependency: string | null
+                detail: string
+                key:
+                    | 'accountEmail'
+                    | 'ca'
+                    | 'dnsProvider'
+                    | 'challenge'
+                    | 'traefik'
+                status: 'ok' | 'failed' | 'notChecked'
+            }[]
+            host: string
+            ready: boolean
+            wildcard: boolean
+        } | null
+        detail: string | null
+        domains: string[]
+        failureCode: string | null
+        finishedAt: string | null
+        host: string
+        id: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        trigger: 'manual' | 'auto'
+    }[]
+}
+
 export type NetworkCertificatesResponse = {
     certificates: {
         host: string
@@ -17832,6 +18712,26 @@ export type NetworkCertificatesResponse = {
     detail: string | null
     generatedAt: string
     notChecked: 'certificates'[]
+}
+
+export interface NetworkCheckCertificateReachabilityRequest {
+    body: {
+        dnsProviderId?: string | null
+        domain: string
+    }
+}
+
+export type NetworkCheckCertificateReachabilityResponse = {
+    checkedAt: string
+    checks: {
+        dependency: string | null
+        detail: string
+        key: 'accountEmail' | 'ca' | 'dnsProvider' | 'challenge' | 'traefik'
+        status: 'ok' | 'failed' | 'notChecked'
+    }[]
+    host: string
+    ready: boolean
+    wildcard: boolean
 }
 
 export interface NetworkCheckHostnameRequest {
@@ -18069,6 +18969,87 @@ export type NetworkInspectDomainResponse = {
         name: string
         status: string
     } | null
+}
+
+export interface NetworkIssueCertificateRequest {
+    body: {
+        dnsProviderId?: string | null
+        domain: string
+        wildcard?: boolean
+    }
+}
+
+export type NetworkIssueCertificateResponse = {
+    attempt: {
+        ca: string
+        certificateId: string | null
+        challenge: 'http-01' | 'dns-01'
+        checklist: {
+            checkedAt: string
+            checks: {
+                dependency: string | null
+                detail: string
+                key:
+                    | 'accountEmail'
+                    | 'ca'
+                    | 'dnsProvider'
+                    | 'challenge'
+                    | 'traefik'
+                status: 'ok' | 'failed' | 'notChecked'
+            }[]
+            host: string
+            ready: boolean
+            wildcard: boolean
+        } | null
+        detail: string | null
+        domains: string[]
+        failureCode: string | null
+        finishedAt: string | null
+        host: string
+        id: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        trigger: 'manual' | 'auto'
+    }
+    certificate: {
+        createdAt: string
+        domains: string[]
+        fingerprintSha256: string
+        host: string
+        id: string
+        issuer: string | null
+        notAfter: string
+        notBefore: string
+        revokedAt: string | null
+        revokedReason: string | null
+        serialNumber: string
+        source: 'uploaded' | 'acme'
+        status: 'active' | 'superseded' | 'revoked'
+        subject: string | null
+        supersedesId: string | null
+        version: number
+    } | null
+}
+
+export type NetworkManagedCertificatesResponse = {
+    certificates: {
+        createdAt: string
+        domains: string[]
+        fingerprintSha256: string
+        host: string
+        id: string
+        issuer: string | null
+        notAfter: string
+        notBefore: string
+        revokedAt: string | null
+        revokedReason: string | null
+        serialNumber: string
+        source: 'uploaded' | 'acme'
+        status: 'active' | 'superseded' | 'revoked'
+        subject: string | null
+        supersedesId: string | null
+        version: number
+    }[]
 }
 
 export interface NetworkMountSwarmDataRequest {
@@ -18728,6 +19709,40 @@ export type NetworkResumePublicLaneResponse = {
         providerLabel: string
         resources: string[]
     } | null
+}
+
+export interface NetworkRevokeCertificateRequest {
+    body: {
+        certificateId: string
+        reason: string
+    }
+}
+
+export type NetworkRevokeCertificateResponse = {
+    applied: {
+        certificateCount: number
+        detail: string | null
+        written: boolean
+    }
+    certificate: {
+        createdAt: string
+        domains: string[]
+        fingerprintSha256: string
+        host: string
+        id: string
+        issuer: string | null
+        notAfter: string
+        notBefore: string
+        revokedAt: string | null
+        revokedReason: string | null
+        serialNumber: string
+        source: 'uploaded' | 'acme'
+        status: 'active' | 'superseded' | 'revoked'
+        subject: string | null
+        supersedesId: string | null
+        version: number
+    }
+    removedAssignments: number
 }
 
 export interface NetworkRotateSwarmDataRequest {
@@ -19399,6 +20414,33 @@ export type NetworkTeardownPublicLaneResponse = {
     } | null
 }
 
+export type NetworkTlsSettingsResponse = {
+    acme: {
+        autoRenewEnabled: boolean
+        ca: 'letsencrypt' | 'zerossl' | 'custom'
+        caDirectoryUrl: string
+        challenge: 'http-01' | 'dns-01'
+        dnsProviderId: string | null
+        email: string
+        renewBeforeDays: number
+    }
+    acmeAccountUrl: string | null
+    policy: {
+        cipherSuites: string[]
+        hsts: {
+            enabled: boolean
+            includeSubdomains: boolean
+            maxAgeSeconds: number
+            preload: boolean
+        }
+        httpsRedirect: boolean
+        minVersion: '1.2' | '1.3'
+    }
+    rowVersion: number
+    updatedAt: string
+    updatedBy: string | null
+}
+
 export type NetworkTunnelsResponse = {
     accounts: {
         providerId: string
@@ -19481,6 +20523,111 @@ export type NetworkUpdateDnsRecordResponse = {
     proxied: boolean | null
     ttl: number
     type: string
+}
+
+export interface NetworkUpdateTlsSettingsRequest {
+    body: {
+        acme: {
+            autoRenewEnabled: boolean
+            ca: 'letsencrypt' | 'zerossl' | 'custom'
+            caDirectoryUrl: string
+            challenge: 'http-01' | 'dns-01'
+            dnsProviderId: string | null
+            email: string
+            renewBeforeDays: number
+        }
+        policy: {
+            cipherSuites: string[]
+            hsts: {
+                enabled: boolean
+                includeSubdomains: boolean
+                maxAgeSeconds: number
+                preload: boolean
+            }
+            httpsRedirect: boolean
+            minVersion: '1.2' | '1.3'
+        }
+        rowVersion: number
+    }
+}
+
+export type NetworkUpdateTlsSettingsResponse = {
+    applied: {
+        certificateCount: number
+        detail: string | null
+        written: boolean
+    }
+    settings: {
+        acme: {
+            autoRenewEnabled: boolean
+            ca: 'letsencrypt' | 'zerossl' | 'custom'
+            caDirectoryUrl: string
+            challenge: 'http-01' | 'dns-01'
+            dnsProviderId: string | null
+            email: string
+            renewBeforeDays: number
+        }
+        acmeAccountUrl: string | null
+        policy: {
+            cipherSuites: string[]
+            hsts: {
+                enabled: boolean
+                includeSubdomains: boolean
+                maxAgeSeconds: number
+                preload: boolean
+            }
+            httpsRedirect: boolean
+            minVersion: '1.2' | '1.3'
+        }
+        rowVersion: number
+        updatedAt: string
+        updatedBy: string | null
+    }
+}
+
+export interface NetworkUploadCertificateRequest {
+    body: {
+        assignHostname?: string | null
+        certificateChainPem: string
+        host: string
+        privateKeyPem: string
+        projectDomainId?: string | null
+    }
+}
+
+export type NetworkUploadCertificateResponse = {
+    applied: {
+        certificateCount: number
+        detail: string | null
+        written: boolean
+    }
+    assignment: {
+        assignedAt: string
+        assignedBy: string | null
+        certificateId: string
+        hostname: string
+        id: string
+        projectDomainId: string | null
+        version: number
+    } | null
+    certificate: {
+        createdAt: string
+        domains: string[]
+        fingerprintSha256: string
+        host: string
+        id: string
+        issuer: string | null
+        notAfter: string
+        notBefore: string
+        revokedAt: string | null
+        revokedReason: string | null
+        serialNumber: string
+        source: 'uploaded' | 'acme'
+        status: 'active' | 'superseded' | 'revoked'
+        subject: string | null
+        supersedesId: string | null
+        version: number
+    }
 }
 
 export interface NetworkVerifyDnsProviderRequest {
@@ -19589,6 +20736,8 @@ export type NotificationsDigestsResponse = {
             reason: string | null
             status: 'ready' | 'not_configured'
         }[]
+        claimExpiresAt: string | null
+        claimOwner: string | null
         deliveredAt: string | null
         deliveryEventId: string
         due: boolean
@@ -19609,8 +20758,61 @@ export type NotificationsDigestsResponse = {
         title: string
     }[]
     dueCount: number
+    flusher: {
+        counts: {
+            claimed: number
+            failed: number
+            flushed: number
+            notConfigured: number
+            suppressed: number
+        }
+        dueCount: number
+        generatedAt: string
+        intervalSeconds: number
+        lastError: string | null
+        lastFinishedAt: string | null
+        lastStartedAt: string | null
+        lastSuccessAt: string | null
+        leaseExpiresAt: string | null
+        leaseOwner: string | null
+        pendingCount: number
+        running: boolean
+    }
     generatedAt: string
     pendingCount: number
+    recentDigests: {
+        attempts: number
+        body: string
+        channelIds: string[]
+        channels: {
+            channelId: string
+            configured: boolean
+            kind: string
+            missing: string[]
+            reason: string | null
+            status: 'ready' | 'not_configured'
+        }[]
+        claimExpiresAt: string | null
+        claimOwner: string | null
+        deliveredAt: string | null
+        deliveryEventId: string
+        due: boolean
+        dueAt: string
+        eventId: string
+        eventType: string
+        id: string
+        lastError: string | null
+        link: string | null
+        occurredAt: string
+        projectId: string | null
+        resourceKey: string
+        routeId: string
+        routeName: string | null
+        severity: 'critical' | 'warning' | 'info' | 'resolved'
+        status:
+            'pending' | 'flushed' | 'failed' | 'not_configured' | 'suppressed'
+        title: string
+    }[]
 }
 
 export type NotificationsPreferencesResponse = {
@@ -20866,6 +22068,162 @@ export type PlatformSummaryResponse = {
     } | null
 }
 
+export interface PreviewsAccessRequest {
+    params: {
+        id: string
+    }
+}
+
+export type PreviewsAccessResponse = {
+    access: {
+        enforced: boolean
+        mode: 'none' | 'sign-in' | 'token'
+        previewId: string
+        reason: string | null
+        status: 'active' | 'pending' | 'refused'
+        updatedAt: string
+    } | null
+}
+
+export interface PreviewsActionsRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+        offset?: number
+    }
+}
+
+export type PreviewsActionsResponse = {
+    actions: {
+        action:
+            | 'trigger'
+            | 'retry'
+            | 'redeploy'
+            | 'extend'
+            | 'teardown'
+            | 'approve'
+            | 'reject'
+        actorId: string
+        createdAt: string
+        detail: Record<string, unknown> | null
+        id: string
+        outcome: 'succeeded' | 'refused' | 'failed'
+        previewId: string | null
+        projectId: string | null
+        reason: string | null
+        serviceId: string | null
+    }[]
+    limit: number
+    offset: number
+    total: number
+}
+
+export interface PreviewsApprovalsRequest {
+    query?: {
+        limit?: number
+        offset?: number
+        previewId?: string
+        projectId?: string
+        serviceId?: string
+        status?: 'pending' | 'approved' | 'rejected' | 'withdrawn'
+    }
+}
+
+export type PreviewsApprovalsResponse = {
+    approvals: {
+        baseBranch: string
+        connectionId: string
+        connectionName: string
+        createdAt: string
+        decidedAt: string | null
+        decidedBy: string | null
+        decisionReason: string | null
+        headBranch: string | null
+        headSha: string
+        id: string
+        previewId: string
+        previewName: string
+        previewStatus:
+            | 'queued'
+            | 'provisioning'
+            | 'ready'
+            | 'failed'
+            | 'destroying'
+            | 'destroyed'
+            | 'skipped'
+        projectId: string
+        provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
+        pullRequestNumber: number
+        repositoryFullName: string
+        requestedBy: string
+        requestedDeliveryId: string | null
+        serviceId: string
+        serviceName: string
+        status: 'pending' | 'approved' | 'rejected' | 'withdrawn'
+        updatedAt: string
+    }[]
+    limit: number
+    offset: number
+    total: number
+}
+
+export interface PreviewsApproveRequest {
+    params: {
+        approvalId: string
+    }
+}
+
+export type PreviewsApproveResponse = {
+    approval: {
+        baseBranch: string
+        connectionId: string
+        connectionName: string
+        createdAt: string
+        decidedAt: string | null
+        decidedBy: string | null
+        decisionReason: string | null
+        headBranch: string | null
+        headSha: string
+        id: string
+        previewId: string
+        previewName: string
+        previewStatus:
+            | 'queued'
+            | 'provisioning'
+            | 'ready'
+            | 'failed'
+            | 'destroying'
+            | 'destroyed'
+            | 'skipped'
+        projectId: string
+        provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
+        pullRequestNumber: number
+        repositoryFullName: string
+        requestedBy: string
+        requestedDeliveryId: string | null
+        serviceId: string
+        serviceName: string
+        status: 'pending' | 'approved' | 'rejected' | 'withdrawn'
+        updatedAt: string
+    }
+    preview: {
+        deploymentId: string | null
+        id: string
+        reason: string | null
+        serviceId: string
+        status:
+            | 'queued'
+            | 'provisioning'
+            | 'ready'
+            | 'failed'
+            | 'destroying'
+            | 'destroyed'
+            | 'skipped'
+    }
+}
+
 export interface PreviewsConnectionsBranchesRequest {
     params: {
         id: string
@@ -21154,6 +22512,46 @@ export type PreviewsConnectionsUpdateResponse = {
     }
 }
 
+export interface PreviewsDependencyBindingsRequest {
+    query: {
+        serviceId: string
+    }
+}
+
+export type PreviewsDependencyBindingsResponse = {
+    bindings: {
+        createdAt: string
+        createdBy: string
+        dependencyKey: string
+        dependencyServiceId: string | null
+        externalUrl: string | null
+        id: string
+        linkConfig: Record<string, string>
+        mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
+        projectId: string
+        seed: 'none' | 'schema' | 'latest-backup'
+        serviceId: string
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
+export interface PreviewsExtendRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        hours?: number
+    }
+}
+
+export type PreviewsExtendResponse = {
+    extendedHours: number
+    id: string
+    previousTtlAt: string | null
+    ttlAt: string | null
+}
+
 export interface PreviewsGetRequest {
     params: {
         id: string
@@ -21210,6 +22608,7 @@ export interface PreviewsListRequest {
     query?: {
         connectionId?: string
         limit?: number
+        offset?: number
         projectId?: string
         provider?: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
         serviceId?: string
@@ -21225,6 +22624,8 @@ export interface PreviewsListRequest {
 }
 
 export type PreviewsListResponse = {
+    limit: number
+    offset: number
     previews: {
         baseBranch: string
         closedAt: string | null
@@ -21270,6 +22671,86 @@ export type PreviewsListResponse = {
         ttlAt: string | null
         updatedAt: string
     }[]
+    total: number
+}
+
+export interface PreviewsRedeployRequest {
+    params: {
+        id: string
+    }
+}
+
+export type PreviewsRedeployResponse = {
+    deploymentId: string | null
+    id: string
+    reason: string | null
+    serviceId: string
+    status:
+        | 'queued'
+        | 'provisioning'
+        | 'ready'
+        | 'failed'
+        | 'destroying'
+        | 'destroyed'
+        | 'skipped'
+}
+
+export interface PreviewsRejectRequest {
+    params: {
+        approvalId: string
+    }
+    body?: {
+        reason?: string
+    }
+}
+
+export type PreviewsRejectResponse = {
+    approval: {
+        baseBranch: string
+        connectionId: string
+        connectionName: string
+        createdAt: string
+        decidedAt: string | null
+        decidedBy: string | null
+        decisionReason: string | null
+        headBranch: string | null
+        headSha: string
+        id: string
+        previewId: string
+        previewName: string
+        previewStatus:
+            | 'queued'
+            | 'provisioning'
+            | 'ready'
+            | 'failed'
+            | 'destroying'
+            | 'destroyed'
+            | 'skipped'
+        projectId: string
+        provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
+        pullRequestNumber: number
+        repositoryFullName: string
+        requestedBy: string
+        requestedDeliveryId: string | null
+        serviceId: string
+        serviceName: string
+        status: 'pending' | 'approved' | 'rejected' | 'withdrawn'
+        updatedAt: string
+    }
+    preview: {
+        deploymentId: string | null
+        id: string
+        reason: string | null
+        serviceId: string
+        status:
+            | 'queued'
+            | 'provisioning'
+            | 'ready'
+            | 'failed'
+            | 'destroying'
+            | 'destroyed'
+            | 'skipped'
+    }
 }
 
 export interface PreviewsRemoveRequest {
@@ -21295,6 +22776,161 @@ export type PreviewsRemoveResponse = {
         | 'destroying'
         | 'destroyed'
         | 'skipped'
+}
+
+export interface PreviewsRemoveDependencyBindingRequest {
+    params: {
+        id: string
+    }
+    body: {
+        confirm: true
+    }
+}
+
+export type PreviewsRemoveDependencyBindingResponse = {
+    alreadyGone: boolean
+    id: string
+    removed: boolean
+}
+
+export interface PreviewsRemoveSecretBindingRequest {
+    params: {
+        id: string
+    }
+    body: {
+        confirm: true
+    }
+}
+
+export type PreviewsRemoveSecretBindingResponse = {
+    alreadyGone: boolean
+    id: string
+    removed: boolean
+}
+
+export interface PreviewsRetryRequest {
+    params: {
+        id: string
+    }
+}
+
+export type PreviewsRetryResponse = {
+    deploymentId: string | null
+    id: string
+    reason: string | null
+    serviceId: string
+    status:
+        | 'queued'
+        | 'provisioning'
+        | 'ready'
+        | 'failed'
+        | 'destroying'
+        | 'destroyed'
+        | 'skipped'
+}
+
+export interface PreviewsSecretBindingsRequest {
+    query: {
+        serviceId: string
+    }
+}
+
+export type PreviewsSecretBindingsResponse = {
+    bindings: {
+        createdAt: string
+        createdBy: string
+        hasValue: boolean
+        id: string
+        key: string
+        projectId: string
+        required: boolean
+        secretRef: string | null
+        serviceId: string
+        source: 'literal' | 'environment-variable' | 'platform-secret'
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
+export interface PreviewsTriggerRequest {
+    body: {
+        baseBranch: string
+        connectionId: string
+        headBranch: string
+        headSha: string
+        pullRequestNumber: number
+        pullRequestUrl?: string
+        serviceId: string
+    }
+}
+
+export type PreviewsTriggerResponse = {
+    deploymentId: string | null
+    id: string
+    reason: string | null
+    serviceId: string
+    status:
+        | 'queued'
+        | 'provisioning'
+        | 'ready'
+        | 'failed'
+        | 'destroying'
+        | 'destroyed'
+        | 'skipped'
+}
+
+export interface PreviewsUpsertDependencyBindingRequest {
+    body: {
+        dependencyKey: string
+        dependencyServiceId?: string
+        externalUrl?: string
+        linkConfig?: Record<string, string>
+        mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
+        seed?: 'none' | 'schema' | 'latest-backup'
+        serviceId: string
+    }
+}
+
+export type PreviewsUpsertDependencyBindingResponse = {
+    createdAt: string
+    createdBy: string
+    dependencyKey: string
+    dependencyServiceId: string | null
+    externalUrl: string | null
+    id: string
+    linkConfig: Record<string, string>
+    mode: 'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
+    projectId: string
+    seed: 'none' | 'schema' | 'latest-backup'
+    serviceId: string
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface PreviewsUpsertSecretBindingRequest {
+    body: {
+        key: string
+        required?: boolean
+        secretRef?: string
+        serviceId: string
+        source: 'literal' | 'environment-variable' | 'platform-secret'
+        value?: string
+    }
+}
+
+export type PreviewsUpsertSecretBindingResponse = {
+    createdAt: string
+    createdBy: string
+    hasValue: boolean
+    id: string
+    key: string
+    projectId: string
+    required: boolean
+    secretRef: string | null
+    serviceId: string
+    source: 'literal' | 'environment-variable' | 'platform-secret'
+    updatedAt: string
+    updatedBy: string | null
 }
 
 export interface ProjectsAddDomainRequest {
@@ -25118,13 +26754,572 @@ export type RequestsStreamEvent =
           retry?: number
       }
 
+export interface RunbooksApproveRequest {
+    params: {
+        id: string
+        runId: string
+    }
+    body?: {
+        comment?: string
+    }
+}
+
+export type RunbooksApproveResponse = {
+    actor: Record<string, unknown> | null
+    approvalId: string | null
+    createdAt: string
+    dryRun: boolean
+    error: string | null
+    finishedAt: string | null
+    id: string
+    organizationId: string
+    runbookId: string
+    startedAt: string | null
+    status:
+        | 'pending_approval'
+        | 'queued'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'cancelled'
+        | 'dry_run'
+    summary: Record<string, unknown>
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+}
+
+export interface RunbooksCancelRequest {
+    params: {
+        id: string
+        runId: string
+    }
+}
+
+export type RunbooksCancelResponse = {
+    actor: Record<string, unknown> | null
+    approvalId: string | null
+    createdAt: string
+    dryRun: boolean
+    error: string | null
+    finishedAt: string | null
+    id: string
+    organizationId: string
+    runbookId: string
+    startedAt: string | null
+    status:
+        | 'pending_approval'
+        | 'queued'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'cancelled'
+        | 'dry_run'
+    summary: Record<string, unknown>
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+}
+
+export interface RunbooksCreateRequest {
+    body: {
+        actions?: {
+            config?: Record<string, unknown>
+            continueOnFailure?: boolean
+            kind:
+                | 'restart'
+                | 'redeploy'
+                | 'scale'
+                | 'rollback'
+                | 'run_command'
+                | 'webhook'
+            retries?: number
+            timeoutSeconds?: number | null
+        }[]
+        approvalRequired?: boolean
+        approverUserIds?: string[]
+        description?: string
+        dryRunDefault?: boolean
+        enabled?: boolean
+        name: string
+        projectId?: string
+        retryLimit?: number
+        serviceId?: string
+        timeoutSeconds?: number
+        triggerConfig?: Record<string, unknown>
+        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule'
+    }
+}
+
+export type RunbooksCreateResponse = {
+    actions: {
+        config: Record<string, unknown>
+        continueOnFailure: boolean
+        createdAt: string
+        id: string
+        kind:
+            | 'restart'
+            | 'redeploy'
+            | 'scale'
+            | 'rollback'
+            | 'run_command'
+            | 'webhook'
+        position: number
+        retries: number
+        timeoutSeconds: number | null
+    }[]
+    approvalRequired: boolean
+    approverUserIds: string[]
+    createdAt: string
+    createdBy: string | null
+    description: string
+    dryRunDefault: boolean
+    enabled: boolean
+    id: string
+    name: string
+    nextRunAt: string | null
+    organizationId: string
+    projectId: string | null
+    retryLimit: number
+    rowVersion: number
+    serviceId: string | null
+    timeoutSeconds: number
+    triggerConfig: Record<string, unknown>
+    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+    updatedAt: string
+    warning: string | null
+}
+
+export interface RunbooksDeleteRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RunbooksDeleteResponse = {
+    deleted: true
+}
+
+export interface RunbooksGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RunbooksGetResponse = {
+    actions: {
+        config: Record<string, unknown>
+        continueOnFailure: boolean
+        createdAt: string
+        id: string
+        kind:
+            | 'restart'
+            | 'redeploy'
+            | 'scale'
+            | 'rollback'
+            | 'run_command'
+            | 'webhook'
+        position: number
+        retries: number
+        timeoutSeconds: number | null
+    }[]
+    approvalRequired: boolean
+    approverUserIds: string[]
+    createdAt: string
+    createdBy: string | null
+    description: string
+    dryRunDefault: boolean
+    enabled: boolean
+    id: string
+    name: string
+    nextRunAt: string | null
+    organizationId: string
+    projectId: string | null
+    retryLimit: number
+    rowVersion: number
+    serviceId: string | null
+    timeoutSeconds: number
+    triggerConfig: Record<string, unknown>
+    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+    updatedAt: string
+    warning: string | null
+}
+
+export interface RunbooksGetRunRequest {
+    params: {
+        id: string
+        runId: string
+    }
+}
+
+export type RunbooksGetRunResponse = {
+    actions: {
+        actionId: string | null
+        attempts: number
+        createdAt: string
+        error: string | null
+        finishedAt: string | null
+        id: string
+        kind:
+            | 'restart'
+            | 'redeploy'
+            | 'scale'
+            | 'rollback'
+            | 'run_command'
+            | 'webhook'
+        outcome: Record<string, unknown> | null
+        position: number
+        runId: string
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'succeeded'
+            | 'failed'
+            | 'skipped'
+            | 'dry_run'
+            | 'unsupported'
+    }[]
+    approval: {
+        approverUserIds: string[]
+        comment: string | null
+        createdAt: string
+        decidedAt: string | null
+        decidedBy: string | null
+        expiresAt: string | null
+        id: string
+        requestedBy: string | null
+        runId: string
+        runbookId: string
+        status: 'pending' | 'approved' | 'rejected' | 'expired'
+    } | null
+    events: {
+        actor: string | null
+        createdAt: string
+        detail: Record<string, unknown>
+        id: number
+        kind: string
+        runId: string | null
+        runbookId: string
+    }[]
+    run: {
+        actor: Record<string, unknown> | null
+        approvalId: string | null
+        createdAt: string
+        dryRun: boolean
+        error: string | null
+        finishedAt: string | null
+        id: string
+        organizationId: string
+        runbookId: string
+        startedAt: string | null
+        status:
+            | 'pending_approval'
+            | 'queued'
+            | 'running'
+            | 'succeeded'
+            | 'partial'
+            | 'failed'
+            | 'cancelled'
+            | 'dry_run'
+        summary: Record<string, unknown>
+        trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+    }
+}
+
+export interface RunbooksListRequest {
+    query?: {
+        limit?: number
+        projectId?: string
+        serviceId?: string
+        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule'
+    }
+}
+
+export type RunbooksListResponse = {
+    data: {
+        actions: {
+            config: Record<string, unknown>
+            continueOnFailure: boolean
+            createdAt: string
+            id: string
+            kind:
+                | 'restart'
+                | 'redeploy'
+                | 'scale'
+                | 'rollback'
+                | 'run_command'
+                | 'webhook'
+            position: number
+            retries: number
+            timeoutSeconds: number | null
+        }[]
+        approvalRequired: boolean
+        approverUserIds: string[]
+        createdAt: string
+        createdBy: string | null
+        description: string
+        dryRunDefault: boolean
+        enabled: boolean
+        id: string
+        name: string
+        nextRunAt: string | null
+        organizationId: string
+        projectId: string | null
+        retryLimit: number
+        rowVersion: number
+        serviceId: string | null
+        timeoutSeconds: number
+        triggerConfig: Record<string, unknown>
+        triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+        updatedAt: string
+        warning: string | null
+    }[]
+}
+
+export interface RunbooksListActionsRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RunbooksListActionsResponse = {
+    data: {
+        config: Record<string, unknown>
+        continueOnFailure: boolean
+        createdAt: string
+        id: string
+        kind:
+            | 'restart'
+            | 'redeploy'
+            | 'scale'
+            | 'rollback'
+            | 'run_command'
+            | 'webhook'
+        position: number
+        retries: number
+        timeoutSeconds: number | null
+    }[]
+}
+
+export interface RunbooksListRunsRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type RunbooksListRunsResponse = {
+    data: {
+        actor: Record<string, unknown> | null
+        approvalId: string | null
+        createdAt: string
+        dryRun: boolean
+        error: string | null
+        finishedAt: string | null
+        id: string
+        organizationId: string
+        runbookId: string
+        startedAt: string | null
+        status:
+            | 'pending_approval'
+            | 'queued'
+            | 'running'
+            | 'succeeded'
+            | 'partial'
+            | 'failed'
+            | 'cancelled'
+            | 'dry_run'
+        summary: Record<string, unknown>
+        trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+    }[]
+}
+
+export interface RunbooksRejectRequest {
+    params: {
+        id: string
+        runId: string
+    }
+    body?: {
+        comment?: string
+    }
+}
+
+export type RunbooksRejectResponse = {
+    actor: Record<string, unknown> | null
+    approvalId: string | null
+    createdAt: string
+    dryRun: boolean
+    error: string | null
+    finishedAt: string | null
+    id: string
+    organizationId: string
+    runbookId: string
+    startedAt: string | null
+    status:
+        | 'pending_approval'
+        | 'queued'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'cancelled'
+        | 'dry_run'
+    summary: Record<string, unknown>
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+}
+
+export interface RunbooksReplaceActionsRequest {
+    params: {
+        id: string
+    }
+    body: {
+        actions: {
+            config?: Record<string, unknown>
+            continueOnFailure?: boolean
+            kind:
+                | 'restart'
+                | 'redeploy'
+                | 'scale'
+                | 'rollback'
+                | 'run_command'
+                | 'webhook'
+            retries?: number
+            timeoutSeconds?: number | null
+        }[]
+    }
+}
+
+export type RunbooksReplaceActionsResponse = {
+    data: {
+        config: Record<string, unknown>
+        continueOnFailure: boolean
+        createdAt: string
+        id: string
+        kind:
+            | 'restart'
+            | 'redeploy'
+            | 'scale'
+            | 'rollback'
+            | 'run_command'
+            | 'webhook'
+        position: number
+        retries: number
+        timeoutSeconds: number | null
+    }[]
+}
+
+export interface RunbooksTriggerRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        dryRun?: boolean
+    }
+}
+
+export type RunbooksTriggerResponse = {
+    actor: Record<string, unknown> | null
+    approvalId: string | null
+    createdAt: string
+    dryRun: boolean
+    error: string | null
+    finishedAt: string | null
+    id: string
+    organizationId: string
+    runbookId: string
+    startedAt: string | null
+    status:
+        | 'pending_approval'
+        | 'queued'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'cancelled'
+        | 'dry_run'
+    summary: Record<string, unknown>
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+}
+
+export interface RunbooksUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        actions?: {
+            config?: Record<string, unknown>
+            continueOnFailure?: boolean
+            kind:
+                | 'restart'
+                | 'redeploy'
+                | 'scale'
+                | 'rollback'
+                | 'run_command'
+                | 'webhook'
+            retries?: number
+            timeoutSeconds?: number | null
+        }[]
+        approvalRequired?: boolean
+        approverUserIds?: string[]
+        description?: string
+        dryRunDefault?: boolean
+        enabled?: boolean
+        expectedRowVersion: number
+        name?: string
+        retryLimit?: number
+        timeoutSeconds?: number
+        triggerConfig?: Record<string, unknown>
+        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule'
+    }
+}
+
+export type RunbooksUpdateResponse = {
+    actions: {
+        config: Record<string, unknown>
+        continueOnFailure: boolean
+        createdAt: string
+        id: string
+        kind:
+            | 'restart'
+            | 'redeploy'
+            | 'scale'
+            | 'rollback'
+            | 'run_command'
+            | 'webhook'
+        position: number
+        retries: number
+        timeoutSeconds: number | null
+    }[]
+    approvalRequired: boolean
+    approverUserIds: string[]
+    createdAt: string
+    createdBy: string | null
+    description: string
+    dryRunDefault: boolean
+    enabled: boolean
+    id: string
+    name: string
+    nextRunAt: string | null
+    organizationId: string
+    projectId: string | null
+    retryLimit: number
+    rowVersion: number
+    serviceId: string | null
+    timeoutSeconds: number
+    triggerConfig: Record<string, unknown>
+    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+    updatedAt: string
+    warning: string | null
+}
+
 export interface SavedViewsCreateRequest {
     body: {
         filters: Record<string, string | string[] | number | boolean | null>
         name: string
         projectId?: string | null
         scope: 'user' | 'project'
-        screen: 'services' | 'releases' | 'incidents'
+        screen: 'services' | 'releases' | 'incidents' | 'logs' | 'audit'
     }
 }
 
@@ -25204,7 +27399,7 @@ export type SavedViewsFavouriteToggleResponse = {
 export interface SavedViewsListRequest {
     query?: {
         projectId?: string
-        screen?: 'services' | 'releases' | 'incidents'
+        screen?: 'services' | 'releases' | 'incidents' | 'logs' | 'audit'
     }
 }
 
@@ -25329,6 +27524,261 @@ export type SearchGetResponse = {
     }[]
     query: string
     total: number
+}
+
+export type SecretRotationHealthResponse = {
+    graceSeconds: number
+    lastError: string | null
+    lastSuccessAt: string | null
+    lastTickAt: string | null
+    leaseExpiresAt: string | null
+    leaseOwner: string | null
+    overduePolicies: number
+    reason: string | null
+    stalePolicies: number
+    status: 'healthy' | 'stale' | 'never_ran'
+}
+
+export interface SecretRotationLeasesRevealRequest {
+    params: {
+        leaseId: string
+    }
+}
+
+export type SecretRotationLeasesRevealResponse = {
+    credential: string
+    leaseId: string
+    revealedAt: string
+}
+
+export interface SecretRotationPoliciesCreateRequest {
+    body: {
+        enabled?: boolean
+        intervalSeconds: number
+        leaseTtlSeconds?: number
+        name: string
+        targetKind:
+            | 'environment_variable'
+            | 'managed_database_user'
+            | 'api_key'
+            | 'provider_credential'
+        targetRef: Record<string, string>
+    }
+}
+
+export type SecretRotationPoliciesCreateResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    id: string
+    intervalSeconds: number
+    lastOutcome: string | null
+    lastRotatedAt: string | null
+    leaseTtlSeconds: number
+    name: string
+    nextRotationAt: string | null
+    organizationId: string
+    rowVersion: number
+    status: 'active' | 'paused' | 'unsupported'
+    targetKind:
+        | 'environment_variable'
+        | 'managed_database_user'
+        | 'api_key'
+        | 'provider_credential'
+    targetRef: Record<string, string>
+    unsupportedReason: string | null
+    updatedAt: string
+}
+
+export interface SecretRotationPoliciesDeleteRequest {
+    params: {
+        policyId: string
+    }
+}
+
+export type SecretRotationPoliciesDeleteResponse = {
+    deleted: true
+}
+
+export interface SecretRotationPoliciesGetRequest {
+    params: {
+        policyId: string
+    }
+}
+
+export type SecretRotationPoliciesGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    id: string
+    intervalSeconds: number
+    lastOutcome: string | null
+    lastRotatedAt: string | null
+    leaseTtlSeconds: number
+    name: string
+    nextRotationAt: string | null
+    organizationId: string
+    rowVersion: number
+    status: 'active' | 'paused' | 'unsupported'
+    targetKind:
+        | 'environment_variable'
+        | 'managed_database_user'
+        | 'api_key'
+        | 'provider_credential'
+    targetRef: Record<string, string>
+    unsupportedReason: string | null
+    updatedAt: string
+}
+
+export interface SecretRotationPoliciesLeasesRequest {
+    params: {
+        policyId: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type SecretRotationPoliciesLeasesResponse = {
+    data: {
+        createdAt: string
+        expiresAt: string
+        hasCredential: boolean
+        id: string
+        issuedAt: string
+        lastError: string | null
+        organizationId: string | null
+        policyId: string
+        revealedAt: string | null
+        revokedAt: string | null
+        rotatedAt: string | null
+        status: 'active' | 'expired' | 'revoked' | 'rotation_failed'
+        targetKind:
+            | 'environment_variable'
+            | 'managed_database_user'
+            | 'api_key'
+            | 'provider_credential'
+    }[]
+}
+
+export interface SecretRotationPoliciesListRequest {
+    query?: {
+        limit?: number
+        offset?: number
+        status?: 'active' | 'paused' | 'unsupported'
+        targetKind?:
+            | 'environment_variable'
+            | 'managed_database_user'
+            | 'api_key'
+            | 'provider_credential'
+    }
+}
+
+export type SecretRotationPoliciesListResponse = {
+    data: {
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        id: string
+        intervalSeconds: number
+        lastOutcome: string | null
+        lastRotatedAt: string | null
+        leaseTtlSeconds: number
+        name: string
+        nextRotationAt: string | null
+        organizationId: string
+        rowVersion: number
+        status: 'active' | 'paused' | 'unsupported'
+        targetKind:
+            | 'environment_variable'
+            | 'managed_database_user'
+            | 'api_key'
+            | 'provider_credential'
+        targetRef: Record<string, string>
+        unsupportedReason: string | null
+        updatedAt: string
+    }[]
+    total: number
+}
+
+export interface SecretRotationPoliciesRotateNowRequest {
+    params: {
+        policyId: string
+    }
+}
+
+export type SecretRotationPoliciesRotateNowResponse = {
+    attempt: number
+    createdAt: string
+    detail: Record<string, unknown>
+    error: string | null
+    finishedAt: string | null
+    id: string
+    leaseId: string | null
+    policyId: string
+    startedAt: string
+    status: 'running' | 'succeeded' | 'failed' | 'unsupported' | 'skipped'
+}
+
+export interface SecretRotationPoliciesRunsRequest {
+    params: {
+        policyId: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type SecretRotationPoliciesRunsResponse = {
+    data: {
+        attempt: number
+        createdAt: string
+        detail: Record<string, unknown>
+        error: string | null
+        finishedAt: string | null
+        id: string
+        leaseId: string | null
+        policyId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'unsupported' | 'skipped'
+    }[]
+}
+
+export interface SecretRotationPoliciesUpdateRequest {
+    params: {
+        policyId: string
+    }
+    body: {
+        enabled?: boolean
+        intervalSeconds?: number
+        leaseTtlSeconds?: number
+        name?: string
+        rowVersion: number
+    }
+}
+
+export type SecretRotationPoliciesUpdateResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    id: string
+    intervalSeconds: number
+    lastOutcome: string | null
+    lastRotatedAt: string | null
+    leaseTtlSeconds: number
+    name: string
+    nextRotationAt: string | null
+    organizationId: string
+    rowVersion: number
+    status: 'active' | 'paused' | 'unsupported'
+    targetKind:
+        | 'environment_variable'
+        | 'managed_database_user'
+        | 'api_key'
+        | 'provider_credential'
+    targetRef: Record<string, string>
+    unsupportedReason: string | null
+    updatedAt: string
 }
 
 export interface SecretsProvidersDeleteRequest {

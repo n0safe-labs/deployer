@@ -1,6 +1,13 @@
 'use client'
 
-import { Activity, KeyRound, RefreshCw, Trash2, Upload } from 'lucide-react'
+import {
+    Activity,
+    Eye,
+    KeyRound,
+    RefreshCw,
+    Trash2,
+    Upload,
+} from 'lucide-react'
 import { useState } from 'react'
 
 import type {
@@ -29,6 +36,8 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { OperationDetailSheet } from '@/domains/databases/components/operation-detail-sheet'
+import { databaseCopy } from '@/domains/databases/copy'
 import {
     useDatabaseBackupExecutions,
     useDatabaseDeletePlan,
@@ -639,6 +648,9 @@ const operationColumns: DataTableColumn<DatabaseOperation>[] = [
 
 function OperationsSection({ databaseId }: { databaseId: string }) {
     const operations = useDatabaseOperations(databaseId)
+    const [selectedOperationId, setSelectedOperationId] = useState<
+        string | null
+    >(null)
     const rows = operations.data?.data ?? []
 
     return (
@@ -662,6 +674,20 @@ function OperationsSection({ databaseId }: { databaseId: string }) {
                         />
                     ) : undefined
                 }
+                rowActions={(operation) => [
+                    {
+                        label: databaseCopy.operation.viewDetails,
+                        icon: <Eye aria-hidden />,
+                        onSelect: () => {
+                            setSelectedOperationId(operation.id)
+                        },
+                    },
+                ]}
+                rowActionsLabel={(operation) =>
+                    databaseCopy.operation.rowActionsLabel(
+                        databaseOperationKindLabel(operation.kind)
+                    )
+                }
                 empty={
                     <EmptyState
                         icon={Activity}
@@ -670,6 +696,16 @@ function OperationsSection({ databaseId }: { databaseId: string }) {
                     />
                 }
             />
+            {selectedOperationId === null ? null : (
+                <OperationDetailSheet
+                    key={selectedOperationId}
+                    databaseId={databaseId}
+                    operationId={selectedOperationId}
+                    onClose={() => {
+                        setSelectedOperationId(null)
+                    }}
+                />
+            )}
         </Panel>
     )
 }

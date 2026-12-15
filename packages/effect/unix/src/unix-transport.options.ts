@@ -1,5 +1,12 @@
 import { trimTrailingSlash } from '@deployer/shared-utils/strings'
 
+import {
+    UNIX_TRANSPORT_MAX_TIMEOUT_MS,
+    UNIX_TRANSPORT_MAX_VERSION,
+    UNIX_TRANSPORT_MIN_VERSION,
+    UNIX_TRANSPORT_PROTOCOL_VERSION,
+} from './unix-protocol'
+
 import type { WorkloadPrincipal } from './auth/unix-auth.provider'
 import type { OpenAPIHandlerOptions } from '@orpc/openapi/node'
 import type { AnyRouter } from '@orpc/server'
@@ -68,6 +75,28 @@ export type UnixTransportOpenAPIOptions = {
     >
 }
 
+/** Runtime protocol negotiation and deadline tunables. */
+export type UnixTransportProtocolOptions = {
+    /** Version advertised in the response header; defaults to 1. */
+    readonly version?: number
+    /** Oldest request version accepted; defaults to 1. */
+    readonly minVersion?: number
+    /** Newest request version accepted; defaults to 1. */
+    readonly maxVersion?: number
+    /** When true (default), `/api/...` requires `X-Deployer-Runtime-Version`. */
+    readonly enforce?: boolean
+    /** Maximum server deadline and default for `X-Deployer-Timeout-Ms`; default 30 000 ms. */
+    readonly maxTimeoutMs?: number
+}
+
+export type ResolvedUnixTransportProtocolOptions = {
+    readonly version: number
+    readonly minVersion: number
+    readonly maxVersion: number
+    readonly enforce: boolean
+    readonly maxTimeoutMs: number
+}
+
 /**
  * Everything needed to bind one socket and serve one handler on it.
  *
@@ -98,6 +127,8 @@ export type UnixTransportOptions = {
     readonly drainTimeoutMs?: number
     /** Write a `<path>.ready` marker next to the socket once it is listening. */
     readonly readyFile?: boolean
+    /** Protocol version negotiation and request deadline defaults. */
+    readonly protocol?: UnixTransportProtocolOptions
     readonly openapi: UnixTransportOpenAPIOptions
     /** Handler plugins that run after the transport's body-limit plugin. */
     readonly plugins?: readonly StandardHandlerPlugin<UnixContext>[]
@@ -130,6 +161,7 @@ export type ResolvedUnixTransportOptions = {
     readonly bodyLimitBytes: number
     readonly drainTimeoutMs: number
     readonly readyFile: boolean
+    readonly protocol: ResolvedUnixTransportProtocolOptions
     readonly openapi: UnixTransportOpenAPIOptions
     /** Always present: `[]` when the app declared none. */
     readonly plugins: readonly StandardHandlerPlugin<UnixContext>[]
@@ -168,6 +200,8 @@ export function resolveUnixTransportOptions(
         )
     }
 
+    const protocol = resolveProtocol(options.protocol)
+
     assertOpenAPIRouter(options.openapi.router)
     const prefix = normalisePrefix(options.openapi.prefix)
     const { specPath } = options.openapi
@@ -181,9 +215,47 @@ export function resolveUnixTransportOptions(
         bodyLimitBytes,
         drainTimeoutMs,
         readyFile: options.readyFile ?? UNIX_TRANSPORT_DEFAULTS.readyFile,
+        protocol,
         openapi: { ...options.openapi, prefix },
         plugins: options.plugins ?? [],
     }
+}
+
+function resolveProtocol(
+    options: UnixTransportProtocolOptions | undefined
+): ResolvedUnixTransportProtocolOptions {
+    const version = options?.version ?? UNIX_TRANSPORT_PROTOCOL_VERSION
+    const minVersion = options?.minVersion ?? UNIX_TRANSPORT_MIN_VERSION
+    const maxVersion = options?.maxVersion ?? UNIX_TRANSPORT_MAX_VERSION
+    const enforce = options?.enforce ?? true
+    const maxTimeoutMs = options?.maxTimeoutMs ?? UNIX_TRANSPORT_MAX_TIMEOUT_MS
+    for (const [name, value] of [
+        ['version', version],
+        ['minVersion', minVersion],
+        ['maxVersion', maxVersion],
+    ] as const) {
+        if (!Number.isSafeInteger(value) || value < 1) {
+            throw new RangeError(
+                `UnixTransport: protocol.${name} must be a positive safe integer, got ${String(value)}.`
+            )
+        }
+    }
+    if (minVersion > maxVersion) {
+        throw new RangeError(
+            `UnixTransport: protocol.minVersion (${String(minVersion)}) must be <= protocol.maxVersion (${String(maxVersion)}).`
+        )
+    }
+    if (version < minVersion || version > maxVersion) {
+        throw new RangeError(
+            `UnixTransport: protocol.version (${String(version)}) must be within [${String(minVersion)}, ${String(maxVersion)}].`
+        )
+    }
+    if (!Number.isSafeInteger(maxTimeoutMs) || maxTimeoutMs < 1) {
+        throw new RangeError(
+            `UnixTransport: protocol.maxTimeoutMs must be a positive safe integer, got ${String(maxTimeoutMs)}.`
+        )
+    }
+    return { version, minVersion, maxVersion, enforce, maxTimeoutMs }
 }
 
 function assertFileMode(name: string, value: number): void {

@@ -1,6 +1,6 @@
 ---
 title: logDrains API
-description: "Operations in the logDrains namespace of the Deployer BFF API."
+description: 'Operations in the logDrains namespace of the Deployer BFF API.'
 order: 40
 ---
 
@@ -31,17 +31,17 @@ Create a new logDrainCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `kind` | yes | enum (webhook \| loki \| otlp) |
-| body | `url` | yes | string |
-| body | `enabled` | no | boolean |
-| body | `headers` | no | record |
-| body | `token` | no | string |
-| body | `filters` | no | object |
-| body | `batchSize` | no | number |
-| body | `flushIntervalMs` | no | number |
+| Location | Name              | Required | Type                           |
+| -------- | ----------------- | -------- | ------------------------------ |
+| body     | `name`            | yes      | string                         |
+| body     | `kind`            | yes      | enum (webhook \| loki \| otlp) |
+| body     | `url`             | yes      | string                         |
+| body     | `enabled`         | no       | boolean                        |
+| body     | `headers`         | no       | record                         |
+| body     | `token`           | no       | string                         |
+| body     | `filters`         | no       | object                         |
+| body     | `batchSize`       | no       | number                         |
+| body     | `flushIntervalMs` | no       | number                         |
 
 ### Response
 
@@ -59,7 +59,17 @@ curl -X POST 'https://api.example.test/log-drains' \
 ### TypeScript
 
 ```ts
-const result = await deployer.logDrains.create({ name: '<name>', kind: 'webhook', url: '<url>', enabled: true, headers: {}, token: '<token>', filters: {}, batchSize: 0, flushIntervalMs: 0 })
+const result = await deployer.logDrains.create({
+    name: '<name>',
+    kind: 'webhook',
+    url: '<url>',
+    enabled: true,
+    headers: {},
+    token: '<token>',
+    filters: {},
+    batchSize: 0,
+    flushIntervalMs: 0,
+})
 ```
 
 ## `logDrains.delete`
@@ -72,9 +82,9 @@ Delete a logDrainDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -103,12 +113,12 @@ Retrieve a list of logDrainDeliveriess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `drainId` | no | string |
-| query | `status` | no | enum (retrying \| delivered \| failed \| dead-letter) |
-| query | `limit` | no | number |
-| query | `cursor` | no | string |
+| Location | Name      | Required | Type                                                  |
+| -------- | --------- | -------- | ----------------------------------------------------- |
+| query    | `drainId` | no       | string                                                |
+| query    | `status`  | no       | enum (retrying \| delivered \| failed \| dead-letter) |
+| query    | `limit`   | no       | number                                                |
+| query    | `cursor`  | no       | string                                                |
 
 ### Response
 
@@ -124,7 +134,14 @@ curl -X GET 'https://api.example.test/log-drains/deliveries?drainId=<drainId>&st
 ### TypeScript
 
 ```ts
-const result = await deployer.logDrains.deliveries({ query: { drainId: '<drainId>', status: 'retrying', limit: 0, cursor: '<cursor>' } })
+const result = await deployer.logDrains.deliveries({
+    query: {
+        drainId: '<drainId>',
+        status: 'retrying',
+        limit: 0,
+        cursor: '<cursor>',
+    },
+})
 ```
 
 ## `logDrains.list`
@@ -195,9 +212,9 @@ Create a new logDrainTest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -226,18 +243,18 @@ Update specific fields of logDrainUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `kind` | no | enum (webhook \| loki \| otlp) |
-| body | `url` | no | string |
-| body | `enabled` | no | boolean |
-| body | `headers` | no | record |
-| body | `token` | no | string |
-| body | `filters` | no | object |
-| body | `batchSize` | no | number |
-| body | `flushIntervalMs` | no | number |
+| Location | Name              | Required | Type                           |
+| -------- | ----------------- | -------- | ------------------------------ |
+| params   | `id`              | yes      | string                         |
+| body     | `name`            | no       | string                         |
+| body     | `kind`            | no       | enum (webhook \| loki \| otlp) |
+| body     | `url`             | no       | string                         |
+| body     | `enabled`         | no       | boolean                        |
+| body     | `headers`         | no       | record                         |
+| body     | `token`           | no       | string                         |
+| body     | `filters`         | no       | object                         |
+| body     | `batchSize`       | no       | number                         |
+| body     | `flushIntervalMs` | no       | number                         |
 
 ### Response
 
@@ -255,5 +272,18 @@ curl -X PATCH 'https://api.example.test/log-drains/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.logDrains.update({ params: { id: '<id>' }, body: { name: '<name>', kind: 'webhook', url: '<url>', enabled: true, headers: {}, token: '<token>', filters: {}, batchSize: 0, flushIntervalMs: 0 } })
+const result = await deployer.logDrains.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        kind: 'webhook',
+        url: '<url>',
+        enabled: true,
+        headers: {},
+        token: '<token>',
+        filters: {},
+        batchSize: 0,
+        flushIntervalMs: 0,
+    },
+})
 ```

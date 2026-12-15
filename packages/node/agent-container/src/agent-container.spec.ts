@@ -15,12 +15,14 @@ import {
     NODE_AGENT_PIDS_LIMIT,
     NODE_AGENT_PORT,
     NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_SOCKET_PATH,
     NODE_AGENT_RUNTIME_VOLUME,
     NODE_AGENT_RUN_VOLUME,
     NODE_AGENT_SANDBOX,
     NODE_AGENT_SANDBOX_ENV,
     NODE_AGENT_TMPFS_DIR,
     NODE_AGENT_USER,
+    NodeAgentRuntimeProvisioningError,
     nodeAgentContainerEnv,
     nodeAgentContainerSpec,
     nodeAgentHealthcheck,
@@ -184,6 +186,84 @@ it("owns the socket as the tier's user, so its services can open the door", () =
             'NODE_AGENT_SOCKET_GID=1000',
         ])
     )
+})
+
+describe('workload runtime door provisioning', () => {
+    it('keeps the door explicitly disabled by default and names the dedicated socket', () => {
+        const env = nodeAgentContainerEnv({})
+        expect(env).toContain('NODE_AGENT_RUNTIME_ENABLED=false')
+        expect(env).toContain(
+            `NODE_AGENT_RUNTIME_SOCKET=${NODE_AGENT_RUNTIME_SOCKET_PATH}`
+        )
+        expect(NODE_AGENT_RUNTIME_SOCKET_PATH).toBe(
+            '/run/deployer-runtime/runtime.sock'
+        )
+    })
+
+    it('enables the door only from an explicit true boolean and allows a dedicated socket/volume', () => {
+        const env = nodeAgentContainerEnv({
+            runtimeEnabled: true,
+            runtimeSocketPath: '/run/deployer-runtime/door.sock',
+            runtimeVolume: 'deployer-runtime-custom',
+        })
+        expect(env).toContain('NODE_AGENT_RUNTIME_ENABLED=true')
+        expect(env).toContain(
+            'NODE_AGENT_RUNTIME_SOCKET=/run/deployer-runtime/door.sock'
+        )
+        // A string is not the explicit boolean option.
+        expect(
+            nodeAgentContainerEnv({
+                runtimeEnabled: 'true' as unknown as boolean,
+            })
+        ).toContain('NODE_AGENT_RUNTIME_ENABLED=false')
+        const spec = nodeAgentContainerSpec({
+            image: 'agent:v2',
+            runtimeEnabled: true,
+            runtimeVolume: 'deployer-runtime-custom',
+        }) as { HostConfig: { Binds: string[] } }
+        expect(spec.HostConfig.Binds).toContain(
+            `deployer-runtime-custom:${NODE_AGENT_RUNTIME_DIR}`
+        )
+    })
+
+    it('refuses invalid runtime socket, volume or owner configuration with a typed error', () => {
+        for (const options of [
+            { runtimeSocketPath: '/run/deployer-node/agent.sock' },
+            { runtimeSocketPath: '/run/deployer-runtime/../etc/x.sock' },
+            { runtimeSocketPath: '/tmp/runtime.sock' },
+            { runtimeVolume: 'deployer-node-agent-admin' },
+            { runtimeVolume: '../bad' },
+            { socketUid: -1 },
+            { socketGid: 1.5 },
+        ]) {
+            expect(
+                () =>
+                    nodeAgentContainerSpec({
+                        image: 'agent:v2',
+                        runtimeEnabled: true,
+                        ...options,
+                    }),
+                JSON.stringify(options)
+            ).toThrow(NodeAgentRuntimeProvisioningError)
+        }
+    })
+
+    it('fails closed with a typed error when the runtime volume cannot be provisioned while enabled', async () => {
+        const engine = {
+            inspect: () => Promise.resolve(null),
+            create: () => Promise.resolve('new'),
+            start: () => Promise.resolve(),
+            remove: () => Promise.resolve(),
+            imageExists: () => Promise.resolve(true),
+            pull: () => Promise.resolve(),
+        }
+        await expect(
+            ensureNodeAgentContainer(engine, {
+                image: 'agent:v2',
+                runtimeEnabled: true,
+            })
+        ).rejects.toBeInstanceOf(NodeAgentRuntimeProvisioningError)
+    })
 })
 
 it('stamps the image as the agent build, so a rollout can compare members', () => {

@@ -12,41 +12,35 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    InlineAlert,
     Panel,
     ReadError,
+    Sheet,
+    SheetClose,
+    SheetContent,
     SkeletonRows,
     StatusMark,
+    errorMessage,
 } from '@deployer/ui/dashboard'
 
-import { useDeleteAlertRule } from '../alert-control-hooks'
-import { conditionWords } from '../alert-words'
+import { copy } from '@/domains/alerts/copy'
+import {
+    routingWords,
+    ruleConditionWords,
+    ruleStateMark,
+    severityMark,
+    targetWords,
+} from '@/domains/alerts/model'
+
+import { useDeleteAlertRule, useDryRunAlertRule } from '../alert-control-hooks'
 import { AlertRuleSheet } from './rule-sheet'
-
-function targetWords(rule: AlertRule): string {
-    switch (rule.scope) {
-        case 'platform':
-            return 'Platform'
-        case 'project':
-            return `Project ${rule.projectId ?? '—'}`
-        case 'service':
-            return `Service ${rule.serviceId ?? '—'}`
-    }
-}
-
-function routingWords(rule: AlertRule): string {
-    if (rule.routing.allChannels) return 'Every accepting channel'
-    if (rule.routing.channelIds.length === 0) return 'No channel'
-    return `${String(rule.routing.channelIds.length)} channel${
-        rule.routing.channelIds.length === 1 ? '' : 's'
-    }`
-}
+import { RuleDryRunResultView } from './rule-dry-run-result'
 
 /**
  * Alerts → Rules.
  *
- * The firing badge is the server's last evaluation, not a guess: the same
- * overview composes the snapshot and dispatches what fired, so a rule shown as
- * firing is a rule the pager has seen.
+ * The firing badge is computed from persisted rule and condition state by the
+ * server; reading this page never evaluates or dispatches.
  */
 export function AlertRulePanel({
     overview,
@@ -61,20 +55,23 @@ export function AlertRulePanel({
 }) {
     const [sheet, setSheet] = useState<AlertRule | null | 'new'>(null)
     const [doomed, setDoomed] = useState<AlertRule | null>(null)
+    const [previewTarget, setPreviewTarget] = useState<AlertRule | null>(null)
     const remove = useDeleteAlertRule(() => {
         setDoomed(null)
     })
+    const dryRun = useDryRunAlertRule()
 
     return (
         <Panel
-            title="Alert rules"
-            description="Conditions, targets and routing for the alerts this platform sends. An event rule narrows the fixed notification vocabulary; a signal rule evaluates the platform's own metric, health, SLO, budget and engine signals."
+            title={copy.rulePanel.title}
+            description={copy.rulePanel.description}
             meta={
                 overview === undefined
                     ? undefined
-                    : `${String(overview.firingCount)} firing · ${String(
+                    : copy.rulePanel.meta(
+                          overview.firingCount,
                           overview.rules.length
-                      )} rules`
+                      )
             }
             actions={
                 <>
@@ -84,7 +81,7 @@ export function AlertRulePanel({
                         onClick={onRetry}
                     >
                         <RefreshCw aria-hidden />
-                        Refresh
+                        {copy.rulePanel.refresh}
                     </Button>
                     <Button
                         variant="primary"
@@ -94,14 +91,17 @@ export function AlertRulePanel({
                         disabled={overview === undefined}
                     >
                         <Plus aria-hidden />
-                        Add rule
+                        {copy.rulePanel.add}
                     </Button>
                 </>
             }
         >
             {error && overview === undefined ? (
                 <div className="p-4">
-                    <ReadError what="alert rules" onRetry={onRetry} />
+                    <ReadError
+                        what={copy.rulePanel.readWhat}
+                        onRetry={onRetry}
+                    />
                 </div>
             ) : pending && overview === undefined ? (
                 <div className="p-4">
@@ -109,13 +109,13 @@ export function AlertRulePanel({
                 </div>
             ) : (
                 <DataTable
-                    caption="Alert rules"
+                    caption={copy.rulePanel.title}
                     rows={overview?.rules ?? []}
                     getRowId={(row) => row.id}
                     columns={[
                         {
                             id: 'name',
-                            header: 'Rule',
+                            header: copy.rulePanel.columns.rule,
                             primary: true,
                             cell: (row) => (
                                 <span className="flex flex-col">
@@ -123,67 +123,75 @@ export function AlertRulePanel({
                                         {row.name}
                                     </span>
                                     <span className="text-muted-foreground text-xs">
-                                        {conditionWords(row.condition)}
+                                        {ruleConditionWords(row)}
                                     </span>
                                 </span>
                             ),
                         },
                         {
                             id: 'target',
-                            header: 'Target',
+                            header: copy.rulePanel.columns.target,
                             hideBelow: 'md',
                             cell: (row) => targetWords(row),
                         },
                         {
                             id: 'severity',
-                            header: 'Severity',
+                            header: copy.rulePanel.columns.severity,
                             hideBelow: 'sm',
-                            cell: (row) => (
-                                <StatusMark
-                                    tone={
-                                        row.severity === 'critical'
-                                            ? 'fault'
-                                            : 'idle'
-                                    }
-                                    word={row.severity}
-                                />
-                            ),
+                            cell: (row) => {
+                                const mark = severityMark(row.severity)
+                                return (
+                                    <StatusMark
+                                        tone={mark.tone}
+                                        word={mark.word}
+                                    />
+                                )
+                            },
                         },
                         {
                             id: 'routing',
-                            header: 'Routing',
+                            header: copy.rulePanel.columns.routing,
                             hideBelow: 'lg',
                             cell: (row) => routingWords(row),
                         },
                         {
                             id: 'cooldown',
-                            header: 'Cooldown',
+                            header: copy.rulePanel.columns.cooldown,
                             align: 'end',
                             hideBelow: 'lg',
-                            cell: (row) => `${String(row.cooldownSeconds)}s`,
+                            cell: (row) =>
+                                copy.rulePanel.cooldown(row.cooldownSeconds),
                         },
                         {
                             id: 'state',
-                            header: 'State',
-                            cell: (row) =>
-                                !row.enabled ? (
-                                    <StatusMark tone="idle" word="Disabled" />
-                                ) : row.firing ? (
-                                    <StatusMark tone="fault" word="Firing" />
-                                ) : (
-                                    <StatusMark tone="live" word="Armed" />
-                                ),
+                            header: copy.rulePanel.columns.state,
+                            cell: (row) => {
+                                const mark = ruleStateMark(row)
+                                return (
+                                    <StatusMark
+                                        tone={mark.tone}
+                                        word={mark.word}
+                                    />
+                                )
+                            },
                         },
                     ]}
                     rowActions={(row) => [
                         {
-                            label: 'Edit rule',
+                            label: copy.rulePanel.actions.testSaved,
+                            onSelect: () => {
+                                setPreviewTarget(row)
+                                dryRun.mutate({ ruleId: row.id })
+                            },
+                        },
+                        {
+                            label: copy.rulePanel.actions.edit,
                             onSelect: () => {
                                 setSheet(row)
                             },
                         },
                         {
-                            label: 'Delete rule',
+                            label: copy.rulePanel.actions.delete,
                             tone: 'danger',
                             separatorBefore: true,
                             onSelect: () => {
@@ -191,11 +199,13 @@ export function AlertRulePanel({
                             },
                         },
                     ]}
-                    rowActionsLabel={(row) => `Actions for ${row.name}`}
+                    rowActionsLabel={(row) =>
+                        copy.rulePanel.actionsLabel(row.name)
+                    }
                     empty={
                         <EmptyState
-                            title="No alert rule"
-                            hint="A rule names the condition, target and severity the platform should page on. Without one, platform alerts still reach every accepting channel; a rule makes them specific."
+                            title={copy.rulePanel.emptyTitle}
+                            hint={copy.rulePanel.emptyHint}
                             action={
                                 <Button
                                     variant="secondary"
@@ -204,7 +214,7 @@ export function AlertRulePanel({
                                     }}
                                     disabled={overview === undefined}
                                 >
-                                    Add rule
+                                    {copy.rulePanel.add}
                                 </Button>
                             }
                         />
@@ -222,6 +232,50 @@ export function AlertRulePanel({
                 />
             )}
 
+            <Sheet
+                open={previewTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setPreviewTarget(null)
+                        dryRun.reset()
+                    }
+                }}
+            >
+                <SheetContent
+                    title={
+                        previewTarget === null
+                            ? copy.dryRun.savedPreviewFallbackTitle
+                            : copy.dryRun.savedPreviewTitle(previewTarget.name)
+                    }
+                    description={copy.dryRun.savedPreviewDescription}
+                    size="lg"
+                    footer={
+                        <SheetClose asChild>
+                            <Button variant="secondary">
+                                {copy.dryRun.close}
+                            </Button>
+                        </SheetClose>
+                    }
+                >
+                    {dryRun.isPending ? (
+                        <p className="text-muted-foreground text-sm">
+                            {copy.dryRun.loading}
+                        </p>
+                    ) : dryRun.error === null ? (
+                        dryRun.data === undefined ? null : (
+                            <RuleDryRunResultView result={dryRun.data} />
+                        )
+                    ) : (
+                        <InlineAlert
+                            tone="danger"
+                            title={copy.dryRun.errorTitle}
+                        >
+                            {errorMessage(dryRun.error)}
+                        </InlineAlert>
+                    )}
+                </SheetContent>
+            </Sheet>
+
             <ConfirmDialog
                 open={doomed !== null}
                 onOpenChange={(open) => {
@@ -229,11 +283,11 @@ export function AlertRulePanel({
                 }}
                 title={
                     doomed === null
-                        ? 'Delete this rule?'
-                        : `Delete ${doomed.name}?`
+                        ? copy.rulePanel.deleteTitle
+                        : copy.rulePanel.deleteTitleNamed(doomed.name)
                 }
-                consequence="The next event falls back to the channel matrix without this rule's routing, severity and cooldown. History is kept in the audit log."
-                confirmLabel="Delete rule"
+                consequence={copy.rulePanel.deleteConsequence}
+                confirmLabel={copy.rulePanel.deleteConfirm}
                 pending={remove.isPending}
                 onConfirm={async () => {
                     if (doomed !== null) await remove.mutateAsync(doomed.id)

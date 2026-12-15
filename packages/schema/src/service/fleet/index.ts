@@ -62,6 +62,19 @@ export { gitProviderConnections } from '../../global/platform/git-provider-conne
 export { pullRequestPreviews } from '../../global/platform/preview-environment'
 export { previewStatusChecks } from '../../global/platform/preview-status-check'
 export {
+    previewAccessStates,
+    previewApprovals,
+    previewDependencyBindings,
+    previewOperatorActions,
+    previewSecretBindings,
+} from '../../global/platform/preview-environment'
+export {
+    certificateRenewalAttempts,
+    tlsCertificateAssignments,
+    tlsCertificateVersions,
+    tlsSettings,
+} from '../../global/project/domain'
+export {
     ingressConfigSnapshots,
     ingressLanePublications,
     ingressRoutes,

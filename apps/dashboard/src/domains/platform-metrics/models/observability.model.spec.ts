@@ -12,6 +12,7 @@ import {
     formatDurationMs,
     formatMetricValue,
     rangeOfPreset,
+    retentionSourceWords,
     storeStatusWords,
     toSeriesSegments,
     traceLinks,
@@ -64,8 +65,11 @@ function storeStatus(
         oldestSampleAt: '2026-12-09T10:00:00.000Z',
         newestSampleAt: '2026-12-10T10:00:00.000Z',
         rawRetentionHours: 24,
+        rawRetentionSource: 'policy',
         rollupBucketSeconds: 300,
         rollupRetentionDays: 90,
+        rollupRetentionSource: 'policy',
+        configurationError: null,
         generatedAt: '2026-12-10T10:05:00.000Z',
         ...overrides,
     }
@@ -165,6 +169,12 @@ describe('the sampler words', () => {
         expect(storeStatusWords(storeStatus())).toBe(
             'The sampler is running; the last success was 5 min ago and wrote 12 samples.'
         )
+    })
+
+    it('names the retention source instead of implying environment only', () => {
+        expect(retentionSourceWords('policy')).toBe('stored policy')
+        expect(retentionSourceWords('environment')).toBe('environment fallback')
+        expect(retentionSourceWords('default')).toBe('default')
     })
 })
 

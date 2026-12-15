@@ -4,6 +4,7 @@ import type {
     AccessReviewCampaign,
     AccessReviewCounts,
     AccessReviewDecision,
+    AccessReviewGrantKind,
     AccessReviewGrantRef,
     AccessReviewItem,
     AccessReviewRecurrence,
@@ -115,7 +116,7 @@ export function nextOccurrence(
  * Canonical JSON (sorted keys) is what makes the key stable across writers and restarts.
  */
 export function grantKeyOf(
-    kind: 'organization_member' | 'role_grant' | 'platform_role',
+    kind: AccessReviewGrantKind,
     grantRef: AccessReviewGrantRef,
     subjectUserId?: string
 ): string {
@@ -263,6 +264,7 @@ const CSV_HEADER = [
     'role',
     'scope',
     'scope_id',
+    'group_name',
     'decision',
     'decided_by',
     'decided_at',
@@ -304,6 +306,7 @@ export function reviewExportCsv(
                 item.grantSnapshot.role,
                 item.grantSnapshot.scope,
                 item.grantRef.scopeId,
+                item.grantSnapshot.groupName,
                 item.decision,
                 item.decidedBy,
                 item.decidedAt,

@@ -1,6 +1,6 @@
 ---
 title: usage API
-description: "Operations in the usage namespace of the Deployer BFF API."
+description: 'Operations in the usage namespace of the Deployer BFF API.'
 order: 74
 ---
 
@@ -30,9 +30,9 @@ Retrieve a list of usageGets
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (7d \| 30d \| 90d) |
+| Location | Name    | Required | Type                    |
+| -------- | ------- | -------- | ----------------------- |
+| query    | `range` | no       | enum (7d \| 30d \| 90d) |
 
 ### Response
 
@@ -60,9 +60,9 @@ Create a new usageReportDelete in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `reportId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `reportId` | yes      | string |
 
 ### Response
 
@@ -92,9 +92,9 @@ Create a new usageReportFile in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `reportId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `reportId` | yes      | string |
 
 ### Response
 
@@ -124,11 +124,11 @@ Create a new usageReportGenerate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (usage \| deployments \| audit \| slo \| incident) |
-| body | `range` | yes | enum (7d \| 30d \| 90d) |
-| body | `format` | yes | enum (csv \| json) |
+| Location | Name     | Required | Type                                                    |
+| -------- | -------- | -------- | ------------------------------------------------------- |
+| body     | `kind`   | yes      | enum (usage \| deployments \| audit \| slo \| incident) |
+| body     | `range`  | yes      | enum (7d \| 30d \| 90d)                                 |
+| body     | `format` | yes      | enum (csv \| json)                                      |
 
 ### Response
 
@@ -146,7 +146,11 @@ curl -X POST 'https://api.example.test/usage/reports/generate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.usage.reportGenerate({ kind: 'usage', range: '7d', format: 'csv' })
+const result = await deployer.usage.reportGenerate({
+    kind: 'usage',
+    range: '7d',
+    format: 'csv',
+})
 ```
 
 ## `usage.scheduleCreate`
@@ -158,12 +162,12 @@ Create a new usageScheduleCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (usage \| deployments \| audit) |
-| body | `cadence` | yes | enum (weekly \| monthly) |
-| body | `recipient` | yes | string |
-| body | `format` | no | enum (csv \| pdf) |
+| Location | Name        | Required | Type                                 |
+| -------- | ----------- | -------- | ------------------------------------ |
+| body     | `kind`      | yes      | enum (usage \| deployments \| audit) |
+| body     | `cadence`   | yes      | enum (weekly \| monthly)             |
+| body     | `recipient` | yes      | string                               |
+| body     | `format`    | no       | enum (csv \| pdf)                    |
 
 ### Response
 
@@ -181,7 +185,12 @@ curl -X POST 'https://api.example.test/usage/schedules/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.usage.scheduleCreate({ kind: 'usage', cadence: 'weekly', recipient: '<recipient>', format: 'csv' })
+const result = await deployer.usage.scheduleCreate({
+    kind: 'usage',
+    cadence: 'weekly',
+    recipient: '<recipient>',
+    format: 'csv',
+})
 ```
 
 ## `usage.scheduleDelete`
@@ -193,9 +202,9 @@ Create a new usageScheduleDelete in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -225,11 +234,11 @@ Create a new usageScheduleUpdate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `enabled` | yes | boolean |
-| body | `cadence` | no | enum (weekly \| monthly) |
+| Location | Name      | Required | Type                     |
+| -------- | --------- | -------- | ------------------------ |
+| body     | `id`      | yes      | string                   |
+| body     | `enabled` | yes      | boolean                  |
+| body     | `cadence` | no       | enum (weekly \| monthly) |
 
 ### Response
 
@@ -247,5 +256,9 @@ curl -X POST 'https://api.example.test/usage/schedules/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.usage.scheduleUpdate({ id: '<id>', enabled: true, cadence: 'weekly' })
+const result = await deployer.usage.scheduleUpdate({
+    id: '<id>',
+    enabled: true,
+    cadence: 'weekly',
+})
 ```

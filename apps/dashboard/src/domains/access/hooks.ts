@@ -179,7 +179,11 @@ export function useEffectiveExplain(input: {
     scope: RoleScope
     scopeId?: string | undefined
     permission?: string | undefined
+    requestIp?: string | undefined
+    requestEnvironmentKind?: string | undefined
 }) {
+    const requestIp = (input.requestIp ?? '').trim()
+    const requestEnvironmentKind = (input.requestEnvironmentKind ?? '').trim()
     return useQuery({
         ...accessEndpoints.effectiveExplain.queryOptions({
             input: {
@@ -193,6 +197,10 @@ export function useEffectiveExplain(input: {
                     input.permission.trim() === ''
                         ? {}
                         : { permission: input.permission.trim() }),
+                    ...(requestIp === '' ? {} : { requestIp }),
+                    ...(requestEnvironmentKind === ''
+                        ? {}
+                        : { requestEnvironmentKind }),
                 },
             },
         }),

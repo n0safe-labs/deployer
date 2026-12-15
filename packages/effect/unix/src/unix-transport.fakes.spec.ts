@@ -188,7 +188,7 @@ describe('unix transport with fake probe and files', () => {
         }
     })
 
-    it('maps a fake auth rejection to 403 SCOPE_MISSING over a real socket', async () => {
+    it('maps a fake auth rejection to 403 PERMISSION_DENIED with reason over a real socket', async () => {
         const transport = await start({ auth: rejectingAuth })
 
         const response = await transport.fetch('/api/anything', {
@@ -197,7 +197,8 @@ describe('unix transport with fake probe and files', () => {
 
         expect(response.status).toBe(403)
         expect(response.json()).toMatchObject({
-            code: 'SCOPE_MISSING',
+            code: 'PERMISSION_DENIED',
+            reason: 'SCOPE_MISSING',
             message: 'missing scope',
         })
     })

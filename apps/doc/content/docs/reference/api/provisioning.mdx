@@ -1,6 +1,6 @@
 ---
 title: provisioning API
-description: "Operations in the provisioning namespace of the Deployer BFF API."
+description: 'Operations in the provisioning namespace of the Deployer BFF API.'
 order: 54
 ---
 
@@ -30,12 +30,12 @@ Create a new provisioningAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `provider` | yes | enum (hetzner \| digitalocean) |
-| body | `label` | yes | string |
-| body | `apiToken` | yes | string |
-| body | `isActive` | no | boolean |
+| Location | Name       | Required | Type                           |
+| -------- | ---------- | -------- | ------------------------------ |
+| body     | `provider` | yes      | enum (hetzner \| digitalocean) |
+| body     | `label`    | yes      | string                         |
+| body     | `apiToken` | yes      | string                         |
+| body     | `isActive` | no       | boolean                        |
 
 ### Response
 
@@ -53,7 +53,12 @@ curl -X POST 'https://api.example.test/fleet/provision/accounts' \
 ### TypeScript
 
 ```ts
-const result = await deployer.provisioning.createAccount({ provider: 'hetzner', label: '<label>', apiToken: '<apiToken>', isActive: true })
+const result = await deployer.provisioning.createAccount({
+    provider: 'hetzner',
+    label: '<label>',
+    apiToken: '<apiToken>',
+    isActive: true,
+})
 ```
 
 ## `provisioning.createServer`
@@ -65,15 +70,15 @@ Create a new provisioningServer in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `accountId` | yes | string |
-| body | `name` | yes | string |
-| body | `region` | yes | string |
-| body | `size` | yes | string |
-| body | `image` | yes | string |
-| body | `sshKeys` | no | array |
-| body | `labels` | no | record |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `accountId` | yes      | string |
+| body     | `name`      | yes      | string |
+| body     | `region`    | yes      | string |
+| body     | `size`      | yes      | string |
+| body     | `image`     | yes      | string |
+| body     | `sshKeys`   | no       | array  |
+| body     | `labels`    | no       | record |
 
 ### Response
 
@@ -91,7 +96,15 @@ curl -X POST 'https://api.example.test/fleet/provision/servers' \
 ### TypeScript
 
 ```ts
-const result = await deployer.provisioning.createServer({ accountId: '<accountId>', name: '<name>', region: '<region>', size: '<size>', image: '<image>', sshKeys: [], labels: {} })
+const result = await deployer.provisioning.createServer({
+    accountId: '<accountId>',
+    name: '<name>',
+    region: '<region>',
+    size: '<size>',
+    image: '<image>',
+    sshKeys: [],
+    labels: {},
+})
 ```
 
 ## `provisioning.deleteAccount`
@@ -103,9 +116,9 @@ Create a new provisioningAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -135,10 +148,10 @@ Create a new provisioningServer in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serverId` | yes | string |
-| body | `confirm` | yes | literal true |
+| Location | Name       | Required | Type         |
+| -------- | ---------- | -------- | ------------ |
+| body     | `serverId` | yes      | string       |
+| body     | `confirm`  | yes      | literal true |
 
 ### Response
 
@@ -156,7 +169,10 @@ curl -X POST 'https://api.example.test/fleet/provision/servers/destroy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.provisioning.destroyServer({ serverId: '<serverId>', confirm: true })
+const result = await deployer.provisioning.destroyServer({
+    serverId: '<serverId>',
+    confirm: true,
+})
 ```
 
 ## `provisioning.options`
@@ -168,10 +184,10 @@ Retrieve a list of provisioningOptionss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `accountId` | yes | string |
-| query | `region` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `accountId` | yes      | string |
+| query    | `region`    | no       | string |
 
 ### Response
 
@@ -187,7 +203,9 @@ curl -X GET 'https://api.example.test/fleet/provision/options?accountId=<account
 ### TypeScript
 
 ```ts
-const result = await deployer.provisioning.options({ query: { accountId: '<accountId>', region: '<region>' } })
+const result = await deployer.provisioning.options({
+    query: { accountId: '<accountId>', region: '<region>' },
+})
 ```
 
 ## `provisioning.overview`
@@ -255,12 +273,12 @@ Create a new provisioningAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `label` | no | string |
-| body | `apiToken` | no | string |
-| body | `isActive` | no | boolean |
-| body | `id` | yes | string |
+| Location | Name       | Required | Type    |
+| -------- | ---------- | -------- | ------- |
+| body     | `label`    | no       | string  |
+| body     | `apiToken` | no       | string  |
+| body     | `isActive` | no       | boolean |
+| body     | `id`       | yes      | string  |
 
 ### Response
 
@@ -278,7 +296,12 @@ curl -X POST 'https://api.example.test/fleet/provision/accounts/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.provisioning.updateAccount({ label: '<label>', apiToken: '<apiToken>', isActive: true, id: '<id>' })
+const result = await deployer.provisioning.updateAccount({
+    label: '<label>',
+    apiToken: '<apiToken>',
+    isActive: true,
+    id: '<id>',
+})
 ```
 
 ## `provisioning.validateAccount`
@@ -290,9 +313,9 @@ Create a new provisioningValidation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 

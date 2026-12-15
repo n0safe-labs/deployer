@@ -1,0 +1,1597 @@
+{
+  "components": {
+    "headers": {
+      "RequestId": {
+        "description": "Request correlation id, echoed from a safe X-Request-Id or minted by the server.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RuntimeVersion": {
+        "description": "Runtime protocol version spoken by the server.",
+        "schema": {
+          "const": "1",
+          "type": "string"
+        }
+      },
+      "VersionMax": {
+        "description": "Maximum runtime protocol version accepted.",
+        "schema": {
+          "const": "1",
+          "type": "string"
+        }
+      },
+      "VersionMin": {
+        "description": "Minimum runtime protocol version accepted.",
+        "schema": {
+          "const": "1",
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "description": "Mutation idempotency key: same key and body return the original result; same key with a different body answers 409 CONFLICT.",
+        "in": "header",
+        "name": "Idempotency-Key",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "LastEventId": {
+        "description": "Opaque durable SSE cursor to resume after; the `after` query parameter wins when both are present.",
+        "in": "header",
+        "name": "Last-Event-ID",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RequestId": {
+        "description": "Optional caller correlation id; echoed when safe (1-200 chars of [A-Za-z0-9._:-]), otherwise minted.",
+        "in": "header",
+        "name": "X-Request-Id",
+        "required": false,
+        "schema": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "RuntimeVersion": {
+        "description": "Runtime protocol major. Required on every /api/... request; missing, non-numeric or unsupported values answer 426.",
+        "in": "header",
+        "name": "X-Deployer-Runtime-Version",
+        "required": true,
+        "schema": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        }
+      },
+      "TimeoutMs": {
+        "description": "Positive integer request deadline in milliseconds; the server caps it at 30_000 ms by default.",
+        "in": "header",
+        "name": "X-Deployer-Timeout-Ms",
+        "required": false,
+        "schema": {
+          "pattern": "^[1-9][0-9]*$",
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Aborted": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Request aborted (408 ABORTED).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "Conflict": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Conflicting state or Idempotency-Key reuse with a different body (409 CONFLICT).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "DeadlineExceeded": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Request deadline exceeded (504 DEADLINE_EXCEEDED).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "FailedPrecondition": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Precondition or advertised runtime feature not supported (412 FAILED_PRECONDITION).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "Internal": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Internal server error (500 INTERNAL).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "InvalidArgument": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Invalid argument (400 INVALID_ARGUMENT).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "NotFound": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Resource not found (404 NOT_FOUND).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Request body exceeds the body limit (413 RESOURCE_EXHAUSTED).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "PermissionDenied": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Token lacks a required scope (403 PERMISSION_DENIED).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "RateLimited": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Rate limited or quota exceeded; `retryAfterMs` may be present (429 RESOURCE_EXHAUSTED).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "Unauthenticated": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Missing, malformed or rejected bearer token (401 UNAUTHENTICATED).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "Unavailable": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeErrorBody"
+            }
+          }
+        },
+        "description": "Runtime temporarily unavailable (503 UNAVAILABLE).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      },
+      "VersionMismatch": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RuntimeVersionMismatchError"
+            }
+          }
+        },
+        "description": "Missing, non-numeric or unsupported X-Deployer-Runtime-Version (426 FAILED_PRECONDITION).",
+        "headers": {
+          "X-Deployer-Runtime-Version": {
+            "$ref": "#/components/headers/RuntimeVersion"
+          },
+          "X-Deployer-Runtime-Version-Max": {
+            "$ref": "#/components/headers/VersionMax"
+          },
+          "X-Deployer-Runtime-Version-Min": {
+            "$ref": "#/components/headers/VersionMin"
+          },
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        }
+      }
+    },
+    "schemas": {
+      "RuntimeErrorBody": {
+        "additionalProperties": {},
+        "properties": {
+          "actualVersion": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "code": {
+            "enum": [
+              "INVALID_ARGUMENT",
+              "UNAUTHENTICATED",
+              "PERMISSION_DENIED",
+              "NOT_FOUND",
+              "CONFLICT",
+              "FAILED_PRECONDITION",
+              "RESOURCE_EXHAUSTED",
+              "UNAVAILABLE",
+              "DEADLINE_EXCEEDED",
+              "INTERNAL",
+              "ABORTED"
+            ],
+            "type": "string"
+          },
+          "data": {},
+          "details": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "maxVersion": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "minVersion": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "retryAfterMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "RuntimeErrorPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "INVALID_ARGUMENT",
+              "UNAUTHENTICATED",
+              "PERMISSION_DENIED",
+              "NOT_FOUND",
+              "CONFLICT",
+              "FAILED_PRECONDITION",
+              "RESOURCE_EXHAUSTED",
+              "UNAVAILABLE",
+              "DEADLINE_EXCEEDED",
+              "INTERNAL",
+              "ABORTED"
+            ],
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          },
+          "orpcCode": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "statusCode": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "RuntimeInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "items": {
+              "enum": [
+                "identity",
+                "discovery",
+                "config",
+                "flags",
+                "logs",
+                "metrics",
+                "health",
+                "processes",
+                "jobs",
+                "schedules",
+                "events",
+                "storage"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxProtocolVersion": {
+            "const": 1,
+            "type": "number"
+          },
+          "minProtocolVersion": {
+            "const": 1,
+            "type": "number"
+          },
+          "protocolVersion": {
+            "const": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "protocolVersion",
+          "minProtocolVersion",
+          "maxProtocolVersion",
+          "features"
+        ],
+        "type": "object"
+      },
+      "RuntimeLogLine": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "containerId": {
+            "type": "string"
+          },
+          "containerName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "stream": {
+            "enum": [
+              "stdout",
+              "stderr"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "containerId",
+          "containerName",
+          "at",
+          "stream",
+          "level",
+          "text"
+        ],
+        "type": "object"
+      },
+      "RuntimeLogStream": {
+        "description": "Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeLogLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.",
+        "type": "string",
+        "x-deployer-sse-event": {
+          "$ref": "#/components/schemas/RuntimeLogLine"
+        }
+      },
+      "RuntimeLogStreamQuery": {
+        "properties": {
+          "after": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "follow": {
+            "default": true,
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "stream": {
+            "enum": [
+              "stdout",
+              "stderr"
+            ],
+            "type": "string"
+          },
+          "tail": {
+            "default": 200,
+            "maximum": 5000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "RuntimeLogsPage": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "type": "string"
+                },
+                "containerId": {
+                  "type": "string"
+                },
+                "containerName": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "level": {
+                  "enum": [
+                    "info",
+                    "warn",
+                    "error"
+                  ],
+                  "type": "string"
+                },
+                "stream": {
+                  "enum": [
+                    "stdout",
+                    "stderr"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "containerId",
+                "containerName",
+                "at",
+                "stream",
+                "level",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lines",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "RuntimePaginationPage": {
+        "additionalProperties": {},
+        "properties": {
+          "items": {
+            "items": {},
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "RuntimeService": {
+        "additionalProperties": false,
+        "properties": {
+          "deploymentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "name": {
+            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+            "type": "string"
+          },
+          "replicas": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "endpoint",
+          "healthy",
+          "replicas",
+          "deploymentId"
+        ],
+        "type": "object"
+      },
+      "RuntimeVersionMismatchError": {
+        "additionalProperties": {},
+        "properties": {
+          "actualVersion": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "code": {
+            "const": "FAILED_PRECONDITION",
+            "type": "string"
+          },
+          "data": {},
+          "details": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "maxVersion": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "minVersion": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "retryAfterMs": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "requestId",
+          "minVersion",
+          "maxVersion"
+        ],
+        "type": "object"
+      },
+      "RuntimeWhoami": {
+        "additionalProperties": false,
+        "properties": {
+          "deploymentId": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "protocolVersion": {
+            "const": 1,
+            "type": "number"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "workloadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workloadId",
+          "serviceId",
+          "deploymentId",
+          "projectId",
+          "environment",
+          "node",
+          "scopes",
+          "protocolVersion"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "DEPLOYER-WORKLOAD",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Normative protocol v1 specification for the Deployer Runtime API served on the node runtime Unix socket.",
+    "title": "Deployer Runtime API",
+    "version": "1.0.0",
+    "x-deployer-runtime-protocol": 1
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/discovery/services": {
+      "get": {
+        "description": "Retrieve a list of runtimeServices",
+        "operationId": "discovery.list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RuntimeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "$ref": "#/components/parameters/TimeoutMs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "services": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "deploymentId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "healthy": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                            "type": "string"
+                          },
+                          "replicas": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "endpoint",
+                          "healthy",
+                          "replicas",
+                          "deploymentId"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "services"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Deployer-Runtime-Version": {
+                "$ref": "#/components/headers/RuntimeVersion"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Aborted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/FailedPrecondition"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "426": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/DeadlineExceeded"
+          }
+        },
+        "summary": "List runtimeServices"
+      }
+    },
+    "/api/v1/discovery/services/{name}": {
+      "get": {
+        "description": "Retrieve a specific runtimeService by their id",
+        "operationId": "discovery.resolve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RuntimeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "$ref": "#/components/parameters/TimeoutMs"
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deploymentId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "healthy": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                      "type": "string"
+                    },
+                    "replicas": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "endpoint",
+                    "healthy",
+                    "replicas",
+                    "deploymentId"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Deployer-Runtime-Version": {
+                "$ref": "#/components/headers/RuntimeVersion"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Aborted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/FailedPrecondition"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "426": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/DeadlineExceeded"
+          }
+        },
+        "summary": "Get runtimeService by id"
+      }
+    },
+    "/api/v1/logs": {
+      "get": {
+        "description": "Retrieve a list of runtimeLogss",
+        "operationId": "logs.query",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RuntimeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "$ref": "#/components/parameters/TimeoutMs"
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 300,
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string",
+              "x-native-type": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                            "type": "string"
+                          },
+                          "containerId": {
+                            "type": "string"
+                          },
+                          "containerName": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "enum": [
+                              "info",
+                              "warn",
+                              "error"
+                            ],
+                            "type": "string"
+                          },
+                          "stream": {
+                            "enum": [
+                              "stdout",
+                              "stderr"
+                            ],
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "containerId",
+                          "containerName",
+                          "at",
+                          "stream",
+                          "level",
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "lines",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Deployer-Runtime-Version": {
+                "$ref": "#/components/headers/RuntimeVersion"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Aborted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/FailedPrecondition"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "426": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/DeadlineExceeded"
+          }
+        },
+        "summary": "List runtimeLogss"
+      }
+    },
+    "/api/v1/logs/stream": {
+      "get": {
+        "description": "Retrieve a list of runtimeLogStreams",
+        "operationId": "logs.stream",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RuntimeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "$ref": "#/components/parameters/TimeoutMs"
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "level",
+            "schema": {
+              "enum": [
+                "info",
+                "warn",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "stream",
+            "schema": {
+              "enum": [
+                "stdout",
+                "stderr"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "tail",
+            "schema": {
+              "default": 200,
+              "maximum": 5000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "allowEmptyValue": true,
+            "allowReserved": true,
+            "in": "query",
+            "name": "follow",
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/LastEventId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeLogStream"
+                }
+              }
+            },
+            "description": "Event stream of runtime log lines",
+            "headers": {
+              "X-Deployer-Runtime-Version": {
+                "$ref": "#/components/headers/RuntimeVersion"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Aborted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/FailedPrecondition"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "426": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/DeadlineExceeded"
+          }
+        },
+        "summary": "List runtimeLogStreams"
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "description": "Retrieve a list of runtimeInfos",
+        "operationId": "meta.info",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RuntimeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "$ref": "#/components/parameters/TimeoutMs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "features": {
+                      "items": {
+                        "enum": [
+                          "identity",
+                          "discovery",
+                          "config",
+                          "flags",
+                          "logs",
+                          "metrics",
+                          "health",
+                          "processes",
+                          "jobs",
+                          "schedules",
+                          "events",
+                          "storage"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "maxProtocolVersion": {
+                      "const": 1,
+                      "type": "number"
+                    },
+                    "minProtocolVersion": {
+                      "const": 1,
+                      "type": "number"
+                    },
+                    "protocolVersion": {
+                      "const": 1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "protocolVersion",
+                    "minProtocolVersion",
+                    "maxProtocolVersion",
+                    "features"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Deployer-Runtime-Version": {
+                "$ref": "#/components/headers/RuntimeVersion"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Aborted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/FailedPrecondition"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "426": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/DeadlineExceeded"
+          }
+        },
+        "summary": "List runtimeInfos"
+      }
+    },
+    "/api/v1/meta/whoami": {
+      "get": {
+        "description": "Retrieve a specific runtimeWhoami by their id",
+        "operationId": "meta.whoami",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RuntimeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          },
+          {
+            "$ref": "#/components/parameters/TimeoutMs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deploymentId": {
+                      "type": "string"
+                    },
+                    "environment": {
+                      "type": "string"
+                    },
+                    "node": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "string"
+                    },
+                    "protocolVersion": {
+                      "const": 1,
+                      "type": "number"
+                    },
+                    "scopes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "serviceId": {
+                      "type": "string"
+                    },
+                    "workloadId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "workloadId",
+                    "serviceId",
+                    "deploymentId",
+                    "projectId",
+                    "environment",
+                    "node",
+                    "scopes",
+                    "protocolVersion"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Deployer-Runtime-Version": {
+                "$ref": "#/components/headers/RuntimeVersion"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidArgument"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionDenied"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Aborted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/FailedPrecondition"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "426": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/DeadlineExceeded"
+          }
+        },
+        "summary": "Get runtimeWhoami by id"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "url": "http://deployer"
+    }
+  ],
+  "x-deployer-runtime-protocol": 1
+}

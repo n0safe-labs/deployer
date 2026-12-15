@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import {
+    applyPreviewDependencyBindings,
     assertPreviewRunSafe,
     injectPreviewLinks,
     isOwnedPreviewMode,
@@ -162,5 +163,68 @@ describe('preview run plan (PROJ-164 consumption)', () => {
         // whole-value reference and must not be treated as one.
         expect(parsePreviewLinkReference('https://api.example.com')).toBeNull()
         expect(parsePreviewLinkReference('https://x/${{api.url}}')).toBeNull()
+    })
+})
+
+describe('applyPreviewDependencyBindings (F05)', () => {
+    it('overrides mode/seed/externalUrl and merges linkConfig', () => {
+        const bound = applyPreviewDependencyBindings(
+            parsePreviewRunPlan(plan()),
+            [
+                {
+                    dependencyKey: 'db',
+                    dependencyServiceId: null,
+                    mode: 'ephemeral',
+                    seed: 'schema',
+                    externalUrl: null,
+                    linkConfig: { DATABASE_URL: 'postgres://ephemeral/db' },
+                },
+            ]
+        )
+        const db = bound.dependencies.find((entry) => entry.key === 'db')
+        expect(db).toMatchObject({ mode: 'ephemeral', seed: 'schema' })
+        expect(bound.links.db).toEqual({
+            DATABASE_URL: 'postgres://ephemeral/db',
+        })
+    })
+
+    it('refuses unknown keys, seeded reused modes and missing external url', () => {
+        const parsed = parsePreviewRunPlan(plan())
+        expect(() =>
+            applyPreviewDependencyBindings(parsed, [
+                {
+                    dependencyKey: 'ghost',
+                    dependencyServiceId: null,
+                    mode: 'shared',
+                    seed: 'none',
+                    externalUrl: null,
+                    linkConfig: null,
+                },
+            ])
+        ).toThrow(/unknown dependency/)
+        expect(() =>
+            applyPreviewDependencyBindings(parsed, [
+                {
+                    dependencyKey: 'db',
+                    dependencyServiceId: null,
+                    mode: 'shared',
+                    seed: 'latest-backup',
+                    externalUrl: null,
+                    linkConfig: null,
+                },
+            ])
+        ).toThrow(/does not own/)
+        expect(() =>
+            applyPreviewDependencyBindings(parsed, [
+                {
+                    dependencyKey: 'db',
+                    dependencyServiceId: null,
+                    mode: 'external',
+                    seed: 'none',
+                    externalUrl: null,
+                    linkConfig: null,
+                },
+            ])
+        ).toThrow(/no externalUrl/)
     })
 })

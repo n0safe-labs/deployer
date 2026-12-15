@@ -3,29 +3,48 @@ import { statSync } from 'node:fs'
 import { createORPCClient } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 
+import {
+    combineSignals,
+    timeoutSignal,
+} from '@deployer/orpc-utils/client/fetch-with-timeout'
+import { isTimeoutError } from '@deployer/orpc-utils/client/normalize-error'
+import { redactSecret } from '@deployer/orpc-utils/client/redact'
+
 import { runtimeAppContract } from './contract'
 import {
     PlatformAbsentError,
+    PlatformProtocolError,
     RuntimeAbortError,
     RuntimeProtocolError,
+    RuntimeStreamError,
+    RuntimeTimeoutError,
+    isRuntimeError,
+    normalizeHttpResponseError,
     normalizeRuntimeError,
 } from './errors'
 import {
     RUNTIME_PROTOCOL_VERSION,
     readTokenFile,
+    resolveCallOptions,
     resolveRuntimeOptions,
 } from './options'
-import {
-    combineSignals,
-    timeoutSignal,
-} from '@deployer/orpc-utils/client/fetch-with-timeout'
-
+import { isRetryableError } from './helpers/retry'
+import { SseParser } from './transport/sse'
 import { unixSocketFetch } from './transport/unix-fetch'
 
 import type { RuntimeAppClient } from './contract'
+import type { RuntimeError } from './errors'
+import type { SseMessage } from './transport/sse'
 import type { FetchLike } from './fetch'
-import type { ResolvedRuntimeOptions, RuntimeClientOptions } from './options'
+import type {
+    ResolvedRuntimeOptions,
+    RuntimeCallOptions,
+    RuntimeClientOptions,
+    RuntimeStreamOptions,
+} from './options'
+import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
+export type { RuntimeCallOptions, RuntimeStreamOptions } from './options'
 export type { RuntimeClientOptions } from './options'
 // `index.ts` publishes the contract client under this name; it is the same
 // type the class is built from, not a second hand-written surface.
@@ -36,8 +55,97 @@ export type RuntimeWhoami = Awaited<
 >
 export type RuntimeInfo = Awaited<ReturnType<RuntimeAppClient['meta']['info']>>
 
+export type RuntimeDiscoveryResolveInput = Parameters<
+    RuntimeAppClient['discovery']['resolve']
+>[0]
+export type RuntimeDiscoveryResolveOutput = Awaited<
+    ReturnType<RuntimeAppClient['discovery']['resolve']>
+>
+export type RuntimeDiscoveryListInput = Parameters<
+    RuntimeAppClient['discovery']['list']
+>[0]
+export type RuntimeDiscoveryListOutput = Awaited<
+    ReturnType<RuntimeAppClient['discovery']['list']>
+>
+export type RuntimeLogsQueryInput = Parameters<
+    RuntimeAppClient['logs']['query']
+>[0]
+export type RuntimeLogsQueryOutput = Awaited<
+    ReturnType<RuntimeAppClient['logs']['query']>
+>
+
+export type RuntimeLogStreamQuery = {
+    readonly level?: 'info' | 'warn' | 'error' | undefined
+    readonly stream?: 'stdout' | 'stderr' | undefined
+    readonly after?: string | undefined
+    readonly tail?: number | undefined
+    readonly follow?: boolean | undefined
+}
+
+/**
+ * Accept both the wire query object and the contract's detailed `{ query }`
+ * envelope; the node agent's OpenAPI procedure takes the derived query fields.
+ */
+export type RuntimeLogStreamInput =
+    | RuntimeLogStreamQuery
+    | { readonly query?: RuntimeLogStreamQuery | undefined }
+
+export type RuntimeMetaApi = {
+    info(options?: RuntimeCallOptions): Promise<RuntimeInfo>
+    whoami(options?: RuntimeCallOptions): Promise<RuntimeWhoami>
+}
+
+export type RuntimeDiscoveryApi = {
+    resolve(
+        input: RuntimeDiscoveryResolveInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDiscoveryResolveOutput>
+    list(
+        input: RuntimeDiscoveryListInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDiscoveryListOutput>
+}
+
+export type RuntimeLogsApi = {
+    query(
+        input: RuntimeLogsQueryInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeLogsQueryOutput>
+    stream(
+        input?: RuntimeLogStreamInput,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeLogLine>
+}
+
+type CallFeature = 'identity' | 'discovery' | 'logs'
+
 /** The one transport shape with a lifetime the SDK can end. */
 type ClosableFetch = FetchLike & { readonly close: () => void }
+
+const CALL_OPTIONS_SYMBOL: unique symbol = Symbol('runtime-sdk.call-options')
+
+type FriendlyCallOptions = {
+    readonly signal?: AbortSignal
+    readonly context: { readonly [CALL_OPTIONS_SYMBOL]: RuntimeCallOptions }
+}
+
+function friendlyOptions(options: RuntimeCallOptions): FriendlyCallOptions {
+    return {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        context: { [CALL_OPTIONS_SYMBOL]: options },
+    }
+}
+
+function readLinkCallOptions(value: unknown): RuntimeCallOptions {
+    if (typeof value !== 'object' || value === null) return {}
+    const context = (value as { readonly context?: unknown }).context
+    if (typeof context !== 'object' || context === null) return {}
+    const callOptions = (
+        context as { readonly [CALL_OPTIONS_SYMBOL]?: unknown }
+    )[CALL_OPTIONS_SYMBOL]
+    if (typeof callOptions !== 'object' || callOptions === null) return {}
+    return callOptions as RuntimeCallOptions
+}
 
 /**
  * Only an SDK-created transport has `close()`; a caller's fetch may not, and
@@ -57,6 +165,103 @@ function isUnixSocket(path: string): boolean {
     }
 }
 
+function nonNegative(
+    name: string,
+    value: number | undefined,
+    fallback: number
+): number {
+    if (value === undefined) return fallback
+    if (!Number.isSafeInteger(value) || value < 0) {
+        throw new TypeError(`${name} must be a non-negative integer.`)
+    }
+    return value
+}
+
+function positive(
+    name: string,
+    value: number | undefined,
+    fallback: number
+): number {
+    if (value === undefined) return fallback
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new TypeError(`${name} must be a positive integer.`)
+    }
+    return value
+}
+
+type ResolvedStreamOptions = {
+    readonly signal: AbortSignal | undefined
+    readonly lastEventId: string | undefined
+    readonly onEventId: ((eventId: string) => void) | undefined
+    readonly maxReconnectAttempts: number
+    readonly heartbeatTimeoutMs: number
+    readonly maxBufferEvents: number
+    readonly maxBufferBytes: number
+    readonly backoffBaseMs: number
+    readonly backoffMaxMs: number
+    readonly idempotencyKey: string | undefined
+}
+
+function streamQueryOf(
+    input: RuntimeLogStreamInput | undefined
+): RuntimeLogStreamQuery {
+    if (input === undefined) return {}
+    if (
+        typeof input === 'object' &&
+        input !== null &&
+        'query' in input &&
+        typeof input.query === 'object' &&
+        input.query !== null
+    ) {
+        return input.query
+    }
+    return input as RuntimeLogStreamQuery
+}
+
+function streamUrl(
+    query: RuntimeLogStreamQuery,
+    cursor: string | undefined
+): string {
+    const params = new URLSearchParams()
+    if (query.level !== undefined) params.set('level', query.level)
+    if (query.stream !== undefined) params.set('stream', query.stream)
+    if (query.tail !== undefined) params.set('tail', String(query.tail))
+    if (query.follow !== undefined) params.set('follow', String(query.follow))
+    const after = cursor ?? query.after
+    if (after !== undefined && after !== '') params.set('after', after)
+    const search = params.toString()
+    return `/api/v1/logs/stream${search === '' ? '' : `?${search}`}`
+}
+
+function abortError(): RuntimeAbortError {
+    return new RuntimeAbortError('The log stream was aborted.')
+}
+
+function sleepAbortable(delayMs: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(abortError())
+    return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+            signal.removeEventListener('abort', onAbort)
+            resolve()
+        }, delayMs)
+        const onAbort = (): void => {
+            clearTimeout(timer)
+            reject(abortError())
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+    })
+}
+
+const HEARTBEAT_ABORT = Symbol('runtime-sdk.heartbeat-abort')
+
+function parseJsonLine(data: string): unknown {
+    try {
+        return JSON.parse(data) as unknown
+    } catch {
+        return undefined
+    }
+}
+
 /**
  * The typed client for the Runtime API: oRPC `OpenAPILink` over a Unix socket.
  *
@@ -72,23 +277,26 @@ export class RuntimeClient {
     /** The deadline for one unary call in milliseconds; `0` means none. */
     readonly timeoutMs: number
     /** The contract's meta procedures, typed from the shared contract. */
-    readonly meta: RuntimeAppClient['meta']
+    readonly meta: RuntimeMetaApi
     /** The contract's discovery procedures, typed from the shared contract. */
-    readonly discovery: RuntimeAppClient['discovery']
+    readonly discovery: RuntimeDiscoveryApi
     /** The contract's live log procedures, typed from the shared contract. */
-    readonly logs: RuntimeAppClient['logs']
+    readonly logs: RuntimeLogsApi
 
     private readonly resolved: ResolvedRuntimeOptions
+    private readonly api: RuntimeAppClient
     private readonly transport: FetchLike
     private readonly ownsTransport: boolean
     private readonly closeTransport: (() => void) | undefined
     /**
      * One controller for the client's lifetime. `close()` aborts it, which
-     * cancels every in-flight call through the signal combined per request.
+     * cancels every in-flight call and stream through the signal combined per
+     * request.
      */
     private readonly lifecycle = new AbortController()
     private closed = false
     private closePromise: Promise<void> | undefined
+    private negotiation: Promise<RuntimeInfo> | undefined
 
     constructor(options: RuntimeClientOptions = {}) {
         const resolved = resolveRuntimeOptions(options)
@@ -104,7 +312,10 @@ export class RuntimeClient {
             unixSocketFetch({
                 socketPath: resolved.socketPath,
                 token: resolved.token,
-                timeoutMs: resolved.timeoutMs,
+                // Timeout is enforced per call by the client so per-call
+                // `timeoutMs` can override the default for unary calls, and
+                // streams are governed by heartbeat silence instead.
+                timeoutMs: 0,
             })
         this.transport = transport
         this.closeTransport =
@@ -119,7 +330,8 @@ export class RuntimeClient {
             // The node agent mounts the handler at `/api`; every procedure
             // already carries `/v1/...`. Nothing here duplicates either.
             url: '/api',
-            fetch: (url, init, _options, path) => this.request(url, init, path),
+            fetch: (url, init, linkOptions, path) =>
+                this.request(url, init, path, readLinkCallOptions(linkOptions)),
             headers: () => ({
                 'x-deployer-runtime-version': String(RUNTIME_PROTOCOL_VERSION),
             }),
@@ -131,15 +343,19 @@ export class RuntimeClient {
             // for the errors that cross both layers.
             interceptors: [
                 async (interceptorOptions) => {
+                    const callOptions = readLinkCallOptions(
+                        interceptorOptions.context
+                    )
                     try {
                         return await interceptorOptions.next()
                     } catch (error) {
                         throw normalizeRuntimeError(error, {
                             token: this.currentToken(),
-                            timeoutMs: this.timeoutMs,
+                            timeoutMs: callOptions.timeoutMs ?? this.timeoutMs,
                             procedure: interceptorOptions.path,
                             socketPath: this.socketPath,
-                            callerSignal: interceptorOptions.signal,
+                            callerSignal:
+                                callOptions.signal ?? interceptorOptions.signal,
                         })
                     }
                 },
@@ -147,19 +363,46 @@ export class RuntimeClient {
         })
 
         const api = createORPCClient<RuntimeAppClient>(link)
-        this.meta = api.meta
-        this.discovery = api.discovery
-        this.logs = api.logs
+        this.api = api
+
+        this.meta = {
+            info: (options) => this.info(options),
+            whoami: (options) => this.whoami(options),
+        }
+        this.discovery = {
+            resolve: (input, options) =>
+                this.callProcedure('discovery', options, (friendly) =>
+                    this.api.discovery.resolve(input, friendly as never)
+                ) as Promise<RuntimeDiscoveryResolveOutput>,
+            list: (input, options) =>
+                this.callProcedure('discovery', options, (friendly) =>
+                    this.api.discovery.list(input, friendly as never)
+                ) as Promise<RuntimeDiscoveryListOutput>,
+        }
+        this.logs = {
+            query: (input, options) =>
+                this.callProcedure('logs', options, (friendly) =>
+                    this.api.logs.query(input, friendly as never)
+                ) as Promise<RuntimeLogsQueryOutput>,
+            stream: (input, streamOptions) =>
+                this.createLogStream(input, streamOptions),
+        }
     }
 
     /** Who the runtime is serving; the only call that returns scopes. */
-    whoami(): Promise<RuntimeWhoami> {
-        return this.meta.whoami({})
+    whoami(options?: RuntimeCallOptions): Promise<RuntimeWhoami> {
+        return this.callProcedure('identity', options, (friendly) =>
+            this.api.meta.whoami({}, friendly as never)
+        ) as Promise<RuntimeWhoami>
     }
 
     /** The protocol range and features this runtime supports. */
-    info(): Promise<RuntimeInfo> {
-        return this.meta.info({})
+    info(options?: RuntimeCallOptions): Promise<RuntimeInfo> {
+        const callOptions = resolveCallOptions(options)
+        if (!this.resolved.autoNegotiate) {
+            return this.invokeRawInfo(callOptions)
+        }
+        return this.negotiate(callOptions)
     }
 
     /**
@@ -204,6 +447,74 @@ export class RuntimeClient {
         return Promise.resolve()
     }
 
+    private async callProcedure<T>(
+        feature: CallFeature,
+        options: RuntimeCallOptions | undefined,
+        invoke: (friendly: FriendlyCallOptions) => Promise<T>
+    ): Promise<T> {
+        const callOptions = resolveCallOptions(options)
+        if (this.resolved.autoNegotiate) {
+            const advertised = await this.negotiate(callOptions)
+            this.assertFeature(feature, advertised)
+        }
+        return await invoke(friendlyOptions(callOptions))
+    }
+
+    private invokeRawInfo(
+        callOptions: RuntimeCallOptions
+    ): Promise<RuntimeInfo> {
+        return this.api.meta.info(
+            {},
+            friendlyOptions(callOptions) as never
+        ) as Promise<RuntimeInfo>
+    }
+
+    private negotiate(callOptions: RuntimeCallOptions): Promise<RuntimeInfo> {
+        if (this.negotiation !== undefined) return this.negotiation
+        const promise = this.invokeRawInfo(callOptions).then((info) => {
+            this.validateNegotiation(info)
+            return info
+        })
+        this.negotiation = promise
+        promise.catch(() => {
+            if (this.negotiation === promise) this.negotiation = undefined
+        })
+        return promise
+    }
+
+    private validateNegotiation(info: RuntimeInfo): void {
+        const sdkVersion = RUNTIME_PROTOCOL_VERSION
+        if (
+            sdkVersion < info.minProtocolVersion ||
+            sdkVersion > info.maxProtocolVersion
+        ) {
+            throw new RuntimeProtocolError({
+                expectedVersion: String(sdkVersion),
+                actualVersion: String(info.protocolVersion),
+                minVersion: String(info.minProtocolVersion),
+                maxVersion: String(info.maxProtocolVersion),
+                reason: 'version-mismatch',
+                source: 'server',
+                message: `The Deployer Runtime API accepts runtime protocol ${String(info.minProtocolVersion)}..${String(info.maxProtocolVersion)}; this SDK requires ${String(sdkVersion)}.`,
+            })
+        }
+    }
+
+    private assertFeature(feature: CallFeature, info: RuntimeInfo): void {
+        const features = info.features as readonly string[]
+        if (features.includes(feature)) return
+        throw new RuntimeProtocolError({
+            expectedVersion: String(RUNTIME_PROTOCOL_VERSION),
+            actualVersion: String(info.protocolVersion),
+            minVersion: String(info.minProtocolVersion),
+            maxVersion: String(info.maxProtocolVersion),
+            reason: 'feature-unsupported',
+            feature,
+            supportedFeatures: features,
+            source: 'server',
+        })
+    }
+
     /**
      * Everything that must be true before a byte reaches the socket.
      *
@@ -228,11 +539,12 @@ export class RuntimeClient {
             throw new PlatformAbsentError('DEPLOYER_RUNTIME_SOCKET')
         }
         if (this.resolved.protocolVersion !== RUNTIME_PROTOCOL_VERSION) {
-            throw new RuntimeProtocolError({
+            throw new PlatformProtocolError({
                 expectedVersion: String(RUNTIME_PROTOCOL_VERSION),
                 actualVersion:
                     this.resolved.protocolDeclared ??
                     String(this.resolved.protocolVersion),
+                reason: 'version-mismatch',
             })
         }
         const token = this.currentToken()
@@ -257,27 +569,37 @@ export class RuntimeClient {
     private async request(
         url: string,
         init: RequestInit,
-        path: readonly string[]
+        path: readonly string[],
+        callOptions: RuntimeCallOptions
     ): Promise<Response> {
         const token = this.ensureReady()
 
         const headers = new Headers(init.headers)
         headers.set('authorization', `Bearer ${token}`)
+        headers.set(
+            'x-deployer-runtime-version',
+            String(RUNTIME_PROTOCOL_VERSION)
+        )
+        if (callOptions.idempotencyKey !== undefined) {
+            headers.set('Idempotency-Key', callOptions.idempotencyKey)
+        }
+        if (callOptions.timeoutMs !== undefined) {
+            headers.set('x-deployer-timeout-ms', String(callOptions.timeoutMs))
+        }
 
-        const callerSignal = init.signal ?? undefined
+        const callerSignal = callOptions.signal ?? init.signal ?? undefined
         const signals: AbortSignal[] = [this.lifecycle.signal]
-        if (callerSignal !== undefined) signals.push(callerSignal)
+        if (init.signal !== undefined && init.signal !== null) {
+            signals.push(init.signal)
+        }
+        if (callOptions.signal !== undefined) {
+            signals.push(callOptions.signal)
+        }
 
-        // The SDK's own transport already enforces `timeoutMs`; a second
-        // deadline here would race it. A custom fetch gets the same contract
-        // applied by the client, otherwise injecting a fetch would silently
-        // remove the deadline.
+        const timeoutMs = callOptions.timeoutMs ?? this.timeoutMs
         let deadline: AbortSignal | undefined
-        if (!this.ownsTransport && this.timeoutMs > 0) {
-            // `timeoutSignal` is `AbortSignal.timeout` where the runtime has
-            // it (which keeps the TimeoutError reason) and a guarded
-            // controller fallback elsewhere.
-            deadline = timeoutSignal(this.timeoutMs)
+        if (timeoutMs > 0) {
+            deadline = timeoutSignal(timeoutMs)
             signals.push(deadline)
         }
 
@@ -288,11 +610,18 @@ export class RuntimeClient {
         try {
             return await this.transport(url, { ...init, headers, signal })
         } catch (error) {
+            if (deadline?.aborted === true && callerSignal?.aborted !== true) {
+                throw new RuntimeTimeoutError(
+                    redactSecret(
+                        `The Deployer Runtime API did not answer for ${path.join('.')} within ${String(timeoutMs)}ms.`,
+                        token
+                    ),
+                    timeoutMs
+                )
+            }
             throw normalizeRuntimeError(error, {
                 token,
-                timeoutMs: this.timeoutMs,
-                // Only a deadline the client applied can be reported here; the
-                // transport reports its own timeout as a RuntimeTimeoutError.
+                timeoutMs,
                 timedOut: deadline?.aborted === true,
                 procedure: path,
                 socketPath: this.socketPath,
@@ -300,6 +629,558 @@ export class RuntimeClient {
             })
         } finally {
             cleanup()
+        }
+    }
+
+    private resolveStreamOptions(
+        options: RuntimeStreamOptions | undefined
+    ): ResolvedStreamOptions {
+        resolveCallOptions(options)
+        return {
+            signal: options?.signal,
+            lastEventId: options?.lastEventId ?? this.resolved.lastEventId,
+            onEventId: options?.onEventId,
+            maxReconnectAttempts: nonNegative(
+                'maxReconnectAttempts',
+                options?.maxReconnectAttempts,
+                this.resolved.maxReconnectAttempts
+            ),
+            heartbeatTimeoutMs: nonNegative(
+                'heartbeatTimeoutMs',
+                options?.heartbeatTimeoutMs,
+                this.resolved.heartbeatTimeoutMs
+            ),
+            maxBufferEvents: positive(
+                'maxBufferEvents',
+                options?.maxBufferEvents,
+                this.resolved.maxBufferEvents
+            ),
+            maxBufferBytes: positive(
+                'maxBufferBytes',
+                options?.maxBufferBytes,
+                this.resolved.maxBufferBytes
+            ),
+            backoffBaseMs: nonNegative(
+                'backoffBaseMs',
+                options?.backoffBaseMs,
+                this.resolved.backoffBaseMs
+            ),
+            backoffMaxMs: nonNegative(
+                'backoffMaxMs',
+                options?.backoffMaxMs,
+                this.resolved.backoffMaxMs
+            ),
+            idempotencyKey: options?.idempotencyKey,
+        }
+    }
+
+    private createLogStream(
+        input: RuntimeLogStreamInput | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<RuntimeLogLine> {
+        const self = this
+        return {
+            [Symbol.asyncIterator](): AsyncIterableIterator<RuntimeLogLine> {
+                return self.openLogStream(input, streamOptions)
+            },
+        }
+    }
+
+    private openLogStream(
+        input: RuntimeLogStreamInput | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterableIterator<RuntimeLogLine> {
+        const query = streamQueryOf(input)
+        const options = this.resolveStreamOptions(streamOptions)
+        let cursor = options.lastEventId ?? query.after
+        let stopped = false
+        let done = false
+        let terminalError: RuntimeError | undefined
+        const queue: RuntimeLogLine[] = []
+        let queueBytes = 0
+        type Waiter = {
+            readonly resolve: (value: IteratorResult<RuntimeLogLine>) => void
+            readonly reject: (error: unknown) => void
+        }
+        const waiters: Waiter[] = []
+
+        const pumpController = new AbortController()
+        const removeCallerListener = (): void => {
+            options.signal?.removeEventListener('abort', onCallerAbort)
+            this.lifecycle.signal.removeEventListener('abort', onLifecycleAbort)
+        }
+        const onCallerAbort = (): void => {
+            pumpController.abort(abortError())
+        }
+        const onLifecycleAbort = (): void => {
+            pumpController.abort(
+                new RuntimeAbortError('The RuntimeClient is closed.')
+            )
+        }
+
+        const rejectWaiters = (error: unknown): void => {
+            while (waiters.length > 0) {
+                waiters.shift()?.reject(error)
+            }
+        }
+        const resolveWaitersDone = (): void => {
+            while (waiters.length > 0) {
+                waiters.shift()?.resolve({ value: undefined, done: true })
+            }
+        }
+        const failTerminal = (error: RuntimeError): void => {
+            if (terminalError !== undefined || done) return
+            terminalError = error
+            done = true
+            queue.length = 0
+            queueBytes = 0
+            rejectWaiters(error)
+        }
+        const finishDone = (): void => {
+            if (terminalError !== undefined) return
+            done = true
+            resolveWaitersDone()
+        }
+        const stop = (): void => {
+            if (stopped) return
+            stopped = true
+            removeCallerListener()
+            pumpController.abort(abortError())
+            if (terminalError === undefined) {
+                queue.length = 0
+                queueBytes = 0
+                terminalError = undefined
+                done = true
+                resolveWaitersDone()
+            }
+        }
+        const deliver = (line: RuntimeLogLine): void => {
+            if (terminalError !== undefined || done) return
+            const waiter = waiters.shift()
+            if (waiter !== undefined) {
+                waiter.resolve({ value: line, done: false })
+                return
+            }
+            const size = Buffer.byteLength(JSON.stringify(line), 'utf8')
+            if (
+                queue.length >= options.maxBufferEvents ||
+                queueBytes + size > options.maxBufferBytes
+            ) {
+                throw new RuntimeStreamError({
+                    message: `The log stream consumer fell behind (buffer limit ${String(options.maxBufferEvents)} events / ${String(options.maxBufferBytes)} bytes).`,
+                    reason: 'slow_consumer',
+                    lastEventId: cursor,
+                    retryable: false,
+                })
+            }
+            queue.push(line)
+            queueBytes += size
+        }
+
+        if (options.signal?.aborted === true) {
+            terminalError = abortError()
+            done = true
+        } else if (this.lifecycle.signal.aborted) {
+            terminalError = new RuntimeAbortError(
+                'The RuntimeClient is closed.'
+            )
+            done = true
+        } else {
+            options.signal?.addEventListener('abort', onCallerAbort, {
+                once: true,
+            })
+            this.lifecycle.signal.addEventListener('abort', onLifecycleAbort, {
+                once: true,
+            })
+        }
+
+        const pump = async (): Promise<void> => {
+            try {
+                if (this.resolved.autoNegotiate) {
+                    const info = await this.negotiate({
+                        signal: pumpController.signal,
+                    })
+                    this.assertFeature('logs', info)
+                }
+                let reconnectCount = 0
+                while (!stopped && !done) {
+                    try {
+                        const outcome = await this.consumeLogStreamOnce({
+                            query,
+                            cursor,
+                            options,
+                            pumpSignal: pumpController.signal,
+                            setCursor: (id) => {
+                                cursor = id
+                            },
+                            deliver,
+                        })
+                        if (stopped) return
+                        if (outcome === 'closed' || outcome === 'end') {
+                            finishDone()
+                            return
+                        }
+                    } catch (error) {
+                        if (stopped || done) return
+                        const normalized = isRuntimeError(error)
+                            ? error
+                            : normalizeRuntimeError(error, {
+                                  token: this.currentToken(),
+                                  procedure: ['logs', 'stream'],
+                                  socketPath: this.socketPath,
+                              })
+                        if (
+                            normalized instanceof RuntimeAbortError ||
+                            normalized.kind === 'aborted'
+                        ) {
+                            failTerminal(normalized)
+                            return
+                        }
+                        if (
+                            normalized instanceof RuntimeStreamError &&
+                            normalized.reason !== 'heartbeat_timeout'
+                        ) {
+                            failTerminal(normalized)
+                            return
+                        }
+                        if (normalized instanceof RuntimeProtocolError) {
+                            failTerminal(normalized)
+                            return
+                        }
+                        const retryable =
+                            normalized instanceof RuntimeStreamError
+                                ? normalized.reason === 'heartbeat_timeout' ||
+                                  normalized.retryable
+                                : isRetryableError(normalized)
+                        if (!retryable) {
+                            failTerminal(normalized)
+                            return
+                        }
+                        if (reconnectCount >= options.maxReconnectAttempts) {
+                            failTerminal(
+                                new RuntimeStreamError({
+                                    message:
+                                        normalized instanceof
+                                            RuntimeStreamError &&
+                                        normalized.reason ===
+                                            'heartbeat_timeout'
+                                            ? `The log stream was silent for ${String(options.heartbeatTimeoutMs)}ms and reconnect attempts are exhausted.`
+                                            : `The log stream disconnected and reconnect attempts are exhausted (${String(options.maxReconnectAttempts)}).`,
+                                    reason:
+                                        normalized instanceof
+                                            RuntimeStreamError &&
+                                        normalized.reason ===
+                                            'heartbeat_timeout'
+                                            ? 'heartbeat_timeout'
+                                            : 'reconnect_exhausted',
+                                    lastEventId: cursor,
+                                    retryable: false,
+                                })
+                            )
+                            return
+                        }
+                        reconnectCount += 1
+                        const cap = Math.min(
+                            options.backoffMaxMs,
+                            options.backoffBaseMs * 2 ** (reconnectCount - 1)
+                        )
+                        const delay = Math.max(
+                            0,
+                            Math.floor(Math.random() * cap)
+                        )
+                        if (delay > 0) {
+                            await sleepAbortable(delay, pumpController.signal)
+                        }
+                    }
+                }
+            } catch (error) {
+                if (stopped) return
+                const normalized = isRuntimeError(error)
+                    ? error
+                    : normalizeRuntimeError(error, {
+                          token: this.currentToken(),
+                          procedure: ['logs', 'stream'],
+                          socketPath: this.socketPath,
+                      })
+                failTerminal(normalized)
+            } finally {
+                if (!stopped && terminalError === undefined && done) {
+                    // Normal completion already cleaned up.
+                }
+                removeCallerListener()
+            }
+        }
+
+        if (terminalError === undefined && !done) void pump()
+
+        const iterator: AsyncIterableIterator<RuntimeLogLine> = {
+            next: () => {
+                if (queue.length > 0) {
+                    const line = queue.shift() as RuntimeLogLine
+                    queueBytes -= Buffer.byteLength(
+                        JSON.stringify(line),
+                        'utf8'
+                    )
+                    return Promise.resolve({ value: line, done: false })
+                }
+                if (terminalError !== undefined) {
+                    const error = terminalError
+                    terminalError = undefined
+                    done = true
+                    return Promise.reject(error)
+                }
+                if (done) {
+                    return Promise.resolve({ value: undefined, done: true })
+                }
+                return new Promise<IteratorResult<RuntimeLogLine>>(
+                    (resolve, reject) => {
+                        waiters.push({ resolve, reject })
+                    }
+                )
+            },
+            return: () => {
+                stop()
+                return Promise.resolve({ value: undefined, done: true })
+            },
+            throw: (error?: unknown) => {
+                stop()
+                return Promise.reject(
+                    error === undefined
+                        ? new Error('The log stream was cancelled.')
+                        : error
+                )
+            },
+            [Symbol.asyncIterator]() {
+                return this
+            },
+        }
+        return iterator
+    }
+
+    private async consumeLogStreamOnce(args: {
+        readonly query: RuntimeLogStreamQuery
+        readonly cursor: string | undefined
+        readonly options: ResolvedStreamOptions
+        readonly pumpSignal: AbortSignal
+        readonly setCursor: (id: string) => void
+        readonly deliver: (line: RuntimeLogLine) => void
+    }): Promise<'closed' | 'end'> {
+        const token = this.ensureReady()
+        const attempt = new AbortController()
+        const onPumpAbort = (): void => {
+            attempt.abort(args.pumpSignal.reason)
+        }
+        if (args.pumpSignal.aborted) {
+            throw abortError()
+        }
+        args.pumpSignal.addEventListener('abort', onPumpAbort, { once: true })
+
+        let heartbeatTimer: ReturnType<typeof setTimeout> | undefined
+        let heartbeatFired = false
+        const clearHeartbeat = (): void => {
+            if (heartbeatTimer !== undefined) {
+                clearTimeout(heartbeatTimer)
+                heartbeatTimer = undefined
+            }
+        }
+        const resetHeartbeat = (): void => {
+            clearHeartbeat()
+            if (args.options.heartbeatTimeoutMs <= 0) return
+            heartbeatTimer = setTimeout(() => {
+                heartbeatFired = true
+                attempt.abort(HEARTBEAT_ABORT)
+            }, args.options.heartbeatTimeoutMs)
+            const maybeUnref = (
+                heartbeatTimer as unknown as {
+                    readonly unref?: () => void
+                }
+            ).unref
+            maybeUnref?.call(heartbeatTimer)
+        }
+        const abortReject = new Promise<never>((_resolve, reject) => {
+            attempt.signal.addEventListener(
+                'abort',
+                () => {
+                    reject(attempt.signal.reason)
+                },
+                { once: true }
+            )
+        })
+        abortReject.catch(() => undefined)
+
+        let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+        const cleanup = async (): Promise<void> => {
+            clearHeartbeat()
+            args.pumpSignal.removeEventListener('abort', onPumpAbort)
+            if (reader !== undefined) {
+                try {
+                    await reader.cancel()
+                } catch {
+                    // The body may already be closed/errored.
+                }
+                try {
+                    reader.releaseLock()
+                } catch {
+                    // ignore
+                }
+            }
+        }
+        const mapAbortOrTransport = (error: unknown): RuntimeError => {
+            if (
+                args.pumpSignal.aborted ||
+                (error instanceof RuntimeAbortError && !heartbeatFired)
+            ) {
+                return abortError()
+            }
+            if (heartbeatFired) {
+                return new RuntimeStreamError({
+                    message: `The log stream was silent for ${String(args.options.heartbeatTimeoutMs)}ms.`,
+                    reason: 'heartbeat_timeout',
+                    lastEventId: args.cursor,
+                    retryable: true,
+                })
+            }
+            if (isRuntimeError(error)) return error
+            return normalizeRuntimeError(error, {
+                token: this.currentToken(),
+                procedure: ['logs', 'stream'],
+                socketPath: this.socketPath,
+            })
+        }
+
+        try {
+            const headers = new Headers({
+                authorization: `Bearer ${token}`,
+                'x-deployer-runtime-version': String(RUNTIME_PROTOCOL_VERSION),
+                accept: 'text/event-stream',
+            })
+            if (args.cursor !== undefined && args.cursor !== '') {
+                headers.set('last-event-id', args.cursor)
+            }
+            if (args.options.idempotencyKey !== undefined) {
+                headers.set('Idempotency-Key', args.options.idempotencyKey)
+            }
+            resetHeartbeat()
+            let response: Response
+            try {
+                response = await Promise.race([
+                    this.transport(
+                        `http://deployer${streamUrl(args.query, args.cursor)}`,
+                        {
+                            method: 'GET',
+                            headers,
+                            signal: attempt.signal,
+                        }
+                    ),
+                    abortReject,
+                ])
+            } catch (error) {
+                throw mapAbortOrTransport(error)
+            }
+            resetHeartbeat()
+
+            if (response.status < 200 || response.status >= 300) {
+                const bodyText = await response.text().catch(() => '')
+                const parsed = parseJsonLine(bodyText)
+                throw normalizeHttpResponseError({
+                    status: response.status,
+                    headers: response.headers,
+                    body: parsed === undefined ? bodyText : parsed,
+                    token,
+                    procedure: ['logs', 'stream'],
+                    socketPath: this.socketPath,
+                })
+            }
+            const body = response.body
+            if (body === null) return 'end'
+
+            reader = body.getReader()
+            const decoder = new TextDecoder()
+            const parser = new SseParser()
+            const handleMessages = (
+                messages: readonly SseMessage[]
+            ): 'closed' | undefined => {
+                for (const message of messages) {
+                    if (message.event === 'message') {
+                        const line = parseJsonLine(message.data)
+                        if (
+                            typeof line !== 'object' ||
+                            line === null ||
+                            Array.isArray(line)
+                        ) {
+                            throw new RuntimeStreamError({
+                                message:
+                                    'The log stream sent a message frame that is not a JSON log line.',
+                                reason: 'invalid_frame',
+                                lastEventId: args.cursor,
+                                retryable: false,
+                            })
+                        }
+                        args.deliver(line as RuntimeLogLine)
+                        const id = message.id
+                        if (id !== undefined) {
+                            args.setCursor(id)
+                            args.options.onEventId?.(id)
+                        }
+                        continue
+                    }
+                    if (message.event === 'close') {
+                        return 'closed'
+                    }
+                    if (message.event === 'error') {
+                        const parsed = parseJsonLine(message.data)
+                        const record =
+                            typeof parsed === 'object' &&
+                            parsed !== null &&
+                            !Array.isArray(parsed)
+                                ? (parsed as Record<string, unknown>)
+                                : undefined
+                        const reason =
+                            typeof record?.reason === 'string'
+                                ? record.reason
+                                : typeof record?.code === 'string'
+                                  ? record.code
+                                  : 'stream_error'
+                        const messageText =
+                            typeof record?.message === 'string'
+                                ? record.message
+                                : message.data ||
+                                  'The log stream reported an error.'
+                        throw new RuntimeStreamError({
+                            message: redactSecret(messageText, token),
+                            reason,
+                            lastEventId: args.cursor,
+                            retryable:
+                                typeof record?.retryable === 'boolean'
+                                    ? record.retryable
+                                    : false,
+                        })
+                    }
+                }
+                return undefined
+            }
+
+            for (;;) {
+                let chunk: Awaited<ReturnType<typeof reader.read>>
+                try {
+                    chunk = await Promise.race([reader.read(), abortReject])
+                } catch (error) {
+                    throw mapAbortOrTransport(error)
+                }
+                if (chunk.done) {
+                    const tail = parser.end()
+                    const outcome = handleMessages(tail)
+                    return outcome === 'closed' ? 'closed' : 'end'
+                }
+                resetHeartbeat()
+                const text = decoder.decode(chunk.value, { stream: true })
+                const outcome = handleMessages(parser.feed(text))
+                if (outcome === 'closed') return 'closed'
+            }
+        } catch (error) {
+            throw mapAbortOrTransport(error)
+        } finally {
+            await cleanup()
         }
     }
 }

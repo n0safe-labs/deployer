@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "features": {
+      "items": {
+        "enum": [
+          "identity",
+          "discovery",
+          "config",
+          "flags",
+          "logs",
+          "metrics",
+          "health",
+          "processes",
+          "jobs",
+          "schedules",
+          "events",
+          "storage"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "maxProtocolVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "minProtocolVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "protocolVersion": {
+      "const": 1,
+      "type": "number"
+    }
+  },
+  "required": [
+    "protocolVersion",
+    "minProtocolVersion",
+    "maxProtocolVersion",
+    "features"
+  ],
+  "type": "object"
+}

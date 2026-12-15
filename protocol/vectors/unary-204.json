@@ -1,0 +1,19 @@
+{
+    "name": "unary-204",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/no-content",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 204,
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

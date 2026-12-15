@@ -28,11 +28,7 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-import {
-    useAccessCapabilities,
-    usePeople,
-    useRoleCatalogue,
-} from '@/domains/access/hooks'
+import { useAccessCapabilities, useRoleCatalogue } from '@/domains/access/hooks'
 import { roleScopeLabel } from '@/domains/access/models/role-model'
 import {
     useAccessReview,
@@ -42,12 +38,16 @@ import {
     useCreateAccessReview,
     useDecideReviewItem,
     useExportAccessReview,
+    useReviewerDirectory,
     useRetryAccessReview,
     useReviewProjects,
     useStartAccessReview,
 } from '@/domains/access-extras/hooks'
 import {
+    isRealSubjectUserId,
     recurrenceLabel,
+    reviewersLabel,
+    reviewersOf,
     reviewCampaignScope,
     reviewGrantLabel,
     reviewLastUsedLabel,
@@ -64,17 +64,6 @@ const STATE = {
     scope: param.string(),
     roleId: param.string(),
 }
-
-/** The first 100 accounts, matching the people screen: every account on a small install. */
-const REVIEWERS_PAGE = {
-    q: '',
-    role: '',
-    status: 'all',
-    sort: 'name',
-    direction: 'asc',
-    limit: 100,
-    offset: 0,
-} as const
 
 const RECURRENCE_OPTIONS: readonly {
     value: AccessReviewRecurrence
@@ -183,10 +172,16 @@ function CreateReviewForm({
     onCreated: (campaignId: string) => void
     onCancel: () => void
 }) {
-    const people = usePeople(REVIEWERS_PAGE)
-    const [reviewers, setReviewers] = useState<string[]>(
-        viewerId === '' ? [] : [viewerId]
+    const directory = useReviewerDirectory()
+    const directoryReviewers = directory.data?.reviewers ?? []
+    const [pickedReviewers, setPickedReviewers] = useState<string[] | null>(
+        null
     )
+    const viewerIsReviewer =
+        viewerId !== '' &&
+        directoryReviewers.some((entry) => entry.id === viewerId)
+    const defaultReviewers = viewerIsReviewer ? [viewerId] : []
+    const reviewers = pickedReviewers ?? defaultReviewers
     const [name, setName] = useState('')
     const [scope, setScope] = useState<AccessReviewScope>(initialScope)
     const [projectId, setProjectId] = useState('')
@@ -207,14 +202,20 @@ function CreateReviewForm({
         label: role.label,
         description: `${roleScopeLabel(role.scope)}${role.holders === null ? '' : ` · ${String(role.holders)} ${role.holders === 1 ? 'holder' : 'holders'}`}`,
     }))
+    const selectedReviewerNames = reviewersOf(
+        reviewers,
+        directoryReviewers
+    ).map((entry) => (entry.known ? entry.name : `${entry.id} (unknown)`))
     const problem =
         name.trim() === ''
             ? 'Name the review'
-            : scope === 'project' && projectId === ''
-              ? 'Choose the project this review covers'
-              : scope === 'role' && roleId.trim() === ''
-                ? 'Choose the role this review covers'
-                : undefined
+            : reviewers.length === 0
+              ? 'Select at least one reviewer'
+              : scope === 'project' && projectId === ''
+                ? 'Choose the project this review covers'
+                : scope === 'role' && roleId.trim() === ''
+                  ? 'Choose the role this review covers'
+                  : undefined
 
     return (
         <div className="border-border space-y-4 rounded-lg border p-4">
@@ -263,7 +264,7 @@ function CreateReviewForm({
                     <Field
                         label="Project"
                         required
-                        hint="Only role grants scoped to this project are reviewed."
+                        hint="Project collaborators, group grants and role grants scoped to this project are reviewed."
                     >
                         <Select
                             value={projectId}
@@ -311,44 +312,71 @@ function CreateReviewForm({
                 </Field>
                 <Field
                     label="Reviewers"
-                    optional
+                    required
                     hint="Accounts asked to review. Reviewer ids are recorded on the campaign and carried to the next cycle."
                 >
-                    {people.data?.items.length === undefined ||
-                    people.data.items.length === 0 ? (
+                    {directory.isError && directory.data === undefined ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="Reviewer directory could not be read"
+                        >
+                            Only organization members can be assigned as
+                            reviewers. The review cannot be created until the
+                            directory is read.
+                        </InlineAlert>
+                    ) : directory.isPending ? (
                         <p className="text-muted-foreground text-sm">
-                            The people list is unavailable; the review can still
-                            be created without named reviewers.
+                            Reading the reviewer directory…
+                        </p>
+                    ) : directoryReviewers.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            No organization members are available to review this
+                            campaign.
                         </p>
                     ) : (
                         <div className="border-border max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2">
-                            {people.data.items.map((person) => (
+                            {directoryReviewers.map((entry) => (
                                 <label
-                                    key={person.id}
+                                    key={entry.id}
                                     className="flex items-center gap-2 text-sm"
                                 >
                                     <input
                                         type="checkbox"
-                                        checked={reviewers.includes(person.id)}
+                                        checked={reviewers.includes(entry.id)}
                                         onChange={(event) => {
-                                            setReviewers((current) =>
-                                                event.target.checked
-                                                    ? [...current, person.id]
-                                                    : current.filter(
-                                                          (id) =>
-                                                              id !== person.id
-                                                      )
-                                            )
+                                            const checked = event.target.checked
+                                            setPickedReviewers((current) => {
+                                                const base =
+                                                    current ?? defaultReviewers
+                                                if (checked) {
+                                                    return base.includes(
+                                                        entry.id
+                                                    )
+                                                        ? base
+                                                        : [...base, entry.id]
+                                                }
+                                                return base.filter(
+                                                    (id) => id !== entry.id
+                                                )
+                                            })
                                         }}
                                     />
-                                    <span>{person.name}</span>
+                                    <span>{entry.name}</span>
                                     <span className="text-muted-foreground text-xs">
-                                        {person.email}
+                                        {entry.email}
+                                    </span>
+                                    <span className="text-muted-foreground text-xs">
+                                        {entry.roleLabel ?? entry.role}
                                     </span>
                                 </label>
                             ))}
                         </div>
                     )}
+                    <p className="text-muted-foreground text-xs">
+                        {selectedReviewerNames.length === 0
+                            ? 'Select at least one reviewer'
+                            : `Selected: ${selectedReviewerNames.join(', ')}`}
+                    </p>
                 </Field>
             </div>
             {projects.isError ? (
@@ -406,6 +434,7 @@ function CreateReviewForm({
 export default function AccessReviewPage() {
     const { state, set } = useUrlState(STATE)
     const caps = useAccessCapabilities()
+    const reviewerDirectory = useReviewerDirectory()
     const campaignsQuery = useAccessReviews({ limit: 50 })
     const campaigns = campaignsQuery.data?.items ?? []
     const selectedId =
@@ -434,6 +463,16 @@ export default function AccessReviewPage() {
     const campaign = detail?.campaign
     const items = detail?.items ?? []
     const progress = reviewProgress(items)
+    const isReviewer =
+        viewerId !== '' &&
+        (campaign?.reviewerUserIds.includes(viewerId) ?? false)
+    const campaignReviewersLabel =
+        campaign === undefined
+            ? ''
+            : reviewersLabel(
+                  campaign.reviewerUserIds,
+                  reviewerDirectory.data?.reviewers ?? []
+              )
     // The latest action wins: a successful retry must clear the failure panel even while the
     // earlier complete response is still in mutation state.
     const retryForCampaign =
@@ -611,6 +650,12 @@ export default function AccessReviewPage() {
                                 </span>
                             )}
                         </div>
+                        <p className="text-sm">
+                            <span className="text-muted-foreground">
+                                Reviewers:{' '}
+                            </span>
+                            {campaignReviewersLabel}
+                        </p>
                         <ProgressBar
                             value={progress.percent}
                             label="Grants decided"
@@ -619,6 +664,16 @@ export default function AccessReviewPage() {
                         <p className="text-sm">
                             {`${String(progress.decided)} of ${String(progress.total)} decided. Keep ${String(progress.keep)} · Revoke ${String(progress.revoke)} · Flag ${String(progress.flag)} · Applied ${String(progress.applied)} · Failed ${String(progress.failed)}.`}
                         </p>
+                        {caps.known && !isReviewer ? (
+                            <InlineAlert
+                                tone="warn"
+                                title="You are not assigned as a reviewer"
+                            >
+                                Only assigned reviewers can record decisions or
+                                complete, retry or cancel this review. You can
+                                still read it and export its evidence.
+                            </InlineAlert>
+                        ) : null}
                         <div className="flex flex-wrap items-center gap-2">
                             {campaign.status === 'draft' && canWrite ? (
                                 <Button
@@ -633,7 +688,9 @@ export default function AccessReviewPage() {
                                     Start review
                                 </Button>
                             ) : null}
-                            {campaign.status === 'active' && canWrite ? (
+                            {campaign.status === 'active' &&
+                            canWrite &&
+                            isReviewer ? (
                                 <Button
                                     variant="primary"
                                     disabled={
@@ -648,7 +705,7 @@ export default function AccessReviewPage() {
                                     Complete review
                                 </Button>
                             ) : null}
-                            {failed.length > 0 && canWrite ? (
+                            {failed.length > 0 && canWrite && isReviewer ? (
                                 <Button
                                     loading={retry.pending}
                                     onClick={() => {
@@ -661,6 +718,7 @@ export default function AccessReviewPage() {
                                 </Button>
                             ) : null}
                             {canWrite &&
+                            isReviewer &&
                             (campaign.status === 'draft' ||
                                 campaign.status === 'active') ? (
                                 <Button
@@ -746,7 +804,9 @@ export default function AccessReviewPage() {
                             title="This scope has no grants"
                             hint={
                                 campaign.scope === 'project'
-                                    ? 'No role grants are scoped to this project. Project collaborators and group grants are a separate model and are not reviewed by this campaign.'
+                                    ? campaign.status === 'draft'
+                                        ? 'Start the review to snapshot this project’s collaborators, group grants and role grants.'
+                                        : 'No project collaborators, group grants or role grants were found for this project. Collaborators and group grants are reviewed by this campaign.'
                                     : campaign.scope === 'role'
                                       ? campaign.status === 'draft'
                                           ? "Start the review to freeze this role's holders."
@@ -768,22 +828,40 @@ export default function AccessReviewPage() {
                                     id: 'person',
                                     header: 'Person',
                                     primary: true,
-                                    cell: (item) => (
-                                        <span className="flex flex-col">
-                                            <AppLink
-                                                href={AccessUsersUserId({
-                                                    userId: item.subjectUserId,
-                                                })}
-                                                className="hover:underline"
-                                            >
-                                                {item.subjectLabel}
-                                            </AppLink>
-                                            <span className="text-muted-foreground text-xs">
-                                                {item.grantSnapshot.email ??
-                                                    item.subjectUserId}
+                                    cell: (item) => {
+                                        const isRealUser = isRealSubjectUserId(
+                                            item.subjectUserId
+                                        )
+                                        return (
+                                            <span className="flex flex-col">
+                                                {isRealUser ? (
+                                                    <AppLink
+                                                        href={AccessUsersUserId(
+                                                            {
+                                                                userId: item.subjectUserId,
+                                                            }
+                                                        )}
+                                                        className="hover:underline"
+                                                    >
+                                                        {item.subjectLabel}
+                                                    </AppLink>
+                                                ) : (
+                                                    <span>
+                                                        {item.subjectLabel}
+                                                    </span>
+                                                )}
+                                                {item.grantSnapshot.email ===
+                                                    null &&
+                                                !isRealUser ? null : (
+                                                    <span className="text-muted-foreground text-xs">
+                                                        {item.grantSnapshot
+                                                            .email ??
+                                                            item.subjectUserId}
+                                                    </span>
+                                                )}
                                             </span>
-                                        </span>
-                                    ),
+                                        )
+                                    },
                                 },
                                 {
                                     id: 'grant',
@@ -832,6 +910,7 @@ export default function AccessReviewPage() {
                                             }
                                             disabled={
                                                 !canWrite ||
+                                                !isReviewer ||
                                                 campaign.status !== 'active' ||
                                                 item.appliedAt !== null
                                             }

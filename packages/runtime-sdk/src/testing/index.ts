@@ -1,0 +1,28 @@
+export {
+    FakeAgentUnavailableError,
+    FakeRuntimeAgent,
+    startFakeAgent,
+    type FakeAgentRequest,
+    type FakeRuntimeAgentOptions,
+    type FakeStreamFault,
+} from './fake-agent'
+export {
+    DEFAULT_VECTORS_DIRECTORY,
+    VectorsUnavailableError,
+    loadVectors,
+    requireVectors,
+    runVector,
+    runVectorsAgainstAgent,
+    summarizeVectorResults,
+    type RuntimeVector,
+    type RuntimeVectorBody,
+    type RuntimeVectorExpectation,
+    type RuntimeVectorFrame,
+    type RuntimeVectorRequest,
+    type RuntimeVectorSseExpectation,
+    type VectorRunResult,
+    type VectorSkipReason,
+    type VectorSummary,
+    type VectorsLoadResult,
+    type VectorsUnavailableReason,
+} from './vectors'

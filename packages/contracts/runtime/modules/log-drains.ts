@@ -7,14 +7,10 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 /**
  * Outbound log drains.
  *
- * A drain copies deployment log lines to one operator-chosen HTTP endpoint. The
- * runtime persists the drain, batches the lines and records every delivery
- * attempt; the local `deployment_logs` rows remain the record and keep working when
- * every destination is down.
- *
- * Service/container logs (`runtime_logs`) are NOT forwarded yet: the collector
- * never calls this pipeline, so the screen and this contract say "deployment logs"
- * rather than promising a stream the runtime does not send.
+ * A drain copies deployment log lines AND service/container log lines to one
+ * operator-chosen HTTP endpoint. The runtime persists the drain, batches the lines
+ * and records every delivery attempt; the local `deployment_logs` and `runtime_logs`
+ * rows remain the record and keep working when every destination is down.
  *
  * `headers` and `token` are write-only: the API accepts them on create/update and
  * reports only header NAMES and `tokenConfigured`. They are encrypted at rest.
@@ -215,6 +211,19 @@ export const logDrainTestResultSchema = z.object({
 })
 export type LogDrainTestResult = z.output<typeof logDrainTestResultSchema>
 
+/**
+ * The honest answer to a manual flush. It reports what this pass scheduled and
+ * the remaining queue snapshot; the receiver outcomes live in the delivery
+ * ledger, so a flush never claims a delivery succeeded.
+ */
+export const logDrainFlushResultSchema = z.object({
+    /** Batches scheduled by this flush pass. */
+    batches: z.number().int().nonnegative(),
+    queue: logDrainQueueStatsSchema,
+    at: z.string(),
+})
+export type LogDrainFlushResult = z.output<typeof logDrainFlushResultSchema>
+
 export const logDrainDeleteResultSchema = z.object({ deleted: z.literal(true) })
 
 export const logDrainDeliveryQuerySchema = z.object({
@@ -245,6 +254,7 @@ const createOps = standard.zod(logDrainSchema, 'logDrainCreate')
 const updateOps = standard.zod(logDrainSchema, 'logDrainUpdate')
 const deleteOps = standard.zod(logDrainDeleteResultSchema, 'logDrainDelete')
 const testOps = standard.zod(logDrainTestResultSchema, 'logDrainTest')
+const flushOps = standard.zod(logDrainFlushResultSchema, 'logDrainFlush')
 const deliveriesOps = standard.zod(
     logDrainDeliveriesSchema,
     'logDrainDeliveries'
@@ -303,6 +313,15 @@ export const logDrainTestContract = testOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** Schedule queued lines now; outcomes are recorded in the delivery ledger. */
+export const logDrainFlushContract = flushOps
+    .create()
+    .path('/log-drains/flush')
+    .input((b) => b.body(z.object({}).optional()))
+    .output(logDrainFlushResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const logDrainDeliveriesContract = deliveriesOps
     .list()
     .path('/log-drains/deliveries')
@@ -320,6 +339,7 @@ export const logDrainContract = oc
         update: logDrainUpdateContract,
         delete: logDrainDeleteContract,
         test: logDrainTestContract,
+        flush: logDrainFlushContract,
         deliveries: logDrainDeliveriesContract,
     })
 

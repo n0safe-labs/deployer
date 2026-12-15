@@ -11,11 +11,12 @@ verbatim below, none applied by this doc; the primary applies them.
 
 **Primary applied (2026-12-13):** snippets 1, 2, 3 and 5 are now in the tree
 (BFF + runtime `BuildsModule` registered; `/builds` nav with `Hammer`/key `k`
-+ en/de i18n; `BuildImageOptions.platform/target` forwarded in the docker
-engine and in the dockerfile/static/buildpack-family generated paths, with
-the platform/target refusals removed and specs updated). Verified by primary:
-docker types build, runtime builders scoped check clean, builder-registry +
-static-site specs 32/32 passed.
+
+- en/de i18n; `BuildImageOptions.platform/target` forwarded in the docker
+  engine and in the dockerfile/static/buildpack-family generated paths, with
+  the platform/target refusals removed and specs updated). Verified by primary:
+  docker types build, runtime builders scoped check clean, builder-registry +
+  static-site specs 32/32 passed.
 
 ## Tables and ownership (verified ✓)
 

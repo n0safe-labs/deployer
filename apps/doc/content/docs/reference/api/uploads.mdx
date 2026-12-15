@@ -1,6 +1,6 @@
 ---
 title: uploads API
-description: "Operations in the uploads namespace of the Deployer BFF API."
+description: 'Operations in the uploads namespace of the Deployer BFF API.'
 order: 73
 ---
 
@@ -30,10 +30,10 @@ Create a new uploadsArchiveCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `archiveId` | yes | string |
-| body | `file` | yes | file |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `archiveId` | yes      | string |
+| body     | `file`      | yes      | file   |
 
 ### Response
 
@@ -51,7 +51,10 @@ curl -X POST 'https://api.example.test/uploads/archives' \
 ### TypeScript
 
 ```ts
-const result = await deployer.uploads.create({ archiveId: '<archiveId>', file: '<file>' })
+const result = await deployer.uploads.create({
+    archiveId: '<archiveId>',
+    file: '<file>',
+})
 ```
 
 ## `uploads.get`
@@ -63,9 +66,9 @@ Retrieve a specific uploadsArchiveGet by their archiveId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `archiveId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `archiveId` | yes      | string |
 
 ### Response
 
@@ -81,5 +84,7 @@ curl -X GET 'https://api.example.test/uploads/archives/<archiveId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.uploads.get({ params: { archiveId: '<archiveId>' } })
+const result = await deployer.uploads.get({
+    params: { archiveId: '<archiveId>' },
+})
 ```

@@ -49,7 +49,8 @@ export class LogDrainBatcher {
      */
     takeDue(
         destinations: readonly LogDrainDestination[],
-        now: number
+        now: number,
+        force = false
     ): LogDrainBatch[] {
         const enabled = destinations.filter(
             (destination) => destination.enabled
@@ -96,7 +97,7 @@ export class LogDrainBatcher {
 
             const sizeDue = bucket.records.length >= destination.batchSize
             const timeDue = now - bucket.firstAt >= destination.flushIntervalMs
-            if (!sizeDue && !timeDue) continue
+            if (!force && !sizeDue && !timeDue) continue
 
             do {
                 const records = bucket.records.splice(0, destination.batchSize)

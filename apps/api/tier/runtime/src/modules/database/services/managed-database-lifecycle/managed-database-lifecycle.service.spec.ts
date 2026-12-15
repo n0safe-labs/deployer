@@ -1,15 +1,29 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
+import {
+    notConfiguredRemote,
+    type BackupDestinationStatus,
+    type BackupRemoteState,
+} from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
+import {
+    BackupDestination,
+    type BackupDestinationShape,
+} from '../../../../core/backup/backup-destination/backup-destination.service'
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
+import { backupChecksum, sealBackup } from '../../backup/backup.rules'
 import { provideTo } from '../../../runners/testing'
 import { DatabaseDependencyStore } from '../../repositories/database-dependency.repository'
 import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
@@ -93,6 +107,39 @@ interface HarnessOptions {
     probeExitCode?: number
     runningTask?: boolean
     backupExecution?: Record<string, unknown>
+    backupDestination?: BackupDestinationShape
+}
+
+const PLATFORM_SECRET = 'platform-secret-long-enough'
+
+function disabledDestinationStatus(): BackupDestinationStatus {
+    return {
+        configured: false,
+        misconfigured: false,
+        healthy: null,
+        endpoint: null,
+        bucket: null,
+        prefix: null,
+        reason: null,
+    }
+}
+
+function fakeBackupDestination(
+    input: {
+        readonly download?: BackupDestinationShape['download']
+    } = {}
+): BackupDestinationShape {
+    return {
+        status: vi.fn(() => Effect.succeed(disabledDestinationStatus())),
+        secondaryStatus: vi.fn(() =>
+            Effect.succeed(disabledDestinationStatus())
+        ),
+        upload: vi.fn(() => Effect.fail(new Error('upload not used'))),
+        download: vi.fn(input.download ?? (() => Effect.succeed(null))),
+        head: vi.fn(() => Effect.succeed(null)),
+        delete: vi.fn(() => Effect.succeed(true)),
+        list: vi.fn(() => Effect.succeed([])),
+    }
 }
 
 /**
@@ -226,7 +273,10 @@ function makeHarness(options: HarnessOptions = {}) {
         }),
         listSchedules: vi.fn(() => Effect.succeed([])),
         listExecutions: vi.fn(() => Effect.succeed(state.executions)),
-        findExecution: vi.fn(() => Effect.succeed(null)),
+        findExecution: vi.fn(
+            (): Effect.Effect<Record<string, unknown> | null> =>
+                Effect.succeed(null)
+        ),
     }
 
     const reconcile = vi.fn((_spec: unknown) =>
@@ -238,6 +288,9 @@ function makeHarness(options: HarnessOptions = {}) {
         const joined = cmd.join(' ')
         if (joined.includes('pg_stat_activity')) {
             return Effect.succeed({ exitCode: 0, output: '3|100' })
+        }
+        if (joined.includes('information_schema.tables')) {
+            return Effect.succeed({ exitCode: 0, output: '3' })
         }
         const exitCode = options.probeExitCode ?? 0
         return Effect.succeed({
@@ -319,9 +372,11 @@ function makeHarness(options: HarnessOptions = {}) {
         runBackup: vi.fn(() => Effect.succeed(options.backupExecution)),
     }
     const platformSecret = {
-        get: vi.fn(() => Effect.succeed('platform-secret')),
-        accepted: vi.fn(() => Effect.succeed(['platform-secret'])),
+        get: vi.fn(() => Effect.succeed(PLATFORM_SECRET)),
+        accepted: vi.fn(() => Effect.succeed([PLATFORM_SECRET])),
     }
+    const backupDestination =
+        options.backupDestination ?? fakeBackupDestination()
 
     const service = provideTo(ManagedDatabaseLifecycleService.live, (effect) =>
         effect.pipe(
@@ -345,6 +400,10 @@ function makeHarness(options: HarnessOptions = {}) {
                 DatabaseBackupService,
                 backupService as never
             ),
+            Effect.provideService(
+                BackupDestination,
+                backupDestination as never
+            ),
             Effect.provideService(PlatformSecret, platformSecret as never)
         )
     )
@@ -358,6 +417,7 @@ function makeHarness(options: HarnessOptions = {}) {
         managedStore,
         managedService,
         reconcile,
+        backupDestination,
     }
 }
 
@@ -866,7 +926,152 @@ describe('managed-database lifecycle credential rotation', () => {
     })
 })
 
+function remoteState(
+    overrides: Partial<BackupRemoteState> = {}
+): BackupRemoteState {
+    return {
+        status: 'ok',
+        destination: 's3://bucket/prefix',
+        objectKey: 'managed-databases/db/execution.dbk',
+        uploadedAt: NOW.toISOString(),
+        sizeBytes: 128,
+        etag: 'etag',
+        error: null,
+        ...overrides,
+    }
+}
+
+function restorableExecution(input: {
+    readonly sealed: Buffer
+    readonly remote?: BackupRemoteState
+    readonly storageKey?: string
+}): Record<string, unknown> {
+    return {
+        id: EXECUTION_ID,
+        databaseId: DATABASE_ID,
+        scheduleId: null,
+        status: 'succeeded',
+        startedAt: NOW,
+        finishedAt: NOW,
+        sizeBytes: input.sealed.length,
+        storageKey: input.storageKey ?? `${DATABASE_ID}/${EXECUTION_ID}.dbk`,
+        checksum: backupChecksum(input.sealed),
+        destination: 's3',
+        remote: input.remote ?? notConfiguredRemote(),
+        secondary: notConfiguredRemote(),
+        encryption: 'aes-256-gcm',
+        error: null,
+        prunedCount: 0,
+        lastDrill: null,
+    }
+}
+
 describe('managed-database lifecycle restore', () => {
+    const roots: string[] = []
+    afterEach(async () => {
+        delete process.env.DATABASE_BACKUP_DIR
+        await Promise.all(
+            roots
+                .splice(0)
+                .map((root) => rm(root, { recursive: true, force: true }))
+        )
+    })
+
+    async function emptyRoot(): Promise<string> {
+        const root = await mkdtemp(join(tmpdir(), 'deployer-restore-'))
+        roots.push(root)
+        process.env.DATABASE_BACKUP_DIR = root
+        return root
+    }
+
+    it('restores from a verified offsite copy when the local artifact is missing', async () => {
+        await emptyRoot()
+        const sealed = sealBackup(Buffer.from('dump-bytes'), PLATFORM_SECRET)
+        const destination = fakeBackupDestination({
+            download: () => Effect.succeed(sealed),
+        })
+        const h = makeHarness({ backupDestination: destination })
+        h.managedStore.findExecution.mockImplementation(() =>
+            Effect.succeed(
+                restorableExecution({
+                    sealed,
+                    remote: remoteState(),
+                })
+            )
+        )
+
+        const operation = await Effect.runPromise(
+            h.service.restore({
+                databaseId: DATABASE_ID,
+                executionId: EXECUTION_ID,
+                actor: 'user-1',
+            })
+        )
+
+        expect(operation.status).toBe('succeeded')
+        expect(h.operations[0]?.errorCode).toBeNull()
+        expect(destination.download).toHaveBeenCalledWith(
+            remoteState().objectKey,
+            'primary'
+        )
+        expect(h.docker.exec.run).toHaveBeenCalled()
+    })
+
+    it('refuses a restore as backup_missing when local and remote copies are gone', async () => {
+        await emptyRoot()
+        const sealed = sealBackup(Buffer.from('dump-bytes'), PLATFORM_SECRET)
+        const h = makeHarness()
+        h.managedStore.findExecution.mockImplementation(() =>
+            Effect.succeed(restorableExecution({ sealed }))
+        )
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                h.service.restore({
+                    databaseId: DATABASE_ID,
+                    executionId: EXECUTION_ID,
+                    actor: 'user-1',
+                })
+            )
+        )
+
+        expect(error).toBeInstanceOf(RuntimeNotFound)
+        expect(reasonOf(error)).toMatch(/missing from local storage/)
+        expect(h.operations[0]?.status).toBe('refused')
+        expect(h.operations[0]?.errorCode).toBe('backup_missing')
+        expect(h.docker.exec.run).not.toHaveBeenCalled()
+    })
+
+    it('refuses a corrupt remote copy as backup_not_restorable', async () => {
+        await emptyRoot()
+        const sealed = sealBackup(Buffer.from('dump-bytes'), PLATFORM_SECRET)
+        const destination = fakeBackupDestination({
+            download: () => Effect.succeed(Buffer.from('tampered')),
+        })
+        const h = makeHarness({ backupDestination: destination })
+        h.managedStore.findExecution.mockImplementation(() =>
+            Effect.succeed(
+                restorableExecution({ sealed, remote: remoteState() })
+            )
+        )
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                h.service.restore({
+                    databaseId: DATABASE_ID,
+                    executionId: EXECUTION_ID,
+                    actor: 'user-1',
+                })
+            )
+        )
+
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect(reasonOf(error)).toContain('does not match the recorded SHA-256')
+        expect(h.operations[0]?.status).toBe('refused')
+        expect(h.operations[0]?.errorCode).toBe('backup_not_restorable')
+        expect(h.docker.exec.run).not.toHaveBeenCalled()
+    })
+
     it('refuses a Redis restore as restore_unsupported before touching any artifact', async () => {
         const h = makeHarness({
             database: makeDatabase({
@@ -925,6 +1130,9 @@ describe('managed-database lifecycle backup ledger', () => {
         sizeBytes: 0,
         storageKey: null,
         checksum: null,
+        destination: 'local',
+        remote: notConfiguredRemote(),
+        secondary: notConfiguredRemote(),
         encryption: 'aes-256-gcm',
         error,
         prunedCount: 0,

@@ -6,14 +6,36 @@
 export {
     RuntimeClient,
     type RuntimeContractClient,
+    type RuntimeDiscoveryApi,
+    type RuntimeDiscoveryListInput,
+    type RuntimeDiscoveryListOutput,
+    type RuntimeDiscoveryResolveInput,
+    type RuntimeDiscoveryResolveOutput,
     type RuntimeInfo,
+    type RuntimeLogStreamInput,
+    type RuntimeLogStreamQuery,
+    type RuntimeLogsApi,
+    type RuntimeLogsQueryInput,
+    type RuntimeLogsQueryOutput,
+    type RuntimeMetaApi,
     type RuntimeWhoami,
 } from './client'
 export * from './errors'
 export * from './options'
+export * from './helpers/pagination'
+export * from './helpers/idempotency'
+export * from './helpers/deadline'
+export * from './helpers/retry'
+export {
+    SseParser,
+    parseSse,
+    type SseMessage,
+    type SseParserOptions,
+} from './transport/sse'
 export {
     unixSocketFetch,
     type UnixSocketFetch,
     type UnixSocketFetchOptions,
 } from './transport/unix-fetch'
+export type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 export type { FetchLike } from './fetch'

@@ -136,6 +136,31 @@ export type LaneTraefikConfig = {
          */
         serversTransport?: Record<string, Record<string, unknown>>
     }
+    /** Dynamic TLS policy: options, uploaded certificates and stores. */
+    tls?: {
+        options?: Record<
+            string,
+            {
+                minVersion?: string
+                maxVersion?: string
+                cipherSuites?: string[]
+            }
+        >
+        certificates?: {
+            certFile: string
+            keyFile: string
+            stores?: string[]
+        }[]
+        stores?: Record<
+            string,
+            {
+                defaultCertificate?: {
+                    certFile: string
+                    keyFile: string
+                }
+            }
+        >
+    }
 }
 
 function hostRule(hosts: readonly string[]): string {

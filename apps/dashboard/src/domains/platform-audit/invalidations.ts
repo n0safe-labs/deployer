@@ -31,6 +31,7 @@ export const platformAuditInvalidations = defineInvalidations(
     {
         retentionUpdate: ({ keys }) => auditQueryKeys(keys),
         retentionEnforce: ({ keys }) => auditQueryKeys(keys),
+        retentionEnforceAll: ({ keys }) => auditQueryKeys(keys),
         holdCreate: ({ keys }) => auditQueryKeys(keys),
         holdRelease: ({ keys }) => auditQueryKeys(keys),
         evidenceGenerate: ({ keys }) => auditQueryKeys(keys),

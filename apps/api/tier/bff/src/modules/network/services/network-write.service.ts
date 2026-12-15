@@ -1,12 +1,16 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    NetworkCertificateReachabilityCheck,
     NetworkCertificates,
+    NetworkCheckCertificateReachabilityInput,
     NetworkCreatedTunnel,
     NetworkDnsRecord,
     NetworkDnsRecordType,
     NetworkDomainQuery,
     NetworkHostnameCheck,
+    NetworkIssueCertificateInput,
+    NetworkIssueCertificateOutput,
     NetworkLaneCheck,
     NetworkLaneKey,
     NetworkOverview,
@@ -20,6 +24,14 @@ import type {
     NetworkSwarmDataRotateInput,
     NetworkSwarmDataRotateOutput,
     NetworkSwarmDataUnmountInput,
+    NetworkTlsCertificateAssignInput,
+    NetworkTlsCertificateAssignResult,
+    NetworkTlsCertificateRevokeInput,
+    NetworkTlsCertificateRevokeResult,
+    NetworkTlsCertificateUploadInput,
+    NetworkTlsCertificateUploadResult,
+    NetworkTlsSettingsUpdateInput,
+    NetworkTlsSettingsUpdateResult,
 } from '@deployer/bff-contracts'
 import {
     cloudflareProviderContract,
@@ -37,12 +49,19 @@ import {
     notCheckedLane,
     toLaneCheck,
     toNetworkCertificate,
+    toNetworkCertificateReachabilityCheck,
     toNetworkDnsProvider,
     toNetworkDnsRecord,
+    toNetworkIssueCertificateOutput,
     toNetworkOverview,
+    toNetworkTlsCertificateAssignResult,
+    toNetworkTlsCertificateRevokeResult,
+    toNetworkTlsCertificateUploadResult,
+    toNetworkTlsSettingsUpdateResult,
     toNetworkTunnel,
     type EdgeResourceRow,
 } from '../network-mappers'
+import { recordTlsAudit, type TlsAuditActor } from '../network-tls-audit'
 import {
     NetworkCertificateProbeError,
     NetworkProviderEdgeInUseError,
@@ -449,6 +468,199 @@ class NetworkWriteServiceImpl {
                 generatedAt: new Date().toISOString(),
             }
             return answer
+        })
+    }
+
+    uploadCertificate(
+        input: NetworkTlsCertificateUploadInput,
+        actor?: TlsAuditActor
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const result = yield* reachability.uploadTlsCertificate({
+                host: input.host,
+                certificateChainPem: input.certificateChainPem,
+                privateKeyPem: input.privateKeyPem,
+                ...(input.assignHostname === undefined
+                    ? {}
+                    : { assignHostname: input.assignHostname }),
+                ...(input.projectDomainId === undefined
+                    ? {}
+                    : { projectDomainId: input.projectDomainId }),
+            })
+            const mapped = toNetworkTlsCertificateUploadResult(result)
+            if (actor !== undefined) {
+                yield* recordTlsAudit(
+                    'tls.certificate.upload',
+                    {
+                        resourceId: mapped.certificate.id,
+                        host: mapped.certificate.host,
+                        version: mapped.certificate.version,
+                        summary:
+                            mapped.assignment === null
+                                ? `Uploaded TLS certificate v${String(mapped.certificate.version)} for ${mapped.certificate.host}.`
+                                : `Uploaded TLS certificate v${String(mapped.certificate.version)} for ${mapped.certificate.host} and assigned ${mapped.assignment.hostname}.`,
+                    },
+                    actor
+                )
+            }
+            return mapped
+        })
+    }
+
+    assignCertificate(
+        input: NetworkTlsCertificateAssignInput,
+        actor?: TlsAuditActor
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const result = yield* reachability.assignTlsCertificate({
+                certificateId: input.certificateId,
+                hostname: input.hostname,
+                ...(input.projectDomainId === undefined
+                    ? {}
+                    : { projectDomainId: input.projectDomainId }),
+            })
+            const mapped = toNetworkTlsCertificateAssignResult(result)
+            if (actor !== undefined) {
+                yield* recordTlsAudit(
+                    'tls.certificate.assign',
+                    {
+                        resourceId: mapped.assignment.certificateId,
+                        host: mapped.assignment.hostname,
+                        version: mapped.assignment.version,
+                        summary: `Assigned TLS certificate v${String(mapped.assignment.version)} to ${mapped.assignment.hostname}.`,
+                    },
+                    actor
+                )
+            }
+            return mapped
+        })
+    }
+
+    revokeCertificate(
+        input: NetworkTlsCertificateRevokeInput,
+        actor?: TlsAuditActor
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const result = yield* reachability.revokeTlsCertificate({
+                certificateId: input.certificateId,
+                reason: input.reason,
+            })
+            const mapped = toNetworkTlsCertificateRevokeResult(result)
+            if (actor !== undefined) {
+                yield* recordTlsAudit(
+                    'tls.certificate.revoke',
+                    {
+                        resourceId: mapped.certificate.id,
+                        host: mapped.certificate.host,
+                        version: mapped.certificate.version,
+                        summary: `Revoked TLS certificate v${String(mapped.certificate.version)} for ${mapped.certificate.host}; removed ${String(mapped.removedAssignments)} assignment(s).`,
+                    },
+                    actor
+                )
+            }
+            return mapped
+        })
+    }
+
+    updateTlsSettings(
+        input: NetworkTlsSettingsUpdateInput,
+        actor?: TlsAuditActor
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const result = yield* reachability.updateTlsSettings(input)
+            const mapped = toNetworkTlsSettingsUpdateResult(result)
+            if (actor !== undefined) {
+                yield* recordTlsAudit(
+                    'tls.settings.update',
+                    {
+                        resourceId: 'default',
+                        host: null,
+                        version: mapped.settings.rowVersion,
+                        summary: `Updated TLS settings (minimum TLS ${mapped.settings.policy.minVersion}, HTTPS redirect ${mapped.settings.policy.httpsRedirect ? 'on' : 'off'}, HSTS ${mapped.settings.policy.hsts.enabled ? 'on' : 'off'}); ${mapped.applied.written ? `wrote ${String(mapped.applied.certificateCount)} certificate file(s)` : 'no certificate files written'}.`,
+                    },
+                    actor
+                )
+            }
+            return mapped
+        })
+    }
+
+    checkCertificateReachability(
+        input: NetworkCheckCertificateReachabilityInput
+    ): Effect.Effect<
+        NetworkCertificateReachabilityCheck,
+        unknown,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const result = yield* reachability.checkCertificateReachability({
+                domain: input.domain,
+                ...(input.dnsProviderId === undefined
+                    ? {}
+                    : { dnsProviderId: input.dnsProviderId }),
+            })
+            return toNetworkCertificateReachabilityCheck(result)
+        })
+    }
+
+    issueCertificate(
+        input: NetworkIssueCertificateInput,
+        actor?: TlsAuditActor
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const result = yield* reachability.issueCertificate({
+                domain: input.domain,
+                ...(input.wildcard === undefined
+                    ? {}
+                    : { wildcard: input.wildcard }),
+                ...(input.dnsProviderId === undefined
+                    ? {}
+                    : { dnsProviderId: input.dnsProviderId }),
+            })
+            const mapped = toNetworkIssueCertificateOutput(result)
+            if (actor !== undefined) {
+                yield* recordTlsAudit(
+                    'tls.certificate.issue',
+                    {
+                        resourceId: mapped.attempt.id,
+                        host: mapped.attempt.host,
+                        version: mapped.certificate?.version ?? null,
+                        summary: `Requested TLS certificate for ${mapped.attempt.host} (${mapped.attempt.challenge}); attempt ${mapped.attempt.status}.`,
+                    },
+                    actor
+                )
+            }
+            return mapped
         })
     }
 

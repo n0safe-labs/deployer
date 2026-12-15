@@ -38,12 +38,43 @@ const SCOPES: readonly RetentionScope[] = [
     'platform_audit',
     'auth_audit',
     'runtime_logs',
+    'metric_samples',
+    'metric_rollups',
+    'docker_activity',
+    'request_events',
+    'log_drain_deliveries',
 ]
 
 const SCOPE_LABEL: Record<RetentionScope, string> = {
     platform_audit: 'Platform audit',
     auth_audit: 'Auth audit',
     runtime_logs: 'Runtime logs',
+    metric_samples: 'Metric samples (raw)',
+    metric_rollups: 'Metric rollups',
+    docker_activity: 'Docker runtime activity',
+    request_events: 'Request events',
+    log_drain_deliveries: 'Log drain deliveries',
+}
+
+const LONG_WINDOW_SCOPES: readonly RetentionScope[] = [
+    'platform_audit',
+    'auth_audit',
+    'runtime_logs',
+]
+
+function minimumDays(scope: RetentionScope): number {
+    return LONG_WINDOW_SCOPES.includes(scope) ? 7 : 1
+}
+
+function defaultDays(scope: RetentionScope): number {
+    if (scope === 'runtime_logs') return 7
+    if (LONG_WINDOW_SCOPES.includes(scope)) return 365
+    if (scope === 'metric_rollups') return 30
+    return 7
+}
+
+function defaultHours(scope: RetentionScope): number {
+    return 48
 }
 
 /**
@@ -94,6 +125,17 @@ export function RetentionSection() {
                             {status.lastFailure.error ??
                                 `Run ${String(status.lastFailure.id)} failed without a message.`}
                         </InlineAlert>
+                    ) : status?.lastRun?.status === 'degraded' ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="The last enforcement run was degraded"
+                        >
+                            {status.lastRun.error ??
+                                `Run ${String(status.lastRun.id)} could not check every target.`}
+                            {status.lastRun.notChecked.length > 0
+                                ? ` Not checked: ${status.lastRun.notChecked.join(', ')}.`
+                                : ''}
+                        </InlineAlert>
                     ) : status?.lastRun ? (
                         <p className="text-muted-foreground text-sm">
                             Last run{' '}
@@ -108,7 +150,11 @@ export function RetentionSection() {
                                 {status.lastRun.status}
                             </span>{' '}
                             · deleted {status.lastRun.deleted ?? 'unknown'} ·
-                            blocked by hold {status.lastRun.blockedByHold ?? 0}.
+                            blocked by hold {status.lastRun.blockedByHold ?? 0}
+                            {status.lastRun.notChecked.length > 0
+                                ? ` · not checked ${status.lastRun.notChecked.join(', ')}`
+                                : ''}
+                            .
                         </p>
                     ) : (
                         <p className="text-muted-foreground text-sm">
@@ -180,6 +226,37 @@ export function RetentionSection() {
                                 })}
                             </div>
                         )}
+                        {enforce.data !== undefined ? (
+                            <div className="space-y-2 rounded-md border p-3">
+                                <p className="text-sm font-medium">
+                                    Last manual enforcement outcomes
+                                </p>
+                                <ul className="space-y-1 text-sm">
+                                    {enforce.data.runs.map((run) => (
+                                        <li
+                                            key={`${run.scope}-${String(run.id)}`}
+                                            className="flex flex-wrap items-center gap-2"
+                                        >
+                                            <Badge>{run.scope}</Badge>
+                                            <span className="font-mono">
+                                                {run.status}
+                                            </span>
+                                            <span className="text-muted-foreground">
+                                                deleted{' '}
+                                                {run.deleted ?? 'unknown'} ·
+                                                blocked {run.blockedByHold ?? 0}
+                                                {run.notChecked.length > 0
+                                                    ? ` · not checked ${run.notChecked.join(', ')}`
+                                                    : ''}
+                                                {run.error === null
+                                                    ? ''
+                                                    : ` · ${run.error}`}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ) : null}
                     </div>
                 )}
             </Panel>
@@ -366,7 +443,15 @@ function PolicyEditor({
     const update = useUpdateRetentionPolicy()
     const [enabled, setEnabled] = useState(policy?.enabled ?? true)
     const [days, setDays] = useState(
-        String(policy?.retentionDays ?? (scope === 'runtime_logs' ? 7 : 365))
+        String(policy?.retentionDays ?? defaultDays(scope))
+    )
+    const [hours, setHours] = useState(
+        String(
+            policy?.retentionHours ??
+                (policy === null
+                    ? defaultHours(scope)
+                    : policy.retentionDays * 24)
+        )
     )
     const [maxRows, setMaxRows] = useState(
         policy?.maxRows === null || policy?.maxRows === undefined
@@ -374,15 +459,18 @@ function PolicyEditor({
             : String(policy.maxRows)
     )
 
+    const isHourScope = scope === 'metric_samples'
     const parsedDays = Number(days)
+    const parsedHours = Number(hours)
     const parsedMaxRows = maxRows === '' ? null : Number(maxRows)
-    const invalid =
-        !Number.isInteger(parsedDays) ||
-        parsedDays < 7 ||
-        parsedDays > 3_650 ||
-        (scope === 'runtime_logs' &&
-            parsedMaxRows !== null &&
-            (!Number.isInteger(parsedMaxRows) || parsedMaxRows < 10_000))
+    const invalid = isHourScope
+        ? !Number.isInteger(parsedHours) || parsedHours < 1 || parsedHours > 720
+        : !Number.isInteger(parsedDays) ||
+          parsedDays < minimumDays(scope) ||
+          parsedDays > 3_650 ||
+          (scope === 'runtime_logs' &&
+              parsedMaxRows !== null &&
+              (!Number.isInteger(parsedMaxRows) || parsedMaxRows < 10_000))
 
     return (
         <form
@@ -393,7 +481,10 @@ function PolicyEditor({
                 update.mutate({
                     scope,
                     enabled,
-                    retentionDays: parsedDays,
+                    retentionDays: isHourScope
+                        ? Math.max(1, Math.ceil(parsedHours / 24))
+                        : parsedDays,
+                    ...(isHourScope ? { retentionHours: parsedHours } : {}),
                     maxRows: scope === 'runtime_logs' ? parsedMaxRows : null,
                 })
             }}
@@ -402,7 +493,11 @@ function PolicyEditor({
                 <p className="text-sm font-medium">{SCOPE_LABEL[scope]}</p>
                 <p className="text-muted-foreground text-sm">
                     {policy === null ? (
-                        'No stored row; the environment fallback is active.'
+                        scope === 'metric_samples' ? (
+                            'No stored row; the environment fallback (or default 48 h) is active.'
+                        ) : (
+                            'No stored row; the environment fallback or documented default is active.'
+                        )
                     ) : (
                         <>
                             Last changed <Time value={policy.updatedAt} />
@@ -420,18 +515,33 @@ function PolicyEditor({
                     aria-label={`${SCOPE_LABEL[scope]} retention enabled`}
                 />
             </Field>
-            <Field label="Days">
-                <TextInput
-                    type="number"
-                    min={7}
-                    max={3_650}
-                    className="w-28"
-                    value={days}
-                    onChange={(event) => {
-                        setDays(event.target.value)
-                    }}
-                />
-            </Field>
+            {isHourScope ? (
+                <Field label="Hours">
+                    <TextInput
+                        type="number"
+                        min={1}
+                        max={720}
+                        className="w-28"
+                        value={hours}
+                        onChange={(event) => {
+                            setHours(event.target.value)
+                        }}
+                    />
+                </Field>
+            ) : (
+                <Field label="Days">
+                    <TextInput
+                        type="number"
+                        min={minimumDays(scope)}
+                        max={3_650}
+                        className="w-28"
+                        value={days}
+                        onChange={(event) => {
+                            setDays(event.target.value)
+                        }}
+                    />
+                </Field>
+            )}
             {scope === 'runtime_logs' ? (
                 <Field label="Max rows">
                     <TextInput

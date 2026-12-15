@@ -43,28 +43,21 @@ export type PersistedScanStatus = 'completed' | 'error'
  * The status a finished scan is persisted with, derived from its own scanner results.
  *
  * Trivy and Grype are the vulnerability scanners; Dive reports layer efficiency and never
- * decides the status. A scan where every vulnerability scanner failed (or could not run)
- * produced no findings because nothing looked — persisting `completed` would read as clean.
+ * decides the status. A scan where no vulnerability scanner completed produced no findings
+ * because nothing looked — persisting `completed` would read as clean.
  *
- * - all vulnerability scanners failed/unavailable -> `error`
- * - at least one vulnerability scanner completed, or all were skipped -> `completed`
- * - no scanner results at all -> `error` (an empty summary is not evidence of a clean image)
+ * - at least one vulnerability scanner completed -> `completed`
+ * - all failed/unavailable/skipped, or none -> `error` (an empty summary is not evidence of a clean image)
  */
 export function deriveScanStatus(
     scanners: readonly DockerImageScannerResult[]
 ): PersistedScanStatus {
-    const vulnerabilityScanners = scanners.filter(
-        (result) => result.scanner === 'trivy' || result.scanner === 'grype'
-    )
-    if (vulnerabilityScanners.length === 0) {
-        return 'error'
-    }
-    return vulnerabilityScanners.every(
+    const completed = scanners.some(
         (result) =>
-            result.status === 'failed' || result.status === 'unavailable'
+            (result.scanner === 'trivy' || result.scanner === 'grype') &&
+            result.status === 'completed'
     )
-        ? 'error'
-        : 'completed'
+    return completed ? 'completed' : 'error'
 }
 
 export type ScannerRunResult = {

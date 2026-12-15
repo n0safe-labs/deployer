@@ -18,11 +18,11 @@ plus the wiring that connects the three features. Apply the snippets before ship
 
 ## 1. New tables and ownership (apply after the migrations)
 
-| Table | Owner | Migration | Written by |
-|---|---|---|---|
-| `workload_egress_enforcements` | `runtime` | `20261210090000_0125_workload_egress_enforcement` | `svc-runtime` runners (verified host-executor result) |
-| `ingress_lane_publications` | `fleet` | `20261210091000_0126_ingress_lane_publications` | `svc-fleet` ingress publish |
-| `traffic_policy_reports` | `fleet` | `20261210092000_0127_traffic_policy_reports` | `svc-fleet` ingress publish (report only; Traefik never reads it) |
+| Table                          | Owner     | Migration                                         | Written by                                                        |
+| ------------------------------ | --------- | ------------------------------------------------- | ----------------------------------------------------------------- |
+| `workload_egress_enforcements` | `runtime` | `20261210090000_0125_workload_egress_enforcement` | `svc-runtime` runners (verified host-executor result)             |
+| `ingress_lane_publications`    | `fleet`   | `20261210091000_0126_ingress_lane_publications`   | `svc-fleet` ingress publish                                       |
+| `traffic_policy_reports`       | `fleet`   | `20261210092000_0127_traffic_policy_reports`      | `svc-fleet` ingress publish (report only; Traefik never reads it) |
 
 ### 1.1 `packages/nest/schema/src/ownership/table-ownership.ts`
 
@@ -151,6 +151,7 @@ capability snippet is required; only the `iptables` binary in the image.
 ## 4. Feature 1 — Swarm egress + lateral isolation
 
 Implemented in B03-owned paths:
+
 - Pure plan/render + label parser: `packages/contracts/node-agent/node/egress-rules.ts`
   (one source for the runtime and the agent).
 - RPC: `packages/contracts/node-agent/node/egress.ts`, added to `meshNodeContract`
@@ -178,6 +179,7 @@ Integration snippets for this feature are §1.1 (ownership), §1.2 (runtime barr
 ## 5. Feature 2 — ingress policy publishing + edge rate limits
 
 Implemented in B03-owned paths:
+
 - `packages/capabilities/src/ingress.ts`: fixed lane list, lane entrypoints and
   `publishLanesForVisibility`; `timeout` chain entries compile to
   `http.serversTransports` instead of `http.middlewares`.
@@ -206,6 +208,7 @@ fleet schema barrels are B03-owned and already edited. No BFF contract change wa
 ## 6. Feature 3 — workload mTLS + traffic policy
 
 Implemented in B03-owned paths:
+
 - `packages/capabilities/src/middleware.ts`: `circuitBreaker` (Traefik expression grammar
   validation, `traefikMin: 3.3`) and a service-placement `timeout` kind with
   `renderServiceTransport` / `serviceTransportName`; `renderMiddleware` refuses service
@@ -269,17 +272,17 @@ cd apps/api/shared && bun --bun vitest run src/core/modules/platform-ingress/ser
 
 ## 8. What is enforced per runtime (honest matrix)
 
-| Concern | Docker (standalone) | Swarm | Kubernetes / Nomad / Compose |
-|---|---|---|---|
-| `none` | internal bridge + no platform attachment + real DROP chain | internal overlay + no platform attachment + real DROP chain | **refused by the runtime-runner registry** (`static`/`none` cannot be honoured) |
-| `static` | per-task `DOCKER-USER` jumps on the workload's own bridge; allow established/boundary/DNS/destinations; DROP rest (no project-wide sibling boundary on standalone Docker) | per-task jumps on the shared project overlay; allow established/boundary/DNS/destinations; DROP rest | **refused by the runtime-runner registry** |
-| `platform` | NAT egress only (single-host install has no shared project overlay to cross-isolate) | NAT egress + NEW connections to the shared platform subnet dropped (cross-project isolation) | `platform` deploys, but no host firewall is installed (documented, not claimed) |
-| fail closed | no agent/iptables/EPERM/pending → deployment fails | same | `static`/`none` refused before the runner starts |
-| edge rate limit/retry/timeout/IP allow-list | rendered through published chains → Traefik | same | same (same Traefik dataplane) |
-| public ingress | merged lane documents, static routes win | same | same |
-| `mutualTls` | **unsupported** → publish refused + report | **unsupported** → publish refused + report | workload mTLS only with workload cert material (not provisioned here); otherwise refused + report |
-| `stance = deny-all` | reported as Traefik default deny; unmatched ingress is refused | same | same |
-| UDP ingress | unsupported by the lane dataplane; published UDP routers are dropped with a warning | same | same |
+| Concern                                     | Docker (standalone)                                                                                                                                                       | Swarm                                                                                                | Kubernetes / Nomad / Compose                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `none`                                      | internal bridge + no platform attachment + real DROP chain                                                                                                                | internal overlay + no platform attachment + real DROP chain                                          | **refused by the runtime-runner registry** (`static`/`none` cannot be honoured)                   |
+| `static`                                    | per-task `DOCKER-USER` jumps on the workload's own bridge; allow established/boundary/DNS/destinations; DROP rest (no project-wide sibling boundary on standalone Docker) | per-task jumps on the shared project overlay; allow established/boundary/DNS/destinations; DROP rest | **refused by the runtime-runner registry**                                                        |
+| `platform`                                  | NAT egress only (single-host install has no shared project overlay to cross-isolate)                                                                                      | NAT egress + NEW connections to the shared platform subnet dropped (cross-project isolation)         | `platform` deploys, but no host firewall is installed (documented, not claimed)                   |
+| fail closed                                 | no agent/iptables/EPERM/pending → deployment fails                                                                                                                        | same                                                                                                 | `static`/`none` refused before the runner starts                                                  |
+| edge rate limit/retry/timeout/IP allow-list | rendered through published chains → Traefik                                                                                                                               | same                                                                                                 | same (same Traefik dataplane)                                                                     |
+| public ingress                              | merged lane documents, static routes win                                                                                                                                  | same                                                                                                 | same                                                                                              |
+| `mutualTls`                                 | **unsupported** → publish refused + report                                                                                                                                | **unsupported** → publish refused + report                                                           | workload mTLS only with workload cert material (not provisioned here); otherwise refused + report |
+| `stance = deny-all`                         | reported as Traefik default deny; unmatched ingress is refused                                                                                                            | same                                                                                                 | same                                                                                              |
+| UDP ingress                                 | unsupported by the lane dataplane; published UDP routers are dropped with a warning                                                                                       | same                                                                                                 | same                                                                                              |
 
 ## 9. Remaining follow-ups (not B03-owned files)
 

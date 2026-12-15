@@ -17,6 +17,7 @@ import {
 } from './identity/identity-sso'
 import { networkReachabilityContract } from './edge/network'
 import { setupContract } from './setup'
+import { bffSecretRotationHealthContract } from './secret-rotation/secret-rotation'
 
 /**
  * A GET with no inputs must accept the empty query the OpenAPI codec sends.
@@ -100,6 +101,10 @@ const zeroInputGets: { name: string; contract: BuiltContract }[] = [
     {
         name: 'templateListRegistryManifestsContract GET /registry/manifests',
         contract: templateListRegistryManifestsContract,
+    },
+    {
+        name: 'bffSecretRotationHealthContract GET /health',
+        contract: bffSecretRotationHealthContract,
     },
 ]
 

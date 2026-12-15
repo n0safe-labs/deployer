@@ -1,8 +1,8 @@
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { standard } from '@deployer/orpc-utils'
 
-import { runtimeInfoSchema } from './protocol'
+import { runtimeErrorContracts, runtimeInfoSchema } from './protocol'
 
 /**
  * What this runtime supports, and the protocol range it accepts.
@@ -17,5 +17,5 @@ export const runtimeInfoContract = standard
     .path('/v1/meta')
     .input(z.object({}))
     .output(runtimeInfoSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [...runtimeErrorContracts(e)])
     .build()

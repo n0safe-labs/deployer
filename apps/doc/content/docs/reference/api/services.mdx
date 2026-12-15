@@ -1,6 +1,6 @@
 ---
 title: services API
-description: "Operations in the services namespace of the Deployer BFF API."
+description: 'Operations in the services namespace of the Deployer BFF API.'
 order: 65
 ---
 
@@ -30,12 +30,12 @@ Create a new servicesDependencyAdd in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `dependsOnServiceId` | yes | string |
-| body | `isRequired` | no | boolean |
-| body | `targetConfig` | no | object |
+| Location | Name                 | Required | Type    |
+| -------- | -------------------- | -------- | ------- |
+| params   | `serviceId`          | yes      | string  |
+| body     | `dependsOnServiceId` | yes      | string  |
+| body     | `isRequired`         | no       | boolean |
+| body     | `targetConfig`       | no       | object  |
 
 ### Response
 
@@ -53,7 +53,14 @@ curl -X POST 'https://api.example.test/services/<serviceId>/dependencies' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.addDependency({ params: { serviceId: '<serviceId>' }, body: { dependsOnServiceId: '<dependsOnServiceId>', isRequired: true, targetConfig: {} } })
+const result = await deployer.services.addDependency({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        dependsOnServiceId: '<dependsOnServiceId>',
+        isRequired: true,
+        targetConfig: {},
+    },
+})
 ```
 
 ## `services.applyManifest`
@@ -65,11 +72,11 @@ Create a new serviceHistoryManifestApply in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `text` | yes | string |
-| body | `expectedPlanHash` | no | string |
+| Location | Name               | Required | Type   |
+| -------- | ------------------ | -------- | ------ |
+| params   | `serviceId`        | yes      | string |
+| body     | `text`             | yes      | string |
+| body     | `expectedPlanHash` | no       | string |
 
 ### Response
 
@@ -87,7 +94,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/history/manifest' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.applyManifest({ params: { serviceId: '<serviceId>' }, body: { text: '<text>', expectedPlanHash: '<expectedPlanHash>' } })
+const result = await deployer.services.applyManifest({
+    params: { serviceId: '<serviceId>' },
+    body: { text: '<text>', expectedPlanHash: '<expectedPlanHash>' },
+})
 ```
 
 ## `services.applyVariablesImport`
@@ -99,12 +109,12 @@ Create a new servicesVariablesImportApply in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `text` | yes | string |
-| body | `keys` | yes | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `serviceId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
+| body     | `text`          | yes      | string |
+| body     | `keys`          | yes      | array  |
 
 ### Response
 
@@ -122,7 +132,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.services.applyVariablesImport({ params: { serviceId: '<serviceId>', environmentId: '<environmentId>' }, body: { text: '<text>', keys: [] } })
+const result = await deployer.services.applyVariablesImport({
+    params: { serviceId: '<serviceId>', environmentId: '<environmentId>' },
+    body: { text: '<text>', keys: [] },
+})
 ```
 
 ## `services.attachDomain`
@@ -134,13 +147,13 @@ Create a new servicesDomainAttach in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `projectDomainId` | yes | string |
-| body | `subdomain` | yes | string |
-| body | `basePath` | yes | string |
-| body | `isPrimary` | no | boolean |
+| Location | Name              | Required | Type    |
+| -------- | ----------------- | -------- | ------- |
+| params   | `serviceId`       | yes      | string  |
+| body     | `projectDomainId` | yes      | string  |
+| body     | `subdomain`       | yes      | string  |
+| body     | `basePath`        | yes      | string  |
+| body     | `isPrimary`       | no       | boolean |
 
 ### Response
 
@@ -158,7 +171,15 @@ curl -X POST 'https://api.example.test/services/<serviceId>/domains' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.attachDomain({ params: { serviceId: '<serviceId>' }, body: { projectDomainId: '<projectDomainId>', subdomain: '<subdomain>', basePath: '<basePath>', isPrimary: true } })
+const result = await deployer.services.attachDomain({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        projectDomainId: '<projectDomainId>',
+        subdomain: '<subdomain>',
+        basePath: '<basePath>',
+        isPrimary: true,
+    },
+})
 ```
 
 ## `services.catalog`
@@ -170,12 +191,12 @@ Retrieve a list of servicesCatalogs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `serviceIds` | no | array |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `projectId`  | no       | string |
+| query    | `serviceIds` | no       | array  |
+| query    | `limit`      | no       | number |
+| query    | `offset`     | no       | number |
 
 ### Response
 
@@ -191,7 +212,9 @@ curl -X GET 'https://api.example.test/services/catalog?projectId=<projectId>&ser
 ### TypeScript
 
 ```ts
-const result = await deployer.services.catalog({ query: { projectId: '<projectId>', serviceIds: [], limit: 0, offset: 0 } })
+const result = await deployer.services.catalog({
+    query: { projectId: '<projectId>', serviceIds: [], limit: 0, offset: 0 },
+})
 ```
 
 ## `services.composeReview.apply`
@@ -203,13 +226,13 @@ Create a new servicesComposeReview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `expectedVersion` | yes | number |
-| body | `fingerprint` | yes | string |
-| body | `snapshot` | yes | object |
-| body | `source` | yes | object |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| params   | `serviceId`       | yes      | string |
+| body     | `expectedVersion` | yes      | number |
+| body     | `fingerprint`     | yes      | string |
+| body     | `snapshot`        | yes      | object |
+| body     | `source`          | yes      | object |
 
 ### Response
 
@@ -227,7 +250,15 @@ curl -X POST 'https://api.example.test/services/<serviceId>/compose-review/apply
 ### TypeScript
 
 ```ts
-const result = await deployer.services.composeReview.apply({ params: { serviceId: '<serviceId>' }, body: { expectedVersion: 0, fingerprint: '<fingerprint>', snapshot: {}, source: {} } })
+const result = await deployer.services.composeReview.apply({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        expectedVersion: 0,
+        fingerprint: '<fingerprint>',
+        snapshot: {},
+        source: {},
+    },
+})
 ```
 
 ## `services.composeReview.get`
@@ -239,9 +270,9 @@ Retrieve a specific servicesComposeReview by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -257,7 +288,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/compose-review' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.composeReview.get({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.composeReview.get({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.composeReview.plan`
@@ -269,11 +302,11 @@ Create a new servicesComposeReview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `snapshot` | yes | object |
-| body | `source` | yes | object |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
+| body     | `snapshot`  | yes      | object |
+| body     | `source`    | yes      | object |
 
 ### Response
 
@@ -291,7 +324,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/compose-review/plan'
 ### TypeScript
 
 ```ts
-const result = await deployer.services.composeReview.plan({ params: { serviceId: '<serviceId>' }, body: { snapshot: {}, source: {} } })
+const result = await deployer.services.composeReview.plan({
+    params: { serviceId: '<serviceId>' },
+    body: { snapshot: {}, source: {} },
+})
 ```
 
 ## `services.create`
@@ -303,42 +339,42 @@ Create a new servicesCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `source` | yes | enum (git \| image) |
-| body | `repositoryUrl` | no | string |
-| body | `providerAppId` | no | string |
-| body | `branch` | no | string |
-| body | `dockerfilePath` | no | string |
-| body | `image` | no | string |
-| body | `port` | no | number |
-| body | `healthCheckPath` | no | string |
-| body | `kind` | no | enum (application \| worker \| database) |
-| body | `startCommand` | no | string |
-| body | `memoryLimit` | no | string |
-| body | `cpuLimit` | no | string |
-| body | `restartPolicy` | no | enum (none \| on-failure \| any) |
-| body | `sidecars` | no | array |
-| body | `configFiles` | no | array |
-| body | `patches` | no | array |
-| body | `processes` | no | array |
-| body | `portMappings` | no | array |
-| body | `deploymentStrategy` | no | object |
-| body | `builder` | no | enum (auto \| dockerfile \| static \| compose \| nixpacks \| railpack \| buildpack) |
-| body | `composeFile` | no | string |
-| body | `composeProfiles` | no | array |
-| body | `buildCommand` | no | string |
-| body | `outputDir` | no | string |
-| body | `indexFile` | no | string |
-| body | `errorPage` | no | string |
-| body | `buildImage` | no | string |
-| body | `spaFallback` | no | boolean |
-| body | `trailingSlash` | no | enum (always \| never \| ignore) |
-| body | `cleanUrls` | no | boolean |
-| body | `cacheControl` | no | object |
-| body | `groupId` | yes | string |
+| Location | Name                 | Required | Type                                                                                |
+| -------- | -------------------- | -------- | ----------------------------------------------------------------------------------- |
+| body     | `name`               | yes      | string                                                                              |
+| body     | `description`        | no       | string                                                                              |
+| body     | `source`             | yes      | enum (git \| image)                                                                 |
+| body     | `repositoryUrl`      | no       | string                                                                              |
+| body     | `providerAppId`      | no       | string                                                                              |
+| body     | `branch`             | no       | string                                                                              |
+| body     | `dockerfilePath`     | no       | string                                                                              |
+| body     | `image`              | no       | string                                                                              |
+| body     | `port`               | no       | number                                                                              |
+| body     | `healthCheckPath`    | no       | string                                                                              |
+| body     | `kind`               | no       | enum (application \| worker \| database)                                            |
+| body     | `startCommand`       | no       | string                                                                              |
+| body     | `memoryLimit`        | no       | string                                                                              |
+| body     | `cpuLimit`           | no       | string                                                                              |
+| body     | `restartPolicy`      | no       | enum (none \| on-failure \| any)                                                    |
+| body     | `sidecars`           | no       | array                                                                               |
+| body     | `configFiles`        | no       | array                                                                               |
+| body     | `patches`            | no       | array                                                                               |
+| body     | `processes`          | no       | array                                                                               |
+| body     | `portMappings`       | no       | array                                                                               |
+| body     | `deploymentStrategy` | no       | object                                                                              |
+| body     | `builder`            | no       | enum (auto \| dockerfile \| static \| compose \| nixpacks \| railpack \| buildpack) |
+| body     | `composeFile`        | no       | string                                                                              |
+| body     | `composeProfiles`    | no       | array                                                                               |
+| body     | `buildCommand`       | no       | string                                                                              |
+| body     | `outputDir`          | no       | string                                                                              |
+| body     | `indexFile`          | no       | string                                                                              |
+| body     | `errorPage`          | no       | string                                                                              |
+| body     | `buildImage`         | no       | string                                                                              |
+| body     | `spaFallback`        | no       | boolean                                                                             |
+| body     | `trailingSlash`      | no       | enum (always \| never \| ignore)                                                    |
+| body     | `cleanUrls`          | no       | boolean                                                                             |
+| body     | `cacheControl`       | no       | object                                                                              |
+| body     | `groupId`            | yes      | string                                                                              |
 
 ### Response
 
@@ -356,7 +392,42 @@ curl -X POST 'https://api.example.test/services' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.create({ name: '<name>', description: '<description>', source: 'git', repositoryUrl: '<repositoryUrl>', providerAppId: '<providerAppId>', branch: '<branch>', dockerfilePath: '<dockerfilePath>', image: '<image>', port: 0, healthCheckPath: '<healthCheckPath>', kind: 'application', startCommand: '<startCommand>', memoryLimit: '<memoryLimit>', cpuLimit: '<cpuLimit>', restartPolicy: 'none', sidecars: [], configFiles: [], patches: [], processes: [], portMappings: [], deploymentStrategy: {}, builder: 'auto', composeFile: '<composeFile>', composeProfiles: [], buildCommand: '<buildCommand>', outputDir: '<outputDir>', indexFile: '<indexFile>', errorPage: '<errorPage>', buildImage: '<buildImage>', spaFallback: true, trailingSlash: 'always', cleanUrls: true, cacheControl: {}, groupId: '<groupId>' })
+const result = await deployer.services.create({
+    name: '<name>',
+    description: '<description>',
+    source: 'git',
+    repositoryUrl: '<repositoryUrl>',
+    providerAppId: '<providerAppId>',
+    branch: '<branch>',
+    dockerfilePath: '<dockerfilePath>',
+    image: '<image>',
+    port: 0,
+    healthCheckPath: '<healthCheckPath>',
+    kind: 'application',
+    startCommand: '<startCommand>',
+    memoryLimit: '<memoryLimit>',
+    cpuLimit: '<cpuLimit>',
+    restartPolicy: 'none',
+    sidecars: [],
+    configFiles: [],
+    patches: [],
+    processes: [],
+    portMappings: [],
+    deploymentStrategy: {},
+    builder: 'auto',
+    composeFile: '<composeFile>',
+    composeProfiles: [],
+    buildCommand: '<buildCommand>',
+    outputDir: '<outputDir>',
+    indexFile: '<indexFile>',
+    errorPage: '<errorPage>',
+    buildImage: '<buildImage>',
+    spaFallback: true,
+    trailingSlash: 'always',
+    cleanUrls: true,
+    cacheControl: {},
+    groupId: '<groupId>',
+})
 ```
 
 ## `services.createDeployHook`
@@ -368,9 +439,9 @@ Create a new serviceDeployHookCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -386,7 +457,9 @@ curl -X POST 'https://api.example.test/services/<serviceId>/deploy-hook' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.createDeployHook({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.createDeployHook({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.createVariable`
@@ -398,16 +471,16 @@ Create a new servicesVariableWrite in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `key` | yes | string |
-| body | `value` | yes | string |
-| body | `isSecret` | no | boolean |
-| body | `description` | no | string |
-| body | `isDynamic` | no | boolean |
-| body | `template` | no | string |
+| Location | Name            | Required | Type    |
+| -------- | --------------- | -------- | ------- |
+| params   | `serviceId`     | yes      | string  |
+| params   | `environmentId` | yes      | string  |
+| body     | `key`           | yes      | string  |
+| body     | `value`         | yes      | string  |
+| body     | `isSecret`      | no       | boolean |
+| body     | `description`   | no       | string  |
+| body     | `isDynamic`     | no       | boolean |
+| body     | `template`      | no       | string  |
 
 ### Response
 
@@ -425,7 +498,17 @@ curl -X POST 'https://api.example.test/services/<serviceId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.services.createVariable({ params: { serviceId: '<serviceId>', environmentId: '<environmentId>' }, body: { key: '<key>', value: '<value>', isSecret: true, description: '<description>', isDynamic: true, template: '<template>' } })
+const result = await deployer.services.createVariable({
+    params: { serviceId: '<serviceId>', environmentId: '<environmentId>' },
+    body: {
+        key: '<key>',
+        value: '<value>',
+        isSecret: true,
+        description: '<description>',
+        isDynamic: true,
+        template: '<template>',
+    },
+})
 ```
 
 ## `services.deleteVariables`
@@ -437,11 +520,11 @@ Create a new servicesVariablesDelete in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `variableIds` | yes | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `serviceId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
+| body     | `variableIds`   | yes      | array  |
 
 ### Response
 
@@ -459,7 +542,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.services.deleteVariables({ params: { serviceId: '<serviceId>', environmentId: '<environmentId>' }, body: { variableIds: [] } })
+const result = await deployer.services.deleteVariables({
+    params: { serviceId: '<serviceId>', environmentId: '<environmentId>' },
+    body: { variableIds: [] },
+})
 ```
 
 ## `services.dependencies`
@@ -471,9 +557,9 @@ Retrieve a list of servicesDependenciess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -489,7 +575,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/dependencies' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.dependencies({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.dependencies({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.dependencyGraph`
@@ -501,9 +589,9 @@ Retrieve a list of servicesDependencyGraphs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -519,7 +607,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/dependencies/graph' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.dependencyGraph({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.dependencyGraph({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.deployHook`
@@ -531,9 +621,9 @@ Retrieve a specific serviceDeployHookStatus by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -549,7 +639,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/deploy-hook' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.deployHook({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.deployHook({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.detachDomain`
@@ -561,10 +653,10 @@ Delete a servicesUpdate by mappingId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `mappingId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `mappingId` | yes      | string |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -580,7 +672,9 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>/domains/<mappingId
 ### TypeScript
 
 ```ts
-const result = await deployer.services.detachDomain({ params: { mappingId: '<mappingId>', serviceId: '<serviceId>' } })
+const result = await deployer.services.detachDomain({
+    params: { mappingId: '<mappingId>', serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.environments`
@@ -592,9 +686,9 @@ Retrieve a specific servicesEnvironments by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -610,7 +704,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/environments' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.environments({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.environments({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.explainSetting`
@@ -622,11 +718,11 @@ Retrieve a specific serviceSettingsExplain by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `key` | yes | string |
-| query | `environmentKind` | no | string |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| params   | `serviceId`       | yes      | string |
+| query    | `key`             | yes      | string |
+| query    | `environmentKind` | no       | string |
 
 ### Response
 
@@ -642,7 +738,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/settings/explain?key=
 ### TypeScript
 
 ```ts
-const result = await deployer.services.explainSetting({ params: { serviceId: '<serviceId>' }, query: { key: '<key>', environmentKind: '<environmentKind>' } })
+const result = await deployer.services.explainSetting({
+    params: { serviceId: '<serviceId>' },
+    query: { key: '<key>', environmentKind: '<environmentKind>' },
+})
 ```
 
 ## `services.get`
@@ -654,9 +753,9 @@ Retrieve a specific services by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -672,7 +771,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.get({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.get({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.historyDrift`
@@ -684,10 +785,10 @@ Retrieve a specific serviceHistoryDrift by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `environmentId` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `serviceId`     | yes      | string |
+| query    | `environmentId` | no       | string |
 
 ### Response
 
@@ -703,7 +804,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/history/drift?environ
 ### TypeScript
 
 ```ts
-const result = await deployer.services.historyDrift({ params: { serviceId: '<serviceId>' }, query: { environmentId: '<environmentId>' } })
+const result = await deployer.services.historyDrift({
+    params: { serviceId: '<serviceId>' },
+    query: { environmentId: '<environmentId>' },
+})
 ```
 
 ## `services.historyRevisions`
@@ -715,10 +819,10 @@ Retrieve a specific serviceHistoryRevisions by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `limit` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
+| query    | `limit`     | no       | number |
 
 ### Response
 
@@ -734,7 +838,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/history/revisions?lim
 ### TypeScript
 
 ```ts
-const result = await deployer.services.historyRevisions({ params: { serviceId: '<serviceId>' }, query: { limit: 0 } })
+const result = await deployer.services.historyRevisions({
+    params: { serviceId: '<serviceId>' },
+    query: { limit: 0 },
+})
 ```
 
 ## `services.importConfig.apply`
@@ -746,13 +853,13 @@ Create a new servicesImportApply in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | yes | string |
-| body | `source` | yes | enum (compose \| coolify \| dokploy \| heroku \| render \| vercel \| fly) |
-| body | `yaml` | yes | string |
-| body | `expectedPlanHash` | yes | string |
-| body | `previousManifestYaml` | no | string |
+| Location | Name                   | Required | Type                                                                      |
+| -------- | ---------------------- | -------- | ------------------------------------------------------------------------- |
+| body     | `projectId`            | yes      | string                                                                    |
+| body     | `source`               | yes      | enum (compose \| coolify \| dokploy \| heroku \| render \| vercel \| fly) |
+| body     | `yaml`                 | yes      | string                                                                    |
+| body     | `expectedPlanHash`     | yes      | string                                                                    |
+| body     | `previousManifestYaml` | no       | string                                                                    |
 
 ### Response
 
@@ -770,7 +877,13 @@ curl -X POST 'https://api.example.test/services/import/apply' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.importConfig.apply({ projectId: '<projectId>', source: 'compose', yaml: '<yaml>', expectedPlanHash: '<expectedPlanHash>', previousManifestYaml: '<previousManifestYaml>' })
+const result = await deployer.services.importConfig.apply({
+    projectId: '<projectId>',
+    source: 'compose',
+    yaml: '<yaml>',
+    expectedPlanHash: '<expectedPlanHash>',
+    previousManifestYaml: '<previousManifestYaml>',
+})
 ```
 
 ## `services.importConfig.live`
@@ -782,11 +895,11 @@ Create a new servicesImportLive in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `provider` | yes | enum (heroku \| render \| vercel \| fly) |
-| body | `token` | yes | string |
-| body | `appName` | no | string |
+| Location | Name       | Required | Type                                     |
+| -------- | ---------- | -------- | ---------------------------------------- |
+| body     | `provider` | yes      | enum (heroku \| render \| vercel \| fly) |
+| body     | `token`    | yes      | string                                   |
+| body     | `appName`  | no       | string                                   |
 
 ### Response
 
@@ -804,7 +917,11 @@ curl -X POST 'https://api.example.test/services/import/live' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.importConfig.live({ provider: 'heroku', token: '<token>', appName: '<appName>' })
+const result = await deployer.services.importConfig.live({
+    provider: 'heroku',
+    token: '<token>',
+    appName: '<appName>',
+})
 ```
 
 ## `services.importConfig.preview`
@@ -816,13 +933,13 @@ Create a new servicesImportPreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `source` | yes | enum (compose \| coolify \| dokploy \| heroku \| render \| vercel \| fly) |
-| body | `text` | yes | string |
-| body | `projectName` | no | string |
-| body | `groupName` | no | string |
-| body | `repository` | no | string |
+| Location | Name          | Required | Type                                                                      |
+| -------- | ------------- | -------- | ------------------------------------------------------------------------- |
+| body     | `source`      | yes      | enum (compose \| coolify \| dokploy \| heroku \| render \| vercel \| fly) |
+| body     | `text`        | yes      | string                                                                    |
+| body     | `projectName` | no       | string                                                                    |
+| body     | `groupName`   | no       | string                                                                    |
+| body     | `repository`  | no       | string                                                                    |
 
 ### Response
 
@@ -840,7 +957,13 @@ curl -X POST 'https://api.example.test/services/import/preview' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.importConfig.preview({ source: 'compose', text: '<text>', projectName: '<projectName>', groupName: '<groupName>', repository: '<repository>' })
+const result = await deployer.services.importConfig.preview({
+    source: 'compose',
+    text: '<text>',
+    projectName: '<projectName>',
+    groupName: '<groupName>',
+    repository: '<repository>',
+})
 ```
 
 ## `services.list`
@@ -852,13 +975,13 @@ Retrieve a paginated list of serviceLists with optional filtering and sorting
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
-| query | `sortBy` | no | enum (createdAt \| name \| type \| updatedAt) |
-| query | `sortDirection` | no | enum (asc \| desc) |
-| query | `filter` | no | lazy |
+| Location | Name            | Required | Type                                          |
+| -------- | --------------- | -------- | --------------------------------------------- |
+| query    | `limit`         | no       | number                                        |
+| query    | `offset`        | no       | number                                        |
+| query    | `sortBy`        | no       | enum (createdAt \| name \| type \| updatedAt) |
+| query    | `sortDirection` | no       | enum (asc \| desc)                            |
+| query    | `filter`        | no       | lazy                                          |
 
 ### Response
 
@@ -874,7 +997,15 @@ curl -X GET 'https://api.example.test/services?limit=0&offset=0&sortBy=createdAt
 ### TypeScript
 
 ```ts
-const result = await deployer.services.list({ query: { limit: 0, offset: 0, sortBy: 'createdAt', sortDirection: 'asc', filter: '<filter>' } })
+const result = await deployer.services.list({
+    query: {
+        limit: 0,
+        offset: 0,
+        sortBy: 'createdAt',
+        sortDirection: 'asc',
+        filter: '<filter>',
+    },
+})
 ```
 
 ## `services.manifest`
@@ -886,9 +1017,9 @@ Retrieve a specific serviceHistoryManifest by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -904,7 +1035,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/history/manifest' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.manifest({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.manifest({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.patchSettings`
@@ -916,13 +1049,13 @@ Update specific fields of serviceSettingsPatch
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `set` | no | record |
-| body | `unset` | no | array |
-| body | `environmentKind` | no | string |
-| body | `expectedEtag` | no | string |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| params   | `serviceId`       | yes      | string |
+| body     | `set`             | no       | record |
+| body     | `unset`           | no       | array  |
+| body     | `environmentKind` | no       | string |
+| body     | `expectedEtag`    | no       | string |
 
 ### Response
 
@@ -940,7 +1073,15 @@ curl -X PATCH 'https://api.example.test/services/<serviceId>/settings' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.patchSettings({ params: { serviceId: '<serviceId>' }, body: { set: {}, unset: [], environmentKind: '<environmentKind>', expectedEtag: '<expectedEtag>' } })
+const result = await deployer.services.patchSettings({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        set: {},
+        unset: [],
+        environmentKind: '<environmentKind>',
+        expectedEtag: '<expectedEtag>',
+    },
+})
 ```
 
 ## `services.previewManifest`
@@ -952,10 +1093,10 @@ Create a new serviceHistoryManifestPreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `text` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
+| body     | `text`      | yes      | string |
 
 ### Response
 
@@ -973,7 +1114,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/history/manifest/pla
 ### TypeScript
 
 ```ts
-const result = await deployer.services.previewManifest({ params: { serviceId: '<serviceId>' }, body: { text: '<text>' } })
+const result = await deployer.services.previewManifest({
+    params: { serviceId: '<serviceId>' },
+    body: { text: '<text>' },
+})
 ```
 
 ## `services.previewVariableDelete`
@@ -985,11 +1129,11 @@ Create a new servicesVariablesDeletePreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `variableIds` | yes | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `serviceId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
+| body     | `variableIds`   | yes      | array  |
 
 ### Response
 
@@ -1007,7 +1151,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.services.previewVariableDelete({ params: { serviceId: '<serviceId>', environmentId: '<environmentId>' }, body: { variableIds: [] } })
+const result = await deployer.services.previewVariableDelete({
+    params: { serviceId: '<serviceId>', environmentId: '<environmentId>' },
+    body: { variableIds: [] },
+})
 ```
 
 ## `services.previewVariablesImport`
@@ -1019,11 +1166,11 @@ Create a new servicesVariablesImportPreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `text` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `serviceId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
+| body     | `text`          | yes      | string |
 
 ### Response
 
@@ -1041,7 +1188,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.services.previewVariablesImport({ params: { serviceId: '<serviceId>', environmentId: '<environmentId>' }, body: { text: '<text>' } })
+const result = await deployer.services.previewVariablesImport({
+    params: { serviceId: '<serviceId>', environmentId: '<environmentId>' },
+    body: { text: '<text>' },
+})
 ```
 
 ## `services.remove`
@@ -1053,9 +1203,9 @@ Delete a servicesUpdate by serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -1071,7 +1221,9 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.remove({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.remove({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.removeDependency`
@@ -1083,10 +1235,10 @@ Delete a servicesDependencyRemove by dependencyId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `dependencyId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `dependencyId` | yes      | string |
+| params   | `serviceId`    | yes      | string |
 
 ### Response
 
@@ -1102,7 +1254,9 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>/dependencies/<depe
 ### TypeScript
 
 ```ts
-const result = await deployer.services.removeDependency({ params: { dependencyId: '<dependencyId>', serviceId: '<serviceId>' } })
+const result = await deployer.services.removeDependency({
+    params: { dependencyId: '<dependencyId>', serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.removeVariable`
@@ -1114,11 +1268,11 @@ Delete a servicesVariableWrite by variableId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `variableId` | yes | string |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `variableId`    | yes      | string |
+| params   | `serviceId`     | yes      | string |
+| params   | `environmentId` | yes      | string |
 
 ### Response
 
@@ -1134,7 +1288,13 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>/environments/<envi
 ### TypeScript
 
 ```ts
-const result = await deployer.services.removeVariable({ params: { variableId: '<variableId>', serviceId: '<serviceId>', environmentId: '<environmentId>' } })
+const result = await deployer.services.removeVariable({
+    params: {
+        variableId: '<variableId>',
+        serviceId: '<serviceId>',
+        environmentId: '<environmentId>',
+    },
+})
 ```
 
 ## `services.restoreRevision`
@@ -1146,10 +1306,10 @@ Create a new serviceHistoryRestore in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `revisionId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `revisionId` | yes      | string |
 
 ### Response
 
@@ -1165,7 +1325,9 @@ curl -X POST 'https://api.example.test/services/<serviceId>/history/revisions/<r
 ### TypeScript
 
 ```ts
-const result = await deployer.services.restoreRevision({ params: { serviceId: '<serviceId>', revisionId: '<revisionId>' } })
+const result = await deployer.services.restoreRevision({
+    params: { serviceId: '<serviceId>', revisionId: '<revisionId>' },
+})
 ```
 
 ## `services.restoreRevisionPreview`
@@ -1177,10 +1339,10 @@ Retrieve a specific serviceHistoryRestorePreview by their revisionId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `revisionId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `revisionId` | yes      | string |
+| params   | `serviceId`  | yes      | string |
 
 ### Response
 
@@ -1196,7 +1358,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/history/revisions/<re
 ### TypeScript
 
 ```ts
-const result = await deployer.services.restoreRevisionPreview({ params: { revisionId: '<revisionId>', serviceId: '<serviceId>' } })
+const result = await deployer.services.restoreRevisionPreview({
+    params: { revisionId: '<revisionId>', serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.revisionDiff`
@@ -1208,10 +1372,10 @@ Retrieve a specific serviceHistoryRevisionDiff by their revisionId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `revisionId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `revisionId` | yes      | string |
+| params   | `serviceId`  | yes      | string |
 
 ### Response
 
@@ -1227,7 +1391,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/history/revisions/<re
 ### TypeScript
 
 ```ts
-const result = await deployer.services.revisionDiff({ params: { revisionId: '<revisionId>', serviceId: '<serviceId>' } })
+const result = await deployer.services.revisionDiff({
+    params: { revisionId: '<revisionId>', serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.revokeDeployHook`
@@ -1239,9 +1405,9 @@ Delete a serviceDeployHookRevoke by serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -1257,7 +1423,9 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>/deploy-hook' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.revokeDeployHook({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.revokeDeployHook({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.rotateVariable`
@@ -1269,13 +1437,13 @@ Create a new servicesVariableWrite in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| params | `variableId` | yes | string |
-| body | `value` | yes | string |
-| body | `retirePrevious` | no | boolean |
+| Location | Name             | Required | Type    |
+| -------- | ---------------- | -------- | ------- |
+| params   | `serviceId`      | yes      | string  |
+| params   | `environmentId`  | yes      | string  |
+| params   | `variableId`     | yes      | string  |
+| body     | `value`          | yes      | string  |
+| body     | `retirePrevious` | no       | boolean |
 
 ### Response
 
@@ -1293,7 +1461,14 @@ curl -X POST 'https://api.example.test/services/<serviceId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.services.rotateVariable({ params: { serviceId: '<serviceId>', environmentId: '<environmentId>', variableId: '<variableId>' }, body: { value: '<value>', retirePrevious: true } })
+const result = await deployer.services.rotateVariable({
+    params: {
+        serviceId: '<serviceId>',
+        environmentId: '<environmentId>',
+        variableId: '<variableId>',
+    },
+    body: { value: '<value>', retirePrevious: true },
+})
 ```
 
 ## `services.schedules.create`
@@ -1306,22 +1481,22 @@ Create a new serviceSchedule in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `name` | yes | string |
-| body | `enabled` | no | boolean |
-| body | `kind` | yes | enum (cron \| interval) |
-| body | `expression` | yes | string |
-| body | `timezone` | no | string |
-| body | `overlap` | no | enum (skip \| allow \| replace) |
-| body | `command` | no | string |
-| body | `steps` | no | array |
-| body | `retries` | no | number |
-| body | `missedRunPolicy` | no | enum (skip \| run_once) |
-| body | `retryBackoffSeconds` | no | number |
-| body | `timeoutSeconds` | no | number |
-| body | `ttlSeconds` | no | number |
+| Location | Name                  | Required | Type                            |
+| -------- | --------------------- | -------- | ------------------------------- |
+| params   | `serviceId`           | yes      | string                          |
+| body     | `name`                | yes      | string                          |
+| body     | `enabled`             | no       | boolean                         |
+| body     | `kind`                | yes      | enum (cron \| interval)         |
+| body     | `expression`          | yes      | string                          |
+| body     | `timezone`            | no       | string                          |
+| body     | `overlap`             | no       | enum (skip \| allow \| replace) |
+| body     | `command`             | no       | string                          |
+| body     | `steps`               | no       | array                           |
+| body     | `retries`             | no       | number                          |
+| body     | `missedRunPolicy`     | no       | enum (skip \| run_once)         |
+| body     | `retryBackoffSeconds` | no       | number                          |
+| body     | `timeoutSeconds`      | no       | number                          |
+| body     | `ttlSeconds`          | no       | number                          |
 
 ### Response
 
@@ -1339,7 +1514,24 @@ curl -X POST 'https://api.example.test/services/<serviceId>/schedules' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.create({ params: { serviceId: '<serviceId>' }, body: { name: '<name>', enabled: true, kind: 'cron', expression: '<expression>', timezone: '<timezone>', overlap: 'skip', command: '<command>', steps: [], retries: 0, missedRunPolicy: 'skip', retryBackoffSeconds: 0, timeoutSeconds: 0, ttlSeconds: 0 } })
+const result = await deployer.services.schedules.create({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        name: '<name>',
+        enabled: true,
+        kind: 'cron',
+        expression: '<expression>',
+        timezone: '<timezone>',
+        overlap: 'skip',
+        command: '<command>',
+        steps: [],
+        retries: 0,
+        missedRunPolicy: 'skip',
+        retryBackoffSeconds: 0,
+        timeoutSeconds: 0,
+        ttlSeconds: 0,
+    },
+})
 ```
 
 ## `services.schedules.list`
@@ -1352,9 +1544,9 @@ Retrieve a list of serviceScheduleLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -1370,7 +1562,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/schedules' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.list({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.schedules.list({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.schedules.pause`
@@ -1383,11 +1577,11 @@ Create a new serviceSchedule in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
-| body | `reason` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `scheduleId` | yes      | string |
+| body     | `reason`     | no       | string |
 
 ### Response
 
@@ -1405,7 +1599,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/schedules/<scheduleI
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.pause({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' }, body: { reason: '<reason>' } })
+const result = await deployer.services.schedules.pause({
+    params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `services.schedules.remove`
@@ -1418,10 +1615,10 @@ Delete a serviceSchedule by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `scheduleId` | yes      | string |
 
 ### Response
 
@@ -1437,7 +1634,9 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>/schedules/<schedul
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.remove({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' } })
+const result = await deployer.services.schedules.remove({
+    params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' },
+})
 ```
 
 ## `services.schedules.resume`
@@ -1450,10 +1649,10 @@ Create a new serviceSchedule in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `scheduleId` | yes      | string |
 
 ### Response
 
@@ -1469,7 +1668,9 @@ curl -X POST 'https://api.example.test/services/<serviceId>/schedules/<scheduleI
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.resume({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' } })
+const result = await deployer.services.schedules.resume({
+    params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' },
+})
 ```
 
 ## `services.schedules.run`
@@ -1482,11 +1683,11 @@ Retrieve a specific serviceScheduleRunDetail by their runId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
-| params | `runId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `scheduleId` | yes      | string |
+| params   | `runId`      | yes      | string |
 
 ### Response
 
@@ -1502,7 +1703,13 @@ curl -X GET 'https://api.example.test/services/<serviceId>/schedules/<scheduleId
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.run({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>', runId: '<runId>' } })
+const result = await deployer.services.schedules.run({
+    params: {
+        serviceId: '<serviceId>',
+        scheduleId: '<scheduleId>',
+        runId: '<runId>',
+    },
+})
 ```
 
 ## `services.schedules.runLogs`
@@ -1515,13 +1722,13 @@ Retrieve a specific serviceScheduleRunLogs by their runId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
-| params | `runId` | yes | string |
-| query | `afterSequence` | no | number |
-| query | `limit` | no | number |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `serviceId`     | yes      | string |
+| params   | `scheduleId`    | yes      | string |
+| params   | `runId`         | yes      | string |
+| query    | `afterSequence` | no       | number |
+| query    | `limit`         | no       | number |
 
 ### Response
 
@@ -1537,7 +1744,14 @@ curl -X GET 'https://api.example.test/services/<serviceId>/schedules/<scheduleId
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.runLogs({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>', runId: '<runId>' }, query: { afterSequence: 0, limit: 0 } })
+const result = await deployer.services.schedules.runLogs({
+    params: {
+        serviceId: '<serviceId>',
+        scheduleId: '<scheduleId>',
+        runId: '<runId>',
+    },
+    query: { afterSequence: 0, limit: 0 },
+})
 ```
 
 ## `services.schedules.runNow`
@@ -1550,10 +1764,10 @@ Create a new serviceScheduleRun in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `scheduleId` | yes      | string |
 
 ### Response
 
@@ -1569,7 +1783,9 @@ curl -X POST 'https://api.example.test/services/<serviceId>/schedules/<scheduleI
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.runNow({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' } })
+const result = await deployer.services.schedules.runNow({
+    params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' },
+})
 ```
 
 ## `services.schedules.runs`
@@ -1582,11 +1798,11 @@ Retrieve a specific serviceScheduleRun by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
-| query | `limit` | no | number |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `serviceId`  | yes      | string |
+| params   | `scheduleId` | yes      | string |
+| query    | `limit`      | no       | number |
 
 ### Response
 
@@ -1602,7 +1818,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/schedules/<scheduleId
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.runs({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' }, query: { limit: 0 } })
+const result = await deployer.services.schedules.runs({
+    params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' },
+    query: { limit: 0 },
+})
 ```
 
 ## `services.schedules.update`
@@ -1615,24 +1834,24 @@ Update specific fields of serviceSchedule
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| params | `scheduleId` | yes | string |
-| body | `name` | no | string |
-| body | `enabled` | no | boolean |
-| body | `kind` | no | enum (cron \| interval) |
-| body | `expression` | no | string |
-| body | `timezone` | no | string |
-| body | `overlap` | no | enum (skip \| allow \| replace) |
-| body | `command` | no | string |
-| body | `steps` | no | array |
-| body | `retries` | no | number |
-| body | `missedRunPolicy` | no | enum (skip \| run_once) |
-| body | `retryBackoffSeconds` | no | number |
-| body | `timeoutSeconds` | no | number |
-| body | `ttlSeconds` | no | number |
-| body | `expectedRowVersion` | yes | number |
+| Location | Name                  | Required | Type                            |
+| -------- | --------------------- | -------- | ------------------------------- |
+| params   | `serviceId`           | yes      | string                          |
+| params   | `scheduleId`          | yes      | string                          |
+| body     | `name`                | no       | string                          |
+| body     | `enabled`             | no       | boolean                         |
+| body     | `kind`                | no       | enum (cron \| interval)         |
+| body     | `expression`          | no       | string                          |
+| body     | `timezone`            | no       | string                          |
+| body     | `overlap`             | no       | enum (skip \| allow \| replace) |
+| body     | `command`             | no       | string                          |
+| body     | `steps`               | no       | array                           |
+| body     | `retries`             | no       | number                          |
+| body     | `missedRunPolicy`     | no       | enum (skip \| run_once)         |
+| body     | `retryBackoffSeconds` | no       | number                          |
+| body     | `timeoutSeconds`      | no       | number                          |
+| body     | `ttlSeconds`          | no       | number                          |
+| body     | `expectedRowVersion`  | yes      | number                          |
 
 ### Response
 
@@ -1650,7 +1869,25 @@ curl -X PATCH 'https://api.example.test/services/<serviceId>/schedules/<schedule
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.update({ params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' }, body: { name: '<name>', enabled: true, kind: 'cron', expression: '<expression>', timezone: '<timezone>', overlap: 'skip', command: '<command>', steps: [], retries: 0, missedRunPolicy: 'skip', retryBackoffSeconds: 0, timeoutSeconds: 0, ttlSeconds: 0, expectedRowVersion: 0 } })
+const result = await deployer.services.schedules.update({
+    params: { serviceId: '<serviceId>', scheduleId: '<scheduleId>' },
+    body: {
+        name: '<name>',
+        enabled: true,
+        kind: 'cron',
+        expression: '<expression>',
+        timezone: '<timezone>',
+        overlap: 'skip',
+        command: '<command>',
+        steps: [],
+        retries: 0,
+        missedRunPolicy: 'skip',
+        retryBackoffSeconds: 0,
+        timeoutSeconds: 0,
+        ttlSeconds: 0,
+        expectedRowVersion: 0,
+    },
+})
 ```
 
 ## `services.schedules.validate`
@@ -1663,12 +1900,12 @@ Create a new serviceScheduleValidation in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `kind` | yes | enum (cron \| interval) |
-| body | `expression` | yes | string |
-| body | `timezone` | no | string |
+| Location | Name         | Required | Type                    |
+| -------- | ------------ | -------- | ----------------------- |
+| params   | `serviceId`  | yes      | string                  |
+| body     | `kind`       | yes      | enum (cron \| interval) |
+| body     | `expression` | yes      | string                  |
+| body     | `timezone`   | no       | string                  |
 
 ### Response
 
@@ -1686,7 +1923,10 @@ curl -X POST 'https://api.example.test/services/<serviceId>/schedules/validate' 
 ### TypeScript
 
 ```ts
-const result = await deployer.services.schedules.validate({ params: { serviceId: '<serviceId>' }, body: { kind: 'cron', expression: '<expression>', timezone: '<timezone>' } })
+const result = await deployer.services.schedules.validate({
+    params: { serviceId: '<serviceId>' },
+    body: { kind: 'cron', expression: '<expression>', timezone: '<timezone>' },
+})
 ```
 
 ## `services.servicePortProcesses`
@@ -1698,11 +1938,11 @@ Retrieve a specific servicePortProcesses by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `containerPort` | yes | number |
-| query | `protocol` | no | enum (tcp \| udp) |
+| Location | Name            | Required | Type              |
+| -------- | --------------- | -------- | ----------------- |
+| params   | `serviceId`     | yes      | string            |
+| query    | `containerPort` | yes      | number            |
+| query    | `protocol`      | no       | enum (tcp \| udp) |
 
 ### Response
 
@@ -1718,7 +1958,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/ports/processes?conta
 ### TypeScript
 
 ```ts
-const result = await deployer.services.servicePortProcesses({ params: { serviceId: '<serviceId>' }, query: { containerPort: 0, protocol: 'tcp' } })
+const result = await deployer.services.servicePortProcesses({
+    params: { serviceId: '<serviceId>' },
+    query: { containerPort: 0, protocol: 'tcp' },
+})
 ```
 
 ## `services.servicePorts`
@@ -1730,9 +1973,9 @@ Retrieve a specific servicePorts by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -1748,7 +1991,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/ports' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.servicePorts({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.services.servicePorts({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `services.settings`
@@ -1760,10 +2005,10 @@ Retrieve a specific serviceSettings by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `environmentKind` | no | string |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| params   | `serviceId`       | yes      | string |
+| query    | `environmentKind` | no       | string |
 
 ### Response
 
@@ -1779,7 +2024,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/settings?environmentK
 ### TypeScript
 
 ```ts
-const result = await deployer.services.settings({ params: { serviceId: '<serviceId>' }, query: { environmentKind: '<environmentKind>' } })
+const result = await deployer.services.settings({
+    params: { serviceId: '<serviceId>' },
+    query: { environmentKind: '<environmentKind>' },
+})
 ```
 
 ## `services.settingsImpact`
@@ -1791,12 +2039,12 @@ Create a new serviceSettingsImpact in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `set` | no | record |
-| body | `unset` | no | array |
-| body | `environmentKind` | no | string |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| params   | `id`              | yes      | string |
+| body     | `set`             | no       | record |
+| body     | `unset`           | no       | array  |
+| body     | `environmentKind` | no       | string |
 
 ### Response
 
@@ -1814,7 +2062,10 @@ curl -X POST 'https://api.example.test/services/<id>/settings/impact' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.settingsImpact({ params: { id: '<id>' }, body: { set: {}, unset: [], environmentKind: '<environmentKind>' } })
+const result = await deployer.services.settingsImpact({
+    params: { id: '<id>' },
+    body: { set: {}, unset: [], environmentKind: '<environmentKind>' },
+})
 ```
 
 ## `services.update`
@@ -1826,46 +2077,46 @@ Update specific fields of servicesUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `port` | no | number |
-| body | `healthCheckPath` | no | string |
-| body | `active` | no | boolean |
-| body | `providerConfig` | no | record |
-| body | `builderConfig` | no | record |
-| body | `replicas` | no | number |
-| body | `resourceLimits` | no | record |
-| body | `restartPolicy` | no | object |
-| body | `healthCheckInterval` | no | number |
-| body | `healthCheckTimeout` | no | number |
-| body | `healthCheckRetries` | no | number |
-| body | `healthCheckMethod` | no | enum (GET \| HEAD \| POST) |
-| body | `healthCheckScheme` | no | enum (http \| https) |
-| body | `healthCheckPort` | no | number |
-| body | `healthCheckStartPeriod` | no | number |
-| body | `healthCheckExpectedStatus` | no | number |
-| body | `healthCheckCommand` | no | string |
-| body | `sidecars` | no | array |
-| body | `configFiles` | no | array |
-| body | `patches` | no | array |
-| body | `processes` | no | array |
-| body | `portMappings` | no | array |
-| body | `deploymentStrategy` | no | object |
-| body | `builder` | no | enum (auto \| dockerfile \| static \| compose \| nixpacks \| railpack \| buildpack) |
-| body | `composeFile` | no | string |
-| body | `composeProfiles` | no | array |
-| body | `buildCommand` | no | string |
-| body | `outputDir` | no | string |
-| body | `indexFile` | no | string |
-| body | `errorPage` | no | string |
-| body | `buildImage` | no | string |
-| body | `spaFallback` | no | boolean |
-| body | `trailingSlash` | no | enum (always \| never \| ignore) |
-| body | `cleanUrls` | no | boolean |
-| body | `cacheControl` | no | object |
+| Location | Name                        | Required | Type                                                                                |
+| -------- | --------------------------- | -------- | ----------------------------------------------------------------------------------- |
+| params   | `serviceId`                 | yes      | string                                                                              |
+| body     | `name`                      | no       | string                                                                              |
+| body     | `description`               | no       | string                                                                              |
+| body     | `port`                      | no       | number                                                                              |
+| body     | `healthCheckPath`           | no       | string                                                                              |
+| body     | `active`                    | no       | boolean                                                                             |
+| body     | `providerConfig`            | no       | record                                                                              |
+| body     | `builderConfig`             | no       | record                                                                              |
+| body     | `replicas`                  | no       | number                                                                              |
+| body     | `resourceLimits`            | no       | record                                                                              |
+| body     | `restartPolicy`             | no       | object                                                                              |
+| body     | `healthCheckInterval`       | no       | number                                                                              |
+| body     | `healthCheckTimeout`        | no       | number                                                                              |
+| body     | `healthCheckRetries`        | no       | number                                                                              |
+| body     | `healthCheckMethod`         | no       | enum (GET \| HEAD \| POST)                                                          |
+| body     | `healthCheckScheme`         | no       | enum (http \| https)                                                                |
+| body     | `healthCheckPort`           | no       | number                                                                              |
+| body     | `healthCheckStartPeriod`    | no       | number                                                                              |
+| body     | `healthCheckExpectedStatus` | no       | number                                                                              |
+| body     | `healthCheckCommand`        | no       | string                                                                              |
+| body     | `sidecars`                  | no       | array                                                                               |
+| body     | `configFiles`               | no       | array                                                                               |
+| body     | `patches`                   | no       | array                                                                               |
+| body     | `processes`                 | no       | array                                                                               |
+| body     | `portMappings`              | no       | array                                                                               |
+| body     | `deploymentStrategy`        | no       | object                                                                              |
+| body     | `builder`                   | no       | enum (auto \| dockerfile \| static \| compose \| nixpacks \| railpack \| buildpack) |
+| body     | `composeFile`               | no       | string                                                                              |
+| body     | `composeProfiles`           | no       | array                                                                               |
+| body     | `buildCommand`              | no       | string                                                                              |
+| body     | `outputDir`                 | no       | string                                                                              |
+| body     | `indexFile`                 | no       | string                                                                              |
+| body     | `errorPage`                 | no       | string                                                                              |
+| body     | `buildImage`                | no       | string                                                                              |
+| body     | `spaFallback`               | no       | boolean                                                                             |
+| body     | `trailingSlash`             | no       | enum (always \| never \| ignore)                                                    |
+| body     | `cleanUrls`                 | no       | boolean                                                                             |
+| body     | `cacheControl`              | no       | object                                                                              |
 
 ### Response
 
@@ -1883,7 +2134,48 @@ curl -X PATCH 'https://api.example.test/services/<serviceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.services.update({ params: { serviceId: '<serviceId>' }, body: { name: '<name>', description: '<description>', port: 0, healthCheckPath: '<healthCheckPath>', active: true, providerConfig: {}, builderConfig: {}, replicas: 0, resourceLimits: {}, restartPolicy: {}, healthCheckInterval: 0, healthCheckTimeout: 0, healthCheckRetries: 0, healthCheckMethod: 'GET', healthCheckScheme: 'http', healthCheckPort: 0, healthCheckStartPeriod: 0, healthCheckExpectedStatus: 0, healthCheckCommand: '<healthCheckCommand>', sidecars: [], configFiles: [], patches: [], processes: [], portMappings: [], deploymentStrategy: {}, builder: 'auto', composeFile: '<composeFile>', composeProfiles: [], buildCommand: '<buildCommand>', outputDir: '<outputDir>', indexFile: '<indexFile>', errorPage: '<errorPage>', buildImage: '<buildImage>', spaFallback: true, trailingSlash: 'always', cleanUrls: true, cacheControl: {} } })
+const result = await deployer.services.update({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        port: 0,
+        healthCheckPath: '<healthCheckPath>',
+        active: true,
+        providerConfig: {},
+        builderConfig: {},
+        replicas: 0,
+        resourceLimits: {},
+        restartPolicy: {},
+        healthCheckInterval: 0,
+        healthCheckTimeout: 0,
+        healthCheckRetries: 0,
+        healthCheckMethod: 'GET',
+        healthCheckScheme: 'http',
+        healthCheckPort: 0,
+        healthCheckStartPeriod: 0,
+        healthCheckExpectedStatus: 0,
+        healthCheckCommand: '<healthCheckCommand>',
+        sidecars: [],
+        configFiles: [],
+        patches: [],
+        processes: [],
+        portMappings: [],
+        deploymentStrategy: {},
+        builder: 'auto',
+        composeFile: '<composeFile>',
+        composeProfiles: [],
+        buildCommand: '<buildCommand>',
+        outputDir: '<outputDir>',
+        indexFile: '<indexFile>',
+        errorPage: '<errorPage>',
+        buildImage: '<buildImage>',
+        spaFallback: true,
+        trailingSlash: 'always',
+        cleanUrls: true,
+        cacheControl: {},
+    },
+})
 ```
 
 ## `services.updateDependency`
@@ -1895,12 +2187,12 @@ Update specific fields of servicesDependencyUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `dependencyId` | yes | string |
-| params | `serviceId` | yes | string |
-| body | `isRequired` | no | boolean |
-| body | `targetConfig` | no | object |
+| Location | Name           | Required | Type    |
+| -------- | -------------- | -------- | ------- |
+| params   | `dependencyId` | yes      | string  |
+| params   | `serviceId`    | yes      | string  |
+| body     | `isRequired`   | no       | boolean |
+| body     | `targetConfig` | no       | object  |
 
 ### Response
 
@@ -1918,7 +2210,10 @@ curl -X PATCH 'https://api.example.test/services/<serviceId>/dependencies/<depen
 ### TypeScript
 
 ```ts
-const result = await deployer.services.updateDependency({ params: { dependencyId: '<dependencyId>', serviceId: '<serviceId>' }, body: { isRequired: true, targetConfig: {} } })
+const result = await deployer.services.updateDependency({
+    params: { dependencyId: '<dependencyId>', serviceId: '<serviceId>' },
+    body: { isRequired: true, targetConfig: {} },
+})
 ```
 
 ## `services.updateVariable`
@@ -1930,17 +2225,17 @@ Update specific fields of servicesVariableWrite
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `variableId` | yes | string |
-| params | `serviceId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `key` | no | string |
-| body | `value` | no | string |
-| body | `isSecret` | no | boolean |
-| body | `description` | no | string |
-| body | `isDynamic` | no | boolean |
-| body | `template` | no | string |
+| Location | Name            | Required | Type    |
+| -------- | --------------- | -------- | ------- |
+| params   | `variableId`    | yes      | string  |
+| params   | `serviceId`     | yes      | string  |
+| params   | `environmentId` | yes      | string  |
+| body     | `key`           | no       | string  |
+| body     | `value`         | no       | string  |
+| body     | `isSecret`      | no       | boolean |
+| body     | `description`   | no       | string  |
+| body     | `isDynamic`     | no       | boolean |
+| body     | `template`      | no       | string  |
 
 ### Response
 
@@ -1958,7 +2253,21 @@ curl -X PATCH 'https://api.example.test/services/<serviceId>/environments/<envir
 ### TypeScript
 
 ```ts
-const result = await deployer.services.updateVariable({ params: { variableId: '<variableId>', serviceId: '<serviceId>', environmentId: '<environmentId>' }, body: { key: '<key>', value: '<value>', isSecret: true, description: '<description>', isDynamic: true, template: '<template>' } })
+const result = await deployer.services.updateVariable({
+    params: {
+        variableId: '<variableId>',
+        serviceId: '<serviceId>',
+        environmentId: '<environmentId>',
+    },
+    body: {
+        key: '<key>',
+        value: '<value>',
+        isSecret: true,
+        description: '<description>',
+        isDynamic: true,
+        template: '<template>',
+    },
+})
 ```
 
 ## `services.variables`
@@ -1970,10 +2279,10 @@ Retrieve a specific servicesVariables by their environmentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `environmentId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `environmentId` | yes      | string |
+| params   | `serviceId`     | yes      | string |
 
 ### Response
 
@@ -1989,5 +2298,7 @@ curl -X GET 'https://api.example.test/services/<serviceId>/environments/<environ
 ### TypeScript
 
 ```ts
-const result = await deployer.services.variables({ params: { environmentId: '<environmentId>', serviceId: '<serviceId>' } })
+const result = await deployer.services.variables({
+    params: { environmentId: '<environmentId>', serviceId: '<serviceId>' },
+})
 ```

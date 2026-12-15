@@ -237,6 +237,41 @@ class DatabasesServiceImpl {
         })
     }
 
+    backupScheduleUpdate(input: DatabaseInput<'backupScheduleUpdate'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleUpdate(input)
+        })
+    }
+
+    backupSchedulePause(input: DatabaseInput<'backupSchedulePause'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupSchedulePause(input)
+        })
+    }
+
+    backupScheduleResume(input: DatabaseInput<'backupScheduleResume'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleResume(input)
+        })
+    }
+
+    backupScheduleEvents(input: DatabaseInput<'backupScheduleEvents'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleEvents(input)
+        })
+    }
+
+    backupDestinationStatus(input: DatabaseInput<'backupDestinationStatus'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupDestinationStatus(input)
+        })
+    }
+
     backupScheduleDelete(input: DatabaseInput<'backupScheduleDelete'>) {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()

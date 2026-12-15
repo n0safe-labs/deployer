@@ -88,7 +88,7 @@ export function LogDrainSheet({
                 if (!open) onClose()
             }}
             title={drain ? `Edit ${drain.name}` : 'Add log drain'}
-            description="Copy deployment logs to an HTTP endpoint. The local log stays the record; this is an extra."
+            description="Copy deployment logs and service/container logs to an HTTP endpoint. Delivery errors are recorded redacted; flush queued batches manually from the page. The local logs stay the record; this is an extra."
             submitLabel={drain ? 'Save drain' : 'Add drain'}
             pending={save.pending}
             error={save.error ? errorMessage(save.error) : undefined}

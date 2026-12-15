@@ -9,6 +9,9 @@ import {
     alertSilenceProblems,
     evaluateAlertRules,
     evaluateAlertSilences,
+    evaluateMetricCondition,
+    evaluateMetricConditions,
+    metricConditionProblems,
     parseEmailRecipients,
     planAlertRuleChannels,
     selectAlertRule,
@@ -19,6 +22,7 @@ import type {
     AlertRuleState,
     AlertSignal,
     AlertSilenceDefinition,
+    MetricCondition,
 } from './alert-rules'
 
 const slack = 'https://hooks.slack.com/services/T/B/SECRET'
@@ -519,5 +523,109 @@ describe('evaluateAlertSilences', () => {
         )
         expect(problems).toContain('the silence needs a reason')
         expect(problems).toContain('the silence must end after it starts')
+    })
+})
+
+describe('multi-condition signal kinds and notChecked semantics', () => {
+    const at = new Date('2026-01-01T00:10:00.000Z')
+    const condition = (
+        overrides: Partial<MetricCondition> = {}
+    ): MetricCondition => ({
+        id: 'condition-1',
+        position: 0,
+        kind: 'metric',
+        metric: 'cpu.percent',
+        comparator: 'gt',
+        threshold: 90,
+        durationSeconds: 0,
+        enabled: true,
+        ...overrides,
+    })
+
+    it('accepts budget and engine condition kinds', () => {
+        expect(
+            metricConditionProblems([
+                condition({
+                    id: 'a',
+                    position: 0,
+                    kind: 'budget',
+                    metric: 'budget.availability.remainingRatio',
+                }),
+                condition({
+                    id: 'b',
+                    position: 1,
+                    kind: 'engine',
+                    metric: 'engine.nodes.down',
+                }),
+            ])
+        ).toEqual([])
+    })
+
+    it('distinguishes missing from typed notChecked and retains no duration clock for either', () => {
+        const notChecked = evaluateMetricCondition({
+            condition: condition({ durationSeconds: 600 }),
+            reading: null,
+            notChecked: { source: 'health_checks', reason: 'db down' },
+            state: {
+                conditionSince: new Date(at.getTime() - 60_000),
+                lastValue: 95,
+            },
+            at,
+            staleAfterMs: 300_000,
+        })
+        expect(notChecked).toMatchObject({
+            held: false,
+            firing: false,
+            missing: false,
+            conditionSince: null,
+            notChecked: { source: 'health_checks', reason: 'db down' },
+        })
+
+        const missing = evaluateMetricCondition({
+            condition: condition({ durationSeconds: 600 }),
+            reading: null,
+            state: {
+                conditionSince: new Date(at.getTime() - 60_000),
+                lastValue: 95,
+            },
+            at,
+            staleAfterMs: 300_000,
+        })
+        expect(missing).toMatchObject({
+            held: false,
+            firing: false,
+            missing: true,
+            notChecked: null,
+        })
+    })
+
+    it('never holds/fires an AND group with an unreadable condition and reports typed notChecked', () => {
+        const result = evaluateMetricConditions({
+            conditions: [
+                condition({ id: 'a', position: 0, metric: 'cpu.percent' }),
+                condition({
+                    id: 'b',
+                    position: 1,
+                    kind: 'slo',
+                    metric: 'slo.availability.observedRatio',
+                    comparator: 'lt',
+                    threshold: 0.99,
+                }),
+            ],
+            readings: new Map([['a', { value: 95, observedAt: at }]]),
+            notChecked: new Map([
+                ['b', { source: 'slo', reason: 'platform source slo denied' }],
+            ]),
+            states: new Map(),
+            at,
+            staleAfterMs: 300_000,
+        })
+
+        expect(result.held).toBe(false)
+        expect(result.firing).toBe(false)
+        expect(result.missing).toEqual([])
+        expect(result.notChecked).toEqual([
+            { source: 'slo', reason: 'platform source slo denied' },
+        ])
     })
 })

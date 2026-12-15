@@ -1,0 +1,23 @@
+{
+    "name": "error-internal",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/INTERNAL",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 500,
+        "errorCode": "INTERNAL",
+        "json": {
+            "code": "INTERNAL"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -33,7 +33,7 @@ commits.
 - Every new controller declares exactly one access middleware; the
   `check:access-requirements` ledger may only shrink.
 - Gates: targeted vitest for the owned specs; `bun check --no-script <owned
-  paths>`; format touched files only. **Do not run `tsc` / `bun x tsc` / root
+paths>`; format touched files only. **Do not run `tsc` / `bun x tsc` / root
   build-type tasks. Do not run whole-workspace lint/format checks repeatedly.**
 - Runtime app-door security gate: do not enable the app door by default until
   the P0 fixes in F01.2 are implemented and tested. Existing disabled-by-default
@@ -41,18 +41,18 @@ commits.
 
 ## Bundles
 
-| Bundle | Manager | Features | Slots |
-|---|---|---|---|
-| F01 | Runtime trust foundation | Workload credential lifecycle, node sync and verifier parity; production app-door security and provisioning gate; app-door hash-chained audit plus per-workload rate limits/quotas | 0239–0241 |
-| F02 | Runtime protocol and SDK | Canonical protocol spec/OpenAPI/JSON Schema/vectors/conformance runner; protocol version negotiation and feature gating; TypeScript SDK 1.0 streaming/helpers/fake-agent harness | 0242–0244 |
-| F03 | Certificate and TLS lifecycle | Custom certificate upload/rotate/assign with sealed key and history; ACME auto-renew and TLS policy settings applied to Traefik; wildcard DNS-01 issuance with renewal attempt history and reachability checklist | 0245–0247 |
-| F04 | Fleet history and image scans | Persisted fleet-wide task/task-event history; node-tagged engine/network event log; image-scan lifecycle policy, retention/prune and vulnerability rollup | 0248–0250 |
-| F05 | Preview policy and lifecycle | Enforce group `previews.*` policy in fleet/runtime; preview protection, approval queue and preview-scoped secrets/dependencies; preview operator controls with filters and pagination | 0251–0253 |
-| F06 | Runbook and secret-rotation console | Runbook BFF/dashboard console; secret-rotation BFF/dashboard with policies, leases, runs, health, rotate-now and step-up reveal; wire alert/incident dispatchers to runbook system triggers | 0254–0256 |
-| F07 | Observability retention and logs | Retention scopes plus metric retention controls; runtime/service log drain delivery with flush, paged ledger and redaction; log explorer project filter, structured search and server-saved views | 0257–0259 |
-| F08 | Alerting and notifications | Alert evaluator coverage with real signal adapters and test preview; alert rule match history plus evaluator health; notification route digest background flusher with lease and idempotent ledger | 0260–0262 |
-| F09 | Managed database operations | Offsite S3 backup destination with verification; backup schedule update, retention and pause controls; operation and branch detail console | 0263–0265 |
-| F10 | Access governance | Access reviews over project collaborators/group grants with revoke path; reviewer-gated decisions and reviewer directory; effective-access explain/simulate parity | 0266–0268 |
+| Bundle | Manager                             | Features                                                                                                                                                                                                          | Slots     |
+| ------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| F01    | Runtime trust foundation            | Workload credential lifecycle, node sync and verifier parity; production app-door security and provisioning gate; app-door hash-chained audit plus per-workload rate limits/quotas                                | 0239–0241 |
+| F02    | Runtime protocol and SDK            | Canonical protocol spec/OpenAPI/JSON Schema/vectors/conformance runner; protocol version negotiation and feature gating; TypeScript SDK 1.0 streaming/helpers/fake-agent harness                                  | 0242–0244 |
+| F03    | Certificate and TLS lifecycle       | Custom certificate upload/rotate/assign with sealed key and history; ACME auto-renew and TLS policy settings applied to Traefik; wildcard DNS-01 issuance with renewal attempt history and reachability checklist | 0245–0247 |
+| F04    | Fleet history and image scans       | Persisted fleet-wide task/task-event history; node-tagged engine/network event log; image-scan lifecycle policy, retention/prune and vulnerability rollup                                                         | 0248–0250 |
+| F05    | Preview policy and lifecycle        | Enforce group `previews.*` policy in fleet/runtime; preview protection, approval queue and preview-scoped secrets/dependencies; preview operator controls with filters and pagination                             | 0251–0253 |
+| F06    | Runbook and secret-rotation console | Runbook BFF/dashboard console; secret-rotation BFF/dashboard with policies, leases, runs, health, rotate-now and step-up reveal; wire alert/incident dispatchers to runbook system triggers                       | 0254–0256 |
+| F07    | Observability retention and logs    | Retention scopes plus metric retention controls; runtime/service log drain delivery with flush, paged ledger and redaction; log explorer project filter, structured search and server-saved views                 | 0257–0259 |
+| F08    | Alerting and notifications          | Alert evaluator coverage with real signal adapters and test preview; alert rule match history plus evaluator health; notification route digest background flusher with lease and idempotent ledger                | 0260–0262 |
+| F09    | Managed database operations         | Offsite S3 backup destination with verification; backup schedule update, retention and pause controls; operation and branch detail console                                                                        | 0263–0265 |
+| F10    | Access governance                   | Access reviews over project collaborators/group grants with revoke path; reviewer-gated decisions and reviewer directory; effective-access explain/simulate parity                                                | 0266–0268 |
 
 ## Integration order
 

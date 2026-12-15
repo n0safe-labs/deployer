@@ -43,382 +43,382 @@
 # =====================================================================
 
 x-api-service-common: &api-service-common
-  # ── WHY `on-failure` AND NOT `unless-stopped` ─────────────────────────────
-  # Every app here exits **5** when a declared dependency is not usable yet
-  # (`PreflightModule` → `DependencyNotReadyError` → `process.exit(5)`). That is
-  # a clean, diagnosed refusal — not a crash — and in a SWARM the orchestrator
-  # reads the code and waits for the dependency instead of treating it as fatal.
-  #
-  # Compose has no such notion, so `unless-stopped` restarted the process on
-  # that clean exit, forever: preflight retried the database for its full 60s
-  # `waitMs`, exited 5, and Docker immediately started it again. Before the
-  # global database exists (the setup wizard creates it as a swarm service) that
-  # ran 68 times in one session per service, and the restart counter made a
-  # correctly-refusing service look like a crash loop.
-  #
-  # `on-failure` with a bounded retry keeps the useful half — a genuine crash is
-  # still retried five times — while a dependency the platform has not
-  # provisioned yet stops after the budget instead of pinning a CPU core.
-  # `docker compose up` re-runs it, and compose restarts it once the setup gate
-  # opens and the database is reachable.
-  restart: on-failure:5
-  dns:
-    - 8.8.8.8
-    - 8.8.4.4
-  environment: &api-service-env
-    NODE_ENV: ${NODE_ENV:-development}
-    LOG_LEVEL: ${LOG_LEVEL:-debug}
-    APP_DIR: /app
-    DEP_OUTPUT_ROOT: /app/dep-output
-    WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
-    # ── TRACING (B04) ──────────────────────────────────────────────────────
-    # The collector the tiers export OTLP/HTTP to, and Tempo's QUERY API for
-    # the explorer. Both are optional: an empty endpoint starts no SDK, and the
-    # explorer says "not configured" rather than showing an empty trace store.
-    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
-    OBSERVABILITY_TRACE_QUERY_URL: ${OBSERVABILITY_TRACE_QUERY_URL:-http://tempo:3200}
-    # ── AUTHORIZATION ENFORCEMENT (P0-6) ───────────────────────────────────
-    # enforce | shadow | off, read once by `createOrpcModule`. ENFORCE IS THE SHIPPED DEFAULT now that a
-    # project-scoped requirement resolves: `ProjectScopeCapabilitySource`
-    # (`apps/api/shared/src/core/authz/project-scope-capability.source.ts`) answers from `projects.owner_id` +
-    # `project_collaborators` and maps the role through `SYSTEM_ROLES_TABLE`, the same declaration the platform
-    # store reads. It is installed by the two processes that gate project declarations: svc-project (the owner) and
-    # the BFF (which composes the same contracts). The platform store remains the answer for `platform` scope and
-    # the fallback for anything a source does not claim, so a platform `superAdmin` keeps its permissions.
-    # `shadow` decides and logs without refusing (the per-area kill switch clamps to it); `off` is a DEV-ONLY
-    # bypass: it makes NO decision, every check reports `allowed: false` with an explicit reason, each one logs a
-    # warning, and it is refused when NODE_ENV=production.
-    AUTHZ_MODE: ${AUTHZ_MODE:-enforce}
-    # MANAGED mode: this compose stack, not the swarm, owns the node's agent (the launcher creates it as a host
-    # container). Swarm is the default everywhere else, so a compose stack has to say so.
-    NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
-    # ── HOW LONG PREFLIGHT WAITS, AND WHY IT IS LONGER HERE ─────────────────
-    # Every app in this profile declares `DEPENDENCIES.database` and exits 5 when
-    # it is not usable (`PreflightModule` → `DependencyNotReadyError`). The 60s
-    # default is the right budget for a dependency that is *starting*; it is the
-    # wrong budget for one that has not been *created* yet, which is this profile:
+    # ── WHY `on-failure` AND NOT `unless-stopped` ─────────────────────────────
+    # Every app here exits **5** when a declared dependency is not usable yet
+    # (`PreflightModule` → `DependencyNotReadyError` → `process.exit(5)`). That is
+    # a clean, diagnosed refusal — not a crash — and in a SWARM the orchestrator
+    # reads the code and waits for the dependency instead of treating it as fatal.
     #
-    #   MANAGED_GLOBAL_DB_ENABLED=true  → the URL comes from env (no DB lookup)
-    #                                   AND `GlobalDbSupervisorService` is SKIPPED
-    #   deployer-postgres               → does not exist here; this file declares
-    #                                   no Postgres, and the alias `global-db` is
-    #                                   carried by the SWARM service the setup
-    #                                   wizard creates
+    # Compose has no such notion, so `unless-stopped` restarted the process on
+    # that clean exit, forever: preflight retried the database for its full 60s
+    # `waitMs`, exited 5, and Docker immediately started it again. Before the
+    # global database exists (the setup wizard creates it as a swarm service) that
+    # ran 68 times in one session per service, and the restart counter made a
+    # correctly-refusing service look like a crash loop.
     #
-    # So at `up` time `global-db` legitimately does not resolve yet:
+    # `on-failure` with a bounded retry keeps the useful half — a genuine crash is
+    # still retried five times — while a dependency the platform has not
+    # provisioned yet stops after the budget instead of pinning a CPU core.
+    # `docker compose up` re-runs it, and compose restarts it once the setup gate
+    # opens and the database is reachable.
+    restart: on-failure:5
+    dns:
+        - 8.8.8.8
+        - 8.8.4.4
+    environment: &api-service-env
+        NODE_ENV: ${NODE_ENV:-development}
+        LOG_LEVEL: ${LOG_LEVEL:-debug}
+        APP_DIR: /app
+        DEP_OUTPUT_ROOT: /app/dep-output
+        WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
+        # ── TRACING (B04) ──────────────────────────────────────────────────────
+        # The collector the tiers export OTLP/HTTP to, and Tempo's QUERY API for
+        # the explorer. Both are optional: an empty endpoint starts no SDK, and the
+        # explorer says "not configured" rather than showing an empty trace store.
+        OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+        OBSERVABILITY_TRACE_QUERY_URL: ${OBSERVABILITY_TRACE_QUERY_URL:-http://tempo:3200}
+        # ── AUTHORIZATION ENFORCEMENT (P0-6) ───────────────────────────────────
+        # enforce | shadow | off, read once by `createOrpcModule`. ENFORCE IS THE SHIPPED DEFAULT now that a
+        # project-scoped requirement resolves: `ProjectScopeCapabilitySource`
+        # (`apps/api/shared/src/core/authz/project-scope-capability.source.ts`) answers from `projects.owner_id` +
+        # `project_collaborators` and maps the role through `SYSTEM_ROLES_TABLE`, the same declaration the platform
+        # store reads. It is installed by the two processes that gate project declarations: svc-project (the owner) and
+        # the BFF (which composes the same contracts). The platform store remains the answer for `platform` scope and
+        # the fallback for anything a source does not claim, so a platform `superAdmin` keeps its permissions.
+        # `shadow` decides and logs without refusing (the per-area kill switch clamps to it); `off` is a DEV-ONLY
+        # bypass: it makes NO decision, every check reports `allowed: false` with an explicit reason, each one logs a
+        # warning, and it is refused when NODE_ENV=production.
+        AUTHZ_MODE: ${AUTHZ_MODE:-enforce}
+        # MANAGED mode: this compose stack, not the swarm, owns the node's agent (the launcher creates it as a host
+        # container). Swarm is the default everywhere else, so a compose stack has to say so.
+        NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
+        # ── HOW LONG PREFLIGHT WAITS, AND WHY IT IS LONGER HERE ─────────────────
+        # Every app in this profile declares `DEPENDENCIES.database` and exits 5 when
+        # it is not usable (`PreflightModule` → `DependencyNotReadyError`). The 60s
+        # default is the right budget for a dependency that is *starting*; it is the
+        # wrong budget for one that has not been *created* yet, which is this profile:
+        #
+        #   MANAGED_GLOBAL_DB_ENABLED=true  → the URL comes from env (no DB lookup)
+        #                                   AND `GlobalDbSupervisorService` is SKIPPED
+        #   deployer-postgres               → does not exist here; this file declares
+        #                                   no Postgres, and the alias `global-db` is
+        #                                   carried by the SWARM service the setup
+        #                                   wizard creates
+        #
+        # So at `up` time `global-db` legitimately does not resolve yet:
+        #
+        #   [Preflight] ✗ database  getaddrinfo ENOTFOUND global-db   (61s, then exit 5)
+        #
+        # Under the old policy that repeated until the retry budget was spent, and the
+        # stack stayed dead — the profile became unusable until someone re-ran it BY
+        # HAND after finishing the wizard. Waiting past onboarding is what makes
+        # `up -d` sufficient on its own: the apps hold their port (readiness 503,
+        # liveness 200) while the user completes setup, and turn ready as soon as the
+        # database service they are already pointed at exists.
+        #
+        # 30 min covers a cold `turbo` build, the wizard, and the swarm task being
+        # placed. A genuinely broken stack still fails — just once, at the deadline,
+        # with `DependencyNotReadyError` naming the dependency instead of a loop.
+        PREFLIGHT_WAIT_MS: ${PREFLIGHT_WAIT_MS:-1800000}
+        # ── THE DATABASE URL, FROM THE COMPOSE-MANAGED DB ───────────────────────
+        # This profile runs the services WITHOUT the setup wizard, so nothing ever
+        # writes `node_config.databaseUrl` and the pool came up with an EMPTY URL.
+        # Every service then sat in preflight forever:
+        #
+        #   ⚠️  No database URL yet — the pool will connect once onboarding provisions one.
+        #   [preflight] preflight attempt 27 not ready — retrying in 2000ms
+        #   (DatabaseHealthIndicator) database check failed:      <- empty message
+        #
+        # `/health/ready` stayed 503, so `bff` — which gates on all five services —
+        # never started and the stack came up with a `Created` container.
+        #
+        # ── WHY `MANAGED_GLOBAL_DB_ENABLED=true` IS THE RIGHT LEVER ─────────────
+        # The pool resolves its URL from one of two sources, and only these:
+        #
+        #   1. `MANAGED_GLOBAL_DB_ENABLED=true` → a URL DERIVED FROM ENV, no database
+        #      lookup at all (`resolveManagedGlobalDbUrl`)
+        #   2. otherwise → `node_config.databaseUrl`, the row the setup WIZARD writes
+        #
+        # This profile has no wizard, so option 2 is empty by construction. Option 1
+        # is the compose-managed path, and the `deployer-postgres` container IS
+        # compose-managed in every dev profile — `.env.example` documents exactly
+        # this ("the global Postgres is COMPOSE-MANAGED"). Every other dev profile
+        # sets it true for this reason.
+        #
+        # The URL is therefore deterministic — BUT NOT VIA THE ALIAS `global-db`.
+        #
+        # ── WHY THE ALIAS IS THE BUG, NOT THE FIX ─────────────────────────────
+        # `global-db` is carried by TWO different containers on TWO different
+        # networks, and which one answers depends on which network the CALLER joined:
+        #
+        #   network                     `global-db` resolves to        tables
+        #   deployer-platform           nextjs-nestjs-global-db  172.27.0.2   0  (compose)
+        #   deployer-platform-overlay   deployer-postgres.1.<id>  10.0.1.2   91  (swarm, migrated)
+        #
+        # The BFF joins BOTH — it self-attaches to the overlay through
+        # `swarm-app-wiring.supervisor` — so it resolved the SWARM database, ran the
+        # migrations there, and served correctly:
+        #
+        #   [BootstrapOrchestratorService] 🔄 Running global Postgres migrations
+        #     (postgresql://deployer:***@global-db:5432/deployer)…
+        #   [BootstrapOrchestratorService] ✅ Global Postgres migrations applied
+        #   [Preflight] ✓ migrations 39
+        #
+        # The five `svc-*` are BRIDGE-ONLY. The identical URL sent them to the EMPTY
+        # compose database, so they never left preflight:
+        #
+        #   error: relation "session" does not exist
+        #   [preflight] preflight attempt 250 not ready — retrying in 2000ms
+        #
+        # → every authenticated analytics call became
+        #   500 {"code":"INTERNAL_SERVER_ERROR"} through the BFF.
+        #
+        # ── WHY NOT PUT THE SERVICES ON THE OVERLAY ───────────────────────────
+        # Tried. It fixed the database and broke SERVICE DISCOVERY: on the overlay
+        # the BFF then resolved `svc-identity` to an address nothing listens on,
+        #
+        #   svc-identity on overlay  10.0.1.20   → ECONNREFUSED
+        #   svc-identity on bridge   172.27.0.5  → the real listener
+        #
+        # The network is not the lever; the CONNECTION STRING is. Naming the compose
+        # container directly gives EVERY app here the same database regardless of
+        # which networks it joins — one URL, one schema, one answer. The BFF then
+        # migrates that database on boot, which is the same self-healing path it
+        # already uses for the swarm one.
+        MANAGED_GLOBAL_DB_ENABLED: 'true'
+        # The CONTAINER NAME, never the alias: `global-db` is also carried by the
+        # swarm Postgres on the overlay, so a caller that self-attaches to the
+        # overlay (the BFF does) resolved the OTHER database and the wizard seeded
+        # an admin there. The API then authenticated against this one, which had no
+        # users → "Invalid email or password" right after a successful setup.
+        MANAGED_GLOBAL_DB_HOST: ${MANAGED_GLOBAL_DB_HOST:-compose-global-db}
+        MANAGED_GLOBAL_DB_PORT: ${MANAGED_GLOBAL_DB_PORT:-5432}
+        MANAGED_GLOBAL_DB_USER: ${MANAGED_GLOBAL_DB_USER:-deployer}
+        MANAGED_GLOBAL_DB_PASSWORD: ${MANAGED_GLOBAL_DB_PASSWORD:-deployer}
+        MANAGED_GLOBAL_DB_NAME: ${MANAGED_GLOBAL_DB_NAME:-deployer}
+        # ── NAMED SERVICE-VOLUME BACKUPS ───────────────────────────────────────
+        # Completed backups retained per service volume after each successful
+        # backup. The newest completed backup is never pruned.
+        VOLUME_BACKUP_KEEP: ${VOLUME_BACKUP_KEEP:-7}
+        # ── OFF-HOST BACKUP DESTINATION (S3-COMPATIBLE) ────────────────────────
+        # Optional. Empty values pass through as empty, which the API treats as
+        # "not configured". A partial set is reported as a misconfiguration and
+        # local backups continue. The secret is never written to the database.
+        BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+        BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+        BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+        BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+        BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+        BACKUP_S3_SESSION_TOKEN: ${BACKUP_S3_SESSION_TOKEN:-}
+        BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
+        BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-}
+        # Optional independent replica. Empty = not configured; a partial secondary
+        # is reported and never disables the primary.
+        BACKUP_S3_SECONDARY_ENDPOINT: ${BACKUP_S3_SECONDARY_ENDPOINT:-}
+        BACKUP_S3_SECONDARY_REGION: ${BACKUP_S3_SECONDARY_REGION:-}
+        BACKUP_S3_SECONDARY_BUCKET: ${BACKUP_S3_SECONDARY_BUCKET:-}
+        BACKUP_S3_SECONDARY_ACCESS_KEY_ID: ${BACKUP_S3_SECONDARY_ACCESS_KEY_ID:-}
+        BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY: ${BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY:-}
+        BACKUP_S3_SECONDARY_SESSION_TOKEN: ${BACKUP_S3_SECONDARY_SESSION_TOKEN:-}
+        BACKUP_S3_SECONDARY_PREFIX: ${BACKUP_S3_SECONDARY_PREFIX:-}
+        BACKUP_S3_SECONDARY_FORCE_PATH_STYLE: ${BACKUP_S3_SECONDARY_FORCE_PATH_STYLE:-}
+        # ── BACKUP ENCRYPTION AT REST (AES-256-GCM) ────────────────────────────
+        # Set AT MOST ONE. Empty means "local backups, unencrypted" (honest
+        # sidecar state). An invalid/partial value is a named misconfiguration and
+        # new backups refuse rather than silently writing plaintext.
+        BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+        BACKUP_ENCRYPTION_KDF_SECRET: ${BACKUP_ENCRYPTION_KDF_SECRET:-}
+        # A versioned keyring may be used instead of the single-key form.
+        BACKUP_ENCRYPTION_KEYS: ${BACKUP_ENCRYPTION_KEYS:-}
+        BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: ${BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION:-}
+        # Compose owns Traefik in this profile (the `traefik` service below publishes
+        # :80). Without this flag the setup flow counts the deployment as
+        # NOT-everything-managed, takes the swarm path and provisions a second
+        # Postgres for the wizard's seed.
+        MANAGED_TRAEFIK_ENABLED: 'true'
+        # Redis: the services declare it as a dependency, and compose owns it here.
+        MANAGED_REDIS_ENABLED: 'true'
+        MANAGED_REDIS_HOST: redis
+        MANAGED_REDIS_PORT: '6379'
+        MANAGED_LOCAL_DB_ENABLED: 'true'
+        MANAGED_LOCAL_DB_PATH: /app/data/local.db
+        # ── THE SESSION SIGNING SECRET — EVERY APP THAT VALIDATES A COOKIE ─────
+        # The `svc-*` never received these, and the consequence was a 500 on every
+        # authenticated call through the BFF:
+        #
+        #   GET /analytics/metrics/realtime → 500 MALFORMED_ORPC_RESPONSE
+        #   data.status: 401  data.body: {code: UNAUTHORIZED}
+        #
+        # Measured: the SAME signed cookie was accepted by the BFF and rejected by
+        # `svc-identity`.
+        #
+        #   bff          BETTER_AUTH_SECRET sha16 = 8ead3117e1d07d5d   get-session → session
+        #   svc-identity BETTER_AUTH_SECRET sha16 = e3b0c44298fc1c14   get-session → null
+        #
+        # `e3b0c44298fc1c14` is the SHA-256 of the EMPTY STRING — the variable was
+        # simply absent in the services, so `betterAuthFactory` fell back to
+        # `undefined`. A cookie signed with one secret cannot be verified with
+        # another, so `auth.api.getSession()` returned null, `requireAuth()` threw
+        # UNAUTHORIZED, and the BFF wrapped that bare 401 as a malformed ORPC
+        # response — surfacing as a 500 in the browser.
+        #
+        # `AUTH_BASE_DOMAIN` matters for the same reason: it is what makes the plugin
+        # derive the platform origins the browser sends (`web.`, `api.`, `setup.`).
+        # These belong on the SHARED anchor, not on `bff` alone: every app that reads
+        # a session cookie must agree on the secret and the domain, and duplicating the
+        # values per service is how they drift.
+        BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
+        AUTH_SECRET: ${AUTH_SECRET:-}
+        # ── THE ACTOR-CLAIM SIGNING KEY (`AUTH-057`, `ARCH-054`) ────────────────
+        # The BFF mints a 30 s, audience-bound Ed25519 claim per fan-out leg and every service verifies it. The keypair is
+        # DERIVED from this secret, so the BFF (signer) and the services (verifiers) agree without provisioning a second
+        # file. DELIBERATELY SEPARATE from `AUTH_SECRET`: the claim key is a signing authority for identities, not a session
+        # secret, and rotating one must not silently invalidate the other. Unset means no claim is minted (the cookie path
+        # stays), which is why it is not defaulted here — a shared default would be one key everywhere, including production.
+        ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-}
+        AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
+        DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
+        # ── WHICH CONTAINER SERVES `web.deployer.localhost` ────────────────────
+        # Without this the web app is UNREACHABLE from a browser, even though the
+        # container is healthy and serves 200 on its own port. Measured:
+        #
+        #   docker port nextjs-nestjs-web-dev        → (nothing: no published port)
+        #   traefik /config                          → dynamic-api.yml, dynamic-setup.yml
+        #   Host: web.deployer.localhost             → 404
+        #   Host: setup.deployer.localhost           → 200
+        #
+        # The route is written by the Traefik supervisor, but only when
+        # `PlatformWebTargetService.resolveWebTarget()` returns a name. That resolver
+        # returns `null` unless `DEPLOYER_WEB_TARGET` is set or managed-web is
+        # enabled, and this profile sets NEITHER — so `web.<host>` had no router at
+        # all and Traefik answered its own 404.
+        #
+        # The monolith profile already declares exactly this
+        # (`common/api/docker-compose.config.dev.yml`: `DEPLOYER_WEB_TARGET: web-dev`).
+        # It was simply never carried over when the services profile was created.
+        # `web-dev` is the compose SERVICE name, which is the name the platform
+        # network resolves — the same way `global-db` and `redis` are addressed.
+        MANAGED_WEB_APP_EXTERNAL: ${MANAGED_WEB_APP_EXTERNAL:-true}
+        # NO colon in `-web-dev`: an EMPTY value must stay empty. The v2-only stack
+        # (`bun run dev:dashboard`) runs without the old web app and sets it empty, so the
+        # handover neither routes `web.<host>` to a container that is not there nor waits
+        # for it (`wantsDashboard` is false); with `:-` that empty would silently become
+        # `web-dev` again.
+        DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET-web-dev}
+        # ── THE BOOT AUTHORITY EVERY APP ASKS BEFORE IT SERVES ────────────────
+        # Set on the SHARED anchor, not per service: each tier app's `main.ts` calls
+        # `waitForGate({ service })` when this is set, so the whole tier agrees on one
+        # address. `svc-orchestrator:3100` is the catalog's name and port
+        # (`API_SERVICES.orchestrator`), the same value the scheduler uses.
+        ORCHESTRATOR_URL: http://svc-orchestrator:3100
+        # ── Cross-service addressing ──────────────────────────────────────────
+        # NOT declared here. A service is reached by its COMPOSE SERVICE NAME
+        # (`http://svc-project:3103`), which `apiServiceUrl` derives from `API_SERVICES`
+        # — there is nothing to configure for the default layout, so an operator only
+        # sets these to OVERRIDE it.
+        #
+        # Declaring them as `${API_SERVICE_URLS:-}` would set them to `""`, and the
+        # readers (`readUrlOverride` / `readPortOverride`) treat an empty string as
+        # absent — so it would be a key that exists only to be ignored.
+    # ── SOURCE SYNC ────────────────────────────────────────────────────────────
+    # The image carries a full-workspace copy of the source and nothing
+    # bind-mounts it, so without a `develop.watch` rule an edit on the host never
+    # reaches the container and `bun --watch` has nothing to restart. Every app
+    # file shares this anchor, so one rule covers the BFF and all five services.
     #
-    #   [Preflight] ✗ database  getaddrinfo ENOTFOUND global-db   (61s, then exit 5)
+    # A SYNC, not a bind mount: inotify does not deliver events across a bind mount
+    # for host-side writes, so `bun --watch` would never see the edit. A synced file
+    # is a real in-container write. (Same reasoning as the dependency-builder.)
     #
-    # Under the old policy that repeated until the retry budget was spent, and the
-    # stack stayed dead — the profile became unusable until someone re-ran it BY
-    # HAND after finishing the wizard. Waiting past onboarding is what makes
-    # `up -d` sufficient on its own: the apps hold their port (readiness 503,
-    # liveness 200) while the user completes setup, and turn ready as soon as the
-    # database service they are already pointed at exists.
-    #
-    # 30 min covers a cold `turbo` build, the wizard, and the swarm task being
-    # placed. A genuinely broken stack still fails — just once, at the deadline,
-    # with `DependencyNotReadyError` naming the dependency instead of a loop.
-    PREFLIGHT_WAIT_MS: ${PREFLIGHT_WAIT_MS:-1800000}
-    # ── THE DATABASE URL, FROM THE COMPOSE-MANAGED DB ───────────────────────
-    # This profile runs the services WITHOUT the setup wizard, so nothing ever
-    # writes `node_config.databaseUrl` and the pool came up with an EMPTY URL.
-    # Every service then sat in preflight forever:
-    #
-    #   ⚠️  No database URL yet — the pool will connect once onboarding provisions one.
-    #   [preflight] preflight attempt 27 not ready — retrying in 2000ms
-    #   (DatabaseHealthIndicator) database check failed:      <- empty message
-    #
-    # `/health/ready` stayed 503, so `bff` — which gates on all five services —
-    # never started and the stack came up with a `Created` container.
-    #
-    # ── WHY `MANAGED_GLOBAL_DB_ENABLED=true` IS THE RIGHT LEVER ─────────────
-    # The pool resolves its URL from one of two sources, and only these:
-    #
-    #   1. `MANAGED_GLOBAL_DB_ENABLED=true` → a URL DERIVED FROM ENV, no database
-    #      lookup at all (`resolveManagedGlobalDbUrl`)
-    #   2. otherwise → `node_config.databaseUrl`, the row the setup WIZARD writes
-    #
-    # This profile has no wizard, so option 2 is empty by construction. Option 1
-    # is the compose-managed path, and the `deployer-postgres` container IS
-    # compose-managed in every dev profile — `.env.example` documents exactly
-    # this ("the global Postgres is COMPOSE-MANAGED"). Every other dev profile
-    # sets it true for this reason.
-    #
-    # The URL is therefore deterministic — BUT NOT VIA THE ALIAS `global-db`.
-    #
-    # ── WHY THE ALIAS IS THE BUG, NOT THE FIX ─────────────────────────────
-    # `global-db` is carried by TWO different containers on TWO different
-    # networks, and which one answers depends on which network the CALLER joined:
-    #
-    #   network                     `global-db` resolves to        tables
-    #   deployer-platform           nextjs-nestjs-global-db  172.27.0.2   0  (compose)
-    #   deployer-platform-overlay   deployer-postgres.1.<id>  10.0.1.2   91  (swarm, migrated)
-    #
-    # The BFF joins BOTH — it self-attaches to the overlay through
-    # `swarm-app-wiring.supervisor` — so it resolved the SWARM database, ran the
-    # migrations there, and served correctly:
-    #
-    #   [BootstrapOrchestratorService] 🔄 Running global Postgres migrations
-    #     (postgresql://deployer:***@global-db:5432/deployer)…
-    #   [BootstrapOrchestratorService] ✅ Global Postgres migrations applied
-    #   [Preflight] ✓ migrations 39
-    #
-    # The five `svc-*` are BRIDGE-ONLY. The identical URL sent them to the EMPTY
-    # compose database, so they never left preflight:
-    #
-    #   error: relation "session" does not exist
-    #   [preflight] preflight attempt 250 not ready — retrying in 2000ms
-    #
-    # → every authenticated analytics call became
-    #   500 {"code":"INTERNAL_SERVER_ERROR"} through the BFF.
-    #
-    # ── WHY NOT PUT THE SERVICES ON THE OVERLAY ───────────────────────────
-    # Tried. It fixed the database and broke SERVICE DISCOVERY: on the overlay
-    # the BFF then resolved `svc-identity` to an address nothing listens on,
-    #
-    #   svc-identity on overlay  10.0.1.20   → ECONNREFUSED
-    #   svc-identity on bridge   172.27.0.5  → the real listener
-    #
-    # The network is not the lever; the CONNECTION STRING is. Naming the compose
-    # container directly gives EVERY app here the same database regardless of
-    # which networks it joins — one URL, one schema, one answer. The BFF then
-    # migrates that database on boot, which is the same self-healing path it
-    # already uses for the swarm one.
-    MANAGED_GLOBAL_DB_ENABLED: "true"
-    # The CONTAINER NAME, never the alias: `global-db` is also carried by the
-    # swarm Postgres on the overlay, so a caller that self-attaches to the
-    # overlay (the BFF does) resolved the OTHER database and the wizard seeded
-    # an admin there. The API then authenticated against this one, which had no
-    # users → "Invalid email or password" right after a successful setup.
-    MANAGED_GLOBAL_DB_HOST: ${MANAGED_GLOBAL_DB_HOST:-compose-global-db}
-    MANAGED_GLOBAL_DB_PORT: ${MANAGED_GLOBAL_DB_PORT:-5432}
-    MANAGED_GLOBAL_DB_USER: ${MANAGED_GLOBAL_DB_USER:-deployer}
-    MANAGED_GLOBAL_DB_PASSWORD: ${MANAGED_GLOBAL_DB_PASSWORD:-deployer}
-    MANAGED_GLOBAL_DB_NAME: ${MANAGED_GLOBAL_DB_NAME:-deployer}
-    # ── NAMED SERVICE-VOLUME BACKUPS ───────────────────────────────────────
-    # Completed backups retained per service volume after each successful
-    # backup. The newest completed backup is never pruned.
-    VOLUME_BACKUP_KEEP: ${VOLUME_BACKUP_KEEP:-7}
-    # ── OFF-HOST BACKUP DESTINATION (S3-COMPATIBLE) ────────────────────────
-    # Optional. Empty values pass through as empty, which the API treats as
-    # "not configured". A partial set is reported as a misconfiguration and
-    # local backups continue. The secret is never written to the database.
-    BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
-    BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
-    BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
-    BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
-    BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
-    BACKUP_S3_SESSION_TOKEN: ${BACKUP_S3_SESSION_TOKEN:-}
-    BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
-    BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-}
-    # Optional independent replica. Empty = not configured; a partial secondary
-    # is reported and never disables the primary.
-    BACKUP_S3_SECONDARY_ENDPOINT: ${BACKUP_S3_SECONDARY_ENDPOINT:-}
-    BACKUP_S3_SECONDARY_REGION: ${BACKUP_S3_SECONDARY_REGION:-}
-    BACKUP_S3_SECONDARY_BUCKET: ${BACKUP_S3_SECONDARY_BUCKET:-}
-    BACKUP_S3_SECONDARY_ACCESS_KEY_ID: ${BACKUP_S3_SECONDARY_ACCESS_KEY_ID:-}
-    BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY: ${BACKUP_S3_SECONDARY_SECRET_ACCESS_KEY:-}
-    BACKUP_S3_SECONDARY_SESSION_TOKEN: ${BACKUP_S3_SECONDARY_SESSION_TOKEN:-}
-    BACKUP_S3_SECONDARY_PREFIX: ${BACKUP_S3_SECONDARY_PREFIX:-}
-    BACKUP_S3_SECONDARY_FORCE_PATH_STYLE: ${BACKUP_S3_SECONDARY_FORCE_PATH_STYLE:-}
-    # ── BACKUP ENCRYPTION AT REST (AES-256-GCM) ────────────────────────────
-    # Set AT MOST ONE. Empty means "local backups, unencrypted" (honest
-    # sidecar state). An invalid/partial value is a named misconfiguration and
-    # new backups refuse rather than silently writing plaintext.
-    BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
-    BACKUP_ENCRYPTION_KDF_SECRET: ${BACKUP_ENCRYPTION_KDF_SECRET:-}
-    # A versioned keyring may be used instead of the single-key form.
-    BACKUP_ENCRYPTION_KEYS: ${BACKUP_ENCRYPTION_KEYS:-}
-    BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION: ${BACKUP_ENCRYPTION_ACTIVE_KEY_VERSION:-}
-    # Compose owns Traefik in this profile (the `traefik` service below publishes
-    # :80). Without this flag the setup flow counts the deployment as
-    # NOT-everything-managed, takes the swarm path and provisions a second
-    # Postgres for the wizard's seed.
-    MANAGED_TRAEFIK_ENABLED: "true"
-    # Redis: the services declare it as a dependency, and compose owns it here.
-    MANAGED_REDIS_ENABLED: "true"
-    MANAGED_REDIS_HOST: redis
-    MANAGED_REDIS_PORT: "6379"
-    MANAGED_LOCAL_DB_ENABLED: "true"
-    MANAGED_LOCAL_DB_PATH: /app/data/local.db
-    # ── THE SESSION SIGNING SECRET — EVERY APP THAT VALIDATES A COOKIE ─────
-    # The `svc-*` never received these, and the consequence was a 500 on every
-    # authenticated call through the BFF:
-    #
-    #   GET /analytics/metrics/realtime → 500 MALFORMED_ORPC_RESPONSE
-    #   data.status: 401  data.body: {code: UNAUTHORIZED}
-    #
-    # Measured: the SAME signed cookie was accepted by the BFF and rejected by
-    # `svc-identity`.
-    #
-    #   bff          BETTER_AUTH_SECRET sha16 = 8ead3117e1d07d5d   get-session → session
-    #   svc-identity BETTER_AUTH_SECRET sha16 = e3b0c44298fc1c14   get-session → null
-    #
-    # `e3b0c44298fc1c14` is the SHA-256 of the EMPTY STRING — the variable was
-    # simply absent in the services, so `betterAuthFactory` fell back to
-    # `undefined`. A cookie signed with one secret cannot be verified with
-    # another, so `auth.api.getSession()` returned null, `requireAuth()` threw
-    # UNAUTHORIZED, and the BFF wrapped that bare 401 as a malformed ORPC
-    # response — surfacing as a 500 in the browser.
-    #
-    # `AUTH_BASE_DOMAIN` matters for the same reason: it is what makes the plugin
-    # derive the platform origins the browser sends (`web.`, `api.`, `setup.`).
-    # These belong on the SHARED anchor, not on `bff` alone: every app that reads
-    # a session cookie must agree on the secret and the domain, and duplicating the
-    # values per service is how they drift.
-    BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
-    AUTH_SECRET: ${AUTH_SECRET:-}
-    # ── THE ACTOR-CLAIM SIGNING KEY (`AUTH-057`, `ARCH-054`) ────────────────
-    # The BFF mints a 30 s, audience-bound Ed25519 claim per fan-out leg and every service verifies it. The keypair is
-    # DERIVED from this secret, so the BFF (signer) and the services (verifiers) agree without provisioning a second
-    # file. DELIBERATELY SEPARATE from `AUTH_SECRET`: the claim key is a signing authority for identities, not a session
-    # secret, and rotating one must not silently invalidate the other. Unset means no claim is minted (the cookie path
-    # stays), which is why it is not defaulted here — a shared default would be one key everywhere, including production.
-    ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-}
-    AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
-    DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
-    # ── WHICH CONTAINER SERVES `web.deployer.localhost` ────────────────────
-    # Without this the web app is UNREACHABLE from a browser, even though the
-    # container is healthy and serves 200 on its own port. Measured:
-    #
-    #   docker port nextjs-nestjs-web-dev        → (nothing: no published port)
-    #   traefik /config                          → dynamic-api.yml, dynamic-setup.yml
-    #   Host: web.deployer.localhost             → 404
-    #   Host: setup.deployer.localhost           → 200
-    #
-    # The route is written by the Traefik supervisor, but only when
-    # `PlatformWebTargetService.resolveWebTarget()` returns a name. That resolver
-    # returns `null` unless `DEPLOYER_WEB_TARGET` is set or managed-web is
-    # enabled, and this profile sets NEITHER — so `web.<host>` had no router at
-    # all and Traefik answered its own 404.
-    #
-    # The monolith profile already declares exactly this
-    # (`common/api/docker-compose.config.dev.yml`: `DEPLOYER_WEB_TARGET: web-dev`).
-    # It was simply never carried over when the services profile was created.
-    # `web-dev` is the compose SERVICE name, which is the name the platform
-    # network resolves — the same way `global-db` and `redis` are addressed.
-    MANAGED_WEB_APP_EXTERNAL: ${MANAGED_WEB_APP_EXTERNAL:-true}
-    # NO colon in `-web-dev`: an EMPTY value must stay empty. The v2-only stack
-    # (`bun run dev:dashboard`) runs without the old web app and sets it empty, so the
-    # handover neither routes `web.<host>` to a container that is not there nor waits
-    # for it (`wantsDashboard` is false); with `:-` that empty would silently become
-    # `web-dev` again.
-    DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET-web-dev}
-    # ── THE BOOT AUTHORITY EVERY APP ASKS BEFORE IT SERVES ────────────────
-    # Set on the SHARED anchor, not per service: each tier app's `main.ts` calls
-    # `waitForGate({ service })` when this is set, so the whole tier agrees on one
-    # address. `svc-orchestrator:3100` is the catalog's name and port
-    # (`API_SERVICES.orchestrator`), the same value the scheduler uses.
-    ORCHESTRATOR_URL: http://svc-orchestrator:3100
-    # ── Cross-service addressing ──────────────────────────────────────────
-    # NOT declared here. A service is reached by its COMPOSE SERVICE NAME
-    # (`http://svc-project:3103`), which `apiServiceUrl` derives from `API_SERVICES`
-    # — there is nothing to configure for the default layout, so an operator only
-    # sets these to OVERRIDE it.
-    #
-    # Declaring them as `${API_SERVICE_URLS:-}` would set them to `""`, and the
-    # readers (`readUrlOverride` / `readPortOverride`) treat an empty string as
-    # absent — so it would be a key that exists only to be ignored.
-  # ── SOURCE SYNC ────────────────────────────────────────────────────────────
-  # The image carries a full-workspace copy of the source and nothing
-  # bind-mounts it, so without a `develop.watch` rule an edit on the host never
-  # reaches the container and `bun --watch` has nothing to restart. Every app
-  # file shares this anchor, so one rule covers the BFF and all five services.
-  #
-  # A SYNC, not a bind mount: inotify does not deliver events across a bind mount
-  # for host-side writes, so `bun --watch` would never see the edit. A synced file
-  # is a real in-container write. (Same reasoning as the dependency-builder.)
-  #
-  # `apps/api` is synced, and so are the CONTRACT packages: a contract's
-  # `exports` point at `./index.ts` (`main: "./index.ts"`), so an app imports the
-  # SOURCE, not the `dep-output` build. Without these rules the container keeps the
-  # contract it was built with, an edit never arrives, and a controller implementing
-  # a procedure the old copy lacks crashes the boot with
-  # `Object.entries requires that input parameter not be null or undefined`.
-  # `packages/contracts/bff` has its own rule in `docker-compose.dev.yml`.
-  develop:
-    watch:
-      - action: sync
-        initial_sync: true
-        path: ../../../../../apps/api
-        target: /app/apps/api
-        ignore: &api-watch-ignore
-          - "**/node_modules/"
-          - "**/dist/"
-          - "**/.turbo/"
-          - "**/.env*"
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/fleet
-        target: /app/packages/contracts/fleet
-        ignore: *api-watch-ignore
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/health
-        target: /app/packages/contracts/health
-        ignore: *api-watch-ignore
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/identity
-        target: /app/packages/contracts/identity
-        ignore: *api-watch-ignore
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/node-agent
-        target: /app/packages/contracts/node-agent
-        ignore: *api-watch-ignore
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/orchestrator
-        target: /app/packages/contracts/orchestrator
-        ignore: *api-watch-ignore
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/project
-        target: /app/packages/contracts/project
-        ignore: *api-watch-ignore
-      - action: sync
-        initial_sync: true
-        path: ../../../../../packages/contracts/runtime
-        target: /app/packages/contracts/runtime
-        ignore: *api-watch-ignore
-      # A dependency/manifest change cannot be fixed by a file sync: recreate
-      # this service so the image's shared-workspace install runs again.
-      - action: rebuild
-        path: ../../../../..
-        include:
-          - package.json
-          - bun.lock*
-          - turbo.json
-          - infra/docker/builder/Dockerfile.base
-          - infra/docker/builder/app/Dockerfile.app.dev
-          - infra/docker/builder/app/entrypoint-app.sh
-          - apps/api/**/package.json
-          - packages/**/package.json
-          - tooling/**/package.json
-          - vendor/**/package.json
-          - infra/**/package.json
-  # NOTE: no `volumes: &anchor` here on purpose. An anchored LIST cannot be extended
-  # by a service: `- *anchor` nests the list inside itself, and compose rejects it
-  # with "volumes.N must be a string". YAML merge keys do not help — they merge
-  # mappings, and `volumes` is a sequence. Each service lists its own entries.
-  healthcheck: &api-service-healthcheck
-    # READINESS, not liveness. `/health/ready` is 503 until the app's OWN preflight
-    # passes (database reachable + migrated; Redis where declared), so
-    # `service_healthy` means "this app can serve" and nothing here has to restate
-    # what it needs.
-    #
-    # `/health` is deliberately NOT used: it answers 200 the moment the port is
-    # bound — before preflight has run — which would report a dependency-starved
-    # process as ready.
-    test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health/ready || exit 1
-    start_period: 60s
-    interval: 15s
-    timeout: 15s
-    # 40 × 15s ≈ 10 min: enough for a cold database's first migrations plus a swarm
-    # task being scheduled, which is the slowest legitimate first boot.
-    retries: 40
+    # `apps/api` is synced, and so are the CONTRACT packages: a contract's
+    # `exports` point at `./index.ts` (`main: "./index.ts"`), so an app imports the
+    # SOURCE, not the `dep-output` build. Without these rules the container keeps the
+    # contract it was built with, an edit never arrives, and a controller implementing
+    # a procedure the old copy lacks crashes the boot with
+    # `Object.entries requires that input parameter not be null or undefined`.
+    # `packages/contracts/bff` has its own rule in `docker-compose.dev.yml`.
+    develop:
+        watch:
+            - action: sync
+              initial_sync: true
+              path: ../../../../../apps/api
+              target: /app/apps/api
+              ignore: &api-watch-ignore
+                  - '**/node_modules/'
+                  - '**/dist/'
+                  - '**/.turbo/'
+                  - '**/.env*'
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/fleet
+              target: /app/packages/contracts/fleet
+              ignore: *api-watch-ignore
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/health
+              target: /app/packages/contracts/health
+              ignore: *api-watch-ignore
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/identity
+              target: /app/packages/contracts/identity
+              ignore: *api-watch-ignore
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/node-agent
+              target: /app/packages/contracts/node-agent
+              ignore: *api-watch-ignore
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/orchestrator
+              target: /app/packages/contracts/orchestrator
+              ignore: *api-watch-ignore
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/project
+              target: /app/packages/contracts/project
+              ignore: *api-watch-ignore
+            - action: sync
+              initial_sync: true
+              path: ../../../../../packages/contracts/runtime
+              target: /app/packages/contracts/runtime
+              ignore: *api-watch-ignore
+            # A dependency/manifest change cannot be fixed by a file sync: recreate
+            # this service so the image's shared-workspace install runs again.
+            - action: rebuild
+              path: ../../../../..
+              include:
+                  - package.json
+                  - bun.lock*
+                  - turbo.json
+                  - infra/docker/builder/Dockerfile.base
+                  - infra/docker/builder/app/Dockerfile.app.dev
+                  - infra/docker/builder/app/entrypoint-app.sh
+                  - apps/api/**/package.json
+                  - packages/**/package.json
+                  - tooling/**/package.json
+                  - vendor/**/package.json
+                  - infra/**/package.json
+    # NOTE: no `volumes: &anchor` here on purpose. An anchored LIST cannot be extended
+    # by a service: `- *anchor` nests the list inside itself, and compose rejects it
+    # with "volumes.N must be a string". YAML merge keys do not help — they merge
+    # mappings, and `volumes` is a sequence. Each service lists its own entries.
+    healthcheck: &api-service-healthcheck
+        # READINESS, not liveness. `/health/ready` is 503 until the app's OWN preflight
+        # passes (database reachable + migrated; Redis where declared), so
+        # `service_healthy` means "this app can serve" and nothing here has to restate
+        # what it needs.
+        #
+        # `/health` is deliberately NOT used: it answers 200 the moment the port is
+        # bound — before preflight has run — which would report a dependency-starved
+        # process as ready.
+        test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health/ready || exit 1
+        start_period: 60s
+        interval: 15s
+        timeout: 15s
+        # 40 × 15s ≈ 10 min: enough for a cold database's first migrations plus a swarm
+        # task being scheduled, which is the slowest legitimate first boot.
+        retries: 40
 
 # ── THE BUILD FOR EVERY APP IN THIS FILE ──────────────────────────────────
 # One Dockerfile, parameterised per app. Two args are needed because a workspace has
@@ -441,239 +441,243 @@ x-api-service-common: &api-service-common
 # image does not rebuild them. A swarm spec overrides it to `baked`, because a
 # scheduled task cannot be handed a compose volume.
 x-api-service-build: &api-service-build
-  context: ../../../../..
-  dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
-  secrets:
-    - node_auth_token
+    context: ../../../../..
+    dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
+    secrets:
+        - node_auth_token
 
 secrets:
-  # GitHub Packages auth for `bun ci`; the dev build never bakes the token.
-  node_auth_token:
-    environment: NODE_AUTH_TOKEN
+    # GitHub Packages auth for `bun ci`; the dev build never bakes the token.
+    node_auth_token:
+        environment: NODE_AUTH_TOKEN
 
 services:
-  # ─── svc-orchestrator: the node's boot authority ────────────────────────
-  #
-  # It owns the phase every other app gates on (`waitForGate`) and decides what
-  # this boot means from persisted node state. It therefore has NO tier
-  # dependencies of its own: it must be up before the gate can answer, so it is
-  # the one app that does not wait on the BFF (or on setup).
-  #
-  # Its healthcheck is LIVENESS (`/health`), not readiness: readiness of the
-  # orchestrator is the GATE for everyone else, and gating the gate on a database
-  # would make the platform unstartable whenever the database is the thing that
-  # has not been provisioned yet.
-  svc-orchestrator:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/svc-orchestrator
-        - APP_SRC_DIR=api/tier/orchestrator
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator:latest"
-    environment:
-      <<: *api-service-env
-      APP_PORT: "3100"
-      OTEL_SERVICE_NAME: svc-orchestrator
-      SERVICE_NAME: svc-orchestrator
-      # The installer-issued claim the setup app forwards. Accepting it here is
-      # what lets a real compose install trigger setup; without it the setup
-      # container holds a random token while this process expects the HMAC of
-      # AUTH_SECRET, and every trigger answers 403.
-      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
-      # Compose is the scheduler here, so a handover lands at `ready` (the
-      # services may start) instead of `launching` (infrastructure still to
-      # launch). Without this the default `swarm` keeps the tier gated and every
-      # app waits out its gate timeout.
-      ORCHESTRATOR_MODE: compose
-      # The entrypoint's onboarding wait points at the BFF's `/health/ready`; the
-      # orchestrator must not wait for the thing it gates.
-      WAIT_FOR_SETUP_URL: ""
-      # ── THE ADMIN SEED, FORWARDED INTO THE TIER ─────────────────────────────
-      # The orchestrator builds the BFF's task environment now, so the operator's
-      # seed values must reach IT. Same expressions the API schema documents.
-      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
-      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
-      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
-    healthcheck:
-      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health || exit 1
-      start_period: 30s
-      interval: 10s
-      timeout: 5s
-      retries: 12
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      - api_local_db_data_dev:/app/data
-      # The orchestrator SCHEDULES the tier and owns its convergence, so it is
-      # the one tier app that needs the engine. Setup no longer holds this
-      # socket: it is a UI and a session client.
-      - /var/run/docker.sock:/var/run/docker.sock
+    # ─── svc-orchestrator: the node's boot authority ────────────────────────
+    #
+    # It owns the phase every other app gates on (`waitForGate`) and decides what
+    # this boot means from persisted node state. It therefore has NO tier
+    # dependencies of its own: it must be up before the gate can answer, so it is
+    # the one app that does not wait on the BFF (or on setup).
+    #
+    # Its healthcheck is LIVENESS (`/health`), not readiness: readiness of the
+    # orchestrator is the GATE for everyone else, and gating the gate on a database
+    # would make the platform unstartable whenever the database is the thing that
+    # has not been provisioned yet.
+    svc-orchestrator:
+        <<: *api-service-common
+        build:
+            <<: *api-service-build
+            args:
+                - APP=@deployer/svc-orchestrator
+                - APP_SRC_DIR=api/tier/orchestrator
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator:latest'
+        environment:
+            <<: *api-service-env
+            APP_PORT: '3100'
+            OTEL_SERVICE_NAME: svc-orchestrator
+            SERVICE_NAME: svc-orchestrator
+            # The installer-issued claim the setup app forwards. Accepting it here is
+            # what lets a real compose install trigger setup; without it the setup
+            # container holds a random token while this process expects the HMAC of
+            # AUTH_SECRET, and every trigger answers 403.
+            SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
+            # Compose is the scheduler here, so a handover lands at `ready` (the
+            # services may start) instead of `launching` (infrastructure still to
+            # launch). Without this the default `swarm` keeps the tier gated and every
+            # app waits out its gate timeout.
+            ORCHESTRATOR_MODE: compose
+            # The entrypoint's onboarding wait points at the BFF's `/health/ready`; the
+            # orchestrator must not wait for the thing it gates.
+            WAIT_FOR_SETUP_URL: ''
+            # ── THE ADMIN SEED, FORWARDED INTO THE TIER ─────────────────────────────
+            # The orchestrator builds the BFF's task environment now, so the operator's
+            # seed values must reach IT. Same expressions the API schema documents.
+            DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
+            DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+            ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
+        healthcheck:
+            test: wget --no-verbose --tries=1 --spider http://127.0.0.1:$${APP_PORT}/health || exit 1
+            start_period: 30s
+            interval: 10s
+            timeout: 5s
+            retries: 12
+        volumes:
+            # The shared internal-package output, written by `dependency-builder`.
+            # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+            - dep_output_dev:/app/dep-output:ro
+            - api_local_db_data_dev:/app/data
+            # The orchestrator SCHEDULES the tier and owns its convergence, so it is
+            # the one tier app that needs the engine. Setup no longer holds this
+            # socket: it is a UI and a session client.
+            - /var/run/docker.sock:/var/run/docker.sock
 
-  # ─── svc-health: probes and the supervisor roll-up ──────────────────────
-  svc-health:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/svc-health
-        - APP_SRC_DIR=api/tier/health
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-      # `image`, NOT `tags`: `bff` extends THIS service (smallest tier definition),
-      # and `extends` APPENDS sequences — `tags` here would be inherited, so the
-      # BFF build retagged itself as `compose-svc-health:latest` and won the race.
-      # Measured: `svc-health` ran the BFF app, bound 3007 and failed its
-      # `$APP_PORT/health/ready` probe forever. `image` is a scalar, so the child
-      # overrides it instead of accumulating it.
-    image: "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-health:latest"
-    environment:
-      <<: *api-service-env
-      APP_PORT: "3101"
-      OTEL_SERVICE_NAME: svc-health
-      SERVICE_NAME: svc-health
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      - api_local_db_data_dev:/app/data
+    # ─── svc-health: probes and the supervisor roll-up ──────────────────────
+    svc-health:
+        <<: *api-service-common
+        build:
+            <<: *api-service-build
+            args:
+                - APP=@deployer/svc-health
+                - APP_SRC_DIR=api/tier/health
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+            # `image`, NOT `tags`: `bff` extends THIS service (smallest tier definition),
+            # and `extends` APPENDS sequences — `tags` here would be inherited, so the
+            # BFF build retagged itself as `compose-svc-health:latest` and won the race.
+            # Measured: `svc-health` ran the BFF app, bound 3007 and failed its
+            # `$APP_PORT/health/ready` probe forever. `image` is a scalar, so the child
+            # overrides it instead of accumulating it.
+        image: '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-health:latest'
+        environment:
+            <<: *api-service-env
+            APP_PORT: '3101'
+            OTEL_SERVICE_NAME: svc-health
+            SERVICE_NAME: svc-health
+        volumes:
+            # The shared internal-package output, written by `dependency-builder`.
+            # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+            - dep_output_dev:/app/dep-output:ro
+            - api_local_db_data_dev:/app/data
 
-  # ─── svc-identity: users, permissions, push, analytics ──────────────────
-  #
-  # ── WHY EACH SERVICE NEEDS ITS OWN ENTRY AND NOT JUST A PORT ─────────────
-  # A service is reached by its COMPOSE SERVICE NAME (`http://svc-identity:3102`),
-  # which is also how the orchestrator schedules it — see `apiServiceUrl` in
-  # `@deployer/shared/server`. Without an entry here the name does not resolve, so the
-  # BFF's client for it fails at the first call rather than at boot, and the failure
-  # looks like a bug in the caller.
-  #
-  # `APP_PORT` must match the port in `API_SERVICES`; the healthcheck probes
-  # `127.0.0.1:$APP_PORT/health/ready`, so a mismatch makes a WORKING service report
-  # unhealthy forever.
-  svc-identity:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/svc-identity
-        - APP_SRC_DIR=api/tier/identity
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity:latest"
-    environment:
-      <<: *api-service-env
-      APP_PORT: "3102"
-      OTEL_SERVICE_NAME: svc-identity
-      SERVICE_NAME: svc-identity
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      - api_local_db_data_dev:/app/data
+    # ─── svc-identity: users, permissions, push, analytics ──────────────────
+    #
+    # ── WHY EACH SERVICE NEEDS ITS OWN ENTRY AND NOT JUST A PORT ─────────────
+    # A service is reached by its COMPOSE SERVICE NAME (`http://svc-identity:3102`),
+    # which is also how the orchestrator schedules it — see `apiServiceUrl` in
+    # `@deployer/shared/server`. Without an entry here the name does not resolve, so the
+    # BFF's client for it fails at the first call rather than at boot, and the failure
+    # looks like a bug in the caller.
+    #
+    # `APP_PORT` must match the port in `API_SERVICES`; the healthcheck probes
+    # `127.0.0.1:$APP_PORT/health/ready`, so a mismatch makes a WORKING service report
+    # unhealthy forever.
+    svc-identity:
+        <<: *api-service-common
+        build:
+            <<: *api-service-build
+            args:
+                - APP=@deployer/svc-identity
+                - APP_SRC_DIR=api/tier/identity
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity:latest'
+        environment:
+            <<: *api-service-env
+            APP_PORT: '3102'
+            OTEL_SERVICE_NAME: svc-identity
+            SERVICE_NAME: svc-identity
+        volumes:
+            # The shared internal-package output, written by `dependency-builder`.
+            # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+            - dep_output_dev:/app/dep-output:ro
+            - api_local_db_data_dev:/app/data
 
-  # ─── svc-project: projects, services, domains ───────────────────────────
-  svc-project:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/svc-project
-        - APP_SRC_DIR=api/tier/project
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-project:latest"
-    environment:
-      <<: *api-service-env
-      APP_PORT: "3103"
-      OTEL_SERVICE_NAME: svc-project
-      SERVICE_NAME: svc-project
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      - api_local_db_data_dev:/app/data
+    # ─── svc-project: projects, services, domains ───────────────────────────
+    svc-project:
+        <<: *api-service-common
+        build:
+            <<: *api-service-build
+            args:
+                - APP=@deployer/svc-project
+                - APP_SRC_DIR=api/tier/project
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-project:latest'
+        environment:
+            <<: *api-service-env
+            APP_PORT: '3103'
+            OTEL_SERVICE_NAME: svc-project
+            SERVICE_NAME: svc-project
+        volumes:
+            # The shared internal-package output, written by `dependency-builder`.
+            # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+            - dep_output_dev:/app/dep-output:ro
+            - api_local_db_data_dev:/app/data
 
-  # ─── svc-runtime: docker, deployments, runners ──────────────────────────
-  #
-  # The docker socket is mounted because this service IS the one that talks to the
-  # daemon — no other service needs it, which is the point of the split. Mounted
-  # read-write since it creates containers, and only here.
-  svc-runtime:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/svc-runtime
-        - APP_SRC_DIR=api/tier/runtime
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-runtime:latest"
-    environment:
-      <<: *api-service-env
-      APP_PORT: "3105"
-      OTEL_SERVICE_NAME: svc-runtime
-      SERVICE_NAME: svc-runtime
-      # Scanner cache: the spawned trivy/grype containers reuse these databases
-      # instead of re-downloading them on every scan. The named volume is
-      # declared in docker-compose.services.dev.yml with an explicit name so
-      # the Docker-API-spawned containers resolve it without the project prefix.
-      TRIVY_CACHE_DIR: /root/.cache/trivy
-      GRYPE_DB_CACHE_DIR: /root/.cache/grype
-      SCANNER_CACHE_VOLUME: deployer-scanner-cache
-      # The scanner-runner Dockerfile is mounted below; build from it instead of
-      # failing the boot when the image is absent.
-      SCANNER_RUNNER_BUILD_CONTEXT: /app/infra/docker/scanner-runner
-      # ── A CEILING, NOT THE ANSWER ───────────────────────────────────────
-      # A scan runs trivy, grype and dive over the SAME image. How many may run at
-      # once is decided per scan from live pressure (memory, swap, load) and from
-      # the heavier work already in flight — a deployment build collapses a scan
-      # to serial, which is the pairing that drove a 14 GB dev host into 25 GB of
-      # swap until `docker ps` itself stopped answering.
-      #
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      - api_local_db_data_dev:/app/data
-      - api_uploads_dev:/app/uploads
-      - /var/run/docker.sock:/var/run/docker.sock
-      # The scanner-runner build context; `SCANNER_RUNNER_BUILD_CONTEXT` points
-      # here. Relative to this file, five levels up is the product root.
-      - ../../../../../infra/docker/scanner-runner:/app/infra/docker/scanner-runner:ro
+    # ─── svc-runtime: docker, deployments, runners ──────────────────────────
+    #
+    # The docker socket is mounted because this service IS the one that talks to the
+    # daemon — no other service needs it, which is the point of the split. Mounted
+    # read-write since it creates containers, and only here.
+    svc-runtime:
+        <<: *api-service-common
+        build:
+            <<: *api-service-build
+            args:
+                - APP=@deployer/svc-runtime
+                - APP_SRC_DIR=api/tier/runtime
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-runtime:latest'
+        environment:
+            <<: *api-service-env
+            APP_PORT: '3105'
+            OTEL_SERVICE_NAME: svc-runtime
+            SERVICE_NAME: svc-runtime
+            # Scanner cache: the spawned trivy/grype containers reuse these databases
+            # instead of re-downloading them on every scan. The named volume is
+            # declared in docker-compose.services.dev.yml with an explicit name so
+            # the Docker-API-spawned containers resolve it without the project prefix.
+            TRIVY_CACHE_DIR: /root/.cache/trivy
+            GRYPE_DB_CACHE_DIR: /root/.cache/grype
+            SCANNER_CACHE_VOLUME: deployer-scanner-cache
+            # The scanner-runner Dockerfile is mounted below; build from it instead of
+            # failing the boot when the image is absent.
+            SCANNER_RUNNER_BUILD_CONTEXT: /app/infra/docker/scanner-runner
+            NODE_AGENT_RUNTIME_ENABLED: ${NODE_AGENT_RUNTIME_ENABLED:-false}
+            NODE_AGENT_RUNTIME_SOCKET: ${NODE_AGENT_RUNTIME_SOCKET:-/run/deployer-runtime/runtime.sock}
+            NODE_AGENT_RUNTIME_VOLUME: ${NODE_AGENT_RUNTIME_VOLUME:-deployer-node-runtime}
+            # ── A CEILING, NOT THE ANSWER ───────────────────────────────────────
+            # A scan runs trivy, grype and dive over the SAME image. How many may run at
+            # once is decided per scan from live pressure (memory, swap, load) and from
+            # the heavier work already in flight — a deployment build collapses a scan
+            # to serial, which is the pairing that drove a 14 GB dev host into 25 GB of
+            # swap until `docker ps` itself stopped answering.
+            #
+        volumes:
+            # The shared internal-package output, written by `dependency-builder`.
+            # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+            - dep_output_dev:/app/dep-output:ro
+            - api_local_db_data_dev:/app/data
+            - api_uploads_dev:/app/uploads
+            - deployer-node-runtime:/run/deployer-runtime
+            - /var/run/docker.sock:/var/run/docker.sock
+            # The scanner-runner build context; `SCANNER_RUNNER_BUILD_CONTEXT` points
+            # here. Relative to this file, five levels up is the product root.
+            - ../../../../../infra/docker/scanner-runner:/app/infra/docker/scanner-runner:ro
 
-  # ─── svc-fleet: cluster, nodes, providers, reachability ─────────────────
-  #
-  # The docker socket is mounted here for the SAME reason as `svc-runtime`:
-  # this service owns the CLUSTER surface. `ClusterSwarmEventsService` streams
-  # daemon events and `SwarmLeadershipService` participates in the election, so
-  # both must reach the engine. Without the mount, `svc-fleet` logged
-  #
-  #   ERROR [ClusterSwarmEventsService] Failed to read Swarm info:
-  #         connect ENOENT /var/run/docker.sock
-  #
-  # every interval and restarted 62 times in one session — healthy enough to
-  # pass `/health/ready` (the database was fine) but never able to answer for
-  # the cluster it exists to report on.
-  svc-fleet:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/svc-fleet
-        - APP_SRC_DIR=api/tier/fleet
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-fleet:latest"
-    environment:
-      <<: *api-service-env
-      APP_PORT: "3104"
-      OTEL_SERVICE_NAME: svc-fleet
-      SERVICE_NAME: svc-fleet
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      - api_local_db_data_dev:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock
+    # ─── svc-fleet: cluster, nodes, providers, reachability ─────────────────
+    #
+    # The docker socket is mounted here for the SAME reason as `svc-runtime`:
+    # this service owns the CLUSTER surface. `ClusterSwarmEventsService` streams
+    # daemon events and `SwarmLeadershipService` participates in the election, so
+    # both must reach the engine. Without the mount, `svc-fleet` logged
+    #
+    #   ERROR [ClusterSwarmEventsService] Failed to read Swarm info:
+    #         connect ENOENT /var/run/docker.sock
+    #
+    # every interval and restarted 62 times in one session — healthy enough to
+    # pass `/health/ready` (the database was fine) but never able to answer for
+    # the cluster it exists to report on.
+    svc-fleet:
+        <<: *api-service-common
+        build:
+            <<: *api-service-build
+            args:
+                - APP=@deployer/svc-fleet
+                - APP_SRC_DIR=api/tier/fleet
+                - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
+            tags:
+                - '${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-fleet:latest'
+        environment:
+            <<: *api-service-env
+            APP_PORT: '3104'
+            OTEL_SERVICE_NAME: svc-fleet
+            SERVICE_NAME: svc-fleet
+        volumes:
+            # The shared internal-package output, written by `dependency-builder`.
+            # READ-ONLY: a stray build here must not corrupt the tree for other apps.
+            - dep_output_dev:/app/dep-output:ro
+            - api_local_db_data_dev:/app/data
+            - /var/run/docker.sock:/var/run/docker.sock

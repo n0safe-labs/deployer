@@ -6,27 +6,33 @@ import {
     inArray,
     isNull,
     lt,
-    notInArray,
     or,
     sql,
+    type SQL,
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { healthChecks } from '@deployer/schema/global/health/health'
 import {
     alertEvaluatorState,
     alertRuleConditionStates,
     alertRuleConditions,
     alertRuleEscalationBindings,
+    alertRuleMatches,
+    alertRuleTestRuns,
 } from '@deployer/schema/global/platform/alert-evaluator'
 import {
     alertRules,
     notificationEscalationPolicies,
 } from '@deployer/schema/global/platform/notifications'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
     storage,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
+import type { AlertEvaluatorNotChecked } from '@deployer/schema/global/platform/alert-evaluator'
+import type { AlertRuleScope } from '@deployer/schema/global/platform/notifications'
 import type { MetricConditionInput } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/index'
 
@@ -40,6 +46,31 @@ export type AlertRuleConditionStateRow =
 /** The evaluator's heartbeat/lease row. */
 export type AlertEvaluatorStateRow = typeof alertEvaluatorState.$inferSelect
 
+/** One persisted match-history row. */
+export type AlertRuleMatchHistoryRow = typeof alertRuleMatches.$inferSelect
+
+/** One persisted dry-run/test-run row. */
+export type AlertRuleTestRunRow = typeof alertRuleTestRuns.$inferSelect
+
+/** One service/project target used to resolve multi-subject scopes. */
+export type AlertSignalTarget = {
+    readonly id: string
+    readonly projectId: string
+}
+
+/** One latest health probe for a service, read within the freshness window. */
+export type AlertHealthProbeReading = {
+    readonly status: 'healthy' | 'unhealthy' | 'unknown' | 'starting'
+    readonly responseTime: number | null
+    readonly checkedAt: Date
+}
+
+/** One metric reading from `metric_samples`. */
+export type AlertMetricReading = {
+    readonly value: number
+    readonly observedAt: Date
+}
+
 /** One rule together with its AND list and escalation binding. */
 export type AlertRuleWithConditions = {
     readonly rule: AlertRuleRow
@@ -51,9 +82,17 @@ export type AlertRuleWithConditions = {
 export type AlertRuleConditionObservation = {
     readonly ruleId: string
     readonly conditionId: string
+    readonly subjectKey: string
     readonly conditionSince: Date
     readonly lastValue: number | null
     readonly lastSeenAt: Date
+}
+
+/** One condition state the evaluator keeps untouched because its source was unreadable. */
+export type AlertRuleConditionRetain = {
+    readonly ruleId: string
+    readonly conditionId: string
+    readonly subjectKey: string
 }
 
 /** What one finished tick writes: counts, the snapshot and the cleared lease. */
@@ -65,7 +104,56 @@ export type AlertEvaluatorRunResult = {
     readonly evaluatedRules: number
     readonly activeMatches: number
     readonly lastMatches: readonly unknown[]
+    readonly notChecked: readonly AlertEvaluatorNotChecked[]
+    readonly platformNotChecked: readonly string[]
+    readonly platformDenied: readonly string[]
 }
+
+/** One row the evaluator appends to match history. */
+export type AlertRuleMatchHistoryInsert = {
+    readonly ruleId: string | null
+    readonly ruleName: string
+    readonly ruleScope: AlertRuleScope
+    readonly severity: 'critical' | 'warning' | 'info'
+    readonly source: AlertConditionKindValue
+    readonly condition: string
+    readonly subjectKey: string
+    readonly resourceKey: string
+    readonly title: string
+    readonly message: string
+    readonly since: Date | null
+    readonly fired: boolean
+    readonly evaluatedAt: Date
+}
+
+/** The signal namespace stored in history (validated by the migration CHECK). */
+type AlertConditionKindValue = 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+
+/** One dry-run/test-run row the service persists. */
+export type AlertRuleTestRunInsert = {
+    readonly ruleId: string | null
+    readonly ruleName: string
+    readonly mode: 'saved' | 'draft'
+    readonly actorUserId: string | null
+    readonly actorLabel: string | null
+    readonly input: Record<string, unknown>
+    readonly result: Record<string, unknown>
+    readonly notChecked: readonly AlertEvaluatorNotChecked[]
+    readonly evaluatedAt: Date
+}
+
+/**
+ * Bounded-history window measured from the latest evaluatedAt in the written
+ * batch (never the wall clock), so an injected/fake evaluator clock cannot
+ * prune live rows.
+ */
+export const ALERT_MATCH_HISTORY_RETENTION_MS = 14 * 24 * 60 * 60 * 1_000
+/** Hard row cap for match history, independent of retention. */
+export const ALERT_MATCH_HISTORY_MAX_ROWS = 10_000
+/** Bounded dry-run history window measured from the test run's evaluatedAt. */
+export const ALERT_TEST_RUN_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000
+/** Hard row cap for dry-run history. */
+export const ALERT_TEST_RUN_MAX_ROWS = 1_000
 
 export type AlertEvaluatorRepositoryShape = {
     /** Every rule with its ordered conditions and escalation binding. */
@@ -100,10 +188,16 @@ export type AlertEvaluatorRepositoryShape = {
         StorageFailure,
         DatabasePort
     >
-    /** Persist what this tick saw; a held condition absent from `active` is cleared. */
+    /**
+     * Persist what this tick saw; a held condition absent from `active` and
+     * `retain` is cleared. `retain` keeps the last state of a condition whose
+     * source was unreadable (notChecked), so an outage does not reset or fake a
+     * transition.
+     */
     readonly reconcileConditionStates: (input: {
         readonly ruleIds: readonly string[]
         readonly active: readonly AlertRuleConditionObservation[]
+        readonly retain?: readonly AlertRuleConditionRetain[]
     }) => Effect.Effect<void, StorageFailure, DatabasePort>
     readonly readEvaluatorState: () => Effect.Effect<
         AlertEvaluatorStateRow | null,
@@ -143,6 +237,75 @@ export type AlertEvaluatorRepositoryShape = {
         StorageFailure,
         DatabasePort
     >
+    /** Latest platform series (`service_id IS NULL`) per metric. */
+    readonly latestPlatformMetricValues: (input: {
+        readonly metrics: readonly string[]
+        readonly at: Date
+        readonly maxAgeMs: number
+    }) => Effect.Effect<
+        ReadonlyMap<
+            string,
+            { readonly value: number; readonly observedAt: Date }
+        >,
+        StorageFailure,
+        DatabasePort
+    >
+    /**
+     * Latest fresh health probe per service inside the read window.
+     *
+     * `environmentId` filters to one environment's probe rows; null/undefined
+     * keeps the latest probe across environments (rule.environmentId = null).
+     */
+    readonly latestHealthChecks: (input: {
+        readonly serviceIds: readonly string[]
+        readonly environmentId?: string | null | undefined
+        readonly at: Date
+        readonly maxAgeMs: number
+    }) => Effect.Effect<
+        ReadonlyMap<string, AlertHealthProbeReading>,
+        StorageFailure,
+        DatabasePort
+    >
+    /** Services and projects used to resolve project/platform rule subjects. */
+    readonly listSignalTargets: () => Effect.Effect<
+        {
+            readonly services: readonly AlertSignalTarget[]
+            readonly projects: readonly string[]
+        },
+        StorageFailure,
+        DatabasePort
+    >
+    /**
+     * Append match history and prune it to bounded retention/row count.
+     *
+     * Rows dedupe by the unique `(rule_id, subject_key, since, fired)` key
+     * (`ON CONFLICT DO NOTHING`). Retention cutoff is derived from the latest
+     * `evaluatedAt` in this batch (never wall-clock `Date.now()`), and rows
+     * beyond `ALERT_MATCH_HISTORY_MAX_ROWS` are deleted in the same write.
+     */
+    readonly recordMatchHistory: (
+        matches: readonly AlertRuleMatchHistoryInsert[]
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    /**
+     * Persist one dry-run/test run and prune old rows using the run's
+     * `evaluatedAt` as the retention clock; returns the row id.
+     */
+    readonly recordTestRun: (
+        input: AlertRuleTestRunInsert
+    ) => Effect.Effect<{ readonly id: string }, StorageFailure, DatabasePort>
+    readonly listMatchHistory: (filter: {
+        readonly limit: number
+        readonly ruleId?: string | undefined
+        readonly source?: AlertConditionKindValue | undefined
+    }) => Effect.Effect<
+        AlertRuleMatchHistoryRow[],
+        StorageFailure,
+        DatabasePort
+    >
+    readonly listTestRuns: (filter: {
+        readonly limit: number
+        readonly ruleId?: string | undefined
+    }) => Effect.Effect<AlertRuleTestRunRow[], StorageFailure, DatabasePort>
     /** Enabled escalation policies, the default first. */
     readonly listEscalationPolicies: () => Effect.Effect<
         readonly {
@@ -340,28 +503,36 @@ export class AlertEvaluatorRepository extends Context.Service<
                 const database = yield* DatabasePort
                 return yield* storage(database, async () => {
                     await database.db.transaction(async (tx) => {
+                        const retain = input.retain ?? []
                         for (const ruleId of input.ruleIds) {
-                            const activeIds = input.active
-                                .filter((entry) => entry.ruleId === ruleId)
-                                .map((entry) => entry.conditionId)
+                            const keep = [...input.active, ...retain].filter(
+                                (entry) => entry.ruleId === ruleId
+                            )
+                            if (keep.length === 0) {
+                                await tx
+                                    .delete(alertRuleConditionStates)
+                                    .where(
+                                        eq(
+                                            alertRuleConditionStates.ruleId,
+                                            ruleId
+                                        )
+                                    )
+                                continue
+                            }
+                            const pairs = keep.map(
+                                (entry) =>
+                                    sql`(${entry.conditionId}::uuid, ${entry.subjectKey})`
+                            )
                             await tx
                                 .delete(alertRuleConditionStates)
                                 .where(
-                                    activeIds.length === 0
-                                        ? eq(
-                                              alertRuleConditionStates.ruleId,
-                                              ruleId
-                                          )
-                                        : and(
-                                              eq(
-                                                  alertRuleConditionStates.ruleId,
-                                                  ruleId
-                                              ),
-                                              notInArray(
-                                                  alertRuleConditionStates.conditionId,
-                                                  activeIds
-                                              )
-                                          )
+                                    and(
+                                        eq(
+                                            alertRuleConditionStates.ruleId,
+                                            ruleId
+                                        ),
+                                        sql`(${alertRuleConditionStates.conditionId}, ${alertRuleConditionStates.subjectKey}) NOT IN (${sql.join(pairs, sql`, `)})`
+                                    )
                                 )
                         }
                         for (const entry of input.active) {
@@ -370,6 +541,7 @@ export class AlertEvaluatorRepository extends Context.Service<
                                 .values({
                                     ruleId: entry.ruleId,
                                     conditionId: entry.conditionId,
+                                    subjectKey: entry.subjectKey,
                                     conditionSince: entry.conditionSince,
                                     lastValue: entry.lastValue,
                                     lastSeenAt: entry.lastSeenAt,
@@ -378,6 +550,7 @@ export class AlertEvaluatorRepository extends Context.Service<
                                     target: [
                                         alertRuleConditionStates.ruleId,
                                         alertRuleConditionStates.conditionId,
+                                        alertRuleConditionStates.subjectKey,
                                     ],
                                     set: {
                                         conditionSince: entry.conditionSince,
@@ -468,6 +641,11 @@ export class AlertEvaluatorRepository extends Context.Service<
                         values.evaluatedRules = input.evaluatedRules
                         values.activeMatches = input.activeMatches
                         values.lastMatches = [...input.lastMatches]
+                        values.lastNotChecked = [...input.notChecked]
+                        values.lastPlatformNotChecked = [
+                            ...input.platformNotChecked,
+                        ]
+                        values.lastPlatformDenied = [...input.platformDenied]
                     }
                     await database.db
                         .update(alertEvaluatorState)
@@ -527,6 +705,295 @@ export class AlertEvaluatorRepository extends Context.Service<
                         values.set(metric, { value, observedAt })
                     }
                     return values
+                })
+            })
+        }
+
+        latestPlatformMetricValues(
+            input: Parameters<
+                AlertEvaluatorRepositoryShape['latestPlatformMetricValues']
+            >[0]
+        ): ReturnType<
+            AlertEvaluatorRepositoryShape['latestPlatformMetricValues']
+        > {
+            return Effect.gen(function* () {
+                const values = new Map<string, AlertMetricReading>()
+                if (input.metrics.length === 0) return values
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const from = new Date(input.at.getTime() - input.maxAgeMs)
+                    const result = await db.execute(sql`
+                        SELECT DISTINCT ON (metric)
+                            metric,
+                            value,
+                            observed_at
+                        FROM metric_samples
+                        WHERE service_id IS NULL
+                            AND metric IN (${sql.join(
+                                input.metrics.map((metric) => sql`${metric}`),
+                                sql`, `
+                            )})
+                            AND observed_at <= ${input.at}
+                            AND observed_at >= ${from}
+                        ORDER BY metric, observed_at DESC
+                    `)
+                    for (const row of result.rows as Readonly<
+                        Record<string, unknown>
+                    >[]) {
+                        const metric = row.metric
+                        const value = numberOrNull(row.value)
+                        const observedAt = dateOf(row.observed_at)
+                        if (
+                            typeof metric !== 'string' ||
+                            metric === '' ||
+                            value === null ||
+                            observedAt === null
+                        )
+                            continue
+                        values.set(metric, { value, observedAt })
+                    }
+                    return values
+                })
+            })
+        }
+
+        latestHealthChecks(
+            input: Parameters<
+                AlertEvaluatorRepositoryShape['latestHealthChecks']
+            >[0]
+        ): ReturnType<AlertEvaluatorRepositoryShape['latestHealthChecks']> {
+            return Effect.gen(function* () {
+                const values = new Map<string, AlertHealthProbeReading>()
+                if (input.serviceIds.length === 0) return values
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const from = new Date(input.at.getTime() - input.maxAgeMs)
+                    const environmentFilter =
+                        input.environmentId !== undefined &&
+                        input.environmentId !== null
+                            ? sql`AND environment_id = ${input.environmentId}`
+                            : sql``
+                    const result = await db.execute(sql`
+                        SELECT DISTINCT ON (service_id)
+                            service_id,
+                            status,
+                            response_time,
+                            checked_at
+                        FROM health_checks
+                        WHERE service_id IN (${sql.join(
+                            input.serviceIds.map((id) => sql`${id}`),
+                            sql`, `
+                        )})
+                            AND checked_at <= ${input.at}
+                            AND checked_at >= ${from}
+                            ${environmentFilter}
+                        ORDER BY service_id, checked_at DESC
+                    `)
+                    for (const row of result.rows as Readonly<
+                        Record<string, unknown>
+                    >[]) {
+                        const serviceId = row.service_id
+                        const status = row.status
+                        const checkedAt = dateOf(row.checked_at)
+                        if (
+                            typeof serviceId !== 'string' ||
+                            serviceId === '' ||
+                            (status !== 'healthy' &&
+                                status !== 'unhealthy' &&
+                                status !== 'unknown' &&
+                                status !== 'starting') ||
+                            checkedAt === null
+                        )
+                            continue
+                        values.set(serviceId, {
+                            status,
+                            responseTime: numberOrNull(row.response_time),
+                            checkedAt,
+                        })
+                    }
+                    return values
+                })
+            })
+        }
+
+        listSignalTargets(): ReturnType<
+            AlertEvaluatorRepositoryShape['listSignalTargets']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const [serviceRows, projectRows] = await Promise.all([
+                        db
+                            .select({
+                                id: services.id,
+                                projectId: services.projectId,
+                            })
+                            .from(services)
+                            .orderBy(asc(services.id)),
+                        db
+                            .select({ id: projects.id })
+                            .from(projects)
+                            .orderBy(asc(projects.id)),
+                    ])
+                    return {
+                        services: serviceRows.map((row) => ({
+                            id: row.id,
+                            projectId: row.projectId,
+                        })),
+                        projects: projectRows.map((row) => row.id),
+                    }
+                })
+            })
+        }
+
+        recordMatchHistory(
+            matches: Parameters<
+                AlertEvaluatorRepositoryShape['recordMatchHistory']
+            >[0]
+        ): ReturnType<AlertEvaluatorRepositoryShape['recordMatchHistory']> {
+            return Effect.gen(function* () {
+                if (matches.length === 0) return
+                const database = yield* DatabasePort
+                let latestEvaluatedAtMs = Number.NEGATIVE_INFINITY
+                for (const match of matches)
+                    latestEvaluatedAtMs = Math.max(
+                        latestEvaluatedAtMs,
+                        match.evaluatedAt.getTime()
+                    )
+                const cutoff = new Date(
+                    latestEvaluatedAtMs - ALERT_MATCH_HISTORY_RETENTION_MS
+                )
+                return yield* storage(database, async () => {
+                    await database.db.transaction(async (tx) => {
+                        await tx
+                            .insert(alertRuleMatches)
+                            .values(
+                                matches.map((match) => ({
+                                    ruleId: match.ruleId,
+                                    ruleName: match.ruleName,
+                                    ruleScope: match.ruleScope,
+                                    severity: match.severity,
+                                    source: match.source,
+                                    condition: match.condition,
+                                    subjectKey: match.subjectKey,
+                                    resourceKey: match.resourceKey,
+                                    title: match.title,
+                                    message: match.message,
+                                    since: match.since,
+                                    fired: match.fired,
+                                    evaluatedAt: match.evaluatedAt,
+                                }))
+                            )
+                            .onConflictDoNothing()
+                        await tx.execute(sql`
+                            DELETE FROM alert_rule_matches
+                            WHERE evaluated_at < ${cutoff}
+                               OR id IN (
+                                   SELECT id FROM alert_rule_matches
+                                   ORDER BY evaluated_at DESC, created_at DESC, id DESC
+                                   OFFSET ${ALERT_MATCH_HISTORY_MAX_ROWS}
+                               )
+                        `)
+                    })
+                })
+            })
+        }
+
+        recordTestRun(
+            input: Parameters<AlertEvaluatorRepositoryShape['recordTestRun']>[0]
+        ): ReturnType<AlertEvaluatorRepositoryShape['recordTestRun']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const cutoff = new Date(
+                    input.evaluatedAt.getTime() - ALERT_TEST_RUN_RETENTION_MS
+                )
+                return yield* storage(database, async () => {
+                    return database.db.transaction(async (tx) => {
+                        const rows = await tx
+                            .insert(alertRuleTestRuns)
+                            .values({
+                                ruleId: input.ruleId,
+                                ruleName: input.ruleName,
+                                mode: input.mode,
+                                actorUserId: input.actorUserId,
+                                actorLabel: input.actorLabel,
+                                input: input.input,
+                                result: input.result,
+                                notChecked: [...input.notChecked],
+                                evaluatedAt: input.evaluatedAt,
+                            })
+                            .returning({ id: alertRuleTestRuns.id })
+                        await tx.execute(sql`
+                            DELETE FROM alert_rule_test_runs
+                            WHERE evaluated_at < ${cutoff}
+                               OR id IN (
+                                   SELECT id FROM alert_rule_test_runs
+                                   ORDER BY evaluated_at DESC, created_at DESC, id DESC
+                                   OFFSET ${ALERT_TEST_RUN_MAX_ROWS}
+                               )
+                        `)
+                        const id = rows[0]?.id
+                        if (id === undefined)
+                            throw new Error(
+                                'alert test run insert returned no id'
+                            )
+                        return { id }
+                    })
+                })
+            })
+        }
+
+        listMatchHistory(
+            filter: Parameters<
+                AlertEvaluatorRepositoryShape['listMatchHistory']
+            >[0]
+        ): ReturnType<AlertEvaluatorRepositoryShape['listMatchHistory']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, () => {
+                    const conditions: SQL[] = []
+                    if (filter.ruleId !== undefined)
+                        conditions.push(
+                            eq(alertRuleMatches.ruleId, filter.ruleId)
+                        )
+                    if (filter.source !== undefined)
+                        conditions.push(
+                            eq(alertRuleMatches.source, filter.source)
+                        )
+                    const base = database.db
+                        .select()
+                        .from(alertRuleMatches)
+                        .orderBy(
+                            desc(alertRuleMatches.evaluatedAt),
+                            desc(alertRuleMatches.id)
+                        )
+                        .limit(filter.limit)
+                    return conditions.length === 0
+                        ? base
+                        : base.where(and(...conditions))
+                })
+            })
+        }
+
+        listTestRuns(
+            filter: Parameters<AlertEvaluatorRepositoryShape['listTestRuns']>[0]
+        ): ReturnType<AlertEvaluatorRepositoryShape['listTestRuns']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, () => {
+                    const base = database.db
+                        .select()
+                        .from(alertRuleTestRuns)
+                        .orderBy(
+                            desc(alertRuleTestRuns.evaluatedAt),
+                            desc(alertRuleTestRuns.id)
+                        )
+                        .limit(filter.limit)
+                    return filter.ruleId === undefined
+                        ? base
+                        : base.where(
+                              eq(alertRuleTestRuns.ruleId, filter.ruleId)
+                          )
                 })
             })
         }

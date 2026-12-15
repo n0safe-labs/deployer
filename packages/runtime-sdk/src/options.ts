@@ -14,6 +14,43 @@ export const DEFAULT_TIMEOUT_MS = 30_000
 /** The protocol major this SDK speaks. */
 export const RUNTIME_PROTOCOL_VERSION = 1
 
+/** Stream defaults: bounded reconnect, silence detection and buffering. */
+export const DEFAULT_MAX_RECONNECT_ATTEMPTS = 3
+export const DEFAULT_HEARTBEAT_TIMEOUT_MS = 45_000
+export const DEFAULT_MAX_BUFFER_EVENTS = 256
+export const DEFAULT_MAX_BUFFER_BYTES = 1024 * 1024
+export const DEFAULT_BACKOFF_BASE_MS = 250
+export const DEFAULT_BACKOFF_MAX_MS = 2_000
+
+/** Per-call controls accepted by every typed unary wrapper. */
+export type RuntimeCallOptions = {
+    /** Cancels the call (and its lazy negotiation) with `RuntimeAbortError`. */
+    readonly signal?: AbortSignal | undefined
+    /** Per-call deadline in milliseconds; `0` disables the local deadline. */
+    readonly timeoutMs?: number | undefined
+    /** Adds an `Idempotency-Key` header; required to retry mutations. */
+    readonly idempotencyKey?: string | undefined
+}
+
+export type RuntimeStreamOptions = RuntimeCallOptions & {
+    /** Resume from this opaque cursor; also sent as `Last-Event-ID`. */
+    readonly lastEventId?: string | undefined
+    /** Called with every received event id, before the event is delivered. */
+    readonly onEventId?: ((eventId: string) => void) | undefined
+    /** Reconnect attempts after the first connection fails (default 3). */
+    readonly maxReconnectAttempts?: number | undefined
+    /** Reconnect after this much silence (default 45_000ms; `0` disables). */
+    readonly heartbeatTimeoutMs?: number | undefined
+    /** Maximum events queued for a slow consumer (default 256). */
+    readonly maxBufferEvents?: number | undefined
+    /** Maximum queued event bytes for a slow consumer (default 1 MiB). */
+    readonly maxBufferBytes?: number | undefined
+    /** First reconnect backoff bound in milliseconds (default 250). */
+    readonly backoffBaseMs?: number | undefined
+    /** Maximum reconnect backoff bound in milliseconds (default 2_000). */
+    readonly backoffMaxMs?: number | undefined
+}
+
 export type RuntimeClientOptions = {
     /** Overrides `DEPLOYER_RUNTIME_SOCKET`. */
     readonly socketPath?: string
@@ -25,6 +62,16 @@ export type RuntimeClientOptions = {
     readonly timeoutMs?: number
     /** A custom fetch for tests or instrumentation; the client defaults it. */
     readonly fetch?: FetchLike
+    /** Call `meta.info` lazily before the first non-info procedure (default true). */
+    readonly autoNegotiate?: boolean
+    /** Default resume cursor for `logs.stream`. */
+    readonly lastEventId?: string
+    readonly maxReconnectAttempts?: number
+    readonly heartbeatTimeoutMs?: number
+    readonly maxBufferEvents?: number
+    readonly maxBufferBytes?: number
+    readonly backoffBaseMs?: number
+    readonly backoffMaxMs?: number
 }
 
 export type RuntimeEnvironment = {
@@ -81,6 +128,42 @@ export type ResolvedRuntimeOptions = {
     readonly serviceId: string | undefined
     readonly projectId: string | undefined
     readonly environment: string | undefined
+    readonly autoNegotiate: boolean
+    readonly lastEventId: string | undefined
+    readonly maxReconnectAttempts: number
+    readonly heartbeatTimeoutMs: number
+    readonly maxBufferEvents: number
+    readonly maxBufferBytes: number
+    readonly backoffBaseMs: number
+    readonly backoffMaxMs: number
+}
+
+function nonNegativeInteger(
+    name: string,
+    value: number | undefined,
+    fallback: number
+): number {
+    if (value === undefined) return fallback
+    if (!Number.isSafeInteger(value) || value < 0) {
+        throw new TypeError(
+            `RuntimeClient: ${name} must be a non-negative integer.`
+        )
+    }
+    return value
+}
+
+function positiveInteger(
+    name: string,
+    value: number | undefined,
+    fallback: number
+): number {
+    if (value === undefined) return fallback
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new TypeError(
+            `RuntimeClient: ${name} must be a positive integer.`
+        )
+    }
+    return value
 }
 
 /**
@@ -134,6 +217,7 @@ export function resolveRuntimeOptions(
         protocolDeclared === undefined
             ? RUNTIME_PROTOCOL_VERSION
             : Number.parseInt(protocolDeclared, 10)
+    const autoNegotiate = options.autoNegotiate ?? true
 
     return {
         socketPath,
@@ -147,7 +231,64 @@ export function resolveRuntimeOptions(
         serviceId: environment.serviceId,
         projectId: environment.projectId,
         environment: environment.environment,
+        autoNegotiate,
+        lastEventId: defined(options.lastEventId),
+        maxReconnectAttempts: nonNegativeInteger(
+            'maxReconnectAttempts',
+            options.maxReconnectAttempts,
+            DEFAULT_MAX_RECONNECT_ATTEMPTS
+        ),
+        heartbeatTimeoutMs: nonNegativeInteger(
+            'heartbeatTimeoutMs',
+            options.heartbeatTimeoutMs,
+            DEFAULT_HEARTBEAT_TIMEOUT_MS
+        ),
+        maxBufferEvents: positiveInteger(
+            'maxBufferEvents',
+            options.maxBufferEvents,
+            DEFAULT_MAX_BUFFER_EVENTS
+        ),
+        maxBufferBytes: positiveInteger(
+            'maxBufferBytes',
+            options.maxBufferBytes,
+            DEFAULT_MAX_BUFFER_BYTES
+        ),
+        backoffBaseMs: nonNegativeInteger(
+            'backoffBaseMs',
+            options.backoffBaseMs,
+            DEFAULT_BACKOFF_BASE_MS
+        ),
+        backoffMaxMs: nonNegativeInteger(
+            'backoffMaxMs',
+            options.backoffMaxMs,
+            DEFAULT_BACKOFF_MAX_MS
+        ),
     }
+}
+
+/**
+ * Validate one call's options. Invalid options throw `TypeError` before any
+ * I/O; an absent object is the common single-argument call.
+ */
+export function resolveCallOptions(
+    options: RuntimeCallOptions | undefined
+): RuntimeCallOptions {
+    if (options === undefined) return {}
+    if (
+        options.timeoutMs !== undefined &&
+        (!Number.isFinite(options.timeoutMs) || options.timeoutMs < 0)
+    ) {
+        throw new TypeError(
+            'RuntimeClient: call timeoutMs must be a non-negative number.'
+        )
+    }
+    if (
+        options.idempotencyKey !== undefined &&
+        options.idempotencyKey.trim() === ''
+    ) {
+        throw new TypeError('RuntimeClient: idempotencyKey must not be empty.')
+    }
+    return options
 }
 
 /**

@@ -1,0 +1,23 @@
+{
+    "name": "error-deadline-exceeded",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/DEADLINE_EXCEEDED",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 504,
+        "errorCode": "DEADLINE_EXCEEDED",
+        "json": {
+            "code": "DEADLINE_EXCEEDED"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

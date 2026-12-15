@@ -23,7 +23,11 @@ import {
     regionFailoverDecisionSchema,
     regionFailoverPlanResultSchema,
 } from '@deployer/fleet-contracts'
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    standard,
+    standardDomainErrorContracts,
+    type ErrorDefinitionBuilder,
+} from '@deployer/orpc-utils'
 
 export {
     clusterNodeEvacuationStatusSchema,
@@ -719,8 +723,11 @@ export type FleetEngineEventSource = z.output<
 >
 
 /**
- * One engine activity row as the Events screen shows it. The engine answers for THIS node:
- * there is no fleet-wide, node-tagged stream yet (docs/dashboard-backend-gaps.md §15).
+ * One persisted engine activity row as the Events screen shows it. This is fleet-wide
+ * history stored by the runtime from node-tagged streams; rows recorded before node tagging
+ * have `nodeId` null ("not recorded" — never fabricated) and `nodeStatus` null. When a node
+ * id is present but the node record cannot be resolved, `nodeName` is null and `nodeStatus`
+ * is `unknown` instead of inventing a name.
  */
 export const fleetEngineEventSchema = z.object({
     id: z.string(),
@@ -733,6 +740,9 @@ export const fleetEngineEventSchema = z.object({
     severity: z.enum(['info', 'warning', 'error']),
     message: z.string().nullable(),
     attributes: z.record(z.string(), z.string()),
+    nodeId: z.string().nullable(),
+    nodeName: z.string().nullable(),
+    nodeStatus: z.enum(['active', 'down', 'unknown']).nullable(),
 })
 export type FleetEngineEvent = z.output<typeof fleetEngineEventSchema>
 
@@ -911,6 +921,205 @@ const pageQuery = {
     q: z.string().optional(),
     limit: z.number().int().min(1).max(200).optional(),
     offset: z.number().int().min(0).optional(),
+}
+
+const nonNegativeCountSchema = z.number().int().nonnegative()
+
+// ─── Persisted task history, service operations and scan lifecycle (F04) ─────
+
+export const fleetTaskHistoryEventKindSchema = z.enum([
+    'observed',
+    'state-change',
+])
+export type FleetTaskHistoryEventKind = z.output<
+    typeof fleetTaskHistoryEventKindSchema
+>
+
+export const fleetTaskHistoryItemSchema = z.object({
+    id: z.string(),
+    taskId: z.string(),
+    serviceId: z.string().nullable(),
+    serviceName: z.string().nullable(),
+    nodeId: z.string().nullable(),
+    nodeName: z.string().nullable(),
+    nodeStatus: z.enum(['active', 'down', 'unknown']).nullable(),
+    slot: z.number().int().nullable(),
+    state: z.string(),
+    desiredState: z.string().nullable(),
+    previousState: z.string().nullable(),
+    eventKind: fleetTaskHistoryEventKindSchema,
+    error: z.string().nullable(),
+    image: z.string().nullable(),
+    containerId: z.string().nullable(),
+    occurredAt: z.string(),
+    observedAt: z.string(),
+})
+export type FleetTaskHistoryItem = z.output<typeof fleetTaskHistoryItemSchema>
+
+export const fleetTasksQuerySchema = z.object({
+    ...pageQuery,
+    nodeId: z.string().min(1).optional(),
+    serviceId: z.string().min(1).optional(),
+    taskId: z.string().min(1).optional(),
+    state: z.string().min(1).optional(),
+    eventKind: fleetTaskHistoryEventKindSchema.optional(),
+    since: z.iso.datetime().optional(),
+})
+export type FleetTasksQuery = z.output<typeof fleetTasksQuerySchema>
+
+export const fleetTasksSchema = z.object({
+    items: z.array(fleetTaskHistoryItemSchema),
+    total: nonNegativeCountSchema,
+    limit: z.number().int().min(1),
+    offset: z.number().int().min(0),
+    generatedAt: z.string(),
+})
+export type FleetTasks = z.output<typeof fleetTasksSchema>
+
+export const fleetServiceOperationSchema = z.object({
+    id: z.string(),
+    serviceId: z.string(),
+    serviceName: z.string().nullable(),
+    nodeId: z.string().nullable(),
+    nodeName: z.string().nullable(),
+    nodeStatus: z.enum(['active', 'down', 'unknown']).nullable(),
+    action: z.string(),
+    source: z.string(),
+    actorId: z.string().nullable(),
+    actorName: z.string().nullable(),
+    reason: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()).nullable(),
+    occurredAt: z.string(),
+})
+export type FleetServiceOperation = z.output<typeof fleetServiceOperationSchema>
+
+export const fleetServiceProvenanceQuerySchema = z.object({
+    ...pageQuery,
+    serviceId: z.string().min(1).optional(),
+    action: z.string().min(1).optional(),
+    nodeId: z.string().min(1).optional(),
+})
+export type FleetServiceProvenanceQuery = z.output<
+    typeof fleetServiceProvenanceQuerySchema
+>
+
+export const fleetServiceProvenanceSchema = z.object({
+    items: z.array(fleetServiceOperationSchema),
+    total: nonNegativeCountSchema,
+    limit: z.number().int().min(1),
+    offset: z.number().int().min(0),
+    generatedAt: z.string(),
+})
+export type FleetServiceProvenance = z.output<
+    typeof fleetServiceProvenanceSchema
+>
+
+export const fleetForceUpdateSwarmServiceInputSchema = z.object({
+    serviceId: z.string().min(1),
+})
+export type FleetForceUpdateSwarmServiceInput = z.output<
+    typeof fleetForceUpdateSwarmServiceInputSchema
+>
+
+export const fleetForceUpdateSwarmServiceResultSchema = z.object({
+    serviceId: z.string(),
+    forceUpdate: z.number().int().nonnegative(),
+})
+export type FleetForceUpdateSwarmServiceResult = z.output<
+    typeof fleetForceUpdateSwarmServiceResultSchema
+>
+
+export const fleetEventRetentionSchema = z.object({
+    retentionDays: z.number().int().min(1).max(365),
+    updatedAt: z.string().nullable(),
+    updatedBy: z.string().nullable(),
+    defaults: z.object({
+        retentionDays: z.number().int().min(1).max(365),
+    }),
+})
+export type FleetEventRetention = z.output<typeof fleetEventRetentionSchema>
+
+export const fleetUpdateEventRetentionInputSchema = z.object({
+    retentionDays: z.number().int().min(1).max(365),
+})
+export type FleetUpdateEventRetentionInput = z.output<
+    typeof fleetUpdateEventRetentionInputSchema
+>
+
+export const fleetImageScanPolicySchema = z.object({
+    rescanEnabled: z.boolean(),
+    rescanMaxAgeHours: z.number().int().min(1).max(8760),
+    historyRetentionDays: z.number().int().min(1).max(3650),
+    historyMaxEntriesPerImage: z.number().int().min(1).max(1000),
+    updatedAt: z.string().nullable(),
+    updatedBy: z.string().nullable(),
+})
+export type FleetImageScanPolicy = z.output<typeof fleetImageScanPolicySchema>
+
+export const fleetUpdateImageScanPolicyInputSchema = z.object({
+    rescanEnabled: z.boolean(),
+    rescanMaxAgeHours: z.number().int().min(1).max(8760),
+    historyRetentionDays: z.number().int().min(1).max(3650),
+    historyMaxEntriesPerImage: z.number().int().min(1).max(1000),
+})
+export type FleetUpdateImageScanPolicyInput = z.output<
+    typeof fleetUpdateImageScanPolicyInputSchema
+>
+
+export const fleetImageScanRollupSchema = z.object({
+    generatedAt: z.string(),
+    policy: fleetImageScanPolicySchema,
+    totals: z.object({
+        images: nonNegativeCountSchema,
+        scanned: nonNegativeCountSchema,
+        stale: nonNegativeCountSchema,
+        unscanned: nonNegativeCountSchema,
+        unavailable: nonNegativeCountSchema,
+    }),
+    findings: z.object({
+        critical: nonNegativeCountSchema,
+        high: nonNegativeCountSchema,
+        medium: nonNegativeCountSchema,
+        low: nonNegativeCountSchema,
+        unknown: nonNegativeCountSchema,
+        total: nonNegativeCountSchema,
+    }),
+    affectedImages: z.object({
+        critical: nonNegativeCountSchema,
+        high: nonNegativeCountSchema,
+        medium: nonNegativeCountSchema,
+        low: nonNegativeCountSchema,
+        total: nonNegativeCountSchema,
+    }),
+    lastScanAt: z.string().nullable(),
+})
+export type FleetImageScanRollup = z.output<typeof fleetImageScanRollupSchema>
+
+// ─── Typed refusal: persisted scan data unavailable ─────────────────────────
+
+export const IMAGE_SCAN_UNAVAILABLE_CODE = 'IMAGE_SCAN_UNAVAILABLE'
+export const IMAGE_SCAN_UNAVAILABLE_STATUS = 503
+
+export const imageScanUnavailablePayloadSchema = z.object({
+    dependency: z.enum(['scan-tables', 'runtime', 'docker', 'scanner-image']),
+    reason: z.string(),
+})
+export type ImageScanUnavailablePayload = z.infer<
+    typeof imageScanUnavailablePayloadSchema
+>
+
+/**
+ * The contract declaration of the 503 refusal — the code/status/data triple a throw must
+ * match to surface as a typed error on the client. Missing scan tables or an unreadable
+ * scanner dependency is refused, never drawn as an empty clean rollup.
+ */
+export function imageScanUnavailableError(
+    e: (code?: string) => ErrorDefinitionBuilder
+) {
+    return e(IMAGE_SCAN_UNAVAILABLE_CODE)
+        .message('The persisted image scan data is unavailable')
+        .status(IMAGE_SCAN_UNAVAILABLE_STATUS)
+        .data(imageScanUnavailablePayloadSchema)
 }
 
 // ─── Procedures: reads ──────────────────────────────────────────────────────
@@ -1169,19 +1378,71 @@ export const fleetSwarmEventsContract = standard
     .input((b) =>
         b.query(
             z.object({
-                // `q` is matched against the event's action, the only free-text field the
-                // activity read filters on.
+                // `q` is matched against the event's action or message.
                 ...pageQuery,
                 /** One or more engine sources; omitted for all. */
                 sources: z
                     .array(fleetEngineEventSourceSchema)
                     .max(12)
                     .optional(),
+                /** The node id recorded with the event; omitted for all nodes. */
+                nodeId: z.string().min(1).optional(),
             })
         )
     )
     .output(fleetEngineEventsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetTasksContract = standard
+    .zod(fleetTasksSchema, 'fleetTasks')
+    .list()
+    .path('/fleet/tasks')
+    .input((b) => b.query(fleetTasksQuerySchema))
+    .output(fleetTasksSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetServiceProvenanceContract = standard
+    .zod(fleetServiceProvenanceSchema, 'fleetServiceProvenance')
+    .list()
+    .path('/fleet/service-provenance')
+    .input((b) => b.query(fleetServiceProvenanceQuerySchema))
+    .output(fleetServiceProvenanceSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetEventRetentionContract = standard
+    .zod(fleetEventRetentionSchema, 'fleetEventRetention')
+    .list()
+    .path('/fleet/events/retention')
+    .input(z.object({}).optional())
+    .output(fleetEventRetentionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetImageScanPolicyContract = standard
+    .zod(fleetImageScanPolicySchema, 'fleetImageScanPolicy')
+    .list()
+    .path('/fleet/images/scan-policy')
+    .input(z.object({}).optional())
+    .output(fleetImageScanPolicySchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        imageScanUnavailableError(e),
+    ])
+    .build()
+
+export const fleetImageScanRollupContract = standard
+    .zod(fleetImageScanRollupSchema, 'fleetImageScanRollup')
+    .list()
+    .path('/fleet/images/scan-rollup')
+    .input(z.object({}).optional())
+    .output(fleetImageScanRollupSchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        imageScanUnavailableError(e),
+    ])
     .build()
 
 // ─── Procedures: mutations ──────────────────────────────────────────────────
@@ -1415,6 +1676,39 @@ export const fleetRollbackSwarmServiceContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const fleetForceUpdateSwarmServiceContract = standard
+    .zod(
+        fleetForceUpdateSwarmServiceResultSchema,
+        'fleetForceUpdateSwarmService'
+    )
+    .create()
+    .path('/fleet/swarm/services/force-update')
+    .input((b) => b.body(fleetForceUpdateSwarmServiceInputSchema))
+    .output(fleetForceUpdateSwarmServiceResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetUpdateEventRetentionContract = standard
+    .zod(fleetEventRetentionSchema, 'fleetUpdateEventRetention')
+    .create()
+    .path('/fleet/events/retention')
+    .input((b) => b.body(fleetUpdateEventRetentionInputSchema))
+    .output(fleetEventRetentionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetUpdateImageScanPolicyContract = standard
+    .zod(fleetImageScanPolicySchema, 'fleetUpdateImageScanPolicy')
+    .create()
+    .path('/fleet/images/scan-policy')
+    .input((b) => b.body(fleetUpdateImageScanPolicyInputSchema))
+    .output(fleetImageScanPolicySchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        imageScanUnavailableError(e),
+    ])
+    .build()
+
 // ─── Automatic node evacuation (the fleet cluster reconciler) ───────────────
 //
 // The fleet service owns the reconciler, its configuration, the per-node decisions
@@ -1587,7 +1881,15 @@ export const fleetContract = oc.router({
     swarmService: fleetSwarmServiceContract,
     swarmNetworks: fleetSwarmNetworksContract,
     swarmEvents: fleetSwarmEventsContract,
+    tasks: fleetTasksContract,
+    serviceProvenance: fleetServiceProvenanceContract,
+    eventRetention: fleetEventRetentionContract,
+    updateEventRetention: fleetUpdateEventRetentionContract,
+    imageScanPolicy: fleetImageScanPolicyContract,
+    updateImageScanPolicy: fleetUpdateImageScanPolicyContract,
+    imageScanRollup: fleetImageScanRollupContract,
     scaleSwarmService: fleetScaleSwarmServiceContract,
+    forceUpdateSwarmService: fleetForceUpdateSwarmServiceContract,
     removeSwarmService: fleetRemoveSwarmServiceContract,
     rollbackSwarmService: fleetRollbackSwarmServiceContract,
 })

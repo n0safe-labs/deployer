@@ -28,6 +28,10 @@ import { useUrlState } from '@/lib/url-state/use-search-param'
 import { FleetTabs } from '../_components/fleet-tabs'
 
 import { PullImageSheet } from './_components/pull-image-sheet'
+import {
+    FleetScanPolicyPanel,
+    FleetScanRollupPanel,
+} from './_components/scan-ops-panels'
 
 const LIST = {
     q: param.string(),
@@ -75,6 +79,8 @@ export default function FleetImagesPage() {
                 }
             />
             <FleetTabs />
+            <FleetScanRollupPanel />
+            <FleetScanPolicyPanel />
             <DataTable
                 caption="Images on this console node"
                 rows={data?.items ?? []}

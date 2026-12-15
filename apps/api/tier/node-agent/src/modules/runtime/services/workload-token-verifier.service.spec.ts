@@ -1,218 +1,417 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- the spec saves/restores the runtime token-file env var it isolates; it is a runtime input, not a build variable */
-import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createHash, createHmac } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 
-import { Effect } from 'effect'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { Clock, Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
 
 import { UnixAuthError } from '@deployer/effect-unix'
 
-import { NodeIdentity } from '../../mesh/services/node-identity.service'
-
 import {
-    WorkloadTokenVerifier,
-    type WorkloadTokenRecord,
-} from './workload-token-verifier.service'
+    AgentStore,
+    agentStoreOver,
+} from '../../../local/agent-store/agent-store'
+import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { NodeState } from '../../node/services/node-state/node-state.service'
 
-const FAR_FUTURE = 4_102_444_800_000
-const IN_THE_PAST = 1_577_836_800_000
+import { WorkloadTokenVerifier } from './workload-token-verifier.service'
 
-const sha256 = (token: string): string =>
-    createHash('sha256').update(token).digest('hex')
+const NOW_SECONDS = 1_700_000_000
+const NOW_MS = NOW_SECONDS * 1_000
+const TTL_SECONDS = 7 * 24 * 60 * 60
+const SECRET = 'current-platform-secret'
+const PREVIOUS_SECRET = 'previous-platform-secret'
 
-const validEntry: WorkloadTokenRecord = {
-    tokenHash: sha256('test-token'),
-    workloadId: 'wl-api',
+const sha256 = (value: string): string =>
+    createHash('sha256').update(value).digest('hex')
+
+const encode = (value: unknown): string =>
+    Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+
+const fixedClock = (millis: number): Clock.Clock => {
+    const nanos = BigInt(millis) * 1_000_000n
+    return {
+        currentTimeMillisUnsafe: () => millis,
+        currentTimeMillis: Effect.succeed(millis),
+        monotonicTimeNanosUnsafe: () => nanos,
+        monotonicTimeNanos: Effect.succeed(nanos),
+        currentTimeNanosUnsafe: () => nanos,
+        currentTimeNanos: Effect.succeed(nanos),
+        sleep: () => Effect.void,
+    }
+}
+
+type Claims = {
+    aud: string
+    v: number
+    jti: string
+    gen: number
+    org: string
+    project: string
+    environment: string
+    service: string
+    sub: string
+    workload: string
+    deployment: string
+    node: string
+    scopes: string[]
+    iat: number
+    exp: number
+}
+
+const baseClaims = (): Claims => ({
+    aud: 'deployer-runtime',
+    v: 1,
+    jti: 'credential-1',
+    gen: 1,
+    org: 'org-1',
+    project: 'project-1',
+    environment: 'production',
+    service: 'api',
+    sub: 'api',
+    workload: 'api:production',
+    deployment: 'dep-1',
+    node: 'node-a',
+    scopes: ['identity', 'discovery'],
+    iat: NOW_SECONDS,
+    exp: NOW_SECONDS + TTL_SECONDS,
+})
+
+const mintToken = (options?: {
+    secret?: string
+    claims?: Partial<Claims>
+    header?: Record<string, unknown>
+}): string => {
+    const header = options?.header ?? {
+        alg: 'HS256',
+        typ: 'DEPLOYER-WORKLOAD',
+    }
+    const payload = { ...baseClaims(), ...options?.claims }
+    const signingInput = `${encode(header)}.${encode(payload)}`
+    const signature = createHmac(
+        'sha256',
+        Buffer.from(options?.secret ?? SECRET, 'utf8')
+    )
+        .update(signingInput)
+        .digest('base64url')
+    return `${signingInput}.${signature}`
+}
+
+const credentialFor = (
+    token: string,
+    overrides: Record<string, unknown> = {}
+) => ({
+    credentialId: 'credential-1',
+    tokenHash: sha256(token),
+    organizationId: 'org-1',
+    projectId: 'project-1',
+    workloadId: 'api:production',
     serviceId: 'api',
     deploymentId: 'dep-1',
-    projectId: 'proj-1',
     environment: 'production',
-    node: 'node-a',
+    nodeId: 'node-a',
     scopes: ['identity', 'discovery'],
-    expiresAt: FAR_FUTURE,
+    status: 'active' as const,
+    generation: 1,
+    issuedAt: NOW_MS,
+    expiresAt: (NOW_SECONDS + TTL_SECONDS) * 1_000,
+    rotatedFrom: null,
+    overlapExpiresAt: null,
+    revokedAt: null,
+    ...overrides,
+})
+
+async function seed(options?: {
+    secret?: string | null
+    generation?: number
+    previous?: readonly { generation: number; value: string }[]
+    nodeId?: string
+    credentials?: readonly ReturnType<typeof credentialFor>[]
+    sync?: boolean
+}) {
+    const store = agentStoreOver(new DatabaseSync(':memory:') as never)
+    const identity = { nodeId: options?.nodeId ?? 'node-a' }
+    if (options?.secret !== null) {
+        await Effect.runPromise(
+            new NodeState.live()
+                .configure({
+                    platformSecret: options?.secret ?? SECRET,
+                    platformSecretGeneration: options?.generation ?? 1,
+                    platformSecretPrevious: [...(options?.previous ?? [])],
+                } as never)
+                .pipe(
+                    Effect.provideService(AgentStore, store),
+                    Effect.provideService(NodeIdentity, identity)
+                )
+        )
+    }
+    if (options?.sync !== false) {
+        await Effect.runPromise(
+            store.replaceWorkloadCredentials(
+                [...(options?.credentials ?? [])],
+                NOW_MS
+            )
+        )
+    }
+    return { store, identity }
 }
 
-const noNodeEntry: WorkloadTokenRecord = {
-    tokenHash: sha256('no-node-token'),
-    workloadId: 'wl-no-node',
-    serviceId: 'worker',
-    deploymentId: 'dep-2',
-    projectId: 'proj-1',
-    environment: 'production',
-    scopes: ['identity'],
-    expiresAt: FAR_FUTURE,
-}
+const verifyEffect = (
+    token: string | undefined,
+    fixture: Awaited<ReturnType<typeof seed>>,
+    nowMs = NOW_MS
+) =>
+    new WorkloadTokenVerifier()
+        .verify({
+            token,
+            headers: {},
+            signal: new AbortController().signal,
+        })
+        .pipe(
+            Effect.provideService(AgentStore, fixture.store),
+            Effect.provideService(NodeIdentity, fixture.identity),
+            Effect.provideService(NodeState, new NodeState.live()),
+            Effect.provideService(Clock.Clock, fixedClock(nowMs))
+        )
 
-const expiredEntry: WorkloadTokenRecord = {
-    tokenHash: sha256('expired-token'),
-    workloadId: 'wl-expired',
-    serviceId: 'api',
-    deploymentId: 'dep-3',
-    projectId: 'proj-1',
-    environment: 'production',
-    node: 'node-a',
-    scopes: ['identity'],
-    expiresAt: IN_THE_PAST,
-}
+const verify = (
+    token: string | undefined,
+    fixture: Awaited<ReturnType<typeof seed>>,
+    nowMs = NOW_MS
+) => Effect.runPromise(verifyEffect(token, fixture, nowMs))
 
-const otherNodeEntry: WorkloadTokenRecord = {
-    tokenHash: sha256('other-node-token'),
-    workloadId: 'wl-other-node',
-    serviceId: 'api',
-    deploymentId: 'dep-4',
-    projectId: 'proj-1',
-    environment: 'production',
-    node: 'node-b',
-    scopes: ['identity', 'discovery'],
-    expiresAt: FAR_FUTURE,
+const verifyFailure = async (
+    token: string | undefined,
+    fixture: Awaited<ReturnType<typeof seed>>,
+    nowMs = NOW_MS
+): Promise<UnixAuthError> => {
+    const error = await Effect.runPromise(
+        Effect.flip(verifyEffect(token, fixture, nowMs))
+    )
+    expect(error).toBeInstanceOf(UnixAuthError)
+    return error
 }
-
-const entries: readonly WorkloadTokenRecord[] = [
-    validEntry,
-    noNodeEntry,
-    expiredEntry,
-    otherNodeEntry,
-]
 
 describe('WorkloadTokenVerifier', () => {
-    let tempDir = ''
-    let validTokensFile = ''
-    let brokenTokensFile = ''
-    let savedTokensFile: string | undefined
+    it('verifies a signed token against the synced projection and returns the principal', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [credentialFor(token)],
+        })
 
-    beforeAll(() => {
-        savedTokensFile = process.env.NODE_AGENT_RUNTIME_TOKENS_FILE
-        // The verifier is always handed its file explicitly below; clearing
-        // any ambient pin just keeps a stray env value from mattering.
-        Reflect.deleteProperty(process.env, 'NODE_AGENT_RUNTIME_TOKENS_FILE')
-
-        tempDir = mkdtempSync(join(tmpdir(), 'node-agent-runtime-'))
-        validTokensFile = join(tempDir, 'tokens.json')
-        writeFileSync(validTokensFile, JSON.stringify(entries))
-        brokenTokensFile = join(tempDir, 'broken.json')
-        writeFileSync(brokenTokensFile, 'not json')
-    })
-
-    afterAll(() => {
-        if (savedTokensFile === undefined) {
-            Reflect.deleteProperty(
-                process.env,
-                'NODE_AGENT_RUNTIME_TOKENS_FILE'
-            )
-        } else {
-            process.env.NODE_AGENT_RUNTIME_TOKENS_FILE = savedTokensFile
-        }
-        if (tempDir) {
-            rmSync(tempDir, { recursive: true, force: true })
-        }
-    })
-
-    const verifyEffect = (
-        token: string | undefined,
-        nodeId = 'node-a',
-        file: string = validTokensFile
-    ) =>
-        new WorkloadTokenVerifier(file)
-            .verify({
-                token,
-                headers: {},
-                signal: new AbortController().signal,
-            })
-            .pipe(Effect.provideService(NodeIdentity, { nodeId }))
-
-    const verify = (
-        token: string | undefined,
-        nodeId = 'node-a',
-        file: string = validTokensFile
-    ) => Effect.runPromise(verifyEffect(token, nodeId, file))
-
-    const verifyFailure = async (
-        token: string | undefined,
-        nodeId = 'node-a',
-        file: string = validTokensFile
-    ): Promise<UnixAuthError> => {
-        const error = await Effect.runPromise(
-            Effect.flip(verifyEffect(token, nodeId, file))
-        )
-        expect(error).toBeInstanceOf(UnixAuthError)
-        return error
-    }
-
-    it('returns the principal for a valid token pinned to this node', async () => {
-        await expect(verify('test-token')).resolves.toEqual({
-            workloadId: 'wl-api',
+        await expect(verify(token, fixture)).resolves.toEqual({
+            workloadId: 'api:production',
             serviceId: 'api',
             deploymentId: 'dep-1',
-            projectId: 'proj-1',
+            projectId: 'project-1',
             environment: 'production',
             node: 'node-a',
             scopes: ['identity', 'discovery'],
-            expiresAt: FAR_FUTURE,
+            expiresAt: (NOW_SECONDS + TTL_SECONDS) * 1_000,
         })
     })
 
-    it('falls back to the identity node when the entry pins no node', async () => {
-        await expect(verify('no-node-token')).resolves.toEqual({
-            workloadId: 'wl-no-node',
-            serviceId: 'worker',
-            deploymentId: 'dep-2',
-            projectId: 'proj-1',
-            environment: 'production',
-            node: 'node-a',
-            scopes: ['identity'],
-            expiresAt: FAR_FUTURE,
+    it('accepts tokens signed with the current and previous platform secret generations', async () => {
+        const currentToken = mintToken({ secret: SECRET })
+        const previousToken = mintToken({
+            secret: PREVIOUS_SECRET,
+            claims: { jti: 'credential-2', gen: 2 },
+        })
+        const fixture = await seed({
+            secret: SECRET,
+            generation: 2,
+            previous: [{ generation: 1, value: PREVIOUS_SECRET }],
+            credentials: [
+                credentialFor(currentToken),
+                credentialFor(previousToken, {
+                    credentialId: 'credential-2',
+                    generation: 2,
+                }),
+            ],
+        })
+
+        await expect(verify(currentToken, fixture)).resolves.toMatchObject({
+            workloadId: 'api:production',
+        })
+        await expect(verify(previousToken, fixture)).resolves.toMatchObject({
+            workloadId: 'api:production',
         })
     })
 
-    it('rejects an unknown token with 401 UNAUTHENTICATED', async () => {
-        const error = await verifyFailure('wrong-token')
-
+    it('rejects a token signed with an unknown secret', async () => {
+        const token = mintToken({ secret: 'not-the-platform-secret' })
+        const fixture = await seed({
+            credentials: [credentialFor(token)],
+        })
+        const error = await verifyFailure(token, fixture)
         expect(error.status).toBe(401)
-        expect(error.code).toBe('UNAUTHENTICATED')
+        expect(error.code).toBe('WORKLOAD_TOKEN_SIGNATURE_INVALID')
     })
 
-    it('rejects a missing token with 401 UNAUTHENTICATED', async () => {
-        const error = await verifyFailure(undefined)
+    it('rejects missing, malformed and unsupported tokens with distinct codes', async () => {
+        const fixture = await seed()
 
-        expect(error.status).toBe(401)
-        expect(error.code).toBe('UNAUTHENTICATED')
-    })
-
-    it('rejects an expired token with 401 UNAUTHENTICATED', async () => {
-        const error = await verifyFailure('expired-token')
-
-        expect(error.status).toBe(401)
-        expect(error.code).toBe('UNAUTHENTICATED')
-    })
-
-    it('rejects a token pinned to another node with 401 UNAUTHENTICATED', async () => {
-        const error = await verifyFailure('other-node-token', 'node-a')
-
-        expect(error.status).toBe(401)
-        expect(error.code).toBe('UNAUTHENTICATED')
-    })
-
-    it('fails with 500 WORKLOAD_TOKENS_UNAVAILABLE when the registry file is missing', async () => {
-        const error = await verifyFailure(
-            'test-token',
-            'node-a',
-            join(tempDir, 'does-not-exist.json')
+        expect((await verifyFailure(undefined, fixture)).code).toBe(
+            'WORKLOAD_TOKEN_MISSING'
         )
-
-        expect(error.status).toBe(500)
-        expect(error.code).toBe('WORKLOAD_TOKENS_UNAVAILABLE')
+        expect((await verifyFailure('not-a-token', fixture)).code).toBe(
+            'WORKLOAD_TOKEN_MALFORMED'
+        )
+        const wrongAlg = mintToken({
+            header: { alg: 'none', typ: 'DEPLOYER-WORKLOAD' },
+        })
+        expect(
+            (
+                await verifyFailure(
+                    wrongAlg,
+                    await seed({
+                        credentials: [credentialFor(wrongAlg)],
+                    })
+                )
+            ).code
+        ).toBe('WORKLOAD_TOKEN_UNSUPPORTED')
+        const wrongAud = mintToken({ claims: { aud: 'other-service' } })
+        expect((await verifyFailure(wrongAud, fixture)).code).toBe(
+            'WORKLOAD_TOKEN_UNSUPPORTED'
+        )
+        const wrongVersion = mintToken({ claims: { v: 2 } })
+        expect((await verifyFailure(wrongVersion, fixture)).code).toBe(
+            'WORKLOAD_TOKEN_UNSUPPORTED'
+        )
+        const unknownScope = mintToken({
+            claims: { scopes: ['identity', 'secrets.write'] },
+        })
+        expect((await verifyFailure(unknownScope, fixture)).code).toBe(
+            'WORKLOAD_TOKEN_UNSUPPORTED'
+        )
     })
 
-    it('fails with 500 WORKLOAD_TOKENS_UNAVAILABLE when the registry is unparseable', async () => {
-        const error = await verifyFailure(
-            'test-token',
-            'node-a',
-            brokenTokensFile
-        )
-
+    it('reports missing platform secret as a typed 500', async () => {
+        const token = mintToken()
+        const fixture = await seed({ secret: null, sync: false })
+        const error = await verifyFailure(token, fixture)
         expect(error.status).toBe(500)
-        expect(error.code).toBe('WORKLOAD_TOKENS_UNAVAILABLE')
+        expect(error.code).toBe('WORKLOAD_PLATFORM_SECRET_MISSING')
+    })
+
+    it('reports store unavailability as a typed 500', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [credentialFor(token)],
+        })
+        await Effect.runPromise(fixture.store.close())
+        const error = await verifyFailure(token, fixture)
+        expect(error.status).toBe(500)
+        expect(error.code).toBe('WORKLOAD_CREDENTIAL_STORE_UNAVAILABLE')
+    })
+
+    it('distinguishes a never-synced projection from an unknown credential', async () => {
+        const token = mintToken()
+        const notSynced = await seed({ sync: false })
+        const notSyncedError = await verifyFailure(token, notSynced)
+        expect(notSyncedError.status).toBe(503)
+        expect(notSyncedError.code).toBe('WORKLOAD_CREDENTIALS_NOT_SYNCED')
+
+        const unknownFixture = await seed({
+            credentials: [
+                credentialFor(token, { credentialId: 'another-credential' }),
+            ],
+        })
+        const unknownError = await verifyFailure(token, unknownFixture)
+        expect(unknownError.status).toBe(401)
+        expect(unknownError.code).toBe('WORKLOAD_CREDENTIAL_UNKNOWN')
+    })
+
+    it('rejects an expired token per request via Clock', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [credentialFor(token)],
+        })
+        const error = await verifyFailure(
+            token,
+            fixture,
+            (NOW_SECONDS + TTL_SECONDS + 1) * 1_000
+        )
+        expect(error.code).toBe('WORKLOAD_TOKEN_EXPIRED')
+    })
+
+    it('rejects a revoked credential immediately', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [
+                credentialFor(token, {
+                    status: 'revoked',
+                    revokedAt: NOW_MS - 1_000,
+                }),
+            ],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_CREDENTIAL_REVOKED')
+    })
+
+    it('accepts a retiring credential inside overlap and rejects it once overlap ends', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [
+                credentialFor(token, {
+                    status: 'retiring',
+                    overlapExpiresAt: NOW_MS + 5_000,
+                }),
+            ],
+        })
+
+        await expect(
+            verify(token, fixture, NOW_MS + 4_999)
+        ).resolves.toMatchObject({ deploymentId: 'dep-1' })
+        const error = await verifyFailure(token, fixture, NOW_MS + 5_000)
+        expect(error.code).toBe('WORKLOAD_CREDENTIAL_RETIRED')
+    })
+
+    it('rejects a token bound to another node', async () => {
+        const token = mintToken({ claims: { node: 'node-b' } })
+        const fixture = await seed({
+            credentials: [credentialFor(token, { nodeId: 'node-b' })],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_TOKEN_WRONG_NODE')
+    })
+
+    it('rejects a token whose deployment does not match the synced credential', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [credentialFor(token, { deploymentId: 'dep-other' })],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_TOKEN_WRONG_DEPLOYMENT')
+    })
+
+    it('rejects a token whose claims do not match the synced projection', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [
+                credentialFor(token, { organizationId: 'org-other' }),
+            ],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_TOKEN_CLAIMS_MISMATCH')
+    })
+
+    it('rejects a token whose hash does not match the synced credential', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [credentialFor(token, { tokenHash: 'b'.repeat(64) })],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_CREDENTIAL_HASH_MISMATCH')
+    })
+
+    it('never includes the bearer token or platform secret in rejection messages', async () => {
+        const token = mintToken()
+        const fixture = await seed({
+            credentials: [credentialFor(token, { tokenHash: 'b'.repeat(64) })],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.message).not.toContain(token)
+        expect(error.message).not.toContain(SECRET)
+        expect(error.message).not.toContain(PREVIOUS_SECRET)
     })
 })

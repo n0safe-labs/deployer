@@ -14,10 +14,21 @@ import {
 
 import { alertRules, notificationEscalationPolicies } from './notifications'
 
-import type { AlertRuleComparator } from './notifications'
+import type { AlertRuleComparator, AlertRuleScope } from './notifications'
 
 /** The signal kinds the multi-condition evaluator knows how to read. */
-export type AlertConditionKind = 'metric' | 'health' | 'slo'
+export type AlertConditionKind =
+    'metric' | 'health' | 'slo' | 'budget' | 'engine'
+
+/** One source/condition the evaluator could not read on its last tick. */
+export type AlertEvaluatorNotChecked = {
+    readonly source: string
+    readonly reason: string
+    readonly ruleId: string | null
+    readonly conditionId: string | null
+    readonly subjectKey: string | null
+    readonly kind: AlertConditionKind | null
+}
 
 /**
  * The conditions of one rule, ANDed in `position` order.
@@ -105,6 +116,12 @@ export const alertRuleConditionStates = pgTable(
         conditionId: uuid('condition_id')
             .notNull()
             .references(() => alertRuleConditions.id, { onDelete: 'cascade' }),
+        /**
+         * The subject this condition observation belongs to: `service:<id>`,
+         * `project:<id>` or `platform`. Existing service-scoped rows are
+         * backfilled to `service:<rule.service_id>` by migration 0260.
+         */
+        subjectKey: text('subject_key').notNull(),
         /** When this condition was first observed to hold. */
         conditionSince: timestamp('condition_since', {
             withTimezone: true,
@@ -122,12 +139,16 @@ export const alertRuleConditionStates = pgTable(
             .notNull(),
     },
     (table) => [
-        // One row per (rule, condition) is the dedupe guarantee.
-        uniqueIndex('alert_rule_condition_states_rule_condition_uniq').on(
-            table.ruleId,
-            table.conditionId
-        ),
+        // One row per (rule, condition, subject) is the dedupe guarantee. A
+        // project/platform rule can hold the same condition for many subjects.
+        uniqueIndex(
+            'alert_rule_condition_states_rule_condition_subject_uniq'
+        ).on(table.ruleId, table.conditionId, table.subjectKey),
         index('alert_rule_condition_states_rule_idx').on(table.ruleId),
+        index('alert_rule_condition_states_rule_subject_idx').on(
+            table.ruleId,
+            table.subjectKey
+        ),
     ]
 )
 
@@ -223,6 +244,20 @@ export const alertEvaluatorState = pgTable('alert_evaluator_state', {
         .$type<readonly unknown[]>()
         .default(sql`'[]'::jsonb`)
         .notNull(),
+    /** Structured source/condition facts the last successful tick could not read. */
+    lastNotChecked: jsonb('last_not_checked')
+        .$type<readonly AlertEvaluatorNotChecked[]>()
+        .default(sql`'[]'::jsonb`)
+        .notNull(),
+    /** Platform snapshot sources the last successful tick skipped/denied. */
+    lastPlatformNotChecked: jsonb('last_platform_not_checked')
+        .$type<readonly string[]>()
+        .default(sql`'[]'::jsonb`)
+        .notNull(),
+    lastPlatformDenied: jsonb('last_platform_denied')
+        .$type<readonly string[]>()
+        .default(sql`'[]'::jsonb`)
+        .notNull(),
     /** The replica that holds (or last held) the lease. */
     leaseOwner: text('lease_owner'),
     leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
@@ -232,3 +267,112 @@ export const alertEvaluatorState = pgTable('alert_evaluator_state', {
         .defaultNow()
         .notNull(),
 })
+
+/**
+ * Persisted alert-rule match history.
+ *
+ * ── WHY THIS IS NOT `last_matches` ─────────────────────────────────────────
+ * `alert_evaluator_state.last_matches` is a bounded snapshot of one tick used by
+ * the overview. The history screen needs rows that survive the next tick and a
+ * rule edit/delete, so the rule name/scope/severity/condition are snapshotted
+ * here and `rule_id` becomes null when the rule is deleted. The evaluator writes
+ * one row per held condition match (including duration-pending `fired = false`
+ * observations); the unique key dedupes repeated ticks of the same condition
+ * episode. Retention/pruning is enforced by the repository.
+ */
+export const alertRuleMatches = pgTable(
+    'alert_rule_matches',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        ruleId: uuid('rule_id').references(() => alertRules.id, {
+            onDelete: 'set null',
+        }),
+        ruleName: text('rule_name').notNull(),
+        ruleScope: text('rule_scope').$type<AlertRuleScope>().notNull(),
+        severity: text('severity')
+            .$type<'critical' | 'warning' | 'info'>()
+            .notNull(),
+        /** Signal namespace (`metric`, `health`, `slo`, `budget`, `engine`). */
+        source: text('source').$type<AlertConditionKind>().notNull(),
+        condition: text('condition').notNull(),
+        subjectKey: text('subject_key').notNull(),
+        resourceKey: text('resource_key').notNull(),
+        title: text('title').notNull(),
+        message: text('message').notNull(),
+        since: timestamp('since', { withTimezone: true }),
+        fired: boolean('fired').notNull().default(false),
+        evaluatedAt: timestamp('evaluated_at', {
+            withTimezone: true,
+        }).notNull(),
+        createdAt: timestamp('created_at', {
+            withTimezone: true,
+        })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('alert_rule_matches_rule_subject_since_fired_uniq').on(
+            table.ruleId,
+            table.subjectKey,
+            table.since,
+            table.fired
+        ),
+        index('alert_rule_matches_evaluated_idx').on(table.evaluatedAt),
+        index('alert_rule_matches_rule_evaluated_idx').on(
+            table.ruleId,
+            table.evaluatedAt
+        ),
+        index('alert_rule_matches_source_evaluated_idx').on(
+            table.source,
+            table.evaluatedAt
+        ),
+    ]
+)
+
+/**
+ * Persisted dry-run/test preview history.
+ *
+ * A preview never mutates rule/condition state or dispatches; this row is the
+ * audit/history of what the operator tested, against which input and result.
+ * `rule_id` is nullable so a deleted rule keeps its test history; `result` is
+ * the serialized dry-run evaluation (per-condition readings/status + groups).
+ */
+export const alertRuleTestRuns = pgTable(
+    'alert_rule_test_runs',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        ruleId: uuid('rule_id').references(() => alertRules.id, {
+            onDelete: 'set null',
+        }),
+        ruleName: text('rule_name').notNull(),
+        mode: text('mode', { enum: ['saved', 'draft'] })
+            .notNull()
+            .default('saved'),
+        actorUserId: text('actor_user_id'),
+        actorLabel: text('actor_label'),
+        input: jsonb('input')
+            .$type<Record<string, unknown>>()
+            .notNull()
+            .default({}),
+        result: jsonb('result')
+            .$type<Record<string, unknown>>()
+            .notNull()
+            .default({}),
+        notChecked: jsonb('not_checked')
+            .$type<readonly AlertEvaluatorNotChecked[]>()
+            .notNull()
+            .default(sql`'[]'::jsonb`),
+        evaluatedAt: timestamp('evaluated_at', {
+            withTimezone: true,
+        }).notNull(),
+        createdAt: timestamp('created_at', {
+            withTimezone: true,
+        })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        index('alert_rule_test_runs_evaluated_idx').on(table.evaluatedAt),
+        index('alert_rule_test_runs_rule_idx').on(table.ruleId),
+    ]
+)

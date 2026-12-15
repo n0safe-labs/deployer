@@ -1,6 +1,6 @@
 ---
 title: integrations API
-description: "Operations in the integrations namespace of the Deployer BFF API."
+description: 'Operations in the integrations namespace of the Deployer BFF API.'
 order: 38
 ---
 
@@ -30,15 +30,15 @@ Create a new integrationBitbucketAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `workspace` | yes | string |
-| body | `username` | no | string |
-| body | `authType` | no | enum (app_password \| access_token) |
-| body | `accessToken` | yes | string |
-| body | `webhookSecret` | no | string |
-| body | `isActive` | no | boolean |
+| Location | Name            | Required | Type                                |
+| -------- | --------------- | -------- | ----------------------------------- |
+| body     | `name`          | yes      | string                              |
+| body     | `workspace`     | yes      | string                              |
+| body     | `username`      | no       | string                              |
+| body     | `authType`      | no       | enum (app_password \| access_token) |
+| body     | `accessToken`   | yes      | string                              |
+| body     | `webhookSecret` | no       | string                              |
+| body     | `isActive`      | no       | boolean                             |
 
 ### Response
 
@@ -56,7 +56,15 @@ curl -X POST 'https://api.example.test/integrations/bitbucket-accounts' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketAccountCreate({ name: '<name>', workspace: '<workspace>', username: '<username>', authType: 'app_password', accessToken: '<accessToken>', webhookSecret: '<webhookSecret>', isActive: true })
+const result = await deployer.integrations.bitbucketAccountCreate({
+    name: '<name>',
+    workspace: '<workspace>',
+    username: '<username>',
+    authType: 'app_password',
+    accessToken: '<accessToken>',
+    webhookSecret: '<webhookSecret>',
+    isActive: true,
+})
 ```
 
 ## `integrations.bitbucketAccountDelete`
@@ -68,9 +76,9 @@ Delete a integrationDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -86,7 +94,9 @@ curl -X DELETE 'https://api.example.test/integrations/bitbucket-accounts/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketAccountDelete({ params: { id: '<id>' } })
+const result = await deployer.integrations.bitbucketAccountDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.bitbucketAccountUpdate`
@@ -98,16 +108,16 @@ Update specific fields of integrationBitbucketAccount
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `workspace` | no | string |
-| body | `username` | no | string |
-| body | `authType` | no | enum (app_password \| access_token) |
-| body | `accessToken` | no | string |
-| body | `webhookSecret` | no | string |
-| body | `isActive` | no | boolean |
+| Location | Name            | Required | Type                                |
+| -------- | --------------- | -------- | ----------------------------------- |
+| params   | `id`            | yes      | string                              |
+| body     | `name`          | no       | string                              |
+| body     | `workspace`     | no       | string                              |
+| body     | `username`      | no       | string                              |
+| body     | `authType`      | no       | enum (app_password \| access_token) |
+| body     | `accessToken`   | no       | string                              |
+| body     | `webhookSecret` | no       | string                              |
+| body     | `isActive`      | no       | boolean                             |
 
 ### Response
 
@@ -125,7 +135,18 @@ curl -X PATCH 'https://api.example.test/integrations/bitbucket-accounts/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketAccountUpdate({ params: { id: '<id>' }, body: { name: '<name>', workspace: '<workspace>', username: '<username>', authType: 'app_password', accessToken: '<accessToken>', webhookSecret: '<webhookSecret>', isActive: true } })
+const result = await deployer.integrations.bitbucketAccountUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        workspace: '<workspace>',
+        username: '<username>',
+        authType: 'app_password',
+        accessToken: '<accessToken>',
+        webhookSecret: '<webhookSecret>',
+        isActive: true,
+    },
+})
 ```
 
 ## `integrations.bitbucketBranches`
@@ -137,13 +158,13 @@ Retrieve a list of integrationBitbucketBranchess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `workspace` | yes | string |
-| params | `repo` | yes | string |
-| query | `accountId` | no | string |
-| query | `page` | no | number |
-| query | `limit` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `workspace` | yes      | string |
+| params   | `repo`      | yes      | string |
+| query    | `accountId` | no       | string |
+| query    | `page`      | no       | number |
+| query    | `limit`     | no       | number |
 
 ### Response
 
@@ -159,7 +180,10 @@ curl -X GET 'https://api.example.test/integrations/bitbucket/repos/<workspace>/<
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketBranches({ params: { workspace: '<workspace>', repo: '<repo>' }, query: { accountId: '<accountId>', page: 0, limit: 0 } })
+const result = await deployer.integrations.bitbucketBranches({
+    params: { workspace: '<workspace>', repo: '<repo>' },
+    query: { accountId: '<accountId>', page: 0, limit: 0 },
+})
 ```
 
 ## `integrations.bitbucketRepos`
@@ -171,12 +195,12 @@ Retrieve a list of integrationBitbucketReposs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `accountId` | no | string |
-| query | `page` | no | number |
-| query | `limit` | no | number |
-| query | `workspace` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `accountId` | no       | string |
+| query    | `page`      | no       | number |
+| query    | `limit`     | no       | number |
+| query    | `workspace` | no       | string |
 
 ### Response
 
@@ -192,7 +216,14 @@ curl -X GET 'https://api.example.test/integrations/bitbucket/repos?accountId=<ac
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketRepos({ query: { accountId: '<accountId>', page: 0, limit: 0, workspace: '<workspace>' } })
+const result = await deployer.integrations.bitbucketRepos({
+    query: {
+        accountId: '<accountId>',
+        page: 0,
+        limit: 0,
+        workspace: '<workspace>',
+    },
+})
 ```
 
 ## `integrations.bitbucketTags`
@@ -204,13 +235,13 @@ Retrieve a list of integrationBitbucketTagss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `workspace` | yes | string |
-| params | `repo` | yes | string |
-| query | `accountId` | no | string |
-| query | `page` | no | number |
-| query | `limit` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `workspace` | yes      | string |
+| params   | `repo`      | yes      | string |
+| query    | `accountId` | no       | string |
+| query    | `page`      | no       | number |
+| query    | `limit`     | no       | number |
 
 ### Response
 
@@ -226,7 +257,10 @@ curl -X GET 'https://api.example.test/integrations/bitbucket/repos/<workspace>/<
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketTags({ params: { workspace: '<workspace>', repo: '<repo>' }, query: { accountId: '<accountId>', page: 0, limit: 0 } })
+const result = await deployer.integrations.bitbucketTags({
+    params: { workspace: '<workspace>', repo: '<repo>' },
+    query: { accountId: '<accountId>', page: 0, limit: 0 },
+})
 ```
 
 ## `integrations.bitbucketWorkspaces`
@@ -238,11 +272,11 @@ Retrieve a list of integrationBitbucketWorkspacess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `accountId` | no | string |
-| query | `page` | no | number |
-| query | `limit` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `accountId` | no       | string |
+| query    | `page`      | no       | number |
+| query    | `limit`     | no       | number |
 
 ### Response
 
@@ -258,7 +292,9 @@ curl -X GET 'https://api.example.test/integrations/bitbucket/workspaces?accountI
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.bitbucketWorkspaces({ query: { accountId: '<accountId>', page: 0, limit: 0 } })
+const result = await deployer.integrations.bitbucketWorkspaces({
+    query: { accountId: '<accountId>', page: 0, limit: 0 },
+})
 ```
 
 ## `integrations.channelCreate`
@@ -270,20 +306,20 @@ Create a new integrationChannelSaved in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | enum (slack \| discord \| webhook \| push \| email \| ntfy \| gotify \| pushover \| mattermost \| teams \| lark \| resend \| apprise) |
-| body | `name` | yes | string |
-| body | `url` | no | string |
-| body | `signingSecret` | no | string |
-| body | `secrets` | no | object |
-| body | `config` | no | object |
-| body | `userIds` | no | array |
-| body | `recipients` | no | array |
-| body | `eventRules` | no | record |
-| body | `severityThreshold` | no | enum (critical \| warning \| info \| resolved) |
-| body | `events` | yes | array |
-| body | `enabled` | no | boolean |
+| Location | Name                | Required | Type                                                                                                                                  |
+| -------- | ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| body     | `kind`              | yes      | enum (slack \| discord \| webhook \| push \| email \| ntfy \| gotify \| pushover \| mattermost \| teams \| lark \| resend \| apprise) |
+| body     | `name`              | yes      | string                                                                                                                                |
+| body     | `url`               | no       | string                                                                                                                                |
+| body     | `signingSecret`     | no       | string                                                                                                                                |
+| body     | `secrets`           | no       | object                                                                                                                                |
+| body     | `config`            | no       | object                                                                                                                                |
+| body     | `userIds`           | no       | array                                                                                                                                 |
+| body     | `recipients`        | no       | array                                                                                                                                 |
+| body     | `eventRules`        | no       | record                                                                                                                                |
+| body     | `severityThreshold` | no       | enum (critical \| warning \| info \| resolved)                                                                                        |
+| body     | `events`            | yes      | array                                                                                                                                 |
+| body     | `enabled`           | no       | boolean                                                                                                                               |
 
 ### Response
 
@@ -301,7 +337,20 @@ curl -X POST 'https://api.example.test/integrations/channels' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.channelCreate({ kind: 'slack', name: '<name>', url: '<url>', signingSecret: '<signingSecret>', secrets: {}, config: {}, userIds: [], recipients: [], eventRules: {}, severityThreshold: 'critical', events: [], enabled: true })
+const result = await deployer.integrations.channelCreate({
+    kind: 'slack',
+    name: '<name>',
+    url: '<url>',
+    signingSecret: '<signingSecret>',
+    secrets: {},
+    config: {},
+    userIds: [],
+    recipients: [],
+    eventRules: {},
+    severityThreshold: 'critical',
+    events: [],
+    enabled: true,
+})
 ```
 
 ## `integrations.channelDelete`
@@ -313,9 +362,9 @@ Delete a integrationDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -331,7 +380,9 @@ curl -X DELETE 'https://api.example.test/integrations/channels/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.channelDelete({ params: { id: '<id>' } })
+const result = await deployer.integrations.channelDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.channels`
@@ -371,9 +422,9 @@ Create a new integrationChannelTest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -389,7 +440,9 @@ curl -X POST 'https://api.example.test/integrations/channels/<id>/test' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.channelTest({ params: { id: '<id>' } })
+const result = await deployer.integrations.channelTest({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.channelUpdate`
@@ -401,21 +454,21 @@ Update specific fields of integrationChannelSaved
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `kind` | no | enum (slack \| discord \| webhook \| push \| email \| ntfy \| gotify \| pushover \| mattermost \| teams \| lark \| resend \| apprise) |
-| body | `name` | no | string |
-| body | `url` | no | string |
-| body | `signingSecret` | no | string |
-| body | `secrets` | no | object |
-| body | `config` | no | object |
-| body | `userIds` | no | array |
-| body | `recipients` | no | array |
-| body | `eventRules` | no | record |
-| body | `severityThreshold` | no | enum (critical \| warning \| info \| resolved) |
-| body | `events` | no | array |
-| body | `enabled` | no | boolean |
+| Location | Name                | Required | Type                                                                                                                                  |
+| -------- | ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| params   | `id`                | yes      | string                                                                                                                                |
+| body     | `kind`              | no       | enum (slack \| discord \| webhook \| push \| email \| ntfy \| gotify \| pushover \| mattermost \| teams \| lark \| resend \| apprise) |
+| body     | `name`              | no       | string                                                                                                                                |
+| body     | `url`               | no       | string                                                                                                                                |
+| body     | `signingSecret`     | no       | string                                                                                                                                |
+| body     | `secrets`           | no       | object                                                                                                                                |
+| body     | `config`            | no       | object                                                                                                                                |
+| body     | `userIds`           | no       | array                                                                                                                                 |
+| body     | `recipients`        | no       | array                                                                                                                                 |
+| body     | `eventRules`        | no       | record                                                                                                                                |
+| body     | `severityThreshold` | no       | enum (critical \| warning \| info \| resolved)                                                                                        |
+| body     | `events`            | no       | array                                                                                                                                 |
+| body     | `enabled`           | no       | boolean                                                                                                                               |
 
 ### Response
 
@@ -433,7 +486,23 @@ curl -X PATCH 'https://api.example.test/integrations/channels/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.channelUpdate({ params: { id: '<id>' }, body: { kind: 'slack', name: '<name>', url: '<url>', signingSecret: '<signingSecret>', secrets: {}, config: {}, userIds: [], recipients: [], eventRules: {}, severityThreshold: 'critical', events: [], enabled: true } })
+const result = await deployer.integrations.channelUpdate({
+    params: { id: '<id>' },
+    body: {
+        kind: 'slack',
+        name: '<name>',
+        url: '<url>',
+        signingSecret: '<signingSecret>',
+        secrets: {},
+        config: {},
+        userIds: [],
+        recipients: [],
+        eventRules: {},
+        severityThreshold: 'critical',
+        events: [],
+        enabled: true,
+    },
+})
 ```
 
 ## `integrations.deliveries`
@@ -445,10 +514,10 @@ Retrieve a list of integrationDeliveriess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `channelId` | no | string |
-| query | `cursor` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `channelId` | no       | string |
+| query    | `cursor`    | no       | string |
 
 ### Response
 
@@ -464,7 +533,10 @@ curl -X GET 'https://api.example.test/integrations/deliveries?channelId=<channel
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.deliveries({ channelId: '<channelId>', cursor: '<cursor>' })
+const result = await deployer.integrations.deliveries({
+    channelId: '<channelId>',
+    cursor: '<cursor>',
+})
 ```
 
 ## `integrations.giteaAccountCreate`
@@ -476,12 +548,12 @@ Create a new integrationGiteaAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `url` | yes | string |
-| body | `accessToken` | yes | string |
-| body | `webhookSecret` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `name`          | yes      | string |
+| body     | `url`           | yes      | string |
+| body     | `accessToken`   | yes      | string |
+| body     | `webhookSecret` | no       | string |
 
 ### Response
 
@@ -499,7 +571,12 @@ curl -X POST 'https://api.example.test/integrations/gitea-accounts' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.giteaAccountCreate({ name: '<name>', url: '<url>', accessToken: '<accessToken>', webhookSecret: '<webhookSecret>' })
+const result = await deployer.integrations.giteaAccountCreate({
+    name: '<name>',
+    url: '<url>',
+    accessToken: '<accessToken>',
+    webhookSecret: '<webhookSecret>',
+})
 ```
 
 ## `integrations.giteaAccountDelete`
@@ -511,9 +588,9 @@ Delete a integrationDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -529,7 +606,9 @@ curl -X DELETE 'https://api.example.test/integrations/gitea-accounts/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.giteaAccountDelete({ params: { id: '<id>' } })
+const result = await deployer.integrations.giteaAccountDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.giteaAccountUpdate`
@@ -541,14 +620,14 @@ Update specific fields of integrationGiteaAccount
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `url` | no | string |
-| body | `accessToken` | no | string |
-| body | `webhookSecret` | no | string |
-| body | `isActive` | no | boolean |
+| Location | Name            | Required | Type    |
+| -------- | --------------- | -------- | ------- |
+| params   | `id`            | yes      | string  |
+| body     | `name`          | no       | string  |
+| body     | `url`           | no       | string  |
+| body     | `accessToken`   | no       | string  |
+| body     | `webhookSecret` | no       | string  |
+| body     | `isActive`      | no       | boolean |
 
 ### Response
 
@@ -566,7 +645,16 @@ curl -X PATCH 'https://api.example.test/integrations/gitea-accounts/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.giteaAccountUpdate({ params: { id: '<id>' }, body: { name: '<name>', url: '<url>', accessToken: '<accessToken>', webhookSecret: '<webhookSecret>', isActive: true } })
+const result = await deployer.integrations.giteaAccountUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        url: '<url>',
+        accessToken: '<accessToken>',
+        webhookSecret: '<webhookSecret>',
+        isActive: true,
+    },
+})
 ```
 
 ## `integrations.githubAppCheck`
@@ -578,9 +666,9 @@ Retrieve a list of integrationGithubAppChecks
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -596,7 +684,9 @@ curl -X GET 'https://api.example.test/integrations/github-apps/<id>/check' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubAppCheck({ params: { id: '<id>' } })
+const result = await deployer.integrations.githubAppCheck({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.githubAppCreate`
@@ -608,14 +698,14 @@ Create a new integrationGithubApp in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `appId` | yes | string |
-| body | `clientId` | yes | string |
-| body | `clientSecret` | yes | string |
-| body | `privateKey` | yes | string |
-| body | `webhookSecret` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `name`          | yes      | string |
+| body     | `appId`         | yes      | string |
+| body     | `clientId`      | yes      | string |
+| body     | `clientSecret`  | yes      | string |
+| body     | `privateKey`    | yes      | string |
+| body     | `webhookSecret` | yes      | string |
 
 ### Response
 
@@ -633,7 +723,14 @@ curl -X POST 'https://api.example.test/integrations/github-apps' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubAppCreate({ name: '<name>', appId: '<appId>', clientId: '<clientId>', clientSecret: '<clientSecret>', privateKey: '<privateKey>', webhookSecret: '<webhookSecret>' })
+const result = await deployer.integrations.githubAppCreate({
+    name: '<name>',
+    appId: '<appId>',
+    clientId: '<clientId>',
+    clientSecret: '<clientSecret>',
+    privateKey: '<privateKey>',
+    webhookSecret: '<webhookSecret>',
+})
 ```
 
 ## `integrations.githubAppDelete`
@@ -645,9 +742,9 @@ Delete a integrationDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -663,7 +760,9 @@ curl -X DELETE 'https://api.example.test/integrations/github-apps/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubAppDelete({ params: { id: '<id>' } })
+const result = await deployer.integrations.githubAppDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.githubAppUpdate`
@@ -675,14 +774,14 @@ Update specific fields of integrationGithubApp
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `clientId` | no | string |
-| body | `clientSecret` | no | string |
-| body | `privateKey` | no | string |
-| body | `webhookSecret` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `id`            | yes      | string |
+| body     | `name`          | no       | string |
+| body     | `clientId`      | no       | string |
+| body     | `clientSecret`  | no       | string |
+| body     | `privateKey`    | no       | string |
+| body     | `webhookSecret` | no       | string |
 
 ### Response
 
@@ -700,7 +799,16 @@ curl -X PATCH 'https://api.example.test/integrations/github-apps/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubAppUpdate({ params: { id: '<id>' }, body: { name: '<name>', clientId: '<clientId>', clientSecret: '<clientSecret>', privateKey: '<privateKey>', webhookSecret: '<webhookSecret>' } })
+const result = await deployer.integrations.githubAppUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        clientId: '<clientId>',
+        clientSecret: '<clientSecret>',
+        privateKey: '<privateKey>',
+        webhookSecret: '<webhookSecret>',
+    },
+})
 ```
 
 ## `integrations.githubBranches`
@@ -712,11 +820,11 @@ Retrieve a list of integrationGithubBranchess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `owner` | yes | string |
-| params | `repo` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `id`    | yes      | string |
+| params   | `owner` | yes      | string |
+| params   | `repo`  | yes      | string |
 
 ### Response
 
@@ -732,7 +840,9 @@ curl -X GET 'https://api.example.test/integrations/github-apps/<id>/repos/<owner
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubBranches({ params: { id: '<id>', owner: '<owner>', repo: '<repo>' } })
+const result = await deployer.integrations.githubBranches({
+    params: { id: '<id>', owner: '<owner>', repo: '<repo>' },
+})
 ```
 
 ## `integrations.githubDetect`
@@ -744,13 +854,13 @@ Retrieve a list of integrationGithubDetections
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `owner` | yes | string |
-| params | `repo` | yes | string |
-| query | `ref` | no | string |
-| query | `composeFile` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| params   | `id`          | yes      | string |
+| params   | `owner`       | yes      | string |
+| params   | `repo`        | yes      | string |
+| query    | `ref`         | no       | string |
+| query    | `composeFile` | no       | string |
 
 ### Response
 
@@ -766,7 +876,10 @@ curl -X GET 'https://api.example.test/integrations/github-apps/<id>/repos/<owner
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubDetect({ params: { id: '<id>', owner: '<owner>', repo: '<repo>' }, query: { ref: '<ref>', composeFile: '<composeFile>' } })
+const result = await deployer.integrations.githubDetect({
+    params: { id: '<id>', owner: '<owner>', repo: '<repo>' },
+    query: { ref: '<ref>', composeFile: '<composeFile>' },
+})
 ```
 
 ## `integrations.githubInstallFinish`
@@ -778,11 +891,11 @@ Create a new integrationGithubInstallFinish in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `appName` | yes | string |
-| body | `installationId` | yes | string |
-| body | `state` | yes | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| body     | `appName`        | yes      | string |
+| body     | `installationId` | yes      | string |
+| body     | `state`          | yes      | string |
 
 ### Response
 
@@ -800,7 +913,11 @@ curl -X POST 'https://api.example.test/integrations/github-apps/install/finish' 
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubInstallFinish({ appName: '<appName>', installationId: '<installationId>', state: '<state>' })
+const result = await deployer.integrations.githubInstallFinish({
+    appName: '<appName>',
+    installationId: '<installationId>',
+    state: '<state>',
+})
 ```
 
 ## `integrations.githubManifestFinish`
@@ -812,10 +929,10 @@ Create a new integrationGithubManifestFinish in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `code` | yes | string |
-| body | `state` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| body     | `code`  | yes      | string |
+| body     | `state` | yes      | string |
 
 ### Response
 
@@ -833,7 +950,10 @@ curl -X POST 'https://api.example.test/integrations/github-apps/manifest/finish'
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubManifestFinish({ code: '<code>', state: '<state>' })
+const result = await deployer.integrations.githubManifestFinish({
+    code: '<code>',
+    state: '<state>',
+})
 ```
 
 ## `integrations.githubManifestStart`
@@ -845,9 +965,9 @@ Create a new integrationGithubManifestStart in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `redirectUrl` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `redirectUrl` | yes      | string |
 
 ### Response
 
@@ -865,7 +985,9 @@ curl -X POST 'https://api.example.test/integrations/github-apps/manifest/start' 
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubManifestStart({ redirectUrl: '<redirectUrl>' })
+const result = await deployer.integrations.githubManifestStart({
+    redirectUrl: '<redirectUrl>',
+})
 ```
 
 ## `integrations.githubRepos`
@@ -877,9 +999,9 @@ Retrieve a list of integrationGithubReposs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -895,7 +1017,9 @@ curl -X GET 'https://api.example.test/integrations/github-apps/<id>/repos' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubRepos({ params: { id: '<id>' } })
+const result = await deployer.integrations.githubRepos({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.githubTokenCreate`
@@ -907,10 +1031,10 @@ Create a new integrationGithubApp in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| body     | `name`  | yes      | string |
+| body     | `token` | yes      | string |
 
 ### Response
 
@@ -928,7 +1052,10 @@ curl -X POST 'https://api.example.test/integrations/github-apps/token' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.githubTokenCreate({ name: '<name>', token: '<token>' })
+const result = await deployer.integrations.githubTokenCreate({
+    name: '<name>',
+    token: '<token>',
+})
 ```
 
 ## `integrations.gitlabAccountCreate`
@@ -940,12 +1067,12 @@ Create a new integrationGitlabAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `url` | yes | string |
-| body | `accessToken` | yes | string |
-| body | `webhookSecret` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `name`          | yes      | string |
+| body     | `url`           | yes      | string |
+| body     | `accessToken`   | yes      | string |
+| body     | `webhookSecret` | no       | string |
 
 ### Response
 
@@ -963,7 +1090,12 @@ curl -X POST 'https://api.example.test/integrations/gitlab-accounts' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.gitlabAccountCreate({ name: '<name>', url: '<url>', accessToken: '<accessToken>', webhookSecret: '<webhookSecret>' })
+const result = await deployer.integrations.gitlabAccountCreate({
+    name: '<name>',
+    url: '<url>',
+    accessToken: '<accessToken>',
+    webhookSecret: '<webhookSecret>',
+})
 ```
 
 ## `integrations.gitlabAccountDelete`
@@ -975,9 +1107,9 @@ Delete a integrationDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -993,7 +1125,9 @@ curl -X DELETE 'https://api.example.test/integrations/gitlab-accounts/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.gitlabAccountDelete({ params: { id: '<id>' } })
+const result = await deployer.integrations.gitlabAccountDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.gitlabAccountUpdate`
@@ -1005,13 +1139,13 @@ Update specific fields of integrationGitlabAccount
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `url` | no | string |
-| body | `accessToken` | no | string |
-| body | `webhookSecret` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `id`            | yes      | string |
+| body     | `name`          | no       | string |
+| body     | `url`           | no       | string |
+| body     | `accessToken`   | no       | string |
+| body     | `webhookSecret` | no       | string |
 
 ### Response
 
@@ -1029,7 +1163,15 @@ curl -X PATCH 'https://api.example.test/integrations/gitlab-accounts/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.gitlabAccountUpdate({ params: { id: '<id>' }, body: { name: '<name>', url: '<url>', accessToken: '<accessToken>', webhookSecret: '<webhookSecret>' } })
+const result = await deployer.integrations.gitlabAccountUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        url: '<url>',
+        accessToken: '<accessToken>',
+        webhookSecret: '<webhookSecret>',
+    },
+})
 ```
 
 ## `integrations.gitProviders.get`
@@ -1041,9 +1183,9 @@ Retrieve a specific integrationGitProviderDetail by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1059,7 +1201,9 @@ curl -X GET 'https://api.example.test/integrations/git-providers/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.gitProviders.get({ params: { id: '<id>' } })
+const result = await deployer.integrations.gitProviders.get({
+    params: { id: '<id>' },
+})
 ```
 
 ## `integrations.gitProviders.list`
@@ -1127,13 +1271,13 @@ Create a new integrationPushSubscribed in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `endpoint` | yes | string |
-| body | `p256dh` | yes | string |
-| body | `auth` | yes | string |
-| body | `deviceName` | no | string |
-| body | `userAgent` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `endpoint`   | yes      | string |
+| body     | `p256dh`     | yes      | string |
+| body     | `auth`       | yes      | string |
+| body     | `deviceName` | no       | string |
+| body     | `userAgent`  | no       | string |
 
 ### Response
 
@@ -1151,7 +1295,13 @@ curl -X POST 'https://api.example.test/integrations/push/subscribe' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.pushSubscribe({ endpoint: '<endpoint>', p256dh: '<p256dh>', auth: '<auth>', deviceName: '<deviceName>', userAgent: '<userAgent>' })
+const result = await deployer.integrations.pushSubscribe({
+    endpoint: '<endpoint>',
+    p256dh: '<p256dh>',
+    auth: '<auth>',
+    deviceName: '<deviceName>',
+    userAgent: '<userAgent>',
+})
 ```
 
 ## `integrations.pushTest`
@@ -1191,9 +1341,9 @@ Create a new integrationPushUnsubscribed in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `endpoint` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `endpoint` | yes      | string |
 
 ### Response
 
@@ -1211,7 +1361,9 @@ curl -X POST 'https://api.example.test/integrations/push/unsubscribe' \
 ### TypeScript
 
 ```ts
-const result = await deployer.integrations.pushUnsubscribe({ endpoint: '<endpoint>' })
+const result = await deployer.integrations.pushUnsubscribe({
+    endpoint: '<endpoint>',
+})
 ```
 
 ## `integrations.webhooks`

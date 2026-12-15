@@ -4,6 +4,7 @@ import { Download, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import type { PlatformAuditEvent } from '@deployer/bff-contracts'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
 import {
     Badge,
     Button,
@@ -30,6 +31,8 @@ import {
     usePlatformAudit,
     useVerifyPlatformAudit,
 } from '@/domains/platform-audit/hooks'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -48,6 +51,10 @@ const FILTERS = {
     service: param.string(),
     from: param.string(),
     to: param.string(),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 function resultOf(event: PlatformAuditEvent): {
@@ -425,6 +432,42 @@ export default function PlatformAuditPage() {
                                     }}
                                 />
                             </Field>
+                            <SavedViewControls
+                                screen="audit"
+                                projectId={
+                                    state.project === ''
+                                        ? undefined
+                                        : state.project
+                                }
+                                currentFilters={serialiseFilters(
+                                    savedViewAllowedFilterKeys.audit,
+                                    {
+                                        q: state.q,
+                                        action: state.action,
+                                        actor: state.actor,
+                                        resource: state.resource,
+                                        project: state.project,
+                                        service: state.service,
+                                        from: state.from,
+                                        to: state.to,
+                                    }
+                                )}
+                                filtersActive={filtered}
+                                allowStaleApply
+                                onApply={(view) => {
+                                    const filters = view.filters
+                                    set({
+                                        q: savedString(filters.q),
+                                        action: savedString(filters.action),
+                                        actor: savedString(filters.actor),
+                                        resource: savedString(filters.resource),
+                                        project: savedString(filters.project),
+                                        service: savedString(filters.service),
+                                        from: savedString(filters.from),
+                                        to: savedString(filters.to),
+                                    })
+                                }}
+                            />
                             {filtered ? (
                                 <Button variant="quiet" onClick={reset}>
                                     Clear filters

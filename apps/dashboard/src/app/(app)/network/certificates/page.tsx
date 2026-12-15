@@ -43,12 +43,18 @@ import { useNow } from '@/lib/state/use-now'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Groups, GroupsPath } from '@/routes'
 
+import { CertificateAssignmentsSection } from './_components/assignments/assignments'
+import { CertificateAttemptsSection } from './_components/issuance/attempts'
+import { IssuanceSection } from './_components/issuance/issuance'
+import { ManagedCertificatesSection } from './_components/managed/managed-certificates'
+import { TlsSettingsSection } from './_components/settings/tls-settings'
+
 /**
  * Every certificate this console node answers for, across all projects.
  *
- * The rows are the fleet's real inventory: one TLS handshake per verified domain, refreshed daily
- * or on demand. The fleet exposes no upload, auto-renew, TLS-policy or ACME procedure, so this page
- * reports the inventory and says what it cannot change.
+ * The top section is the fleet's probed inventory: one TLS handshake per verified domain,
+ * refreshed daily or on demand. The management sections below own uploaded and ACME-issued
+ * certificate versions, hostname assignments, TLS/ACME settings and issuance history.
  */
 
 const STATUSES = ['all', 'valid', 'expiring', 'expired', 'missing'] as const
@@ -131,19 +137,16 @@ export default function NetworkCertificatesPage() {
                 title="Certificates"
                 description="The TLS certificate each verified domain presents, as the fleet's last handshake saw it. A probe checks every verified domain."
                 actions={
-                    <div className="flex items-center gap-2">
-                        <Badge>Inventory only</Badge>
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={checking || domains.loading || denied}
-                            onClick={() => {
-                                refresh.mutate({})
-                            }}
-                        >
-                            {checking ? 'Probing…' : 'Probe all certificates'}
-                        </Button>
-                    </div>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={checking || domains.loading || denied}
+                        onClick={() => {
+                            refresh.mutate({})
+                        }}
+                    >
+                        {checking ? 'Probing…' : 'Probe all certificates'}
+                    </Button>
                 }
             />
 
@@ -414,6 +417,12 @@ export default function NetworkCertificatesPage() {
                 />
             )}
 
+            <ManagedCertificatesSection />
+            <CertificateAssignmentsSection />
+            <TlsSettingsSection />
+            <IssuanceSection />
+            <CertificateAttemptsSection />
+
             <Panel
                 title="How the fleet validates a domain"
                 description="What a successful certificate check needs from this console node."
@@ -441,13 +450,6 @@ export default function NetworkCertificatesPage() {
                     ]}
                 />
             </Panel>
-
-            <InlineAlert title="Certificate management is not available yet">
-                Uploading a custom certificate, switching a domain to automatic
-                certificates, the auto-renew setting, the TLS policy and the
-                ACME resolver have no backend procedure yet. This page reports
-                what the fleet probed; it does not change it.
-            </InlineAlert>
         </PageFrame>
     )
 }

@@ -1,6 +1,6 @@
 ---
 title: onCall API
-description: "Operations in the onCall namespace of the Deployer BFF API."
+description: 'Operations in the onCall namespace of the Deployer BFF API.'
 order: 49
 ---
 
@@ -30,13 +30,13 @@ Create a new onCallOverrideCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `scheduleId` | yes | string |
-| body | `userId` | yes | string |
-| body | `startsAt` | yes | string |
-| body | `endsAt` | yes | string |
-| body | `reason` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `scheduleId` | yes      | string |
+| body     | `userId`     | yes      | string |
+| body     | `startsAt`   | yes      | string |
+| body     | `endsAt`     | yes      | string |
+| body     | `reason`     | no       | string |
 
 ### Response
 
@@ -54,7 +54,13 @@ curl -X POST 'https://api.example.test/on-call/overrides' \
 ### TypeScript
 
 ```ts
-const result = await deployer.onCall.createOverride({ scheduleId: '<scheduleId>', userId: '<userId>', startsAt: '<startsAt>', endsAt: '<endsAt>', reason: '<reason>' })
+const result = await deployer.onCall.createOverride({
+    scheduleId: '<scheduleId>',
+    userId: '<userId>',
+    startsAt: '<startsAt>',
+    endsAt: '<endsAt>',
+    reason: '<reason>',
+})
 ```
 
 ## `onCall.createPolicy`
@@ -66,16 +72,16 @@ Create a new onCallPolicyCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `enabled` | no | boolean |
-| body | `isDefault` | no | boolean |
-| body | `scheduleId` | no | string |
-| body | `repeatCount` | no | number |
-| body | `repeatAfterMinutes` | no | number |
-| body | `steps` | no | array |
+| Location | Name                 | Required | Type    |
+| -------- | -------------------- | -------- | ------- |
+| body     | `name`               | yes      | string  |
+| body     | `description`        | no       | string  |
+| body     | `enabled`            | no       | boolean |
+| body     | `isDefault`          | no       | boolean |
+| body     | `scheduleId`         | no       | string  |
+| body     | `repeatCount`        | no       | number  |
+| body     | `repeatAfterMinutes` | no       | number  |
+| body     | `steps`              | no       | array   |
 
 ### Response
 
@@ -93,7 +99,16 @@ curl -X POST 'https://api.example.test/on-call/policies' \
 ### TypeScript
 
 ```ts
-const result = await deployer.onCall.createPolicy({ name: '<name>', description: '<description>', enabled: true, isDefault: true, scheduleId: '<scheduleId>', repeatCount: 0, repeatAfterMinutes: 0, steps: [] })
+const result = await deployer.onCall.createPolicy({
+    name: '<name>',
+    description: '<description>',
+    enabled: true,
+    isDefault: true,
+    scheduleId: '<scheduleId>',
+    repeatCount: 0,
+    repeatAfterMinutes: 0,
+    steps: [],
+})
 ```
 
 ## `onCall.createSchedule`
@@ -105,15 +120,15 @@ Create a new onCallScheduleCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `timezone` | yes | string |
-| body | `enabled` | no | boolean |
-| body | `rotationAnchor` | yes | string |
-| body | `handoffWeekday` | no | number |
-| body | `handoffTime` | yes | string |
-| body | `memberIds` | no | array |
+| Location | Name             | Required | Type    |
+| -------- | ---------------- | -------- | ------- |
+| body     | `name`           | yes      | string  |
+| body     | `timezone`       | yes      | string  |
+| body     | `enabled`        | no       | boolean |
+| body     | `rotationAnchor` | yes      | string  |
+| body     | `handoffWeekday` | no       | number  |
+| body     | `handoffTime`    | yes      | string  |
+| body     | `memberIds`      | no       | array   |
 
 ### Response
 
@@ -131,7 +146,15 @@ curl -X POST 'https://api.example.test/on-call/schedules' \
 ### TypeScript
 
 ```ts
-const result = await deployer.onCall.createSchedule({ name: '<name>', timezone: '<timezone>', enabled: true, rotationAnchor: '<rotationAnchor>', handoffWeekday: 0, handoffTime: '<handoffTime>', memberIds: [] })
+const result = await deployer.onCall.createSchedule({
+    name: '<name>',
+    timezone: '<timezone>',
+    enabled: true,
+    rotationAnchor: '<rotationAnchor>',
+    handoffWeekday: 0,
+    handoffTime: '<handoffTime>',
+    memberIds: [],
+})
 ```
 
 ## `onCall.deleteOverride`
@@ -143,9 +166,9 @@ Delete a onCallDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -173,9 +196,9 @@ Delete a onCallDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -203,9 +226,9 @@ Delete a onCallDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -261,17 +284,17 @@ Update specific fields of onCallPolicyUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `enabled` | no | boolean |
-| body | `isDefault` | no | boolean |
-| body | `scheduleId` | no | string |
-| body | `repeatCount` | no | number |
-| body | `repeatAfterMinutes` | no | number |
-| body | `steps` | no | array |
+| Location | Name                 | Required | Type    |
+| -------- | -------------------- | -------- | ------- |
+| params   | `id`                 | yes      | string  |
+| body     | `name`               | no       | string  |
+| body     | `description`        | no       | string  |
+| body     | `enabled`            | no       | boolean |
+| body     | `isDefault`          | no       | boolean |
+| body     | `scheduleId`         | no       | string  |
+| body     | `repeatCount`        | no       | number  |
+| body     | `repeatAfterMinutes` | no       | number  |
+| body     | `steps`              | no       | array   |
 
 ### Response
 
@@ -289,7 +312,19 @@ curl -X PATCH 'https://api.example.test/on-call/policies/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.onCall.updatePolicy({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', enabled: true, isDefault: true, scheduleId: '<scheduleId>', repeatCount: 0, repeatAfterMinutes: 0, steps: [] } })
+const result = await deployer.onCall.updatePolicy({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        enabled: true,
+        isDefault: true,
+        scheduleId: '<scheduleId>',
+        repeatCount: 0,
+        repeatAfterMinutes: 0,
+        steps: [],
+    },
+})
 ```
 
 ## `onCall.updateSchedule`
@@ -301,16 +336,16 @@ Update specific fields of onCallScheduleUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `timezone` | no | string |
-| body | `enabled` | no | boolean |
-| body | `rotationAnchor` | no | string |
-| body | `handoffWeekday` | no | number |
-| body | `handoffTime` | no | string |
-| body | `memberIds` | no | array |
+| Location | Name             | Required | Type    |
+| -------- | ---------------- | -------- | ------- |
+| params   | `id`             | yes      | string  |
+| body     | `name`           | no       | string  |
+| body     | `timezone`       | no       | string  |
+| body     | `enabled`        | no       | boolean |
+| body     | `rotationAnchor` | no       | string  |
+| body     | `handoffWeekday` | no       | number  |
+| body     | `handoffTime`    | no       | string  |
+| body     | `memberIds`      | no       | array   |
 
 ### Response
 
@@ -328,5 +363,16 @@ curl -X PATCH 'https://api.example.test/on-call/schedules/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.onCall.updateSchedule({ params: { id: '<id>' }, body: { name: '<name>', timezone: '<timezone>', enabled: true, rotationAnchor: '<rotationAnchor>', handoffWeekday: 0, handoffTime: '<handoffTime>', memberIds: [] } })
+const result = await deployer.onCall.updateSchedule({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        timezone: '<timezone>',
+        enabled: true,
+        rotationAnchor: '<rotationAnchor>',
+        handoffWeekday: 0,
+        handoffTime: '<handoffTime>',
+        memberIds: [],
+    },
+})
 ```

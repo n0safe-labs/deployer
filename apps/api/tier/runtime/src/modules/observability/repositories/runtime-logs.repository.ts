@@ -13,12 +13,16 @@ import {
 
 import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 import { retentionPolicies } from '@deployer/schema/global/platform/retention'
-import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
+import {
+    parseLogSearchQuery,
+    type LogsExplorerQuery,
+} from '@deployer/runtime-contracts/modules/logs'
 import type { RuntimeLogsQuery } from '@deployer/runtime-contracts/modules/observability/index'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
     runtimeLogRetentionCutoffFor,
+    runtimeLogSearchConditions,
     type ParsedRuntimeLog,
     type RuntimeLogRetentionPolicy,
     type StoredRuntimeLogPolicy,
@@ -144,7 +148,7 @@ export class RuntimeLogsRepository {
         }
         if (query.search !== undefined) {
             conditions.push(
-                ilike(runtimeLogs.message, `%${escapeLike(query.search)}%`)
+                ...runtimeLogSearchConditions(parseLogSearchQuery(query.search))
             )
         }
         if (query.since !== undefined) {
@@ -210,6 +214,45 @@ export class RuntimeLogsRepository {
             .onConflictDoNothing({ target: runtimeLogs.fingerprint })
             .returning({ id: runtimeLogs.id })
         return inserted.length
+    }
+
+    /**
+     * Same conflict-ignoring insert, but returns the input lines that were
+     * actually inserted (fingerprint-keyed) so downstream delivery never sends a
+     * replayed overlap line twice.
+     */
+    async insertLogsNew(
+        lines: readonly ParsedRuntimeLog[]
+    ): Promise<ParsedRuntimeLog[]> {
+        if (lines.length === 0) return []
+        const inserted = await this.databaseService.db
+            .insert(runtimeLogs)
+            .values(
+                lines.map((line) => ({
+                    fingerprint: line.fingerprint,
+                    containerId: line.containerId,
+                    containerName: line.containerName,
+                    serviceId: line.serviceId,
+                    projectId: line.projectId,
+                    deploymentId: line.deploymentId,
+                    environment: line.environment,
+                    stream: line.stream,
+                    level: line.level,
+                    message: line.message,
+                    occurredAt: line.occurredAt,
+                }))
+            )
+            .onConflictDoNothing({ target: runtimeLogs.fingerprint })
+            .returning({ fingerprint: runtimeLogs.fingerprint })
+        if (inserted.length === 0) return []
+        const persisted = new Set(inserted.map((row) => row.fingerprint))
+        const seen = new Set<string>()
+        return lines.filter((line) => {
+            if (!persisted.has(line.fingerprint) || seen.has(line.fingerprint))
+                return false
+            seen.add(line.fingerprint)
+            return true
+        })
     }
 
     /**

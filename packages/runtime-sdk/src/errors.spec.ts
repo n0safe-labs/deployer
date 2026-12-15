@@ -261,6 +261,14 @@ describe('resolveRuntimeOptions', () => {
             serviceId: 'api',
             projectId: 'prj_1',
             environment: 'prod',
+            autoNegotiate: true,
+            lastEventId: undefined,
+            maxReconnectAttempts: 3,
+            heartbeatTimeoutMs: 45_000,
+            maxBufferEvents: 256,
+            maxBufferBytes: 1024 * 1024,
+            backoffBaseMs: 250,
+            backoffMaxMs: 2_000,
         })
     })
 

@@ -1,7 +1,12 @@
 import type {
     NotificationRoute,
     NotificationRouteChannelReadiness,
+    NotificationRouteDigest,
+    NotificationRouteDigestFlushCounts,
+    NotificationRouteDigestFlushResult,
+    NotificationRouteDigestFlusherStatus,
     NotificationRouteDigestStatus,
+    NotificationRouteDigestsView,
     NotificationRouteScope,
     NotificationRouteSeverity,
 } from '@deployer/bff-contracts/modules/notifications'
@@ -14,6 +19,97 @@ import type { Tone } from '@deployer/ui/dashboard'
  * flag); this module turns them into the sentences the table shows. Nothing here
  * decides whether a route is configured — that answer is the server's.
  */
+
+/** Copy for the digests panel and flusher health header. */
+export const digestCopy = {
+    panel: {
+        title: 'Digests',
+        description:
+            'Events a rule held for a digest window. Due rows are flushed by the background worker under claim leases, with deterministic ledger idempotency through the same channels as alerts. Flush due runs the same claim and ledger path explicitly; a channel with no credentials is reported, never called.',
+        refresh: 'Refresh',
+        flushDue: 'Flush due',
+        caption: 'Route digests',
+        readWhat: 'the route digests and flusher',
+        meta: (dueCount: number, pendingCount: number): string =>
+            `${String(dueCount)} due · ${String(pendingCount)} pending`,
+        staleTitle: 'This digest view may be out of date',
+        staleMessage:
+            'The last refresh failed, so you are seeing what was read before. Refresh to try again.',
+        columns: {
+            event: 'Event',
+            rule: 'Rule',
+            window: 'Window',
+            due: 'Due',
+            attempts: 'Attempts',
+            status: 'Status',
+            claim: 'Claim',
+            channels: 'Channels',
+        },
+        deletedRule: 'Deleted rule',
+        emptyTitle: 'No route digests yet',
+        emptyHint:
+            'A routing rule with a digest window queues its matching events here. The background flusher claims due rows, and recent sent, failed, needs-setup and suppressed rows stay visible.',
+        flushRule: 'Flush this rule',
+        actionsFor: (title: string): string => `Actions for ${title}`,
+        claimOwner: 'Owner',
+        claimExpires: 'Expires',
+    },
+    flusher: {
+        title: 'Background flusher',
+        description:
+            'The background worker claims due route digests under per-row leases and flushes them through the deterministic delivery ledger. Its persisted heartbeat reports the last tick, last success and counts.',
+        freshnessLabel: 'Freshness',
+        workerLabel: 'Worker lease',
+        intervalLabel: 'Interval',
+        lastSuccessLabel: 'Last success',
+        lastRunLabel: 'Last run',
+        lastStartedLabel: 'Last started',
+        lastErrorLabel: 'Last error',
+        backlogLabel: 'Backlog',
+        countsLabel: 'Last successful tick',
+        leaseOwner: 'Lease owner',
+        leaseExpires: 'Lease expires',
+        never: 'Never',
+        none: 'None',
+        running: 'Running',
+        notRunning: 'Not running',
+        note: 'Only a successful tick proves the flusher is healthy: a live lease is not success, a failed tick keeps the last successful counts, and the last error clears on the next success.',
+        freshness: {
+            healthy: {
+                word: 'Healthy',
+                detail: 'Last successful tick is within twice the flush interval.',
+            },
+            stale: {
+                word: 'Stale',
+                detail: 'No successful tick within twice the flush interval.',
+            },
+            error: {
+                word: 'Error',
+                detail: 'The last background tick failed; the last successful counts are kept.',
+            },
+            never_ran: {
+                word: 'Never ran',
+                detail: 'No background digest flush tick has been recorded yet.',
+            },
+            never_succeeded: {
+                word: 'Never succeeded',
+                detail: 'The flusher started but has not recorded a successful tick yet.',
+            },
+        },
+        interval: (seconds: number): string => `${String(seconds)} s`,
+    },
+    digest: {
+        notClaimed: 'No claim',
+        claimed: 'Claimed',
+        inFlight: 'In flight',
+        claimExpired: 'Lease expired',
+    },
+    toasts: {
+        nothingDue: 'Nothing is due',
+        flushFailureLabel: 'flush every digest',
+        flushSuccess: (detail: string): string => `Flushed ${detail}`,
+    },
+} as const
 
 export const ROUTE_SCOPES: readonly NotificationRouteScope[] = [
     'platform',
@@ -197,4 +293,174 @@ export function windowWords(minutes: number): string {
     if (minutes < 60) return `${String(minutes)} min`
     const hours = Math.round(minutes / 60)
     return `${String(hours)} h`
+}
+
+const STALE_INTERVAL_MULTIPLIER = 2
+
+function timeMs(value: string | number | Date | null): number | null {
+    if (value === null) return null
+    const ms =
+        value instanceof Date
+            ? value.getTime()
+            : typeof value === 'number'
+              ? value
+              : Date.parse(value)
+    return Number.isFinite(ms) ? ms : null
+}
+
+export type DigestFlusherFreshnessState =
+    'healthy' | 'stale' | 'error' | 'never_ran' | 'never_succeeded'
+
+/**
+ * Honest freshness from the persisted heartbeat.
+ *
+ * `lastSuccessAt` is the only proof of success: a live lease is not healthy, a
+ * failed tick keeps `lastError` until the next success, and success older than
+ * twice the flush interval is stale. The default clock is the server's
+ * `generatedAt` so the screen never compares the heartbeat to its own clock.
+ */
+export function digestFlusherFreshness(
+    flusher: Pick<
+        NotificationRouteDigestFlusherStatus,
+        | 'intervalSeconds'
+        | 'lastStartedAt'
+        | 'lastFinishedAt'
+        | 'lastSuccessAt'
+        | 'lastError'
+        | 'generatedAt'
+    >,
+    at: string | number | Date = flusher.generatedAt
+): DigestFlusherFreshnessState {
+    if (flusher.lastError !== null) return 'error'
+    const lastSuccess = timeMs(flusher.lastSuccessAt)
+    if (lastSuccess === null) {
+        const started =
+            timeMs(flusher.lastStartedAt) !== null ||
+            timeMs(flusher.lastFinishedAt) !== null
+        return started ? 'never_succeeded' : 'never_ran'
+    }
+    const now = timeMs(at)
+    if (now === null) return 'stale'
+    const staleAfterMs =
+        Math.max(1, flusher.intervalSeconds) * STALE_INTERVAL_MULTIPLIER * 1000
+    return now - lastSuccess > staleAfterMs ? 'stale' : 'healthy'
+}
+
+export function digestFlusherFreshnessWords(
+    state: DigestFlusherFreshnessState
+): { readonly word: string; readonly tone: Tone; readonly detail: string } {
+    switch (state) {
+        case 'healthy':
+            return { ...digestCopy.flusher.freshness.healthy, tone: 'live' }
+        case 'stale':
+            return { ...digestCopy.flusher.freshness.stale, tone: 'fault' }
+        case 'error':
+            return { ...digestCopy.flusher.freshness.error, tone: 'fault' }
+        case 'never_ran':
+            return { ...digestCopy.flusher.freshness.never_ran, tone: 'idle' }
+        case 'never_succeeded':
+            return {
+                ...digestCopy.flusher.freshness.never_succeeded,
+                tone: 'idle',
+            }
+    }
+}
+
+/** Lease state comes from `running`, which the server computes from the lease expiry. */
+export function flusherLeaseWords(
+    flusher: Pick<NotificationRouteDigestFlusherStatus, 'running'>
+): { readonly word: string; readonly tone: Tone } {
+    return flusher.running
+        ? { word: digestCopy.flusher.running, tone: 'motion' }
+        : { word: digestCopy.flusher.notRunning, tone: 'idle' }
+}
+
+export function flusherIntervalWords(seconds: number): string {
+    return digestCopy.flusher.interval(seconds)
+}
+
+export function flusherBacklogWords(
+    dueCount: number,
+    pendingCount: number
+): string {
+    return `${String(dueCount)} due · ${String(pendingCount)} pending`
+}
+
+export function flusherCountsWords(
+    counts: NotificationRouteDigestFlushCounts
+): string {
+    return [
+        `${String(counts.claimed)} claimed`,
+        `${String(counts.flushed)} flushed`,
+        `${String(counts.failed)} failed`,
+        `${String(counts.notConfigured)} not configured`,
+        `${String(counts.suppressed)} suppressed`,
+    ].join(' · ')
+}
+
+export function digestClaimWords(
+    digest: Pick<NotificationRouteDigest, 'claimOwner' | 'claimExpiresAt'>,
+    at: string | number | Date
+): { readonly word: string; readonly tone: Tone } {
+    if (digest.claimOwner === null) {
+        return { word: digestCopy.digest.notClaimed, tone: 'idle' }
+    }
+    if (digest.claimExpiresAt === null) {
+        return { word: digestCopy.digest.claimed, tone: 'idle' }
+    }
+    const expires = timeMs(digest.claimExpiresAt)
+    const now = timeMs(at)
+    if (expires !== null && now !== null && expires > now) {
+        return { word: digestCopy.digest.inFlight, tone: 'motion' }
+    }
+    return { word: digestCopy.digest.claimExpired, tone: 'fault' }
+}
+
+/** Recent rows plus any retryable rows outside the recent slice, deduped by id. */
+export function digestRows(
+    view: Pick<NotificationRouteDigestsView, 'digests' | 'recentDigests'>
+): NotificationRouteDigest[] {
+    const seen = new Set<string>()
+    const rows: NotificationRouteDigest[] = []
+    for (const digest of [...view.recentDigests, ...view.digests]) {
+        if (seen.has(digest.id)) continue
+        seen.add(digest.id)
+        rows.push(digest)
+    }
+    return rows
+}
+
+export type DigestFlushOutcome =
+    | { readonly kind: 'none' }
+    | { readonly kind: 'failure'; readonly detail: string }
+    | { readonly kind: 'success'; readonly detail: string }
+
+/**
+ * Typed manual flush summary. `not_configured` and `failed` are failures/needs
+ * setup, never a green success, even when another digest flushed.
+ */
+export function digestFlushOutcome(
+    result: Pick<
+        NotificationRouteDigestFlushResult,
+        | 'results'
+        | 'flushedCount'
+        | 'failedCount'
+        | 'notConfiguredCount'
+        | 'suppressedCount'
+    >
+): DigestFlushOutcome {
+    if (result.results.length === 0) return { kind: 'none' }
+    const parts: string[] = []
+    if (result.flushedCount > 0)
+        parts.push(`${String(result.flushedCount)} sent`)
+    if (result.failedCount > 0)
+        parts.push(`${String(result.failedCount)} failed`)
+    if (result.notConfiguredCount > 0)
+        parts.push(`${String(result.notConfiguredCount)} needs setup`)
+    if (result.suppressedCount > 0)
+        parts.push(`${String(result.suppressedCount)} suppressed`)
+    const detail = parts.join(', ')
+    return result.failedCount > 0 || result.notConfiguredCount > 0
+        ? { kind: 'failure', detail }
+        : { kind: 'success', detail }
 }

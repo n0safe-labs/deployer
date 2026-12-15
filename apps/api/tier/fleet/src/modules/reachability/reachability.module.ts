@@ -35,8 +35,17 @@ import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik
 
 import { ProvidersModule } from '@/modules/providers/providers.module'
 
+import { CertificateIssuanceController } from './controllers/certificate-issuance.controller'
+import { CustomCertificatesController } from './controllers/custom-certificates.controller'
 import { ReachabilityController } from './controllers/reachability.controller'
+import { TlsSettingsController } from './controllers/tls-settings.controller'
 import { HostnamesPort, NodeAgentPort } from './reachability.ports'
+import { CertificateIssuanceService } from './services/certificate-issuance/certificate-issuance.service'
+import { CertificateRenewalAttemptRepository } from './services/certificate-issuance/certificate-renewal-attempt.repository'
+import {
+    CERTIFICATE_RENEWAL_SWEEP,
+    startCertificateRenewalSweep,
+} from './services/certificate-issuance/certificate-renewal.sweep'
 import { EdgeDnsService } from './services/edge-dns/edge-dns.service'
 import {
     INGRESS_DNS_RECONCILER,
@@ -59,7 +68,12 @@ export class ReachabilityModule extends createModuleContext({
         TraefikCoreModule,
         EnvModule,
     ],
-    controllers: [ReachabilityController],
+    controllers: [
+        ReachabilityController,
+        CustomCertificatesController,
+        TlsSettingsController,
+        CertificateIssuanceController,
+    ],
     providers: [
         // The mesh view and member revocation ask this node's NEW agent over its node door; a node without one
         // answers null on every call, which the service reports as "no agent" rather than inventing a mesh.
@@ -115,6 +129,20 @@ export class ReachabilityModule extends createModuleContext({
         {
             provide: MESH_HEALTH_MONITOR,
             useFactory: startMeshHealthMonitor,
+            inject: [EffectHost],
+        },
+        // ACME DNS-01 issuance: attempt history, reachability checklist and renewal sweep.
+        {
+            provide: CertificateRenewalAttemptRepository,
+            useClass: CertificateRenewalAttemptRepository.live,
+        },
+        {
+            provide: CertificateIssuanceService,
+            useFactory: () => new CertificateIssuanceService.live(),
+        },
+        {
+            provide: CERTIFICATE_RENEWAL_SWEEP,
+            useFactory: startCertificateRenewalSweep,
             inject: [EffectHost],
         },
     ],

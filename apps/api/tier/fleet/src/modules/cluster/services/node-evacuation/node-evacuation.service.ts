@@ -25,6 +25,7 @@ import {
     NodeInventoryPort,
     SwarmClusterPort,
 } from '../../cluster.ports'
+import { recordServiceOperationBestEffort } from '../service-operations/record-service-operation'
 
 import {
     decideServiceEvacuation,
@@ -529,6 +530,17 @@ export class NodeEvacuationService extends Context.Service<
                             started += 1
                             action.action = 'force-update'
                             action.forceUpdate = forceUpdate.value
+                            yield* recordServiceOperationBestEffort({
+                                serviceId,
+                                serviceName: action.serviceName?.trim() || null,
+                                nodeId: action.nodeId,
+                                action: 'force-update',
+                                source: 'fleet.node-evacuation',
+                                actorId: null,
+                                actorName: 'node-evacuation',
+                                reason: 'unhealthy-node-evacuation',
+                                detail: { forceUpdate: forceUpdate.value },
+                            })
 
                             const verification = yield* capture(
                                 this.awaitReplacement(

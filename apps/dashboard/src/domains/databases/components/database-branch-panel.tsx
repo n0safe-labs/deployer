@@ -1,6 +1,6 @@
 'use client'
 
-import { Copy, GitBranch, Plus, Trash2 } from 'lucide-react'
+import { Copy, Eye, GitBranch, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
 import type {
@@ -40,6 +40,8 @@ import {
     useDeleteDatabaseBranch,
     useExpireDatabaseBranches,
 } from '../hooks/branch-hooks'
+import { databaseCopy } from '../copy'
+import { BranchDetailSheet } from './branch-detail-sheet'
 import {
     BRANCH_TTL_CHOICES,
     branchCloneDisabledReason,
@@ -155,6 +157,7 @@ export function DatabaseBranchPanel({
         null
     )
     const [expireOpen, setExpireOpen] = useState(false)
+    const [detailBranchId, setDetailBranchId] = useState<string | null>(null)
 
     const rows = branches.data?.data ?? []
     const disabled = branchableReason(database)
@@ -229,6 +232,13 @@ export function DatabaseBranchPanel({
                                 branchDeleteDisabledReason(branch)
                             return [
                                 {
+                                    label: databaseCopy.branch.viewDetails,
+                                    icon: <Eye aria-hidden />,
+                                    onSelect: () => {
+                                        setDetailBranchId(branch.id)
+                                    },
+                                },
+                                {
                                     label: 'Clone branch…',
                                     icon: <Copy aria-hidden />,
                                     disabled:
@@ -256,6 +266,16 @@ export function DatabaseBranchPanel({
                     />
                 )}
             </Panel>
+
+            {detailBranchId === null ? null : (
+                <BranchDetailSheet
+                    key={detailBranchId}
+                    branchId={detailBranchId}
+                    onClose={() => {
+                        setDetailBranchId(null)
+                    }}
+                />
+            )}
 
             {createOpen ? (
                 <DatabaseBranchCreateSheet

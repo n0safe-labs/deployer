@@ -94,6 +94,7 @@ function fakeRepository(claim: boolean): {
         oldestSampleAt: () => Effect.succeed(null),
         newestSampleAt: () => Effect.succeed(null),
         oldestRollupAt: () => Effect.succeed(null),
+        readRetentionPolicies: () => Effect.succeed([]),
         listCatalog: () => Effect.succeed([]),
         listServices: () => Effect.succeed([]),
         upsertRollups: () => Effect.succeed(undefined),

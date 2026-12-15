@@ -13,6 +13,8 @@ import type {
     AccessReviewGrantSnapshot,
     AccessReviewListQuery,
     AccessReviewPage,
+    AccessReviewReviewer,
+    AccessReviewReviewers,
 } from '@deployer/bff-contracts'
 import type {
     AccessReviewCampaignRow,
@@ -35,10 +37,13 @@ import {
     AccessReviewLastOwnerError,
     AccessReviewNoOrganizationError,
     AccessReviewNotFoundError,
+    AccessReviewNotReviewerError,
     AccessReviewReasonRequiredError,
+    AccessReviewReviewerRequiredError,
     AccessReviewSelfRevokeError,
     AccessReviewStateError,
     AccessReviewUndecidedError,
+    AccessReviewUnknownReviewerError,
 } from '../access-review.errors'
 import { countsOf, toCampaign, toDetail, toItem } from '../access-review.mapper'
 import {
@@ -190,8 +195,16 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewIdentityUnavailableError
         | AccessReviewNotFoundError
-        | AccessReviewNoOrganizationError,
+        | AccessReviewNoOrganizationError
+        | AccessReviewReviewerRequiredError
+        | AccessReviewUnknownReviewerError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
+    >
+
+    readonly reviewers: () => Effect.Effect<
+        AccessReviewReviewers,
+        AccessReviewIdentityUnavailableError,
+        IdentityReadsPort
     >
 
     readonly start: (
@@ -224,6 +237,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewSelfRevokeError
         | AccessReviewLastOwnerError
         | AccessReviewReasonRequiredError
+        | AccessReviewNotReviewerError
         | AccessReviewIdentityUnavailableError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
     >
@@ -235,6 +249,7 @@ export type AccessReviewServiceShape = {
         AccessReviewApplyResult,
         | StorageFailure
         | AccessReviewNotFoundError
+        | AccessReviewNotReviewerError
         | AccessReviewStateError
         | AccessReviewUndecidedError
         | AccessReviewIdentityUnavailableError,
@@ -252,6 +267,7 @@ export type AccessReviewServiceShape = {
         AccessReviewApplyResult,
         | StorageFailure
         | AccessReviewNotFoundError
+        | AccessReviewNotReviewerError
         | AccessReviewStateError
         | AccessReviewUndecidedError
         | AccessReviewIdentityUnavailableError,
@@ -269,6 +285,7 @@ export type AccessReviewServiceShape = {
         AccessReviewCampaign,
         | StorageFailure
         | AccessReviewNotFoundError
+        | AccessReviewNotReviewerError
         | AccessReviewStateError
         | AccessReviewIdentityUnavailableError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
@@ -353,14 +370,72 @@ function activeOrganization(): Effect.Effect<
 }
 
 /**
+ * The active organization's members, shaped for the reviewer directory.
+ *
+ * Sorted by name (then email, then id) so the picker and the header are deterministic; the
+ * caller decides whether a missing organization is an empty list or a refusal.
+ */
+function readReviewerDirectory(
+    organizationId: string
+): Effect.Effect<
+    readonly AccessReviewReviewer[],
+    AccessReviewIdentityUnavailableError,
+    IdentityReadsPort
+> {
+    return Effect.gen(function* () {
+        const identity = yield* IdentityReadsPort
+        const answer: { readonly data: readonly OrganizationMemberRow[] } =
+            yield* identity.effect.organization.members
+                .list({ params: { organizationId } })
+                .pipe(
+                    Effect.mapError(() =>
+                        identityFailure('read the organization’s members')
+                    )
+                )
+        return [...answer.data]
+            .sort(
+                (left, right) =>
+                    left.name.localeCompare(right.name) ||
+                    left.email.localeCompare(right.email) ||
+                    left.userId.localeCompare(right.userId)
+            )
+            .map((member) => ({
+                id: member.userId,
+                name: member.name,
+                email: member.email,
+                role: member.role,
+                roleLabel: roleLabelOf(member.role),
+            }))
+    })
+}
+
+const reviewers: AccessReviewServiceShape['reviewers'] = () =>
+    Effect.gen(function* () {
+        const organization = yield* activeOrganization()
+        if (organization === null) {
+            return {
+                organizationId: null,
+                reviewers: [],
+            } satisfies AccessReviewReviewers
+        }
+        const directory = yield* readReviewerDirectory(organization.id)
+        return {
+            organizationId: organization.id,
+            reviewers: [...directory],
+        } satisfies AccessReviewReviewers
+    })
+
+/**
  * Read the real grants and freeze them.
  *
  * Organization scope is every membership plus every role grant held at platform scope. Project
- * scope is only the role grants whose scope id is that project: project collaborators and group
- * grants are a separate legacy model and are not silently presented as reviewed when this
- * snapshot cannot revoke them (reported as a gap, not a fake item). Role scope is every live
- * assignment of the one role, plus every account whose platform role (`user.role`) it is,
- * frozen as non-revocable `platform_role` items because there is no grant row to remove.
+ * scope is every authz role grant scoped to the project, plus the `project_collaborators` rows and
+ * the `group_grants` on the project's group subtree read directly from the database (platform
+ * administrators may not be able to see the project tree, so no project-service call is made).
+ * A root-group user grant mirrored from a collaborator row is the same access fact and is skipped
+ * in favour of the collaborator item. Role scope is every live assignment of the one role, plus
+ * every account whose platform role (`user.role`) it is, frozen as non-revocable `platform_role`
+ * items because there is no grant row to remove.
  *
  * Every candidate then gets its holder's most recent platform-audit instant from one grouped
  * read; a holder with no audit event keeps `lastUsedAt: null` ("no recorded activity").
@@ -370,11 +445,15 @@ function snapshotGrants(
 ): Effect.Effect<
     readonly GrantCandidate[],
     AccessReviewIdentityUnavailableError | StorageFailure,
-    IdentityReadsPort | PlatformAuditRepository | DatabasePort
+    | IdentityReadsPort
+    | PlatformAuditRepository
+    | AccessReviewRepository
+    | DatabasePort
 > {
     return Effect.gen(function* () {
         const identity = yield* IdentityReadsPort
         const auditRepository = yield* PlatformAuditRepository
+        const repository = yield* AccessReviewRepository
         const organization: { readonly name: string } =
             yield* identity.effect.organization
                 .get({ params: { organizationId: campaign.organizationId } })
@@ -432,6 +511,7 @@ function snapshotGrants(
                     scopeId: null,
                     effect: 'allow',
                     source: 'membership',
+                    groupName: null,
                     lastUsedAt: null,
                     revocable: true,
                     revokeBlockedReason: null,
@@ -494,6 +574,7 @@ function snapshotGrants(
                 scopeId: assignment.scopeId,
                 effect: assignment.effect,
                 source: 'authz',
+                groupName: null,
                 lastUsedAt: null,
                 revocable: true,
                 revokeBlockedReason: null,
@@ -508,6 +589,102 @@ function snapshotGrants(
                 grantKey,
                 sortKey: { subjectLabel: subject.name, grantKey },
             })
+        }
+
+        if (campaign.scope === 'project' && campaign.projectId !== null) {
+            const projectId = campaign.projectId
+            const [collaborators, groupAccess] = yield* Effect.all([
+                repository.listProjectCollaborators(projectId),
+                repository.listProjectGroupGrants(projectId),
+            ])
+            const collaboratorUserIds = new Set(
+                collaborators.map((collaborator) => collaborator.userId)
+            )
+            for (const collaborator of collaborators) {
+                const grantRef: AccessReviewGrantRef = {
+                    organizationId: campaign.organizationId,
+                    role: collaborator.role,
+                    scopeType: 'project',
+                    scopeId: projectId,
+                    grantId: collaborator.id,
+                }
+                const grantSnapshot: AccessReviewGrantSnapshot = {
+                    kind: 'project_collaborator',
+                    role: collaborator.role,
+                    roleLabel: roleLabelOf(collaborator.role),
+                    name: collaborator.name,
+                    email: collaborator.email,
+                    scope: 'project',
+                    scopeId: projectId,
+                    effect: 'allow',
+                    source: 'project_collaborator',
+                    groupName: null,
+                    lastUsedAt: null,
+                    revocable: true,
+                    revokeBlockedReason: null,
+                }
+                const grantKey = grantKeyOf('project_collaborator', grantRef)
+                candidates.push({
+                    subjectUserId: collaborator.userId,
+                    subjectLabel: collaborator.name,
+                    grantKind: 'project_collaborator',
+                    grantRef: { ...grantRef },
+                    grantSnapshot: { ...grantSnapshot },
+                    grantKey,
+                    sortKey: { subjectLabel: collaborator.name, grantKey },
+                })
+            }
+            for (const grant of groupAccess) {
+                // The 0108 trigger mirrors every collaborator onto the project root group; it is
+                // the same access fact as the collaborator row (and one revoke deletes both).
+                if (
+                    grant.rootGroup &&
+                    grant.subjectType === 'user' &&
+                    collaboratorUserIds.has(grant.subjectId)
+                ) {
+                    continue
+                }
+                const isRole = grant.subjectType === 'role'
+                const subjectUserId = isRole
+                    ? `role:${grant.subjectId}`
+                    : grant.subjectId
+                const name = isRole
+                    ? `Role ${grant.subjectId}`
+                    : (grant.name ?? grant.subjectId)
+                const email = isRole ? null : grant.email
+                const grantRef: AccessReviewGrantRef = {
+                    organizationId: campaign.organizationId,
+                    role: grant.role,
+                    scopeType: 'group',
+                    scopeId: grant.groupId,
+                    grantId: grant.id,
+                }
+                const grantSnapshot: AccessReviewGrantSnapshot = {
+                    kind: 'group_grant',
+                    role: grant.role,
+                    roleLabel: roleLabelOf(grant.role),
+                    name,
+                    email,
+                    scope: 'group',
+                    scopeId: grant.groupId,
+                    effect: 'allow',
+                    source: 'group',
+                    groupName: grant.groupName,
+                    lastUsedAt: null,
+                    revocable: true,
+                    revokeBlockedReason: null,
+                }
+                const grantKey = grantKeyOf('group_grant', grantRef)
+                candidates.push({
+                    subjectUserId,
+                    subjectLabel: name,
+                    grantKind: 'group_grant',
+                    grantRef: { ...grantRef },
+                    grantSnapshot: { ...grantSnapshot },
+                    grantKey,
+                    sortKey: { subjectLabel: name, grantKey },
+                })
+            }
         }
 
         if (campaign.scope === 'role') {
@@ -592,6 +769,7 @@ function snapshotGrants(
                         scopeId: null,
                         effect: 'allow',
                         source: 'user.role',
+                        groupName: null,
                         lastUsedAt: null,
                         revocable: false,
                         revokeBlockedReason: PLATFORM_ROLE_REVOKE_BLOCKED,
@@ -621,7 +799,9 @@ function snapshotGrants(
         const latestActivity =
             typeof auditRepository.latestActivityByActor === 'function'
                 ? yield* auditRepository.latestActivityByActor(
-                      candidates.map((candidate) => candidate.subjectUserId)
+                      candidates
+                          .map((candidate) => candidate.subjectUserId)
+                          .filter((id) => !id.startsWith('role:'))
                   )
                 : new Map<string, Date>()
         const withUsage = candidates.map((candidate) => {
@@ -656,6 +836,15 @@ function platformRevokeBlockedReason(item: AccessReviewItemRow): string {
         : 'the platform role cannot be revoked from a review'
 }
 
+/** Why a project/group snapshot without a grant id cannot be revoked from the review. */
+function missingRevokePathMessage(
+    kind: 'project_collaborator' | 'group_grant'
+): string {
+    return kind === 'project_collaborator'
+        ? 'There is no identity revoke path for this project collaborator snapshot (missing grant id); remove it on the project screen.'
+        : 'There is no identity revoke path for this group grant snapshot (missing grant id); remove it on the group screen.'
+}
+
 /** Revoke one grant through the identity service. Identity is the only writer. */
 function revokeGrant(
     item: AccessReviewItemRow,
@@ -679,6 +868,21 @@ function revokeGrant(
                         userId: item.subjectUserId,
                     },
                 })
+                .pipe(Effect.asVoid)
+        }
+        if (
+            item.grantKind === 'project_collaborator' ||
+            item.grantKind === 'group_grant'
+        ) {
+            if (grantRef.grantId === null) {
+                return yield* Effect.fail(
+                    new Error(missingRevokePathMessage(item.grantKind))
+                )
+            }
+            // Identity's unassign resolves the id against authz, then project collaborator and
+            // group grant rows, so the same call removes either new kind.
+            return yield* identity.effect.role
+                .unassign({ params: { id: grantRef.grantId } })
                 .pipe(Effect.asVoid)
         }
         if (grantRef.grantId === null) {
@@ -751,6 +955,26 @@ function applyRevokes(
                 // platform role on their account. Record the block on the item and leave
                 // the campaign active/partial; completing over it would be a false claim.
                 const message = platformRevokeBlockedReason(item)
+                yield* repository.markFailed(item.id, message)
+                yield* repository.insertEvent({
+                    campaignId: campaign.id,
+                    itemId: item.id,
+                    kind: 'apply-failed',
+                    actorUserId: actor.id,
+                    detail: {
+                        subjectUserId: item.subjectUserId,
+                        grantKind: item.grantKind,
+                        error: message,
+                    },
+                })
+                continue
+            }
+            if (
+                (item.grantKind === 'project_collaborator' ||
+                    item.grantKind === 'group_grant') &&
+                grantRef.grantId === null
+            ) {
+                const message = missingRevokePathMessage(item.grantKind)
                 yield* repository.markFailed(item.id, message)
                 yield* repository.insertEvent({
                     campaignId: campaign.id,
@@ -1019,6 +1243,22 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
         if (organization === null) {
             return yield* Effect.fail(new AccessReviewNoOrganizationError({}))
         }
+        const requestedReviewers = [...new Set(input.reviewerUserIds ?? [])]
+        if (requestedReviewers.length === 0) {
+            return yield* Effect.fail(new AccessReviewReviewerRequiredError({}))
+        }
+        const directory = yield* readReviewerDirectory(organization.id)
+        const knownReviewers = new Set(directory.map((reviewer) => reviewer.id))
+        const unknownReviewers = requestedReviewers.filter(
+            (id) => !knownReviewers.has(id)
+        )
+        if (unknownReviewers.length > 0) {
+            return yield* Effect.fail(
+                new AccessReviewUnknownReviewerError({
+                    reviewerIds: unknownReviewers,
+                })
+            )
+        }
         const now = new Date()
         const recurrence = input.recurrence ?? 'none'
         const dueAt =
@@ -1071,7 +1311,7 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
             status: 'draft',
             recurrence,
             dueAt,
-            reviewerUserIds: input.reviewerUserIds ?? [],
+            reviewerUserIds: requestedReviewers,
             createdBy: actor.id,
             previousCampaignId: null,
             nextDueAt: null,
@@ -1089,6 +1329,7 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
                 roleName: campaign.roleName,
                 recurrence: campaign.recurrence,
                 dueAt: campaign.dueAt?.toISOString() ?? null,
+                reviewerUserIds: [...campaign.reviewerUserIds],
             },
         })
         return toDetail(campaign, [], now)
@@ -1155,6 +1396,9 @@ const decide: AccessReviewServiceShape['decide'] = (actor, id, itemId, input) =>
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
+        }
+        if (!campaign.reviewerUserIds.includes(actor.id)) {
+            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
         }
         if (campaign.status !== 'active') {
             return yield* Effect.fail(
@@ -1233,6 +1477,9 @@ const complete: AccessReviewServiceShape['complete'] = (actor, id) =>
                 new AccessReviewNotFoundError({ campaignId: id })
             )
         }
+        if (!campaign.reviewerUserIds.includes(actor.id)) {
+            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
+        }
         const items = yield* repository.findItems(id)
         const now = new Date()
         if (campaign.status === 'completed') {
@@ -1271,6 +1518,9 @@ const retry: AccessReviewServiceShape['retry'] = (actor, id) =>
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
+        }
+        if (!campaign.reviewerUserIds.includes(actor.id)) {
+            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
         }
         const items = yield* repository.findItems(id)
         const now = new Date()
@@ -1312,6 +1562,9 @@ const cancel: AccessReviewServiceShape['cancel'] = (actor, id) =>
             return yield* Effect.fail(
                 new AccessReviewNotFoundError({ campaignId: id })
             )
+        }
+        if (!campaign.reviewerUserIds.includes(actor.id)) {
+            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
         }
         if (campaign.status === 'cancelled') {
             return toCampaign(
@@ -1401,6 +1654,7 @@ export class AccessReviewService extends Context.Service<
         list = list
         get = get
         create = create
+        reviewers = reviewers
         start = start
         decide = decide
         complete = complete

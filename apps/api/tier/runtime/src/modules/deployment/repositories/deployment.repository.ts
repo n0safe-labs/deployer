@@ -45,6 +45,10 @@ import { resourceOwnershipIndex } from '@deployer/schema/global/fleet/cluster'
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
+    previewDependencyBindings,
+    previewSecretBindings,
+} from '@deployer/schema/global/platform/preview-environment'
+import {
     projects,
     projectCollaborators,
     serviceDependencies,
@@ -2046,6 +2050,70 @@ export class DeploymentRepository {
             )
 
         return rows
+    }
+
+    /** F05: the preview-scoped secret bindings configured for a service. */
+    async getPreviewSecretBindings(serviceId: string): Promise<
+        Array<{
+            key: string
+            source: 'literal' | 'environment-variable' | 'platform-secret'
+            value: string | null
+            secretRef: string | null
+            required: boolean
+        }>
+    > {
+        const db = this.databaseService.db
+        return db
+            .select({
+                key: previewSecretBindings.key,
+                source: previewSecretBindings.source,
+                value: previewSecretBindings.value,
+                secretRef: previewSecretBindings.secretRef,
+                required: previewSecretBindings.required,
+            })
+            .from(previewSecretBindings)
+            .where(eq(previewSecretBindings.serviceId, serviceId))
+    }
+
+    /** F05: the preview dependency bindings configured for a service. */
+    async getPreviewDependencyBindings(serviceId: string): Promise<
+        Array<{
+            dependencyKey: string
+            dependencyServiceId: string | null
+            mode: string
+            seed: string
+            externalUrl: string | null
+            linkConfig: Record<string, string> | null
+        }>
+    > {
+        const db = this.databaseService.db
+        const rows = await db
+            .select({
+                dependencyKey: previewDependencyBindings.dependencyKey,
+                dependencyServiceId:
+                    previewDependencyBindings.dependencyServiceId,
+                mode: previewDependencyBindings.mode,
+                seed: previewDependencyBindings.seed,
+                externalUrl: previewDependencyBindings.externalUrl,
+                linkConfig: previewDependencyBindings.linkConfig,
+            })
+            .from(previewDependencyBindings)
+            .where(eq(previewDependencyBindings.serviceId, serviceId))
+        return rows.map((row) => ({
+            ...row,
+            linkConfig: row.linkConfig ?? null,
+        }))
+    }
+
+    /**
+     * F05: the effective service settings (including merged group settings) so
+     * the preview-run executor can read a dependency's `previews.provides`.
+     */
+    async getPreviewSettingsForService(
+        serviceId: string
+    ): Promise<Record<string, unknown>> {
+        const seed = await this.getRuntimeConfigurationSeed(serviceId)
+        return seed?.settings ?? {}
     }
 
     async create(data: DeploymentCreateInput) {

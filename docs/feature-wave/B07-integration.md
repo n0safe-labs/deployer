@@ -17,16 +17,16 @@ disclosed in §9).
 
 ## 1. New tables and ownership
 
-| Table | Owner | Migration | Written by |
-|---|---|---|---|
-| `retention_policies` | `platform` | `0137` | BFF platform-audit (admin writes); identity auth-audit and runtime observability read their own scope |
-| `audit_legal_holds` | `platform` | `0137` | BFF platform-audit (create/release); identity auth-audit reads `auth_audit` holds during prune |
-| `retention_enforcement_runs` | `platform` | `0137` | BFF platform-audit, identity auth-audit (append their own scope) |
-| `access_review_campaign` | `bff` | `0138` | BFF access-review module |
-| `access_review_item` | `bff` | `0138` | BFF access-review module |
-| `access_review_event` | `bff` | `0138` | BFF access-review module |
-| `compliance_evidence_bundles` | `platform` | `0139` | BFF compliance service |
-| `dsar_requests` | `platform` | `0139` | BFF compliance service |
+| Table                         | Owner      | Migration | Written by                                                                                            |
+| ----------------------------- | ---------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `retention_policies`          | `platform` | `0137`    | BFF platform-audit (admin writes); identity auth-audit and runtime observability read their own scope |
+| `audit_legal_holds`           | `platform` | `0137`    | BFF platform-audit (create/release); identity auth-audit reads `auth_audit` holds during prune        |
+| `retention_enforcement_runs`  | `platform` | `0137`    | BFF platform-audit, identity auth-audit (append their own scope)                                      |
+| `access_review_campaign`      | `bff`      | `0138`    | BFF access-review module                                                                              |
+| `access_review_item`          | `bff`      | `0138`    | BFF access-review module                                                                              |
+| `access_review_event`         | `bff`      | `0138`    | BFF access-review module                                                                              |
+| `compliance_evidence_bundles` | `platform` | `0139`    | BFF compliance service                                                                                |
+| `dsar_requests`               | `platform` | `0139`    | BFF compliance service                                                                                |
 
 `organization_id` on the three access-review tables is the real tenant boundary (FK to
 `organization(id)`). On the compliance tables it is a label only: the audit trail has no tenant
@@ -120,14 +120,14 @@ registered `PlatformAuditModule`.
 
 ## 4. Environment
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PLATFORM_AUDIT_RETENTION_DAYS` | unset | Fallback only; a stored `platform_audit` policy row wins |
-| `PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_MS` | 6 h (min 60 s) | BFF scheduled enforcement interval |
-| `AUTH_AUDIT_ENFORCEMENT_INTERVAL_MS` | 6 h (min 60 s) | Identity auth-audit scheduled enforcement interval |
-| `RUNTIME_LOG_RETENTION_DAYS` | 7 | Fallback only; a stored `runtime_logs` policy row wins |
-| `RUNTIME_LOG_MAX_ROWS` | 200 000 | Fallback only; a stored `runtime_logs` row wins |
-| `COMPLIANCE_EVIDENCE_SIGNING_KEY` | unset | HMAC key for evidence bundles; unset ⇒ `sha256-unkeyed` + mandatory caveat |
+| Variable                                 | Default        | Meaning                                                                    |
+| ---------------------------------------- | -------------- | -------------------------------------------------------------------------- |
+| `PLATFORM_AUDIT_RETENTION_DAYS`          | unset          | Fallback only; a stored `platform_audit` policy row wins                   |
+| `PLATFORM_AUDIT_ENFORCEMENT_INTERVAL_MS` | 6 h (min 60 s) | BFF scheduled enforcement interval                                         |
+| `AUTH_AUDIT_ENFORCEMENT_INTERVAL_MS`     | 6 h (min 60 s) | Identity auth-audit scheduled enforcement interval                         |
+| `RUNTIME_LOG_RETENTION_DAYS`             | 7              | Fallback only; a stored `runtime_logs` policy row wins                     |
+| `RUNTIME_LOG_MAX_ROWS`                   | 200 000        | Fallback only; a stored `runtime_logs` row wins                            |
+| `COMPLIANCE_EVIDENCE_SIGNING_KEY`        | unset          | HMAC key for evidence bundles; unset ⇒ `sha256-unkeyed` + mandatory caveat |
 
 ## 5. Migration order
 
@@ -137,21 +137,21 @@ altered. `0137` seeds the three policy rows; `0138` FKs to `organization`; `0139
 
 ## 6. Validation performed by B07
 
-| Command | Result |
-|---|---|
-| `packages/nest/schema`: `bun run type-check` | no errors in 116 files |
-| `packages/nest/schema`: ownership + global-migrations specs | 2 files / 17 tests passed |
-| `packages/contracts/bff`: `bun run type-check` | no errors in 66 files |
-| `packages/contracts/identity`: `bun run type-check` | no errors in 49 files |
-| `apps/api/tier/identity`: `bun run type-check` | no errors in 371 files |
-| `apps/api/tier/identity`: `vitest run src/modules/audit src/modules/user` | 6 files / 174 tests passed |
-| `apps/api/tier/runtime`: `bun run type-check` | no errors in 1 063 files |
-| `apps/api/tier/runtime`: `vitest run src/modules/observability` | 4 files / 19 tests passed |
-| `apps/api/tier/bff`: `bun run type-check` | no errors in 743 files |
-| `apps/api/tier/bff`: `vitest run src/modules/platform-audit src/modules/access-review src/orpc/http-surface.spec.ts` | 14 files / 185 tests passed |
-| `apps/dashboard`: `bun run type-check` | no errors in 1 214 files |
-| `apps/dashboard`: `vitest run src/domains/platform-audit src/domains/access-extras` | 28 tests passed |
-| `bun --bun scripts/check-abort-signal.ts` | `C6 ratchet OK — 181 known site(s), no new un-abortable promises` (it also prints a “1 baseline site now covered” shrink hint from another workstream) |
+| Command                                                                                                              | Result                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/nest/schema`: `bun run type-check`                                                                         | no errors in 116 files                                                                                                                                 |
+| `packages/nest/schema`: ownership + global-migrations specs                                                          | 2 files / 17 tests passed                                                                                                                              |
+| `packages/contracts/bff`: `bun run type-check`                                                                       | no errors in 66 files                                                                                                                                  |
+| `packages/contracts/identity`: `bun run type-check`                                                                  | no errors in 49 files                                                                                                                                  |
+| `apps/api/tier/identity`: `bun run type-check`                                                                       | no errors in 371 files                                                                                                                                 |
+| `apps/api/tier/identity`: `vitest run src/modules/audit src/modules/user`                                            | 6 files / 174 tests passed                                                                                                                             |
+| `apps/api/tier/runtime`: `bun run type-check`                                                                        | no errors in 1 063 files                                                                                                                               |
+| `apps/api/tier/runtime`: `vitest run src/modules/observability`                                                      | 4 files / 19 tests passed                                                                                                                              |
+| `apps/api/tier/bff`: `bun run type-check`                                                                            | no errors in 743 files                                                                                                                                 |
+| `apps/api/tier/bff`: `vitest run src/modules/platform-audit src/modules/access-review src/orpc/http-surface.spec.ts` | 14 files / 185 tests passed                                                                                                                            |
+| `apps/dashboard`: `bun run type-check`                                                                               | no errors in 1 214 files                                                                                                                               |
+| `apps/dashboard`: `vitest run src/domains/platform-audit src/domains/access-extras`                                  | 28 tests passed                                                                                                                                        |
+| `bun --bun scripts/check-abort-signal.ts`                                                                            | `C6 ratchet OK — 181 known site(s), no new un-abortable promises` (it also prints a “1 baseline site now covered” shrink hint from another workstream) |
 
 No migration was applied to any database; no dev stack restart; no commit or push.
 

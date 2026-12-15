@@ -1,0 +1,17 @@
+{
+    "name": "socket-econnrefused",
+    "category": "socket",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta",
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        },
+        "socket": "refused"
+    },
+    "expect": {
+        "status": 0,
+        "errorCode": "ECONNREFUSED"
+    },
+    "requires": "none"
+}

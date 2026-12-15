@@ -146,6 +146,20 @@ export function useReviewProjects() {
     })
 }
 
+/**
+ * Organization members who may be assigned as reviewers, with their role for display.
+ * Read-only and one-shot: the member list changes on other screens, so it is not invalidated by
+ * review mutations and nothing polls it.
+ */
+export function useReviewerDirectory() {
+    return useQuery({
+        ...accessExtrasEndpoints.reviewers.queryOptions({
+            input: { query: {} },
+        }),
+        staleTime: 60_000,
+    })
+}
+
 export function useCreateAccessReview(
     onCreated?: (campaign: AccessReviewCampaign) => void
 ) {

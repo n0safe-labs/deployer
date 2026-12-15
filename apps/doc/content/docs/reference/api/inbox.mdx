@@ -1,6 +1,6 @@
 ---
 title: inbox API
-description: "Operations in the inbox namespace of the Deployer BFF API."
+description: 'Operations in the inbox namespace of the Deployer BFF API.'
 order: 36
 ---
 
@@ -30,11 +30,11 @@ Create a new inboxApprovalDecision in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `decision` | yes | enum (approve \| deny) |
-| body | `reason` | no | string |
+| Location | Name       | Required | Type                   |
+| -------- | ---------- | -------- | ---------------------- |
+| params   | `id`       | yes      | string                 |
+| body     | `decision` | yes      | enum (approve \| deny) |
+| body     | `reason`   | no       | string                 |
 
 ### Response
 
@@ -52,7 +52,10 @@ curl -X POST 'https://api.example.test/inbox/approvals/<id>/decide' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.approvalDecide({ params: { id: '<id>' }, body: { decision: 'approve', reason: '<reason>' } })
+const result = await deployer.inbox.approvalDecide({
+    params: { id: '<id>' },
+    body: { decision: 'approve', reason: '<reason>' },
+})
 ```
 
 ## `inbox.approvalList`
@@ -92,10 +95,10 @@ Create a new inboxAttentionAssign in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `fingerprint` | yes | string |
-| body | `userId` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `fingerprint` | yes      | string |
+| body     | `userId`      | yes      | string |
 
 ### Response
 
@@ -113,7 +116,10 @@ curl -X POST 'https://api.example.test/inbox/attention/assign' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.attentionAssign({ fingerprint: '<fingerprint>', userId: '<userId>' })
+const result = await deployer.inbox.attentionAssign({
+    fingerprint: '<fingerprint>',
+    userId: '<userId>',
+})
 ```
 
 ## `inbox.attentionList`
@@ -125,15 +131,15 @@ Retrieve a list of inboxAttentions
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `state` | no | enum (open \| snoozed \| dismissed) |
-| query | `kind` | no | enum (approval \| admission \| deployment \| node \| edge \| mesh \| incident \| access_review \| delivery_failure \| service \| watch) |
-| query | `source` | no | enum (approvals \| admissions \| services \| deployments \| nodes \| ingress \| incidents \| access_reviews \| deliveries \| events \| attention) |
-| query | `severity` | no | enum (blocking \| action) |
-| query | `owner` | no | enum (all \| mine \| unassigned) |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name       | Required | Type                                                                                                                                              |
+| -------- | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| query    | `state`    | no       | enum (open \| snoozed \| dismissed)                                                                                                               |
+| query    | `kind`     | no       | enum (approval \| admission \| deployment \| node \| edge \| mesh \| incident \| access_review \| delivery_failure \| service \| watch)           |
+| query    | `source`   | no       | enum (approvals \| admissions \| services \| deployments \| nodes \| ingress \| incidents \| access_reviews \| deliveries \| events \| attention) |
+| query    | `severity` | no       | enum (blocking \| action)                                                                                                                         |
+| query    | `owner`    | no       | enum (all \| mine \| unassigned)                                                                                                                  |
+| query    | `limit`    | no       | number                                                                                                                                            |
+| query    | `offset`   | no       | number                                                                                                                                            |
 
 ### Response
 
@@ -149,7 +155,17 @@ curl -X GET 'https://api.example.test/inbox/attention?state=open&kind=approval&s
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.attentionList({ query: { state: 'open', kind: 'approval', source: 'approvals', severity: 'blocking', owner: 'all', limit: 0, offset: 0 } })
+const result = await deployer.inbox.attentionList({
+    query: {
+        state: 'open',
+        kind: 'approval',
+        source: 'approvals',
+        severity: 'blocking',
+        owner: 'all',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `inbox.attentionSnooze`
@@ -161,11 +177,11 @@ Create a new inboxAttentionSnooze in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `fingerprint` | yes | string |
-| body | `until` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `fingerprint` | yes      | string |
+| body     | `until`       | yes      | string |
+| body     | `reason`      | yes      | string |
 
 ### Response
 
@@ -183,7 +199,11 @@ curl -X POST 'https://api.example.test/inbox/attention/snooze' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.attentionSnooze({ fingerprint: '<fingerprint>', until: '<until>', reason: '<reason>' })
+const result = await deployer.inbox.attentionSnooze({
+    fingerprint: '<fingerprint>',
+    until: '<until>',
+    reason: '<reason>',
+})
 ```
 
 ## `inbox.bell`
@@ -195,9 +215,9 @@ Retrieve a list of inboxBells
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | — | — | (none) |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| query    | —    | —        | (none) |
 
 ### Response
 
@@ -225,9 +245,9 @@ Create a new inboxDismiss in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `fingerprint` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `fingerprint` | yes      | string |
 
 ### Response
 
@@ -257,9 +277,9 @@ Create a new inboxIncidentAck in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -275,7 +295,9 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/ack' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentAck({ params: { incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentAck({
+    params: { incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.incidentClose`
@@ -287,10 +309,10 @@ Create a new inboxIncidentClose in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
-| body | `reason` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
+| body     | `reason`     | no       | string |
 
 ### Response
 
@@ -308,7 +330,10 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/close' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentClose({ params: { incidentId: '<incidentId>' }, body: { reason: '<reason>' } })
+const result = await deployer.inbox.incidentClose({
+    params: { incidentId: '<incidentId>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `inbox.incidentGet`
@@ -320,9 +345,9 @@ Retrieve a specific inboxIncident by their incidentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -338,7 +363,9 @@ curl -X GET 'https://api.example.test/inbox/incidents/<incidentId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentGet({ params: { incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentGet({
+    params: { incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.incidentList`
@@ -350,16 +377,16 @@ Retrieve a list of inboxIncidents
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `state` | no | enum (open \| resolved) |
-| query | `severity` | no | enum (blocking \| action) |
-| query | `serviceId` | no | string |
-| query | `since` | no | string |
-| query | `sortBy` | no | enum (openedAt \| severity \| state) |
-| query | `sortDirection` | no | enum (asc \| desc) |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name            | Required | Type                                 |
+| -------- | --------------- | -------- | ------------------------------------ |
+| query    | `state`         | no       | enum (open \| resolved)              |
+| query    | `severity`      | no       | enum (blocking \| action)            |
+| query    | `serviceId`     | no       | string                               |
+| query    | `since`         | no       | string                               |
+| query    | `sortBy`        | no       | enum (openedAt \| severity \| state) |
+| query    | `sortDirection` | no       | enum (asc \| desc)                   |
+| query    | `limit`         | no       | number                               |
+| query    | `offset`        | no       | number                               |
 
 ### Response
 
@@ -375,7 +402,18 @@ curl -X GET 'https://api.example.test/inbox/incidents?state=open&severity=blocki
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentList({ query: { state: 'open', severity: 'blocking', serviceId: '<serviceId>', since: '<since>', sortBy: 'openedAt', sortDirection: 'asc', limit: 0, offset: 0 } })
+const result = await deployer.inbox.incidentList({
+    query: {
+        state: 'open',
+        severity: 'blocking',
+        serviceId: '<serviceId>',
+        since: '<since>',
+        sortBy: 'openedAt',
+        sortDirection: 'asc',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `inbox.incidentNote`
@@ -387,10 +425,10 @@ Create a new inboxIncidentNote in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
-| body | `body` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
+| body     | `body`       | yes      | string |
 
 ### Response
 
@@ -408,7 +446,10 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/note' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentNote({ params: { incidentId: '<incidentId>' }, body: { body: '<body>' } })
+const result = await deployer.inbox.incidentNote({
+    params: { incidentId: '<incidentId>' },
+    body: { body: '<body>' },
+})
 ```
 
 ## `inbox.incidentPostmortemActionCreate`
@@ -420,16 +461,16 @@ Create a new inboxPostmortemActionCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
-| body | `title` | yes | string |
-| body | `description` | no | string |
-| body | `ownerUserId` | no | string |
-| body | `ownerLabel` | no | string |
-| body | `priority` | no | enum (low \| medium \| high \| urgent) |
-| body | `dueAt` | no | string |
-| body | `position` | no | number |
+| Location | Name          | Required | Type                                   |
+| -------- | ------------- | -------- | -------------------------------------- |
+| params   | `incidentId`  | yes      | string                                 |
+| body     | `title`       | yes      | string                                 |
+| body     | `description` | no       | string                                 |
+| body     | `ownerUserId` | no       | string                                 |
+| body     | `ownerLabel`  | no       | string                                 |
+| body     | `priority`    | no       | enum (low \| medium \| high \| urgent) |
+| body     | `dueAt`       | no       | string                                 |
+| body     | `position`    | no       | number                                 |
 
 ### Response
 
@@ -447,7 +488,18 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/a
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemActionCreate({ params: { incidentId: '<incidentId>' }, body: { title: '<title>', description: '<description>', ownerUserId: '<ownerUserId>', ownerLabel: '<ownerLabel>', priority: 'low', dueAt: '<dueAt>', position: 0 } })
+const result = await deployer.inbox.incidentPostmortemActionCreate({
+    params: { incidentId: '<incidentId>' },
+    body: {
+        title: '<title>',
+        description: '<description>',
+        ownerUserId: '<ownerUserId>',
+        ownerLabel: '<ownerLabel>',
+        priority: 'low',
+        dueAt: '<dueAt>',
+        position: 0,
+    },
+})
 ```
 
 ## `inbox.incidentPostmortemActionDelete`
@@ -459,10 +511,10 @@ Delete a inboxPostmortemActionDelete by actionId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `actionId` | yes | string |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `actionId`   | yes      | string |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -478,7 +530,9 @@ curl -X DELETE 'https://api.example.test/inbox/incidents/<incidentId>/postmortem
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemActionDelete({ params: { actionId: '<actionId>', incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentPostmortemActionDelete({
+    params: { actionId: '<actionId>', incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.incidentPostmortemActionUpdate`
@@ -490,18 +544,18 @@ Update specific fields of inboxPostmortemActionUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `actionId` | yes | string |
-| params | `incidentId` | yes | string |
-| body | `title` | no | string |
-| body | `description` | no | string |
-| body | `ownerUserId` | no | string |
-| body | `ownerLabel` | no | string |
-| body | `priority` | no | enum (low \| medium \| high \| urgent) |
-| body | `status` | no | enum (open \| in_progress \| done \| cancelled) |
-| body | `dueAt` | no | string |
-| body | `position` | no | number |
+| Location | Name          | Required | Type                                            |
+| -------- | ------------- | -------- | ----------------------------------------------- |
+| params   | `actionId`    | yes      | string                                          |
+| params   | `incidentId`  | yes      | string                                          |
+| body     | `title`       | no       | string                                          |
+| body     | `description` | no       | string                                          |
+| body     | `ownerUserId` | no       | string                                          |
+| body     | `ownerLabel`  | no       | string                                          |
+| body     | `priority`    | no       | enum (low \| medium \| high \| urgent)          |
+| body     | `status`      | no       | enum (open \| in_progress \| done \| cancelled) |
+| body     | `dueAt`       | no       | string                                          |
+| body     | `position`    | no       | number                                          |
 
 ### Response
 
@@ -519,7 +573,19 @@ curl -X PATCH 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemActionUpdate({ params: { actionId: '<actionId>', incidentId: '<incidentId>' }, body: { title: '<title>', description: '<description>', ownerUserId: '<ownerUserId>', ownerLabel: '<ownerLabel>', priority: 'low', status: 'open', dueAt: '<dueAt>', position: 0 } })
+const result = await deployer.inbox.incidentPostmortemActionUpdate({
+    params: { actionId: '<actionId>', incidentId: '<incidentId>' },
+    body: {
+        title: '<title>',
+        description: '<description>',
+        ownerUserId: '<ownerUserId>',
+        ownerLabel: '<ownerLabel>',
+        priority: 'low',
+        status: 'open',
+        dueAt: '<dueAt>',
+        position: 0,
+    },
+})
 ```
 
 ## `inbox.incidentPostmortemApprove`
@@ -531,9 +597,9 @@ Create a new inboxPostmortem in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -549,7 +615,9 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/a
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemApprove({ params: { incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentPostmortemApprove({
+    params: { incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.incidentPostmortemCreate`
@@ -561,17 +629,17 @@ Create a new inboxPostmortemCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
-| body | `title` | no | string |
-| body | `summary` | no | string |
-| body | `rootCause` | no | string |
-| body | `impact` | no | string |
-| body | `detection` | no | string |
-| body | `contributingFactors` | no | array |
-| body | `lessons` | no | array |
-| body | `timeline` | no | array |
+| Location | Name                  | Required | Type   |
+| -------- | --------------------- | -------- | ------ |
+| params   | `incidentId`          | yes      | string |
+| body     | `title`               | no       | string |
+| body     | `summary`             | no       | string |
+| body     | `rootCause`           | no       | string |
+| body     | `impact`              | no       | string |
+| body     | `detection`           | no       | string |
+| body     | `contributingFactors` | no       | array  |
+| body     | `lessons`             | no       | array  |
+| body     | `timeline`            | no       | array  |
 
 ### Response
 
@@ -589,7 +657,19 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem' 
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemCreate({ params: { incidentId: '<incidentId>' }, body: { title: '<title>', summary: '<summary>', rootCause: '<rootCause>', impact: '<impact>', detection: '<detection>', contributingFactors: [], lessons: [], timeline: [] } })
+const result = await deployer.inbox.incidentPostmortemCreate({
+    params: { incidentId: '<incidentId>' },
+    body: {
+        title: '<title>',
+        summary: '<summary>',
+        rootCause: '<rootCause>',
+        impact: '<impact>',
+        detection: '<detection>',
+        contributingFactors: [],
+        lessons: [],
+        timeline: [],
+    },
+})
 ```
 
 ## `inbox.incidentPostmortemGet`
@@ -601,9 +681,9 @@ Retrieve a specific inboxPostmortem by their incidentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -619,7 +699,9 @@ curl -X GET 'https://api.example.test/inbox/incidents/<incidentId>/postmortem' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemGet({ params: { incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentPostmortemGet({
+    params: { incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.incidentPostmortemPublish`
@@ -631,9 +713,9 @@ Create a new inboxPostmortem in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -649,7 +731,9 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/postmortem/p
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemPublish({ params: { incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentPostmortemPublish({
+    params: { incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.incidentPostmortemUpdate`
@@ -661,19 +745,19 @@ Update specific fields of inboxPostmortemUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
-| body | `title` | no | string |
-| body | `summary` | no | string |
-| body | `rootCause` | no | string |
-| body | `impact` | no | string |
-| body | `detection` | no | string |
-| body | `contributingFactors` | no | array |
-| body | `lessons` | no | array |
-| body | `timeline` | no | array |
-| body | `status` | no | enum (draft \| in_review) |
-| body | `expectedRowVersion` | no | number |
+| Location | Name                  | Required | Type                      |
+| -------- | --------------------- | -------- | ------------------------- |
+| params   | `incidentId`          | yes      | string                    |
+| body     | `title`               | no       | string                    |
+| body     | `summary`             | no       | string                    |
+| body     | `rootCause`           | no       | string                    |
+| body     | `impact`              | no       | string                    |
+| body     | `detection`           | no       | string                    |
+| body     | `contributingFactors` | no       | array                     |
+| body     | `lessons`             | no       | array                     |
+| body     | `timeline`            | no       | array                     |
+| body     | `status`              | no       | enum (draft \| in_review) |
+| body     | `expectedRowVersion`  | no       | number                    |
 
 ### Response
 
@@ -691,7 +775,21 @@ curl -X PATCH 'https://api.example.test/inbox/incidents/<incidentId>/postmortem'
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentPostmortemUpdate({ params: { incidentId: '<incidentId>' }, body: { title: '<title>', summary: '<summary>', rootCause: '<rootCause>', impact: '<impact>', detection: '<detection>', contributingFactors: [], lessons: [], timeline: [], status: 'draft', expectedRowVersion: 0 } })
+const result = await deployer.inbox.incidentPostmortemUpdate({
+    params: { incidentId: '<incidentId>' },
+    body: {
+        title: '<title>',
+        summary: '<summary>',
+        rootCause: '<rootCause>',
+        impact: '<impact>',
+        detection: '<detection>',
+        contributingFactors: [],
+        lessons: [],
+        timeline: [],
+        status: 'draft',
+        expectedRowVersion: 0,
+    },
+})
 ```
 
 ## `inbox.incidentVerify`
@@ -703,9 +801,9 @@ Create a new inboxIncidentVerification in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `incidentId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `incidentId` | yes      | string |
 
 ### Response
 
@@ -721,7 +819,9 @@ curl -X POST 'https://api.example.test/inbox/incidents/<incidentId>/verify' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.incidentVerify({ params: { incidentId: '<incidentId>' } })
+const result = await deployer.inbox.incidentVerify({
+    params: { incidentId: '<incidentId>' },
+})
 ```
 
 ## `inbox.list`
@@ -733,9 +833,9 @@ Retrieve a list of inboxs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `state` | no | enum (open \| snoozed \| dismissed) |
+| Location | Name    | Required | Type                                |
+| -------- | ------- | -------- | ----------------------------------- |
+| query    | `state` | no       | enum (open \| snoozed \| dismissed) |
 
 ### Response
 
@@ -791,9 +891,9 @@ Create a new inboxRestore in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `fingerprint` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `fingerprint` | yes      | string |
 
 ### Response
 
@@ -823,10 +923,10 @@ Create a new inboxSnooze in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `fingerprint` | yes | string |
-| body | `until` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `fingerprint` | yes      | string |
+| body     | `until`       | yes      | string |
 
 ### Response
 
@@ -844,5 +944,8 @@ curl -X POST 'https://api.example.test/inbox/snooze' \
 ### TypeScript
 
 ```ts
-const result = await deployer.inbox.snooze({ fingerprint: '<fingerprint>', until: '<until>' })
+const result = await deployer.inbox.snooze({
+    fingerprint: '<fingerprint>',
+    until: '<until>',
+})
 ```

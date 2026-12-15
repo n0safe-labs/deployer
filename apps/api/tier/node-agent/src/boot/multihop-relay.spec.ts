@@ -7,6 +7,8 @@ import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
+    agentLink,
+    createMeshClient,
     nodeDoor,
     openWebSocketConnection,
     pooledLink,
@@ -20,6 +22,7 @@ import type { NodeAgentsShape } from '@/modules/mesh/services/node-agents/node-a
 
 import {
     type BootedAgent,
+    type NodeAgentClient,
     bootAgent,
     peerClient,
     removeDataDir,
@@ -146,8 +149,11 @@ describe('multi-hop relay over real sockets', () => {
         const address = `ws://127.0.0.1:${String((server.address() as AddressInfo).port)}${MESH_WEBSOCKET_PATH}`
 
         c = await boot('node-c', [])
+        const localC = createMeshClient<NodeAgentClient>(
+            agentLink(c.transport.localSocketPath)
+        )
         const registered = await Effect.runPromise(
-            peerClient(c, SECRET).directory.register({
+            localC.directory.register({
                 service: 'runtime',
                 replicaId: 'runtime-c',
                 address,

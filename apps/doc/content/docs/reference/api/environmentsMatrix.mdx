@@ -1,6 +1,6 @@
 ---
 title: environmentsMatrix API
-description: "Operations in the environmentsMatrix namespace of the Deployer BFF API."
+description: 'Operations in the environmentsMatrix namespace of the Deployer BFF API.'
 order: 27
 ---
 
@@ -30,12 +30,12 @@ Create a new environmentMatrix in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `key` | yes | string |
-| body | `kind` | no | enum (variable \| replicas) |
+| Location | Name            | Required | Type                        |
+| -------- | --------------- | -------- | --------------------------- |
+| params   | `projectId`     | yes      | string                      |
+| body     | `environmentId` | yes      | string                      |
+| body     | `key`           | yes      | string                      |
+| body     | `kind`          | no       | enum (variable \| replicas) |
 
 ### Response
 
@@ -53,7 +53,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/environments/matrix/
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsMatrix.clearOverride({ params: { projectId: '<projectId>' }, body: { environmentId: '<environmentId>', key: '<key>', kind: 'variable' } })
+const result = await deployer.environmentsMatrix.clearOverride({
+    params: { projectId: '<projectId>' },
+    body: { environmentId: '<environmentId>', key: '<key>', kind: 'variable' },
+})
 ```
 
 ## `environmentsMatrix.get`
@@ -65,9 +68,9 @@ Retrieve a specific environmentMatrix by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
 
 ### Response
 
@@ -83,7 +86,9 @@ curl -X GET 'https://api.example.test/projects/<projectId>/environments/matrix' 
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsMatrix.get({ params: { projectId: '<projectId>' } })
+const result = await deployer.environmentsMatrix.get({
+    params: { projectId: '<projectId>' },
+})
 ```
 
 ## `environmentsMatrix.setDefault`
@@ -95,12 +100,12 @@ Create a new environmentMatrix in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `key` | yes | string |
-| body | `kind` | yes | enum (variable \| replicas) |
-| body | `value` | yes | union |
+| Location | Name        | Required | Type                        |
+| -------- | ----------- | -------- | --------------------------- |
+| params   | `projectId` | yes      | string                      |
+| body     | `key`       | yes      | string                      |
+| body     | `kind`      | yes      | enum (variable \| replicas) |
+| body     | `value`     | yes      | union                       |
 
 ### Response
 
@@ -118,7 +123,10 @@ curl -X POST 'https://api.example.test/projects/<projectId>/environments/matrix/
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsMatrix.setDefault({ params: { projectId: '<projectId>' }, body: { key: '<key>', kind: 'variable', value: {} } })
+const result = await deployer.environmentsMatrix.setDefault({
+    params: { projectId: '<projectId>' },
+    body: { key: '<key>', kind: 'variable', value: {} },
+})
 ```
 
 ## `environmentsMatrix.setOverride`
@@ -130,13 +138,13 @@ Create a new environmentMatrix in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `key` | yes | string |
-| body | `kind` | no | enum (variable \| replicas) |
-| body | `value` | yes | union |
+| Location | Name            | Required | Type                        |
+| -------- | --------------- | -------- | --------------------------- |
+| params   | `projectId`     | yes      | string                      |
+| body     | `environmentId` | yes      | string                      |
+| body     | `key`           | yes      | string                      |
+| body     | `kind`          | no       | enum (variable \| replicas) |
+| body     | `value`         | yes      | union                       |
 
 ### Response
 
@@ -154,5 +162,13 @@ curl -X POST 'https://api.example.test/projects/<projectId>/environments/matrix/
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsMatrix.setOverride({ params: { projectId: '<projectId>' }, body: { environmentId: '<environmentId>', key: '<key>', kind: 'variable', value: {} } })
+const result = await deployer.environmentsMatrix.setOverride({
+    params: { projectId: '<projectId>' },
+    body: {
+        environmentId: '<environmentId>',
+        key: '<key>',
+        kind: 'variable',
+        value: {},
+    },
+})
 ```

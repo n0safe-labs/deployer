@@ -1,11 +1,18 @@
 import { Logger } from '@nestjs/common'
 import { Duration, Effect, Fiber, Schedule, Stream } from 'effect'
 
-import type { LogDrainTestResult } from '@deployer/runtime-contracts'
+import type {
+    LogDrainFlushResult,
+    LogDrainTestResult,
+} from '@deployer/runtime-contracts'
 
 import { LogDrainBatcher } from './log-drain.batcher'
 import { syntheticLogDrainRecord } from './log-drain.payloads'
-import { LogDrainNotFoundError, redactLogLine } from './log-drain.rules'
+import {
+    LogDrainNotFoundError,
+    redactAndBoundLogDrainError,
+    redactLogLine,
+} from './log-drain.rules'
 import { LogDrainSender } from './log-drain.sender'
 
 import type { LogDrainStoreShape } from './log-drain.repository'
@@ -33,6 +40,7 @@ export type LogDrainDispatcherShape = {
     readonly record: (record: LogDrainRecord) => void
     readonly snapshot: () => LogDrainQueueSnapshot
     readonly refresh: () => void
+    readonly flushNow: () => Promise<LogDrainFlushResult>
     readonly sendTest: (drainId: string) => Promise<LogDrainTestResult>
 }
 
@@ -100,7 +108,7 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
     private cached: LogDrainDestination[] | null = null
     private loadedAt = 0
     private destinationsAvailable = true
-    private flushing: Promise<void> | null = null
+    private flushing: Promise<number> | null = null
     private stopped = false
 
     constructor(
@@ -138,7 +146,7 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         if (this.tickFiber !== null) return
         this.tickFiber = Effect.runFork(
             Stream.runForEach(this.ticks, () =>
-                Effect.promise(() => this.flushNow().catch(() => undefined))
+                Effect.promise(() => this.flushDue().catch(() => undefined))
             )
         )
     }
@@ -177,17 +185,49 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         this.loadedAt = 0
     }
 
-    /** Drain the queue now and wait for every scheduled batch. Used by tests and shutdown. */
-    async flushNow(): Promise<void> {
+    /**
+     * Manual flush: schedule every pending line now (regardless of the saved flush
+     * interval), wait for the scheduled batches to settle, and return an honest
+     * summary. Receiver outcomes are recorded in the delivery ledger; this result
+     * never claims a batch was delivered.
+     */
+    async flushNow(): Promise<LogDrainFlushResult> {
+        while (this.flushing !== null) {
+            await this.flushing.catch(() => 0)
+        }
+        const run = this.flushWith(true)
+        this.flushing = run
+        try {
+            const batches = await run
+            return {
+                batches,
+                queue: this.snapshot(),
+                at: new Date(this.now()).toISOString(),
+            }
+        } finally {
+            if (this.flushing === run) this.flushing = null
+        }
+    }
+
+    /** Scheduled cadence pass: only due batches, never a forced partial. */
+    private async flushDue(): Promise<void> {
         if (this.flushing !== null) {
-            await this.flushing
+            await this.flushing.catch(() => 0)
             return
         }
-        this.flushing = this.tick().finally(() => {
-            this.flushing = null
-        })
-        await this.flushing
+        const run = this.flushWith(false)
+        this.flushing = run
+        try {
+            await run
+        } finally {
+            if (this.flushing === run) this.flushing = null
+        }
+    }
+
+    private async flushWith(force: boolean): Promise<number> {
+        const batches = await this.tick(force)
         await Promise.allSettled([...this.inFlight.values()])
+        return batches
     }
 
     async sendTest(drainId: string): Promise<LogDrainTestResult> {
@@ -196,7 +236,10 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         const record = syntheticLogDrainRecord(new Date(this.now()))
         let result: LogDrainSenderResult
         try {
-            result = await this.sender.send(drain, [record])
+            result = this.redactResult(
+                drain,
+                await this.sender.send(drain, [record])
+            )
         } catch {
             result = {
                 delivered: false,
@@ -232,15 +275,16 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         }
     }
 
-    private async tick(): Promise<void> {
-        if (this.stopped) return
+    private async tick(force: boolean): Promise<number> {
+        if (this.stopped) return 0
         // No queued or buffered line: there is nothing to flush and no reason to poll
         // the drain table on an idle tick.
-        if (this.batcher.depth() === 0) return
+        if (this.batcher.depth() === 0) return 0
         const destinations = await this.currentDestinations()
-        if (!this.destinationsAvailable) return
-        const batches = this.batcher.takeDue(destinations, this.now())
+        if (!this.destinationsAvailable) return 0
+        const batches = this.batcher.takeDue(destinations, this.now(), force)
         for (const batch of batches) this.schedule(batch)
+        return batches.length
     }
 
     private schedule(batch: LogDrainBatch): void {
@@ -284,7 +328,10 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         }
 
         for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
-            const result = await this.attempt(batch)
+            const result = this.redactResult(
+                batch.destination,
+                await this.attempt(batch)
+            )
             const finalFailure =
                 !result.delivered && attempt >= this.maxAttempts
             const status = result.delivered
@@ -332,6 +379,25 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
                 statusCode: null,
                 error: 'request failed',
             }
+        }
+    }
+
+    /**
+     * Defense in depth at the persistence boundary: even a sender that returned
+     * an unredacted error cannot store the target URL/host/query, token or a
+     * configured header value in the delivery ledger.
+     */
+    private redactResult(
+        drain: LogDrainDestination,
+        result: LogDrainSenderResult
+    ): LogDrainSenderResult {
+        return {
+            delivered: result.delivered,
+            statusCode: result.statusCode,
+            error:
+                result.error === null
+                    ? null
+                    : redactAndBoundLogDrainError(result.error, drain),
         }
     }
 

@@ -22,7 +22,12 @@ import {
     storageBindingLabels,
 } from '../../../deployment/storage/buckets/storage-binding-env/storage-binding-env'
 import { resolveContainerImage } from '../../base/container-image.guard'
+import { mountSourceViolation } from '../../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../../base/pod-guard/pod-guard'
+import {
+    resolveWorkloadRuntimeProvisioning,
+    workloadRuntimeEnvironment,
+} from '../../base/workload-runtime.guard'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
@@ -369,6 +374,11 @@ function planVolumes(
     config: KubernetesClusterConfig,
     options: KubernetesDeploymentOptions
 ): KubernetesVolumePlan {
+    const mountViolation = mountSourceViolation([
+        ...(input.deployment.mounts ?? []),
+        ...(input.runtimeRunnerOptions?.mounts ?? []),
+    ])
+    if (mountViolation !== null) throw mountViolation
     const storage: KubernetesStorageConfig[] = []
     const emptyDirs: KubernetesEmptyDirConfig[] = []
     const environment: Record<string, string> = {}
@@ -657,6 +667,22 @@ export class KubernetesRuntimeRunner extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const env = yield* RunnerEnvPort
+                const runtimeProvisioning = yield* Effect.try({
+                    try: () => resolveWorkloadRuntimeProvisioning(env),
+                    catch: (cause) =>
+                        cause instanceof RuntimeInvalid
+                            ? cause
+                            : new RuntimeInvalid({
+                                  reason: `Invalid workload runtime door configuration: ${String(cause)}`,
+                              }),
+                })
+                if (runtimeProvisioning.enabled) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: 'The kubernetes runner cannot mount the node-local workload runtime socket volume; disable NODE_AGENT_RUNTIME_ENABLED or deploy this service with docker_compose',
+                        })
+                    )
+                }
                 yield* Effect.try({
                     try: () => {
                         assertSingleContainerRunnerSupportsPod(
@@ -736,7 +762,15 @@ export class KubernetesRuntimeRunner extends Context.Service<
                 const environment = {
                     ...envRecord(
                         sanitizeEnvironmentVariables(
-                            input.executorOptions?.environmentVariables
+                            yield* Effect.try({
+                                try: () =>
+                                    workloadRuntimeEnvironment(
+                                        runtimeProvisioning,
+                                        input.executorOptions
+                                            ?.environmentVariables
+                                    ),
+                                catch: (cause) => cause,
+                            })
                         )
                     ),
                     ...volumePlan.environment,

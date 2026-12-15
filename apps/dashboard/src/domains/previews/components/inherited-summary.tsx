@@ -14,6 +14,7 @@ import {
     resolvePreviewDefaults,
 } from '../../tree/settings-previews/previews'
 import { resolveSetting } from '../../tree/settings-previews/settings'
+import { previewCopy } from '../copy'
 import { parseProvides, parseTriggerRules } from '../core/settings'
 import { ACCESS_LABEL } from '../core/types'
 
@@ -114,8 +115,7 @@ export function PreviewInheritedSummary({
     return (
         <div className="space-y-4">
             <p className="text-muted-foreground text-sm">
-                Advisory — not enforced by the preview engine. These are the
-                stored values, not guarantees.
+                {previewCopy.policy.inheritedNote}
             </p>
             {triggers.error !== null || provides.error !== null ? (
                 <InlineAlert

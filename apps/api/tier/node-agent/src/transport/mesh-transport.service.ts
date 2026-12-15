@@ -60,6 +60,7 @@ import {
     MESH_TRANSPORT_OPTIONS,
     type MeshTransportOptions,
 } from './mesh-transport.options'
+import { assertServiceDoorSecretFree } from './service-door.security'
 import { startTickLoop } from './tick-loop'
 
 import type { Context, Router } from '@orpc/server'
@@ -160,6 +161,12 @@ export class MeshTransportService
     }
 
     async onApplicationBootstrap(): Promise<void> {
+        // P0-1: refuse to bind the service door unless every allowlisted id is
+        // structurally classified secret-free and its output schema is clean.
+        assertServiceDoorSecretFree({
+            contract: this.options.contract,
+            serviceProcedures: this.options.serviceProcedures,
+        })
         const { peer, node, admin } = this.resolver.resolve()
         // The lease policy's bytes-per-second input: counted on the socket, never by parsing a payload.
         const load = await this.host.runUnwrapped(AgentLoad)

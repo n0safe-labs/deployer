@@ -1,6 +1,6 @@
 ---
 title: billing API
-description: "Operations in the billing namespace of the Deployer BFF API."
+description: 'Operations in the billing namespace of the Deployer BFF API.'
 order: 8
 ---
 
@@ -31,16 +31,16 @@ Create a new billingAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `displayName` | yes | string |
-| body | `billingEmail` | no | string |
-| body | `currency` | no | string |
-| body | `provider` | no | enum (manual \| stripe) |
-| body | `taxId` | no | string |
-| body | `taxRateBps` | no | number |
-| body | `taxExempt` | no | boolean |
-| body | `address` | no | record |
+| Location | Name           | Required | Type                    |
+| -------- | -------------- | -------- | ----------------------- |
+| body     | `displayName`  | yes      | string                  |
+| body     | `billingEmail` | no       | string                  |
+| body     | `currency`     | no       | string                  |
+| body     | `provider`     | no       | enum (manual \| stripe) |
+| body     | `taxId`        | no       | string                  |
+| body     | `taxRateBps`   | no       | number                  |
+| body     | `taxExempt`    | no       | boolean                 |
+| body     | `address`      | no       | record                  |
 
 ### Response
 
@@ -58,7 +58,16 @@ curl -X POST 'https://api.example.test/billing/account/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.accounts.create({ displayName: '<displayName>', billingEmail: '<billingEmail>', currency: '<currency>', provider: 'manual', taxId: '<taxId>', taxRateBps: 0, taxExempt: true, address: {} })
+const result = await deployer.billing.accounts.create({
+    displayName: '<displayName>',
+    billingEmail: '<billingEmail>',
+    currency: '<currency>',
+    provider: 'manual',
+    taxId: '<taxId>',
+    taxRateBps: 0,
+    taxExempt: true,
+    address: {},
+})
 ```
 
 ## `billing.accounts.get`
@@ -129,16 +138,16 @@ Create a new billingAccount in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `displayName` | no | string |
-| body | `billingEmail` | no | string |
-| body | `currency` | no | string |
-| body | `taxId` | no | string |
-| body | `taxRateBps` | no | number |
-| body | `taxExempt` | no | boolean |
-| body | `address` | no | record |
-| body | `metadata` | no | record |
+| Location | Name           | Required | Type    |
+| -------- | -------------- | -------- | ------- |
+| body     | `displayName`  | no       | string  |
+| body     | `billingEmail` | no       | string  |
+| body     | `currency`     | no       | string  |
+| body     | `taxId`        | no       | string  |
+| body     | `taxRateBps`   | no       | number  |
+| body     | `taxExempt`    | no       | boolean |
+| body     | `address`      | no       | record  |
+| body     | `metadata`     | no       | record  |
 
 ### Response
 
@@ -156,7 +165,16 @@ curl -X POST 'https://api.example.test/billing/account/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.accounts.update({ displayName: '<displayName>', billingEmail: '<billingEmail>', currency: '<currency>', taxId: '<taxId>', taxRateBps: 0, taxExempt: true, address: {}, metadata: {} })
+const result = await deployer.billing.accounts.update({
+    displayName: '<displayName>',
+    billingEmail: '<billingEmail>',
+    currency: '<currency>',
+    taxId: '<taxId>',
+    taxRateBps: 0,
+    taxExempt: true,
+    address: {},
+    metadata: {},
+})
 ```
 
 ## `billing.budgets.alerts`
@@ -169,9 +187,9 @@ Retrieve a list of billingBudgetAlertLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (7d \| 30d \| 90d) |
+| Location | Name    | Required | Type                    |
+| -------- | ------- | -------- | ----------------------- |
+| query    | `range` | no       | enum (7d \| 30d \| 90d) |
 
 ### Response
 
@@ -200,18 +218,18 @@ Create a new billingBudget in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `scope` | yes | enum (organization \| project \| cost_centre) |
-| body | `projectId` | no | string |
-| body | `costCentreId` | no | string |
-| body | `environment` | no | string |
-| body | `amountMinor` | yes | number |
-| body | `currency` | yes | string |
-| body | `period` | no | enum (monthly \| quarterly \| annual) |
-| body | `thresholds` | no | array |
-| body | `notifyEmails` | no | array |
+| Location | Name           | Required | Type                                          |
+| -------- | -------------- | -------- | --------------------------------------------- |
+| body     | `name`         | yes      | string                                        |
+| body     | `scope`        | yes      | enum (organization \| project \| cost_centre) |
+| body     | `projectId`    | no       | string                                        |
+| body     | `costCentreId` | no       | string                                        |
+| body     | `environment`  | no       | string                                        |
+| body     | `amountMinor`  | yes      | number                                        |
+| body     | `currency`     | yes      | string                                        |
+| body     | `period`       | no       | enum (monthly \| quarterly \| annual)         |
+| body     | `thresholds`   | no       | array                                         |
+| body     | `notifyEmails` | no       | array                                         |
 
 ### Response
 
@@ -229,7 +247,18 @@ curl -X POST 'https://api.example.test/billing/budgets/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.budgets.create({ name: '<name>', scope: 'organization', projectId: '<projectId>', costCentreId: '<costCentreId>', environment: '<environment>', amountMinor: 0, currency: '<currency>', period: 'monthly', thresholds: [], notifyEmails: [] })
+const result = await deployer.billing.budgets.create({
+    name: '<name>',
+    scope: 'organization',
+    projectId: '<projectId>',
+    costCentreId: '<costCentreId>',
+    environment: '<environment>',
+    amountMinor: 0,
+    currency: '<currency>',
+    period: 'monthly',
+    thresholds: [],
+    notifyEmails: [],
+})
 ```
 
 ## `billing.budgets.evaluate`
@@ -242,9 +271,9 @@ Create a new billingBudgetStatusList in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `range` | no | enum (7d \| 30d \| 90d) |
+| Location | Name    | Required | Type                    |
+| -------- | ------- | -------- | ----------------------- |
+| body     | `range` | no       | enum (7d \| 30d \| 90d) |
 
 ### Response
 
@@ -304,9 +333,9 @@ Create a new billingDeleted in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -337,9 +366,9 @@ Retrieve a list of billingBudgetStatusLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (7d \| 30d \| 90d) |
+| Location | Name    | Required | Type                    |
+| -------- | ------- | -------- | ----------------------- |
+| query    | `range` | no       | enum (7d \| 30d \| 90d) |
 
 ### Response
 
@@ -368,17 +397,17 @@ Create a new billingBudget in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `name` | no | string |
-| body | `environment` | no | string |
-| body | `amountMinor` | no | number |
-| body | `currency` | no | string |
-| body | `period` | no | enum (monthly \| quarterly \| annual) |
-| body | `thresholds` | no | array |
-| body | `notifyEmails` | no | array |
-| body | `enabled` | no | boolean |
+| Location | Name           | Required | Type                                  |
+| -------- | -------------- | -------- | ------------------------------------- |
+| body     | `id`           | yes      | string                                |
+| body     | `name`         | no       | string                                |
+| body     | `environment`  | no       | string                                |
+| body     | `amountMinor`  | no       | number                                |
+| body     | `currency`     | no       | string                                |
+| body     | `period`       | no       | enum (monthly \| quarterly \| annual) |
+| body     | `thresholds`   | no       | array                                 |
+| body     | `notifyEmails` | no       | array                                 |
+| body     | `enabled`      | no       | boolean                               |
 
 ### Response
 
@@ -396,7 +425,17 @@ curl -X POST 'https://api.example.test/billing/budgets/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.budgets.update({ id: '<id>', name: '<name>', environment: '<environment>', amountMinor: 0, currency: '<currency>', period: 'monthly', thresholds: [], notifyEmails: [], enabled: true })
+const result = await deployer.billing.budgets.update({
+    id: '<id>',
+    name: '<name>',
+    environment: '<environment>',
+    amountMinor: 0,
+    currency: '<currency>',
+    period: 'monthly',
+    thresholds: [],
+    notifyEmails: [],
+    enabled: true,
+})
 ```
 
 ## `billing.checkout.create`
@@ -409,12 +448,12 @@ Create a new billingCheckoutSession in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `planId` | yes | string |
-| body | `successUrl` | yes | string |
-| body | `cancelUrl` | yes | string |
-| body | `idempotencyKey` | yes | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| body     | `planId`         | yes      | string |
+| body     | `successUrl`     | yes      | string |
+| body     | `cancelUrl`      | yes      | string |
+| body     | `idempotencyKey` | yes      | string |
 
 ### Response
 
@@ -432,7 +471,12 @@ curl -X POST 'https://api.example.test/billing/checkout/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.checkout.create({ planId: '<planId>', successUrl: '<successUrl>', cancelUrl: '<cancelUrl>', idempotencyKey: '<idempotencyKey>' })
+const result = await deployer.billing.checkout.create({
+    planId: '<planId>',
+    successUrl: '<successUrl>',
+    cancelUrl: '<cancelUrl>',
+    idempotencyKey: '<idempotencyKey>',
+})
 ```
 
 ## `billing.checkout.get`
@@ -445,9 +489,9 @@ Retrieve a list of billingCheckoutSessions
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| query    | `id` | yes      | string |
 
 ### Response
 
@@ -476,11 +520,11 @@ Create a new billingCostCentreAssignment in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `costCentreId` | yes | string |
-| body | `projectId` | yes | string |
-| body | `environment` | no | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| body     | `costCentreId` | yes      | string |
+| body     | `projectId`    | yes      | string |
+| body     | `environment`  | no       | string |
 
 ### Response
 
@@ -498,7 +542,11 @@ curl -X POST 'https://api.example.test/billing/cost-centres/assign' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.costCentres.assign({ costCentreId: '<costCentreId>', projectId: '<projectId>', environment: '<environment>' })
+const result = await deployer.billing.costCentres.assign({
+    costCentreId: '<costCentreId>',
+    projectId: '<projectId>',
+    environment: '<environment>',
+})
 ```
 
 ## `billing.costCentres.create`
@@ -511,11 +559,11 @@ Create a new billingCostCentre in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `code` | yes | string |
-| body | `description` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `name`        | yes      | string |
+| body     | `code`        | yes      | string |
+| body     | `description` | no       | string |
 
 ### Response
 
@@ -533,7 +581,11 @@ curl -X POST 'https://api.example.test/billing/cost-centres/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.costCentres.create({ name: '<name>', code: '<code>', description: '<description>' })
+const result = await deployer.billing.costCentres.create({
+    name: '<name>',
+    code: '<code>',
+    description: '<description>',
+})
 ```
 
 ## `billing.costCentres.list`
@@ -575,9 +627,9 @@ Create a new billingDeleted in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -608,9 +660,9 @@ Create a new billingDeleted in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `assignmentId` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| body     | `assignmentId` | yes      | string |
 
 ### Response
 
@@ -628,7 +680,9 @@ curl -X POST 'https://api.example.test/billing/cost-centres/unassign' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.costCentres.unassign({ assignmentId: '<assignmentId>' })
+const result = await deployer.billing.costCentres.unassign({
+    assignmentId: '<assignmentId>',
+})
 ```
 
 ## `billing.costCentres.update`
@@ -641,12 +695,12 @@ Create a new billingCostCentre in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `name` | no | string |
-| body | `code` | no | string |
-| body | `description` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `id`          | yes      | string |
+| body     | `name`        | no       | string |
+| body     | `code`        | no       | string |
+| body     | `description` | no       | string |
 
 ### Response
 
@@ -664,7 +718,12 @@ curl -X POST 'https://api.example.test/billing/cost-centres/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.costCentres.update({ id: '<id>', name: '<name>', code: '<code>', description: '<description>' })
+const result = await deployer.billing.costCentres.update({
+    id: '<id>',
+    name: '<name>',
+    code: '<code>',
+    description: '<description>',
+})
 ```
 
 ## `billing.invoices.createDraft`
@@ -677,12 +736,12 @@ Create a new billingInvoiceDetail in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `periodStart` | yes | string |
-| body | `periodEnd` | yes | string |
-| body | `taxRateBps` | no | number |
-| body | `notes` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `periodStart` | yes      | string |
+| body     | `periodEnd`   | yes      | string |
+| body     | `taxRateBps`  | no       | number |
+| body     | `notes`       | no       | string |
 
 ### Response
 
@@ -700,7 +759,12 @@ curl -X POST 'https://api.example.test/billing/invoices/create-draft' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.createDraft({ periodStart: '<periodStart>', periodEnd: '<periodEnd>', taxRateBps: 0, notes: '<notes>' })
+const result = await deployer.billing.invoices.createDraft({
+    periodStart: '<periodStart>',
+    periodEnd: '<periodEnd>',
+    taxRateBps: 0,
+    notes: '<notes>',
+})
 ```
 
 ## `billing.invoices.exportCsv`
@@ -713,9 +777,9 @@ Create a new billingFile in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -746,9 +810,9 @@ Retrieve a list of billingInvoiceDetails
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| query    | `id` | yes      | string |
 
 ### Response
 
@@ -777,9 +841,9 @@ Create a new billingInvoiceDetail in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -810,11 +874,11 @@ Retrieve a list of billingInvoiceLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `status` | no | enum (draft \| open \| past_due \| paid \| void \| uncollectible) |
-| query | `offset` | no | number |
-| query | `limit` | no | number |
+| Location | Name     | Required | Type                                                              |
+| -------- | -------- | -------- | ----------------------------------------------------------------- |
+| query    | `status` | no       | enum (draft \| open \| past_due \| paid \| void \| uncollectible) |
+| query    | `offset` | no       | number                                                            |
+| query    | `limit`  | no       | number                                                            |
 
 ### Response
 
@@ -830,7 +894,9 @@ curl -X GET 'https://api.example.test/billing/invoices?status=draft&offset=0&lim
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.list({ query: { status: 'draft', offset: 0, limit: 0 } })
+const result = await deployer.billing.invoices.list({
+    query: { status: 'draft', offset: 0, limit: 0 },
+})
 ```
 
 ## `billing.invoices.markPaid`
@@ -843,10 +909,10 @@ Create a new billingInvoiceDetail in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `note` | no | string |
+| Location | Name   | Required | Type   |
+| -------- | ------ | -------- | ------ |
+| body     | `id`   | yes      | string |
+| body     | `note` | no       | string |
 
 ### Response
 
@@ -864,7 +930,10 @@ curl -X POST 'https://api.example.test/billing/invoices/mark-paid' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.markPaid({ id: '<id>', note: '<note>' })
+const result = await deployer.billing.invoices.markPaid({
+    id: '<id>',
+    note: '<note>',
+})
 ```
 
 ## `billing.invoices.markUncollectible`
@@ -877,10 +946,10 @@ Create a new billingInvoiceDetail in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| body     | `id`     | yes      | string |
+| body     | `reason` | yes      | string |
 
 ### Response
 
@@ -898,7 +967,10 @@ curl -X POST 'https://api.example.test/billing/invoices/mark-uncollectible' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.markUncollectible({ id: '<id>', reason: '<reason>' })
+const result = await deployer.billing.invoices.markUncollectible({
+    id: '<id>',
+    reason: '<reason>',
+})
 ```
 
 ## `billing.invoices.pdf`
@@ -911,9 +983,9 @@ Create a new billingInvoicePdf in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -944,9 +1016,9 @@ Retrieve a list of billingInvoiceArtifacts
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| query    | `id` | yes      | string |
 
 ### Response
 
@@ -962,7 +1034,9 @@ curl -X GET 'https://api.example.test/billing/invoices/pdf-artifact?id=<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.pdfArtifact({ query: { id: '<id>' } })
+const result = await deployer.billing.invoices.pdfArtifact({
+    query: { id: '<id>' },
+})
 ```
 
 ## `billing.invoices.preview`
@@ -975,10 +1049,10 @@ Retrieve a list of billingInvoicePreviews
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `periodStart` | yes | string |
-| query | `periodEnd` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| query    | `periodStart` | yes      | string |
+| query    | `periodEnd`   | yes      | string |
 
 ### Response
 
@@ -994,7 +1068,9 @@ curl -X GET 'https://api.example.test/billing/invoices/preview?periodStart=<peri
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.preview({ query: { periodStart: '<periodStart>', periodEnd: '<periodEnd>' } })
+const result = await deployer.billing.invoices.preview({
+    query: { periodStart: '<periodStart>', periodEnd: '<periodEnd>' },
+})
 ```
 
 ## `billing.invoices.reconciliation`
@@ -1007,9 +1083,9 @@ Retrieve a list of billingInvoiceReconciliations
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| query    | `id` | yes      | string |
 
 ### Response
 
@@ -1025,7 +1101,9 @@ curl -X GET 'https://api.example.test/billing/invoices/reconciliation?id=<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.reconciliation({ query: { id: '<id>' } })
+const result = await deployer.billing.invoices.reconciliation({
+    query: { id: '<id>' },
+})
 ```
 
 ## `billing.invoices.retry`
@@ -1038,9 +1116,9 @@ Create a new billingInvoiceDetail in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -1071,10 +1149,10 @@ Create a new billingInvoiceDetail in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| body     | `id`     | yes      | string |
+| body     | `reason` | yes      | string |
 
 ### Response
 
@@ -1092,7 +1170,10 @@ curl -X POST 'https://api.example.test/billing/invoices/void' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.invoices.void({ id: '<id>', reason: '<reason>' })
+const result = await deployer.billing.invoices.void({
+    id: '<id>',
+    reason: '<reason>',
+})
 ```
 
 ## `billing.meta.get`
@@ -1134,10 +1215,10 @@ Create a new billingPlanChange in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `targetPlanId` | yes | string |
-| body | `seats` | yes | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| body     | `targetPlanId` | yes      | string |
+| body     | `seats`        | yes      | number |
 
 ### Response
 
@@ -1155,7 +1236,10 @@ curl -X POST 'https://api.example.test/billing/plans/apply-change' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.plans.applyChange({ targetPlanId: '<targetPlanId>', seats: 0 })
+const result = await deployer.billing.plans.applyChange({
+    targetPlanId: '<targetPlanId>',
+    seats: 0,
+})
 ```
 
 ## `billing.plans.changeHistory`
@@ -1168,10 +1252,10 @@ Retrieve a list of billingPlanChangeLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `offset` | no | number |
-| query | `limit` | no | number |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `offset` | no       | number |
+| query    | `limit`  | no       | number |
 
 ### Response
 
@@ -1187,7 +1271,9 @@ curl -X GET 'https://api.example.test/billing/plans/change-history?offset=0&limi
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.plans.changeHistory({ query: { offset: 0, limit: 0 } })
+const result = await deployer.billing.plans.changeHistory({
+    query: { offset: 0, limit: 0 },
+})
 ```
 
 ## `billing.plans.previewChange`
@@ -1200,10 +1286,10 @@ Retrieve a list of billingPlanChangePreviews
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `targetPlanId` | yes | string |
-| query | `seats` | yes | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| query    | `targetPlanId` | yes      | string |
+| query    | `seats`        | yes      | number |
 
 ### Response
 
@@ -1219,7 +1305,9 @@ curl -X GET 'https://api.example.test/billing/plans/preview-change?targetPlanId=
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.plans.previewChange({ query: { targetPlanId: '<targetPlanId>', seats: 0 } })
+const result = await deployer.billing.plans.previewChange({
+    query: { targetPlanId: '<targetPlanId>', seats: 0 },
+})
 ```
 
 ## `billing.plans.setPrice`
@@ -1232,12 +1320,12 @@ Create a new billingPlanPrice in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `planId` | yes | string |
-| body | `currency` | yes | string |
-| body | `amountMinor` | yes | number |
-| body | `interval` | yes | enum (month \| year) |
+| Location | Name          | Required | Type                 |
+| -------- | ------------- | -------- | -------------------- |
+| body     | `planId`      | yes      | string               |
+| body     | `currency`    | yes      | string               |
+| body     | `amountMinor` | yes      | number               |
+| body     | `interval`    | yes      | enum (month \| year) |
 
 ### Response
 
@@ -1255,7 +1343,12 @@ curl -X POST 'https://api.example.test/billing/plans/price' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.plans.setPrice({ planId: '<planId>', currency: '<currency>', amountMinor: 0, interval: 'month' })
+const result = await deployer.billing.plans.setPrice({
+    planId: '<planId>',
+    currency: '<currency>',
+    amountMinor: 0,
+    interval: 'month',
+})
 ```
 
 ## `billing.priceSheets.activate`
@@ -1268,9 +1361,9 @@ Create a new billingPriceSheet in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -1301,9 +1394,9 @@ Create a new billingPriceSheet in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| body     | `id` | yes      | string |
 
 ### Response
 
@@ -1334,14 +1427,14 @@ Create a new billingPriceSheet in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `version` | yes | number |
-| body | `name` | yes | string |
-| body | `currency` | yes | string |
-| body | `effectiveFrom` | no | string |
-| body | `effectiveTo` | no | string |
-| body | `rates` | yes | array |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `version`       | yes      | number |
+| body     | `name`          | yes      | string |
+| body     | `currency`      | yes      | string |
+| body     | `effectiveFrom` | no       | string |
+| body     | `effectiveTo`   | no       | string |
+| body     | `rates`         | yes      | array  |
 
 ### Response
 
@@ -1359,7 +1452,14 @@ curl -X POST 'https://api.example.test/billing/price-sheets/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.priceSheets.create({ version: 0, name: '<name>', currency: '<currency>', effectiveFrom: '<effectiveFrom>', effectiveTo: '<effectiveTo>', rates: [] })
+const result = await deployer.billing.priceSheets.create({
+    version: 0,
+    name: '<name>',
+    currency: '<currency>',
+    effectiveFrom: '<effectiveFrom>',
+    effectiveTo: '<effectiveTo>',
+    rates: [],
+})
 ```
 
 ## `billing.priceSheets.list`
@@ -1372,10 +1472,10 @@ Retrieve a list of billingPriceSheetLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `status` | no | enum (draft \| active \| archived) |
-| query | `currency` | no | string |
+| Location | Name       | Required | Type                               |
+| -------- | ---------- | -------- | ---------------------------------- |
+| query    | `status`   | no       | enum (draft \| active \| archived) |
+| query    | `currency` | no       | string                             |
 
 ### Response
 
@@ -1391,7 +1491,9 @@ curl -X GET 'https://api.example.test/billing/price-sheets?status=draft&currency
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.priceSheets.list({ query: { status: 'draft', currency: '<currency>' } })
+const result = await deployer.billing.priceSheets.list({
+    query: { status: 'draft', currency: '<currency>' },
+})
 ```
 
 ## `billing.priceSheets.update`
@@ -1404,12 +1506,12 @@ Create a new billingPriceSheet in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `id` | yes | string |
-| body | `name` | no | string |
-| body | `effectiveFrom` | no | string |
-| body | `effectiveTo` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `id`            | yes      | string |
+| body     | `name`          | no       | string |
+| body     | `effectiveFrom` | no       | string |
+| body     | `effectiveTo`   | no       | string |
 
 ### Response
 
@@ -1427,7 +1529,12 @@ curl -X POST 'https://api.example.test/billing/price-sheets/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.priceSheets.update({ id: '<id>', name: '<name>', effectiveFrom: '<effectiveFrom>', effectiveTo: '<effectiveTo>' })
+const result = await deployer.billing.priceSheets.update({
+    id: '<id>',
+    name: '<name>',
+    effectiveFrom: '<effectiveFrom>',
+    effectiveTo: '<effectiveTo>',
+})
 ```
 
 ## `billing.showback.exportCsv`
@@ -1440,10 +1547,10 @@ Create a new billingFile in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `range` | no | enum (7d \| 30d \| 90d) |
-| body | `groupBy` | no | enum (project \| cost_centre \| environment) |
+| Location | Name      | Required | Type                                         |
+| -------- | --------- | -------- | -------------------------------------------- |
+| body     | `range`   | no       | enum (7d \| 30d \| 90d)                      |
+| body     | `groupBy` | no       | enum (project \| cost_centre \| environment) |
 
 ### Response
 
@@ -1461,7 +1568,10 @@ curl -X POST 'https://api.example.test/billing/showback/export' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.showback.exportCsv({ range: '7d', groupBy: 'project' })
+const result = await deployer.billing.showback.exportCsv({
+    range: '7d',
+    groupBy: 'project',
+})
 ```
 
 ## `billing.showback.report`
@@ -1474,10 +1584,10 @@ Retrieve a list of billingShowbackReports
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (7d \| 30d \| 90d) |
-| query | `groupBy` | no | enum (project \| cost_centre \| environment) |
+| Location | Name      | Required | Type                                         |
+| -------- | --------- | -------- | -------------------------------------------- |
+| query    | `range`   | no       | enum (7d \| 30d \| 90d)                      |
+| query    | `groupBy` | no       | enum (project \| cost_centre \| environment) |
 
 ### Response
 
@@ -1493,7 +1603,9 @@ curl -X GET 'https://api.example.test/billing/showback?range=7d&groupBy=project'
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.showback.report({ query: { range: '7d', groupBy: 'project' } })
+const result = await deployer.billing.showback.report({
+    query: { range: '7d', groupBy: 'project' },
+})
 ```
 
 ## `billing.subscriptions.cancel`
@@ -1506,9 +1618,9 @@ Create a new billingSubscription in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `atPeriodEnd` | yes | boolean |
+| Location | Name          | Required | Type    |
+| -------- | ------------- | -------- | ------- |
+| body     | `atPeriodEnd` | yes      | boolean |
 
 ### Response
 
@@ -1526,7 +1638,9 @@ curl -X POST 'https://api.example.test/billing/subscription/cancel' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.subscriptions.cancel({ atPeriodEnd: true })
+const result = await deployer.billing.subscriptions.cancel({
+    atPeriodEnd: true,
+})
 ```
 
 ## `billing.subscriptions.changePlan`
@@ -1539,9 +1653,9 @@ Create a new billingSubscription in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `planId` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| body     | `planId` | yes      | string |
 
 ### Response
 
@@ -1559,7 +1673,9 @@ curl -X POST 'https://api.example.test/billing/subscription/change-plan' \
 ### TypeScript
 
 ```ts
-const result = await deployer.billing.subscriptions.changePlan({ planId: '<planId>' })
+const result = await deployer.billing.subscriptions.changePlan({
+    planId: '<planId>',
+})
 ```
 
 ## `billing.subscriptions.get`

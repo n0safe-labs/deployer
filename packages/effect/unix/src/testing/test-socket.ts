@@ -10,17 +10,24 @@ import { UnixAuthError } from '../auth/auth.errors'
 import { LiveUnixContextBuilder } from '../context/live-unix-context-builder'
 import { LiveSocketFiles } from '../lifecycle/live-socket-files'
 import { LiveSocketProbe } from '../lifecycle/live-socket-probe'
+import {
+    UNIX_TRANSPORT_PROTOCOL_VERSION,
+    UNIX_VERSION_HEADER,
+} from '../unix-protocol'
 import { UnixTransport } from '../unix-transport.service'
 
 import { unixFetch } from './unix-fetch'
 
 import type { UnixFetchInit, UnixFetchResponse } from './unix-fetch'
+import type { UnixAuditSinkShape } from '../audit/unix-audit'
 import type {
     UnixAuthInput,
     WorkloadPrincipal,
 } from '../auth/unix-auth.provider'
 import type { SocketFilesShape } from '../lifecycle/socket-files'
 import type { SocketProbeShape } from '../lifecycle/socket-probe'
+import type { UnixPolicyShape } from '../policy/unix-policy'
+import type { UnixRateLimiterShape } from '../rate-limit/unix-rate-limiter'
 import type {
     UnixContext,
     UnixRequest,
@@ -76,6 +83,12 @@ export type TestUnixTransportOptions = {
      * recording fake to assert the bind lifecycle's file steps.
      */
     readonly files?: SocketFilesShape
+    /** Optional audit sink port; omitted, reads skip auditing and mutations fail closed. */
+    readonly auditSink?: UnixAuditSinkShape
+    /** Optional per-workload rate limiter / quota port with optional release hook. */
+    readonly rateLimiter?: UnixRateLimiterShape
+    /** Optional app-door policy/authorizer port; omitted, existing behaviour is unchanged. */
+    readonly policy?: UnixPolicyShape
     /**
      * The `Clock` provided to effects the harness runs: `bind`, `close` and
      * every request the harness runs through the bridge. Omit it for the
@@ -102,6 +115,7 @@ export type TestUnixTransportOptions = {
             | 'bodyLimitBytes'
             | 'drainTimeoutMs'
             | 'readyFile'
+            | 'protocol'
             | 'plugins'
         >
     >
@@ -195,6 +209,15 @@ export class TestUnixTransport {
                           },
                 probe: options.probe ?? new LiveSocketProbe(),
                 files: options.files ?? new LiveSocketFiles(),
+                ...(options.auditSink === undefined
+                    ? {}
+                    : { auditSink: options.auditSink }),
+                ...(options.rateLimiter === undefined
+                    ? {}
+                    : { rateLimiter: options.rateLimiter }),
+                ...(options.policy === undefined
+                    ? {}
+                    : { policy: options.policy }),
             },
         })
 
@@ -216,6 +239,9 @@ export class TestUnixTransport {
             socketPath,
             service,
             runBridge: runWithClock,
+            protocolVersion:
+                options.transport?.protocol?.version ??
+                UNIX_TRANSPORT_PROTOCOL_VERSION,
         })
     }
 
@@ -229,12 +255,14 @@ export class TestUnixTransport {
     readonly service: UnixTransportImpl
     private readonly ownedDirectory: string | undefined
     private readonly runBridge: RunBridge
+    private readonly protocolVersion: number
 
     private constructor(input: {
         readonly directory: string | undefined
         readonly socketPath: string
         readonly service: UnixTransportImpl
         readonly runBridge: RunBridge
+        readonly protocolVersion: number
     }) {
         this.directory = dirname(input.socketPath)
         this.socketPath = input.socketPath
@@ -242,11 +270,23 @@ export class TestUnixTransport {
         this.ownedDirectory = input.directory
         this.service = input.service
         this.runBridge = input.runBridge
+        this.protocolVersion = input.protocolVersion
     }
 
-    /** One request over the socket; see `unixFetch`. */
+    /**
+     * One request over the socket; see `unixFetch`. The protocol version
+     * header is sent by default so specs written before version negotiation
+     * keep exercising the procedure; a caller may override it in `headers`
+     * and use `unixFetch` directly for a raw header-less request.
+     */
     fetch(path: string, init?: UnixFetchInit): Promise<UnixFetchResponse> {
-        return unixFetch(this.socketPath, path, init)
+        return unixFetch(this.socketPath, path, {
+            ...init,
+            headers: {
+                [UNIX_VERSION_HEADER]: String(this.protocolVersion),
+                ...init?.headers,
+            },
+        })
     }
 
     /** Closes the transport (which drains it) and removes what we own. */

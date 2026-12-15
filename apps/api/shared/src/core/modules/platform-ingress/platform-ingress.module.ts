@@ -29,6 +29,8 @@ import { IngressLanesService } from './services/ingress-lanes/ingress-lanes.serv
 import { PlatformConfigService } from './services/platform-config.service'
 import { PlatformRoutesSource } from './services/platform-routes-source/platform-routes-source.service'
 import { PlatformWebTargetService } from './services/platform-web-target/platform-web-target.service'
+import { TlsLaneConfigService } from './services/tls-lane-config/tls-lane-config.service'
+import { TlsSettingsService } from './services/tls-policy/tls-settings.service'
 
 import type { Context } from 'effect'
 
@@ -83,6 +85,26 @@ export const CorePlatformIngressModule = createGlobalModule({
             ) => new PlatformRoutesSource.live(database),
             inject: [DatabasePort],
         },
+        {
+            provide: TlsSettingsService,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => new TlsSettingsService.live(database),
+            inject: [DatabasePort],
+        },
+        {
+            provide: TlsLaneConfigService,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>,
+                env: EnvService & {
+                    get: (key: 'TRAEFIK_CONFIG_BASE_PATH') => string | undefined
+                }
+            ) =>
+                new TlsLaneConfigService.live(database, {
+                    get: (key) => env.get(key),
+                }),
+            inject: [DatabasePort, EnvService],
+        },
     ],
     exports: [
         HostnameService,
@@ -91,5 +113,7 @@ export const CorePlatformIngressModule = createGlobalModule({
         PlatformConfigService,
         PlatformWebTargetService,
         PlatformRoutesSource,
+        TlsSettingsService,
+        TlsLaneConfigService,
     ],
 })

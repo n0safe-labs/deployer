@@ -56,6 +56,25 @@ import {
     type ClusterSettingsShape,
 } from '../cluster-settings/cluster-settings'
 
+function nodeAgentRuntimeOptions(): {
+    runtimeEnabled: boolean
+    runtimeSocketPath?: string
+    runtimeVolume?: string
+} {
+    const runtimeEnabled = ['true', '1'].includes(
+        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
+    )
+    const runtimeSocketPath =
+        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() || undefined
+    const runtimeVolume =
+        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() || undefined
+    return {
+        runtimeEnabled,
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeVolume === undefined ? {} : { runtimeVolume }),
+    }
+}
+
 export type NodeAgentBootstrapShape = ServiceLifecycleShape & {
     /** Ensure the node's agent once; resolves with what happened. Never fails: every step is best-effort and logged. */
     readonly ensure: () => Effect.Effect<void>
@@ -296,6 +315,7 @@ export class NodeAgentBootstrap extends Context.Service<
                             {
                                 image,
                                 declaredAddress,
+                                ...nodeAgentRuntimeOptions(),
                             }
                         )
                     )

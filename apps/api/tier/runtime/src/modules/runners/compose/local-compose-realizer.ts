@@ -24,6 +24,7 @@ import type { ComposeModel } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 
 export type LocalComposeInput = {
     readonly projectId: string
@@ -71,7 +72,7 @@ const env = (key: string): string => (process.env[key] ?? '').trim()
 const POD_CONFIG_MARKER = '.deployer-pod-config'
 
 /** True when a mount source is a pod config file this runner wrote, not a host path. */
-function isPodConfigMount(mount: {
+export function isPodConfigMount(mount: {
     readonly type: string
     readonly source: string
 }): boolean {
@@ -305,13 +306,18 @@ export function executeLocalCompose(
                 }
 
                 const podConfigMounts = service.mounts.filter(isPodConfigMount)
-                const binds = service.mounts
-                    .filter((mount) => !isPodConfigMount(mount))
-                    .map((mount) =>
-                        mount.type === 'tmpfs'
-                            ? `${mount.target}:${mount.target}:ro`
-                            : `${mount.source}:${mount.target}${mount.readOnly ? ':ro' : ''}`
-                    )
+                const userMounts = service.mounts.filter(
+                    (mount) => !isPodConfigMount(mount)
+                )
+                const mountViolation = mountSourceViolation(userMounts)
+                if (mountViolation !== null) {
+                    return yield* Effect.fail(mountViolation)
+                }
+                const binds = userMounts.map((mount) =>
+                    mount.type === 'tmpfs'
+                        ? `${mount.target}:${mount.target}:ro`
+                        : `${mount.source}:${mount.target}${mount.readOnly ? ':ro' : ''}`
+                )
 
                 const createdContainer = yield* docker.containers.create({
                     Image: image,

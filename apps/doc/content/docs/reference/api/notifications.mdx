@@ -1,6 +1,6 @@
 ---
 title: notifications API
-description: "Operations in the notifications namespace of the Deployer BFF API."
+description: 'Operations in the notifications namespace of the Deployer BFF API.'
 order: 47
 ---
 
@@ -30,9 +30,9 @@ Create a new notificationRouteAck in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -48,7 +48,9 @@ curl -X POST 'https://api.example.test/notifications/acks/<id>/acknowledge' \
 ### TypeScript
 
 ```ts
-const result = await deployer.notifications.acknowledge({ params: { id: '<id>' } })
+const result = await deployer.notifications.acknowledge({
+    params: { id: '<id>' },
+})
 ```
 
 ## `notifications.acks`
@@ -88,9 +90,9 @@ Create a new notificationRouteDigestFlush in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `routeId` | no | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| body     | `routeId` | no       | string |
 
 ### Response
 
@@ -108,7 +110,9 @@ curl -X POST 'https://api.example.test/notifications/digests/flush' \
 ### TypeScript
 
 ```ts
-const result = await deployer.notifications.digestFlush({ routeId: '<routeId>' })
+const result = await deployer.notifications.digestFlush({
+    routeId: '<routeId>',
+})
 ```
 
 ## `notifications.digests`
@@ -176,22 +180,22 @@ Create a new notificationRouteCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `enabled` | no | boolean |
-| body | `scope` | yes | enum (platform \| project \| service \| environment) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `environmentId` | no | string |
-| body | `eventTypes` | yes | array |
-| body | `severities` | yes | array |
-| body | `channelIds` | yes | array |
-| body | `cooldownSeconds` | no | number |
-| body | `escalationPolicyId` | no | string |
-| body | `acknowledgeWithinMinutes` | no | number |
-| body | `digestWindowMinutes` | no | number |
+| Location | Name                       | Required | Type                                                 |
+| -------- | -------------------------- | -------- | ---------------------------------------------------- |
+| body     | `name`                     | yes      | string                                               |
+| body     | `description`              | no       | string                                               |
+| body     | `enabled`                  | no       | boolean                                              |
+| body     | `scope`                    | yes      | enum (platform \| project \| service \| environment) |
+| body     | `projectId`                | no       | string                                               |
+| body     | `serviceId`                | no       | string                                               |
+| body     | `environmentId`            | no       | string                                               |
+| body     | `eventTypes`               | yes      | array                                                |
+| body     | `severities`               | yes      | array                                                |
+| body     | `channelIds`               | yes      | array                                                |
+| body     | `cooldownSeconds`          | no       | number                                               |
+| body     | `escalationPolicyId`       | no       | string                                               |
+| body     | `acknowledgeWithinMinutes` | no       | number                                               |
+| body     | `digestWindowMinutes`      | no       | number                                               |
 
 ### Response
 
@@ -209,7 +213,22 @@ curl -X POST 'https://api.example.test/notifications/routes' \
 ### TypeScript
 
 ```ts
-const result = await deployer.notifications.routeCreate({ name: '<name>', description: '<description>', enabled: true, scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', environmentId: '<environmentId>', eventTypes: [], severities: [], channelIds: [], cooldownSeconds: 0, escalationPolicyId: '<escalationPolicyId>', acknowledgeWithinMinutes: 0, digestWindowMinutes: 0 })
+const result = await deployer.notifications.routeCreate({
+    name: '<name>',
+    description: '<description>',
+    enabled: true,
+    scope: 'platform',
+    projectId: '<projectId>',
+    serviceId: '<serviceId>',
+    environmentId: '<environmentId>',
+    eventTypes: [],
+    severities: [],
+    channelIds: [],
+    cooldownSeconds: 0,
+    escalationPolicyId: '<escalationPolicyId>',
+    acknowledgeWithinMinutes: 0,
+    digestWindowMinutes: 0,
+})
 ```
 
 ## `notifications.routeDelete`
@@ -221,9 +240,9 @@ Delete a notificationRouteDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -239,7 +258,9 @@ curl -X DELETE 'https://api.example.test/notifications/routes/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.notifications.routeDelete({ params: { id: '<id>' } })
+const result = await deployer.notifications.routeDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `notifications.routes`
@@ -279,23 +300,23 @@ Update specific fields of notificationRouteUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `enabled` | no | boolean |
-| body | `scope` | no | enum (platform \| project \| service \| environment) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `environmentId` | no | string |
-| body | `eventTypes` | no | array |
-| body | `severities` | no | array |
-| body | `channelIds` | no | array |
-| body | `cooldownSeconds` | no | number |
-| body | `escalationPolicyId` | no | string |
-| body | `acknowledgeWithinMinutes` | no | number |
-| body | `digestWindowMinutes` | no | number |
+| Location | Name                       | Required | Type                                                 |
+| -------- | -------------------------- | -------- | ---------------------------------------------------- |
+| params   | `id`                       | yes      | string                                               |
+| body     | `name`                     | no       | string                                               |
+| body     | `description`              | no       | string                                               |
+| body     | `enabled`                  | no       | boolean                                              |
+| body     | `scope`                    | no       | enum (platform \| project \| service \| environment) |
+| body     | `projectId`                | no       | string                                               |
+| body     | `serviceId`                | no       | string                                               |
+| body     | `environmentId`            | no       | string                                               |
+| body     | `eventTypes`               | no       | array                                                |
+| body     | `severities`               | no       | array                                                |
+| body     | `channelIds`               | no       | array                                                |
+| body     | `cooldownSeconds`          | no       | number                                               |
+| body     | `escalationPolicyId`       | no       | string                                               |
+| body     | `acknowledgeWithinMinutes` | no       | number                                               |
+| body     | `digestWindowMinutes`      | no       | number                                               |
 
 ### Response
 
@@ -313,7 +334,25 @@ curl -X PATCH 'https://api.example.test/notifications/routes/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.notifications.routeUpdate({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', enabled: true, scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', environmentId: '<environmentId>', eventTypes: [], severities: [], channelIds: [], cooldownSeconds: 0, escalationPolicyId: '<escalationPolicyId>', acknowledgeWithinMinutes: 0, digestWindowMinutes: 0 } })
+const result = await deployer.notifications.routeUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        enabled: true,
+        scope: 'platform',
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        environmentId: '<environmentId>',
+        eventTypes: [],
+        severities: [],
+        channelIds: [],
+        cooldownSeconds: 0,
+        escalationPolicyId: '<escalationPolicyId>',
+        acknowledgeWithinMinutes: 0,
+        digestWindowMinutes: 0,
+    },
+})
 ```
 
 ## `notifications.updatePreferences`
@@ -325,14 +364,14 @@ Create a new notificationPreferenceUpdate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | no | boolean |
-| body | `emailEnabled` | no | boolean |
-| body | `eventTypes` | no | array |
-| body | `minSeverity` | no | enum (critical \| warning \| info) |
-| body | `quietHours` | no | object |
-| body | `digest` | no | object |
+| Location | Name           | Required | Type                               |
+| -------- | -------------- | -------- | ---------------------------------- |
+| body     | `enabled`      | no       | boolean                            |
+| body     | `emailEnabled` | no       | boolean                            |
+| body     | `eventTypes`   | no       | array                              |
+| body     | `minSeverity`  | no       | enum (critical \| warning \| info) |
+| body     | `quietHours`   | no       | object                             |
+| body     | `digest`       | no       | object                             |
 
 ### Response
 
@@ -350,5 +389,12 @@ curl -X POST 'https://api.example.test/notifications/preferences' \
 ### TypeScript
 
 ```ts
-const result = await deployer.notifications.updatePreferences({ enabled: true, emailEnabled: true, eventTypes: [], minSeverity: 'critical', quietHours: {}, digest: {} })
+const result = await deployer.notifications.updatePreferences({
+    enabled: true,
+    emailEnabled: true,
+    eventTypes: [],
+    minSeverity: 'critical',
+    quietHours: {},
+    digest: {},
+})
 ```

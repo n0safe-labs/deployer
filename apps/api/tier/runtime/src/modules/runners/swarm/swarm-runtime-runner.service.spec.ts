@@ -131,6 +131,7 @@ describe('SwarmRuntimeRunner', () => {
         plan: ReturnType<typeof vi.fn>
         enforce: ReturnType<typeof vi.fn>
     }
+    let runnerEnv: Record<string, string | undefined>
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof SwarmRuntimeRunner.live>>
     >
@@ -143,6 +144,7 @@ describe('SwarmRuntimeRunner', () => {
 
     beforeEach(() => {
         registryAuth = null
+        runnerEnv = {}
         swarmServices = {
             inspect: vi.fn(() =>
                 Effect.fail(
@@ -250,7 +252,11 @@ describe('SwarmRuntimeRunner', () => {
                 // The runner resolves the PLATFORM OVERLAY name through `EnvService`; only `DEPLOYER_PREFIX` is
                 // read, and "" is the default unprefixed install.
                 Effect.provideService(RunnerEnvPort, {
-                    get: vi.fn(() => ''),
+                    get: vi.fn(
+                        (key: string) =>
+                            runnerEnv[key] ??
+                            (key === 'DEPLOYER_PREFIX' ? '' : undefined)
+                    ),
                 } as never),
                 Effect.provideService(RegistryCredentials, {
                     list: () => Effect.succeed([]),
@@ -852,12 +858,6 @@ describe('SwarmRuntimeRunner', () => {
                                 Target: '/data',
                                 ReadOnly: false,
                             },
-                            {
-                                Type: 'volume',
-                                Source: 'deployer-node-runtime',
-                                Target: '/run/deployer-runtime',
-                                ReadOnly: false,
-                            },
                         ],
                     }),
                 }),
@@ -952,7 +952,7 @@ describe('SwarmRuntimeRunner', () => {
         ])
     })
 
-    it('always mounts the node-agent runtime volume and carries the runtime token env', async () => {
+    it('keeps the workload runtime door off by default: no runtime volume and no runtime token/socket env', async () => {
         await run(
             service.executeRuntime({
                 ...baseInput,
@@ -960,6 +960,55 @@ describe('SwarmRuntimeRunner', () => {
                     environmentVariables: {
                         NODE_ENV: 'production',
                         DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
+                    },
+                },
+            })
+        )
+
+        const spec = swarmServices.create.mock.calls[0]?.[0] as {
+            TaskTemplate: {
+                ContainerSpec: {
+                    Mounts: unknown[]
+                    Env: string[]
+                }
+            }
+        }
+        expect(spec.TaskTemplate.ContainerSpec.Mounts).not.toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    Target: '/run/deployer-runtime',
+                }),
+            ])
+        )
+        expect(spec.TaskTemplate.ContainerSpec.Env).toContain(
+            'NODE_ENV=production'
+        )
+        expect(spec.TaskTemplate.ContainerSpec.Env).not.toContain(
+            'DEPLOYER_RUNTIME_TOKEN=minted-token'
+        )
+        expect(
+            spec.TaskTemplate.ContainerSpec.Env.some((entry) =>
+                entry.startsWith('DEPLOYER_RUNTIME_SOCKET=')
+            )
+        ).toBe(false)
+    })
+
+    it('mounts only the dedicated runtime volume and forwards the supplied runtime env when explicitly enabled', async () => {
+        runnerEnv = {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+        }
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                executorOptions: {
+                    environmentVariables: {
+                        NODE_ENV: 'production',
+                        DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
                     },
                 },
             })
@@ -986,9 +1035,35 @@ describe('SwarmRuntimeRunner', () => {
             expect.arrayContaining([
                 'NODE_ENV=production',
                 'DEPLOYER_RUNTIME_TOKEN=minted-token',
+                'DEPLOYER_RUNTIME_SOCKET=/run/deployer-runtime/runtime.sock',
             ])
         )
     })
+
+    it.each([
+        {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-node/agent.sock',
+        },
+        {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-agent-admin',
+        },
+        {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            NODE_AGENT_SOCKET_GID: 'not-a-number',
+        },
+    ])(
+        'refuses invalid enabled runtime provisioning with RuntimeInvalid',
+        async (env) => {
+            runnerEnv = env
+            await expect(
+                run(service.executeRuntime(baseInput))
+            ).rejects.toBeInstanceOf(RuntimeInvalid)
+            expect(swarmServices.create).not.toHaveBeenCalled()
+        }
+    )
 
     it('rejects a user mount on the docker socket before creating the service', async () => {
         await expect(

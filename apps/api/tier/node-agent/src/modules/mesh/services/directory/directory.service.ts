@@ -1,11 +1,15 @@
 import { Context, Effect } from 'effect'
 
-import { MeshNoReplica } from '../../mesh.errors'
+import { apiServicePort } from '@deployer/env'
+
+import { MeshNoReplica, MeshNotAuthorized } from '../../mesh.errors'
 import { MeshDirectoryRepository } from '../../repositories/directory.repository'
 import { resolveReplica } from '../../rules/resolve-replica/resolve-replica'
 
 import { MeshClock } from '../mesh-clock.service'
+import { NodeAgents } from '../node-agents/node-agents.service'
 import { NodeIdentity } from '../node-identity.service'
+import { AdvertisedAddress } from '../roster-gossip/roster-gossip.service'
 
 import type { ReplicaRecord, Resolution } from '../../rules/replica-record'
 
@@ -28,17 +32,94 @@ export type ReplicaQuery = {
     readonly localOnly?: boolean
 }
 
+const REPLICA_PROTOCOLS = new Set(['ws:', 'wss:', 'http:', 'https:'])
+const NODE_AGENT_PORT = apiServicePort('node-agent')
+
+/** The host:port an address dials, ignoring scheme and path; null when the address is not a parseable endpoint. */
+export function replicaEndpointKey(address: string): string | null {
+    if (address.includes('\0') || /\s/.test(address)) return null
+    try {
+        const url = new URL(address)
+        if (!REPLICA_PROTOCOLS.has(url.protocol)) return null
+        if (url.hostname === '' || url.username !== '' || url.password !== '') {
+            return null
+        }
+        const port =
+            url.port !== ''
+                ? url.port
+                : url.protocol === 'wss:' || url.protocol === 'https:'
+                  ? '443'
+                  : '80'
+        return `${url.hostname.toLowerCase()}:${port}`
+    } catch {
+        return null
+    }
+}
+
+function replicaAddressViolation(address: string): string | null {
+    if (address.includes('\0') || /\s/.test(address)) {
+        return 'the replica address contains whitespace or a NUL byte'
+    }
+    let url: URL
+    try {
+        url = new URL(address)
+    } catch {
+        return 'the replica address is not a valid URL'
+    }
+    if (!REPLICA_PROTOCOLS.has(url.protocol)) {
+        return 'the replica address must be a ws(s) or http(s) URL'
+    }
+    if (url.hostname === '') return 'the replica address has no host'
+    if (url.username !== '' || url.password !== '') {
+        return 'the replica address must not carry credentials'
+    }
+    const path = url.pathname.toLowerCase()
+    if (
+        path.includes('/run/deployer') ||
+        path.includes('.sock') ||
+        path.includes('deployer-node') ||
+        path.includes('deployer-runtime')
+    ) {
+        return 'the replica address cannot point at an agent door or runtime socket'
+    }
+    const port = url.port !== '' ? url.port : null
+    if (port === String(NODE_AGENT_PORT)) {
+        return 'the replica address cannot use the node-agent peer-door port'
+    }
+    return null
+}
+
+/** Whether an address targets the local agent peer door or a known peer agent. */
+export function replicaAddressTargetsAgent(
+    address: string,
+    knownAgentAddresses: readonly string[]
+): boolean {
+    const key = replicaEndpointKey(address)
+    if (key === null) return false
+    return knownAgentAddresses.some(
+        (known) => replicaEndpointKey(known) === key
+    )
+}
+
 export type MeshDirectoryShape = {
     readonly register: (
         registration: ReplicaRegistration
     ) => Effect.Effect<
         ReplicaRecord,
-        never,
-        MeshDirectoryRepository | NodeIdentity | MeshClock
+        MeshNotAuthorized,
+        | MeshDirectoryRepository
+        | NodeIdentity
+        | MeshClock
+        | NodeAgents
+        | AdvertisedAddress
     >
     readonly unregister: (
         replicaId: string
-    ) => Effect.Effect<boolean, never, MeshDirectoryRepository>
+    ) => Effect.Effect<
+        boolean,
+        never,
+        MeshDirectoryRepository | NodeIdentity | MeshClock
+    >
     readonly get: (
         replicaId: string
     ) => Effect.Effect<
@@ -88,12 +169,48 @@ export class MeshDirectory extends Context.Service<
                 const repository = yield* MeshDirectoryRepository
                 const { nodeId } = yield* NodeIdentity
                 const clock = yield* MeshClock
+                const agents = yield* NodeAgents
+                const advertised = yield* AdvertisedAddress
 
                 const now = clock.now()
+                const addressViolation = replicaAddressViolation(
+                    registration.address
+                )
+                if (addressViolation !== null) {
+                    return yield* new MeshNotAuthorized({
+                        action: 'register replica',
+                        subject: registration.replicaId,
+                        reason: addressViolation,
+                    })
+                }
+                const knownAgentAddresses = [
+                    advertised.address,
+                    ...(yield* agents.known()).map((agent) => agent.address),
+                ]
+                if (
+                    replicaAddressTargetsAgent(
+                        registration.address,
+                        knownAgentAddresses
+                    )
+                ) {
+                    return yield* new MeshNotAuthorized({
+                        action: 'register replica',
+                        subject: registration.replicaId,
+                        reason: 'a replica address cannot target the agent peer door',
+                    })
+                }
+
                 const current = yield* repository.get(
                     registration.replicaId,
                     now
                 )
+                if (current !== undefined && current.nodeId !== nodeId) {
+                    return yield* new MeshNotAuthorized({
+                        action: 'register replica',
+                        subject: registration.replicaId,
+                        reason: `replica ${registration.replicaId} is owned by node ${current.nodeId}`,
+                    })
+                }
                 const record: ReplicaRecord = {
                     service: registration.service,
                     replicaId: registration.replicaId,
@@ -112,6 +229,12 @@ export class MeshDirectory extends Context.Service<
         unregister(replicaId: string) {
             return Effect.gen(function* () {
                 const repository = yield* MeshDirectoryRepository
+                const { nodeId } = yield* NodeIdentity
+                const clock = yield* MeshClock
+                const current = yield* repository.get(replicaId, clock.now())
+                if (current === undefined || current.nodeId !== nodeId) {
+                    return false
+                }
                 return yield* repository.remove(replicaId)
             })
         }

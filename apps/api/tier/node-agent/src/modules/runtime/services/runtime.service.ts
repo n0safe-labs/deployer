@@ -4,7 +4,13 @@ import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import {
+    runtimeFeatureSchema,
+    runtimeMaxProtocolVersion,
+    runtimeMinProtocolVersion,
     runtimeProtocolVersion,
+    type RuntimeFeature,
+    type RuntimeLogLine,
+    type RuntimeLogStreamQuery,
     type RuntimeLogsPage,
     type runtimeInfoSchema,
     type runtimeServiceSchema,
@@ -19,7 +25,17 @@ import {
 } from '../../../network/doors/docker-engine/docker-engine'
 import { MeshDirectory } from '../../mesh/services/directory/directory.service'
 
-import { parseRuntimeLogFrames } from './runtime-logs.parse'
+import {
+    compareRuntimeLogCursors,
+    formatRuntimeLogCursor,
+    parseRuntimeLogCursor,
+    RuntimeLogCursorInvalid,
+    type RuntimeLogCursor,
+} from './runtime-log-cursor'
+import {
+    parseRuntimeLogFrame,
+    parseRuntimeLogFrames,
+} from './runtime-logs.parse'
 
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 import type { MeshNoReplica } from '../../mesh/mesh.errors'
@@ -48,6 +64,57 @@ export type RuntimeWhoami = z.infer<typeof runtimeWhoamiSchema>
 export type RuntimeLogsInput = {
     readonly since?: Date
     readonly limit: number
+}
+
+/** What a live stream asks for, before the effective cursor is resolved. */
+export type RuntimeLogStreamInput = RuntimeLogStreamQuery
+
+/** The default advertised feature set: the three procedures this agent serves. */
+export const RUNTIME_DEFAULT_FEATURES = [
+    'identity',
+    'discovery',
+    'logs',
+] as const satisfies readonly RuntimeFeature[]
+
+export class RuntimeFeatureConfigError extends Error {
+    readonly code = 'RUNTIME_FEATURE_CONFIG_INVALID' as const
+    readonly envVar = 'NODE_AGENT_RUNTIME_FEATURES'
+
+    constructor(readonly feature: string) {
+        super(
+            `NODE_AGENT_RUNTIME_FEATURES contains unknown runtime feature "${feature}"; expected a comma-separated subset of: ${runtimeFeatureSchema.options.join(', ')}`
+        )
+        this.name = 'RuntimeFeatureConfigError'
+    }
+}
+
+/**
+ * Parse the advertised-feature env var: trim/lowercase, ignore empty entries,
+ * default to all implemented features when unset/empty, and refuse an unknown
+ * feature at boot rather than silently dropping it.
+ */
+export function resolveRuntimeFeatures(
+    raw: string | undefined
+): readonly RuntimeFeature[] {
+    if (raw === undefined || raw.trim() === '') {
+        return [...RUNTIME_DEFAULT_FEATURES]
+    }
+    const known = new Set<string>(runtimeFeatureSchema.options)
+    const features: RuntimeFeature[] = []
+    for (const entry of raw.split(',')) {
+        const name = entry.trim().toLowerCase()
+        if (name === '') continue
+        if (!known.has(name)) {
+            throw new RuntimeFeatureConfigError(name)
+        }
+        const feature = name as RuntimeFeature
+        if (!features.includes(feature)) features.push(feature)
+    }
+    return features.length === 0 ? [...RUNTIME_DEFAULT_FEATURES] : features
+}
+
+export type RuntimeServiceOptions = {
+    readonly features?: readonly RuntimeFeature[]
 }
 
 /** The deployment label the runner writes on every managed replica. */
@@ -104,6 +171,202 @@ const readContainerLogs = (
         })
     })
 
+function streamLineForFrame(input: {
+    readonly container: ContainerLogSummary
+    readonly frame: LogFrame
+    readonly index: number
+    readonly readAt: Date
+    readonly query: RuntimeLogStreamInput
+    readonly after: RuntimeLogCursor | undefined
+}): RuntimeLogLine | undefined {
+    const line = parseRuntimeLogFrame({
+        container: {
+            id: input.container.id,
+            name: input.container.names[0] ?? input.container.id,
+        },
+        frame: input.frame,
+        readAt: input.readAt,
+        index: input.index,
+    })
+    if (line === null) return undefined
+    if (input.query.level !== undefined && line.level !== input.query.level) {
+        return undefined
+    }
+    if (
+        input.query.stream !== undefined &&
+        line.stream !== input.query.stream
+    ) {
+        return undefined
+    }
+    const cursor: RuntimeLogCursor = {
+        at: line.at,
+        atMs: Date.parse(line.at),
+        containerId: line.containerId,
+        sequence: input.index,
+    }
+    if (
+        input.after !== undefined &&
+        compareRuntimeLogCursors(cursor, input.after) <= 0
+    ) {
+        return undefined
+    }
+    return {
+        ...line,
+        id: formatRuntimeLogCursor({
+            at: cursor.at,
+            containerId: cursor.containerId,
+            sequence: cursor.sequence,
+        }),
+    }
+}
+
+function cursorOfLine(line: RuntimeLogLine): RuntimeLogCursor {
+    return {
+        at: line.at,
+        atMs: Date.parse(line.at),
+        containerId: line.containerId,
+        sequence: Number(line.id.slice(line.id.lastIndexOf('|') + 1)),
+    }
+}
+
+async function collectStreamLines(input: {
+    readonly selected: readonly ContainerLogSummary[]
+    readonly frames: readonly AsyncIterable<LogFrame>[]
+    readonly query: RuntimeLogStreamInput
+    readonly after: RuntimeLogCursor | undefined
+}): Promise<RuntimeLogLine[]> {
+    const readAt = new Date()
+    const perContainer = await Promise.all(
+        input.selected.map(async (container, sourceIndex) => {
+            const frames = input.frames[sourceIndex]
+            if (frames === undefined) return []
+            const lines: RuntimeLogLine[] = []
+            let index = 0
+            const collected: LogFrame[] = []
+            try {
+                for await (const frame of frames) collected.push(frame)
+            } catch (error) {
+                throw new DockerEngineError({
+                    status: 0,
+                    message:
+                        error instanceof Error ? error.message : String(error),
+                })
+            }
+            for (const frame of collected) {
+                const line = streamLineForFrame({
+                    container,
+                    frame,
+                    index: index++,
+                    readAt,
+                    query: input.query,
+                    after: input.after,
+                })
+                if (line !== undefined) lines.push(line)
+            }
+            return lines
+        })
+    )
+    return perContainer
+        .flat()
+        .sort((a, b) =>
+            compareRuntimeLogCursors(cursorOfLine(a), cursorOfLine(b))
+        )
+}
+
+/**
+ * Concurrently pull frames from every container and merge lines as they
+ * arrive. Used when `follow` is true; cancellation propagates to the
+ * producers when the consumer stops iterating.
+ */
+async function* mergeLiveStreams(input: {
+    readonly selected: readonly ContainerLogSummary[]
+    readonly frames: readonly AsyncIterable<LogFrame>[]
+    readonly query: RuntimeLogStreamInput
+    readonly after: RuntimeLogCursor | undefined
+}): AsyncGenerator<RuntimeLogLine> {
+    const queue: RuntimeLogLine[] = []
+    let notify: (() => void) | undefined
+    let active = input.selected.length
+    let failure: unknown
+    let aborted = false
+    const iterators: AsyncIterator<LogFrame>[] = []
+
+    const wake = (): void => {
+        const callback = notify
+        notify = undefined
+        callback?.()
+    }
+    const emit = (line: RuntimeLogLine): void => {
+        queue.push(line)
+        wake()
+    }
+    const done = (): void => {
+        active -= 1
+        if (active === 0) wake()
+    }
+
+    for (
+        let sourceIndex = 0;
+        sourceIndex < input.selected.length;
+        sourceIndex++
+    ) {
+        const container = input.selected[sourceIndex]
+        const frames = input.frames[sourceIndex]
+        if (container === undefined || frames === undefined) {
+            active -= 1
+            continue
+        }
+        void (async () => {
+            const iterator = frames[Symbol.asyncIterator]()
+            iterators.push(iterator)
+            let index = 0
+            try {
+                while (!aborted) {
+                    const step = await iterator.next()
+                    if (step.done === true || aborted) break
+                    const line = streamLineForFrame({
+                        container,
+                        frame: step.value,
+                        index: index++,
+                        readAt: new Date(),
+                        query: input.query,
+                        after: input.after,
+                    })
+                    if (line !== undefined) emit(line)
+                }
+            } catch (error) {
+                if (!aborted) failure = error
+            } finally {
+                done()
+            }
+        })()
+    }
+
+    try {
+        for (;;) {
+            if (queue.length > 0) {
+                const next = queue.shift()
+                if (next !== undefined) yield next
+                continue
+            }
+            if (failure !== undefined) throw failure
+            if (active === 0) return
+            await new Promise<void>((resolve) => {
+                notify = resolve
+            })
+        }
+    } finally {
+        aborted = true
+        for (const iterator of iterators) {
+            try {
+                void iterator.return?.()
+            } catch {
+                // best-effort cancellation; the consumer is already gone
+            }
+        }
+    }
+}
+
 /**
  * The node agent's runtime surface: protocol handshake, caller identity,
  * service discovery over the mesh directory and container log reads.
@@ -140,12 +403,26 @@ export type RuntimeServiceShape = {
         deploymentId: string,
         input: RuntimeLogsInput
     ) => Effect.Effect<RuntimeLogsPage, DockerEngineError, DockerEngine>
+    /**
+     * Live/streamed log lines for the principal's deployment. Resolves the
+     * cursor and opens every container stream before returning the iterator so
+     * malformed cursors and Docker failures become typed pre-response errors.
+     * A resume past retention returns the earliest retained lines without error.
+     */
+    readonly stream: (
+        deploymentId: string,
+        input: RuntimeLogStreamInput
+    ) => Effect.Effect<
+        AsyncIterable<RuntimeLogLine>,
+        DockerEngineError | RuntimeLogCursorInvalid,
+        DockerEngine
+    >
 }
 
 /**
  * Tag and implementation together, the mesh-directory precedent: the tag is
  * the contract, `live` the one implementation, provided as
- * `{ provide: RuntimeService, useClass: RuntimeService.live }`.
+ * `{ provide: RuntimeService, useValue: new RuntimeService.live({ features }) }`.
  *
  * There are no constructor dependencies: each method yields the tags it needs
  * from the Effect context when it runs.
@@ -155,12 +432,20 @@ export class RuntimeService extends Context.Service<
     RuntimeServiceShape
 >()('node-agent/RuntimeService') {
     static readonly live = class RuntimeServiceImpl implements RuntimeServiceShape {
+        private readonly features: readonly RuntimeFeature[]
+
+        constructor(options: RuntimeServiceOptions = {}) {
+            this.features = options.features
+                ? [...options.features]
+                : [...RUNTIME_DEFAULT_FEATURES]
+        }
+
         info(): ReturnType<RuntimeServiceShape['info']> {
             return Effect.succeed({
                 protocolVersion: runtimeProtocolVersion,
-                minProtocolVersion: 1,
-                maxProtocolVersion: 1,
-                features: ['identity', 'discovery', 'logs'],
+                minProtocolVersion: runtimeMinProtocolVersion,
+                maxProtocolVersion: runtimeMaxProtocolVersion,
+                features: [...this.features],
             })
         }
 
@@ -283,6 +568,79 @@ export class RuntimeService extends Context.Service<
                     lines: merged.slice(-input.limit),
                     truncated: merged.length > input.limit,
                 }
+            })
+        }
+
+        stream(
+            deploymentId: string,
+            input: RuntimeLogStreamInput
+        ): ReturnType<RuntimeServiceShape['stream']> {
+            return Effect.gen(function* () {
+                const parsed =
+                    input.after === undefined
+                        ? undefined
+                        : parseRuntimeLogCursor(input.after)
+                if (input.after !== undefined && parsed === null) {
+                    return yield* Effect.fail(new RuntimeLogCursorInvalid())
+                }
+                const after: RuntimeLogCursor | undefined =
+                    parsed === null ? undefined : parsed
+                const engine = yield* DockerEngine
+                const containers = yield* engine.listContainers()
+                const selected = containers.filter(
+                    (container) =>
+                        container.labels[DEPLOYMENT_LABEL] === deploymentId
+                )
+                if (selected.length === 0) {
+                    return (async function* (): AsyncGenerator<RuntimeLogLine> {
+                        await Promise.resolve()
+                    })()
+                }
+                const since =
+                    after === undefined
+                        ? undefined
+                        : String(Math.floor(after.atMs / 1000))
+                const frames = yield* Effect.forEach(
+                    selected,
+                    (container) =>
+                        engine.containerLogs(container.id, {
+                            tail: input.tail,
+                            follow: input.follow,
+                            timestamps: true,
+                            ...(since === undefined ? {} : { since }),
+                        }),
+                    { concurrency: 'unbounded' }
+                )
+                if (input.follow) {
+                    return mergeLiveStreams({
+                        selected,
+                        frames,
+                        query: input,
+                        after,
+                    })
+                }
+                const lines = yield* Effect.tryPromise({
+                    try: () =>
+                        collectStreamLines({
+                            selected,
+                            frames,
+                            query: input,
+                            after,
+                        }),
+                    catch: (error) =>
+                        error instanceof DockerEngineError
+                            ? error
+                            : new DockerEngineError({
+                                  status: 0,
+                                  message:
+                                      error instanceof Error
+                                          ? error.message
+                                          : String(error),
+                              }),
+                })
+                return (async function* (): AsyncGenerator<RuntimeLogLine> {
+                    for (const line of lines) yield line
+                })()
             })
         }
     }

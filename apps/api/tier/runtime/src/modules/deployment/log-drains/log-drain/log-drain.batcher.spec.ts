@@ -94,6 +94,19 @@ describe('LogDrainBatcher', () => {
         expect(batches[0]?.records.map((line) => line.id)).toEqual(['2', '3'])
     })
 
+    it('takes a not-yet-due partial batch when forced', () => {
+        const batcher = new LogDrainBatcher()
+        const destination = drain('a', {
+            batchSize: 100,
+            flushIntervalMs: 60_000,
+        })
+        batcher.record(record('1'))
+        expect(batcher.takeDue([destination], 1_000)).toEqual([])
+        const forced = batcher.takeDue([destination], 1_001, true)
+        expect(forced[0]?.records.map((line) => line.id)).toEqual(['1'])
+        expect(batcher.depth()).toBe(0)
+    })
+
     it('drops pending lines for a destination that was disabled', () => {
         const batcher = new LogDrainBatcher()
         const destination = drain('a', {

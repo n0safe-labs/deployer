@@ -1,6 +1,6 @@
 ---
 title: chatops API
-description: "Operations in the chatops namespace of the Deployer BFF API."
+description: 'Operations in the chatops namespace of the Deployer BFF API.'
 order: 14
 ---
 
@@ -30,20 +30,20 @@ Create a new chatopsConnection in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `scope` | no | enum (platform \| project) |
-| body | `projectId` | no | string |
-| body | `provider` | yes | enum (slack \| discord \| teams) |
-| body | `name` | yes | string |
-| body | `workspaceId` | yes | string |
-| body | `appId` | no | string |
-| body | `signingSecret` | no | string |
-| body | `botToken` | no | string |
-| body | `publicKey` | no | string |
-| body | `capabilities` | no | array |
-| body | `userMappings` | no | record |
-| body | `isEnabled` | no | boolean |
+| Location | Name            | Required | Type                             |
+| -------- | --------------- | -------- | -------------------------------- |
+| body     | `scope`         | no       | enum (platform \| project)       |
+| body     | `projectId`     | no       | string                           |
+| body     | `provider`      | yes      | enum (slack \| discord \| teams) |
+| body     | `name`          | yes      | string                           |
+| body     | `workspaceId`   | yes      | string                           |
+| body     | `appId`         | no       | string                           |
+| body     | `signingSecret` | no       | string                           |
+| body     | `botToken`      | no       | string                           |
+| body     | `publicKey`     | no       | string                           |
+| body     | `capabilities`  | no       | array                            |
+| body     | `userMappings`  | no       | record                           |
+| body     | `isEnabled`     | no       | boolean                          |
 
 ### Response
 
@@ -61,7 +61,20 @@ curl -X POST 'https://api.example.test/chatops/connections' \
 ### TypeScript
 
 ```ts
-const result = await deployer.chatops.connectionCreate({ scope: 'platform', projectId: '<projectId>', provider: 'slack', name: '<name>', workspaceId: '<workspaceId>', appId: '<appId>', signingSecret: '<signingSecret>', botToken: '<botToken>', publicKey: '<publicKey>', capabilities: [], userMappings: {}, isEnabled: true })
+const result = await deployer.chatops.connectionCreate({
+    scope: 'platform',
+    projectId: '<projectId>',
+    provider: 'slack',
+    name: '<name>',
+    workspaceId: '<workspaceId>',
+    appId: '<appId>',
+    signingSecret: '<signingSecret>',
+    botToken: '<botToken>',
+    publicKey: '<publicKey>',
+    capabilities: [],
+    userMappings: {},
+    isEnabled: true,
+})
 ```
 
 ## `chatops.connectionDisable`
@@ -73,9 +86,9 @@ Create a new chatopsConnection in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -91,7 +104,9 @@ curl -X POST 'https://api.example.test/chatops/connections/<id>/disable' \
 ### TypeScript
 
 ```ts
-const result = await deployer.chatops.connectionDisable({ params: { id: '<id>' } })
+const result = await deployer.chatops.connectionDisable({
+    params: { id: '<id>' },
+})
 ```
 
 ## `chatops.connectionsList`
@@ -131,19 +146,19 @@ Update an existing chatopsConnection in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `workspaceId` | no | string |
-| body | `appId` | no | string |
-| body | `signingSecret` | no | string |
-| body | `botToken` | no | string |
-| body | `publicKey` | no | string |
-| body | `status` | no | enum (not_configured \| unauthorized \| connected \| error \| disabled) |
-| body | `capabilities` | no | array |
-| body | `userMappings` | no | record |
-| body | `isEnabled` | no | boolean |
+| Location | Name            | Required | Type                                                                    |
+| -------- | --------------- | -------- | ----------------------------------------------------------------------- |
+| params   | `id`            | yes      | string                                                                  |
+| body     | `name`          | no       | string                                                                  |
+| body     | `workspaceId`   | no       | string                                                                  |
+| body     | `appId`         | no       | string                                                                  |
+| body     | `signingSecret` | no       | string                                                                  |
+| body     | `botToken`      | no       | string                                                                  |
+| body     | `publicKey`     | no       | string                                                                  |
+| body     | `status`        | no       | enum (not_configured \| unauthorized \| connected \| error \| disabled) |
+| body     | `capabilities`  | no       | array                                                                   |
+| body     | `userMappings`  | no       | record                                                                  |
+| body     | `isEnabled`     | no       | boolean                                                                 |
 
 ### Response
 
@@ -161,7 +176,21 @@ curl -X PUT 'https://api.example.test/chatops/connections/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.chatops.connectionUpdate({ params: { id: '<id>' }, body: { name: '<name>', workspaceId: '<workspaceId>', appId: '<appId>', signingSecret: '<signingSecret>', botToken: '<botToken>', publicKey: '<publicKey>', status: 'not_configured', capabilities: [], userMappings: {}, isEnabled: true } })
+const result = await deployer.chatops.connectionUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        workspaceId: '<workspaceId>',
+        appId: '<appId>',
+        signingSecret: '<signingSecret>',
+        botToken: '<botToken>',
+        publicKey: '<publicKey>',
+        status: 'not_configured',
+        capabilities: [],
+        userMappings: {},
+        isEnabled: true,
+    },
+})
 ```
 
 ## `chatops.invocationsList`
@@ -173,10 +202,10 @@ Retrieve a list of chatopsInvocationss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `connectionId` | no | string |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| query    | `connectionId` | no       | string |
+| query    | `limit`        | no       | number |
 
 ### Response
 
@@ -192,5 +221,7 @@ curl -X GET 'https://api.example.test/chatops/invocations?connectionId=<connecti
 ### TypeScript
 
 ```ts
-const result = await deployer.chatops.invocationsList({ query: { connectionId: '<connectionId>', limit: 0 } })
+const result = await deployer.chatops.invocationsList({
+    query: { connectionId: '<connectionId>', limit: 0 },
+})
 ```

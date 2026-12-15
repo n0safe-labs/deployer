@@ -547,22 +547,108 @@ export function reviewGrantLabel(item: {
         scope: string | null
         scopeId: string | null
         kind?: string | undefined
+        groupName?: string | null | undefined
     }
     grantRef: { scopeId: string | null }
 }): string {
+    const kind = item.grantSnapshot.kind ?? item.grantKind
     // A platform role is held via `user.role`, not a revocable grant row.
-    if (
-        item.grantKind === 'platform_role' ||
-        item.grantSnapshot.kind === 'platform_role'
-    ) {
+    if (item.grantKind === 'platform_role' || kind === 'platform_role') {
         return 'Platform role'
+    }
+    const id = item.grantSnapshot.scopeId ?? item.grantRef.scopeId
+    if (item.grantKind === 'group_grant' || kind === 'group_grant') {
+        const groupName = (item.grantSnapshot.groupName ?? '').trim()
+        if (groupName !== '') return `Group ${groupName}`
+        return id === null ? 'Group' : `Group ${id}`
+    }
+    if (
+        item.grantKind === 'project_collaborator' ||
+        kind === 'project_collaborator'
+    ) {
+        return id === null
+            ? 'Project collaborator'
+            : `Project collaborator · ${id}`
     }
     const scope = item.grantSnapshot.scope ?? item.grantKind
     const label = SCOPE_LABELS[scope] ?? scope
-    const id = item.grantSnapshot.scopeId ?? item.grantRef.scopeId
     return id === null || scope === 'organization' || scope === 'platform'
         ? label
         : `${label} ${id}`
+}
+
+/** Synthetic ids such as `role:owner` name a role, not a real account; never link them. */
+export function isRealSubjectUserId(subjectUserId: string): boolean {
+    return subjectUserId.trim() !== '' && !subjectUserId.startsWith('role:')
+}
+
+export interface ReviewerDirectoryEntry {
+    id: string
+    name: string
+    email: string | null
+    role: string | null
+    roleLabel: string | null
+}
+
+export interface ResolvedReviewer {
+    id: string
+    /** Directory name, or the raw id when the directory could not name them. */
+    name: string
+    email: string | null
+    role: string | null
+    roleLabel: string | null
+    known: boolean
+}
+
+/** Assigned reviewer ids in assignment order, resolved against the organization directory. */
+export function reviewersOf(
+    reviewerUserIds: readonly string[],
+    reviewers: readonly ReviewerDirectoryEntry[]
+): ResolvedReviewer[] {
+    const byId = new Map(reviewers.map((entry) => [entry.id, entry]))
+    return reviewerUserIds.map((id) => {
+        const entry = byId.get(id)
+        if (entry === undefined) {
+            return {
+                id,
+                name: id,
+                email: null,
+                role: null,
+                roleLabel: null,
+                known: false,
+            }
+        }
+        return {
+            id: entry.id,
+            name: entry.name,
+            email: entry.email,
+            role: entry.role,
+            roleLabel: entry.roleLabel ?? entry.role,
+            known: true,
+        }
+    })
+}
+
+/** One reviewer in words: name, email and role; a raw id is explicitly marked unknown. */
+export function reviewerLabel(reviewer: ResolvedReviewer): string {
+    if (!reviewer.known) return `${reviewer.name} (unknown)`
+    const parts = [reviewer.name]
+    if (reviewer.email !== null && reviewer.email !== '') {
+        parts.push(reviewer.email)
+    }
+    const role = reviewer.roleLabel ?? reviewer.role ?? ''
+    if (role !== '') parts.push(role)
+    return parts.join(' · ')
+}
+
+/** Assigned reviewers in one line for the campaign header, or a sentence when none are set. */
+export function reviewersLabel(
+    reviewerUserIds: readonly string[],
+    reviewers: readonly ReviewerDirectoryEntry[]
+): string {
+    const resolved = reviewersOf(reviewerUserIds, reviewers)
+    if (resolved.length === 0) return 'No reviewers assigned'
+    return resolved.map(reviewerLabel).join('; ')
 }
 
 /**

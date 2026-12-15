@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 
 import { Context, Effect, Result } from 'effect'
 
@@ -18,7 +16,8 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { backupChecksum, openBackup } from '../../backup/backup.rules'
+import { loadVerifiedBackupArtifact } from '../../backup/backup-artifact'
+import { openBackup } from '../../backup/backup.rules'
 import {
     managedDatabaseDrillDatabase,
     parseManagedDatabaseDrillProbe,
@@ -31,7 +30,6 @@ import { ManagedDatabaseStore } from '../../repositories/managed-database.reposi
 
 import { databaseBackupRoot } from '../database-backup.service'
 import { ManagedDatabaseService } from '../managed-database/managed-database.service'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl
 
@@ -55,10 +53,6 @@ function reasonOf(cause: unknown): string {
         return cause.reason
     }
     return cause instanceof Error ? cause.message : String(cause)
-}
-
-function artifactPath(root: string, storageKey: string): string {
-    return join(root, storageKey)
 }
 
 /**
@@ -233,11 +227,16 @@ export class DatabaseBackupDrillServiceImpl {
             const startedAt = this.now()
             const startedMs = startedAt.getTime()
             const scratch = managedDatabaseDrillDatabase(this.generateToken())
+            const observed: {
+                artifactSource?: 'local' | 'primary' | 'secondary'
+                remoteVerified?: boolean | null
+            } = {}
 
             const outcome = yield* this.attemptDrill({
                 database,
                 execution,
                 scratch,
+                observed,
             }).pipe(Effect.result)
 
             const finishedAt = this.now()
@@ -245,6 +244,10 @@ export class DatabaseBackupDrillServiceImpl {
             const failure = Result.isFailure(outcome)
                 ? reasonOf(outcome.failure)
                 : null
+            const remoteVerified =
+                observed.remoteVerified === undefined
+                    ? null
+                    : observed.remoteVerified
             const drill: DatabaseBackupDrillResult = {
                 status: failure === null ? 'passed' : 'failed',
                 kind: 'database',
@@ -254,9 +257,13 @@ export class DatabaseBackupDrillServiceImpl {
                 scratchName: scratch,
                 tableCount: probe?.tableCount ?? null,
                 rowCount: probe?.rowCount ?? null,
+                ...(observed.artifactSource === undefined
+                    ? {}
+                    : { artifactSource: observed.artifactSource }),
+                remoteVerified,
                 message:
                     failure === null
-                        ? `Restore drill passed: artifact ${execution.id} was restored into scratch database '${scratch}' (${String(probe?.tableCount ?? 0)} tables, ${String(probe?.rowCount ?? 0)} rows) and dropped again. The live database was not touched.`
+                        ? `Restore drill passed: artifact ${execution.id} was restored into scratch database '${scratch}' (${String(probe?.tableCount ?? 0)} tables, ${String(probe?.rowCount ?? 0)} rows) and dropped again. The live database was not touched. Verified artifact source: ${observed.artifactSource ?? 'local'}${remoteVerified === true ? ' (offsite copy verified)' : ''}.`
                         : `Restore drill failed for artifact ${execution.id}: ${failure}`,
             }
             return drill
@@ -267,16 +274,12 @@ export class DatabaseBackupDrillServiceImpl {
         readonly database: ManagedDatabase
         readonly execution: DatabaseBackupExecutionDetail
         readonly scratch: string
+        readonly observed: {
+            artifactSource?: 'local' | 'primary' | 'secondary'
+            remoteVerified?: boolean | null
+        }
     }) {
         return Effect.gen({ self: this }, function* () {
-            const storageKey = input.execution.storageKey
-            if (storageKey === null) {
-                return yield* Effect.fail(
-                    new RuntimeConflict({
-                        reason: 'The execution row has no artifact path',
-                    })
-                )
-            }
             const recorded = input.execution.checksum
             if (recorded === null) {
                 return yield* Effect.fail(
@@ -286,21 +289,21 @@ export class DatabaseBackupDrillServiceImpl {
                 )
             }
 
-            const sealed = yield* fromAbortable(
-                () => readFile(artifactPath(this.root, storageKey)),
-                (cause) =>
-                    new RuntimeConflict({
-                        reason: `The encrypted artifact could not be read: ${reasonOf(cause)}`,
-                    })
-            )
-            const actual = backupChecksum(sealed)
-            if (actual !== recorded) {
+            const loaded = yield* loadVerifiedBackupArtifact({
+                root: this.root,
+                execution: input.execution,
+                verifyRemoteWhenLocalPresent: true,
+            }).pipe(Effect.result)
+            if (Result.isFailure(loaded)) {
+                input.observed.artifactSource = loaded.failure.artifactSource
+                input.observed.remoteVerified = loaded.failure.remoteVerified
                 return yield* Effect.fail(
-                    new RuntimeConflict({
-                        reason: `The artifact checksum does not match the recorded SHA-256 (recorded ${recorded}, found ${actual}); refusing to drill a corrupt archive`,
-                    })
+                    new RuntimeConflict({ reason: loaded.failure.reason })
                 )
             }
+            input.observed.artifactSource = loaded.success.source
+            input.observed.remoteVerified = loaded.success.remoteVerified
+            const sealed = loaded.success.bytes
 
             const secretService = yield* PlatformSecret
             const secret = yield* secretService.get().pipe(

@@ -32,7 +32,10 @@ import { useImageScan, useImageScanHistory } from '../hooks'
 import {
     SEVERITIES,
     countBySeverity,
+    incompleteVulnerabilityScanners,
+    scannerOutcomeLine,
     severityMark,
+    vulnerabilityScannerCompleted,
     type Severity,
 } from '../model'
 
@@ -166,6 +169,10 @@ function ScanHistoryDetail({
     const totalFindings = scan.summary?.totalFindings ?? 0
     const findingsMissing = totalFindings > 0 && scan.findings.length === 0
     const efficiency = scan.summary?.layerEfficiency ?? null
+    const historyScanners = scan.summary?.scanners ?? []
+    const historyProblems = incompleteVulnerabilityScanners(historyScanners)
+    const historyVulnerabilityScannerRan =
+        vulnerabilityScannerCompleted(historyScanners)
 
     return (
         <div className="border-border space-y-3 border-t px-4 py-4">
@@ -223,22 +230,49 @@ function ScanHistoryDetail({
                         same as a clean scan.
                     </p>
                 </InlineAlert>
-            ) : scan.findings.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                    {scan.summary === null
-                        ? 'This row carries neither a summary nor a findings list.'
-                        : 'This scan stored no findings. It is a completed scan of the image at that time.'}
-                </p>
             ) : (
-                <DataTable
-                    caption={`Stored findings of ${imageName}`}
-                    rows={scan.findings}
-                    getRowId={(finding) =>
-                        `${scan.id}:${finding.id}:${finding.packageName}:${finding.installed}`
-                    }
-                    maxHeight="none"
-                    columns={FINDING_COLUMNS}
-                />
+                <>
+                    {scan.summary !== null &&
+                    (!historyVulnerabilityScannerRan ||
+                        historyProblems.length > 0) ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="Scanner unavailable — not a clean result"
+                        >
+                            <p>
+                                {historyScanners.length === 0
+                                    ? 'The stored summary lists no scanner results.'
+                                    : historyProblems.length > 0
+                                      ? scannerOutcomeLine(historyProblems)
+                                      : 'No vulnerability scanner (Trivy or Grype) completed.'}
+                            </p>
+                            <p>
+                                {historyVulnerabilityScannerRan
+                                    ? 'At least one vulnerability scanner did not complete; findings cover only the scanners that completed.'
+                                    : 'No vulnerability scanner completed for this image, so this is not a clean result.'}
+                            </p>
+                        </InlineAlert>
+                    ) : null}
+                    {scan.findings.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            {scan.summary === null
+                                ? 'This row carries neither a summary nor a findings list.'
+                                : !historyVulnerabilityScannerRan
+                                  ? 'No findings are listed, but no vulnerability scanner completed. This is not a clean result.'
+                                  : 'This scan stored no findings. It is a completed scan of the image at that time.'}
+                        </p>
+                    ) : (
+                        <DataTable
+                            caption={`Stored findings of ${imageName}`}
+                            rows={scan.findings}
+                            getRowId={(finding) =>
+                                `${scan.id}:${finding.id}:${finding.packageName}:${finding.installed}`
+                            }
+                            maxHeight="none"
+                            columns={FINDING_COLUMNS}
+                        />
+                    )}
+                </>
             )}
         </div>
     )
@@ -292,9 +326,8 @@ export function ImageScanPanel({
     const hasResult = scan.summary !== null
     const scanners = scan.summary?.scanners ?? []
     // Dive measures layers, not packages: a clean claim needs Trivy or Grype to have run.
-    const vulnerabilityScannerRan = scanners.some(
-        (result) => result.scanner !== 'dive' && result.status === 'completed'
-    )
+    const vulnerabilityScannerRan = vulnerabilityScannerCompleted(scanners)
+    const scannerProblems = incompleteVulnerabilityScanners(scanners)
     const summaryFindings = scan.summary?.totalFindings ?? 0
     const findingsMissing =
         hasResult && summaryFindings > 0 && scan.findings.length === 0
@@ -420,6 +453,26 @@ export function ImageScanPanel({
                             ))}
                         </ul>
                     )}
+                    {hasResult &&
+                    (!vulnerabilityScannerRan || scannerProblems.length > 0) ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="Scanner unavailable — not a clean result"
+                        >
+                            <p>
+                                {scanners.length === 0
+                                    ? 'The scan summary lists no scanner results.'
+                                    : scannerProblems.length > 0
+                                      ? scannerOutcomeLine(scannerProblems)
+                                      : 'No vulnerability scanner (Trivy or Grype) completed.'}
+                            </p>
+                            <p>
+                                {vulnerabilityScannerRan
+                                    ? 'At least one vulnerability scanner did not complete; findings cover only the scanners that completed.'
+                                    : 'Neither Trivy nor Grype completed, so this image is not verified clean.'}
+                            </p>
+                        </InlineAlert>
+                    ) : null}
                 </div>
 
                 {scan.status === 'denied' ? (

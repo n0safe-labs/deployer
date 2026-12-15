@@ -39,12 +39,21 @@ export function useGitConnection(id: string) {
  *
  * It is a provider round trip, so the list never runs it by itself.
  */
-export function useConnectionRepositories(id: string | null, enabled: boolean) {
+export function useConnectionRepositories(
+    id: string | null,
+    enabled: boolean,
+    options: { page?: number; limit?: number } = {}
+) {
     return useQuery({
         ...previewsEndpoints.connectionsRepositories.queryOptions({
             input: {
                 params: { id: id ?? '' },
-                query: { limit: 100 },
+                query: {
+                    limit: options.limit ?? 50,
+                    ...(options.page === undefined
+                        ? {}
+                        : { page: options.page }),
+                },
             },
         }),
         enabled: enabled && id !== null && id !== '',

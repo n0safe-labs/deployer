@@ -1,6 +1,6 @@
 ---
 title: statusPage API
-description: "Operations in the statusPage namespace of the Deployer BFF API."
+description: 'Operations in the statusPage namespace of the Deployer BFF API.'
 order: 67
 ---
 
@@ -30,9 +30,9 @@ Create a new statusChecks in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceIds` | no | array |
+| Location | Name         | Required | Type  |
+| -------- | ------------ | -------- | ----- |
+| body     | `serviceIds` | no       | array |
 
 ### Response
 
@@ -62,9 +62,9 @@ Create a new statusPageSubscribed in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| body     | `token` | yes      | string |
 
 ### Response
 
@@ -81,7 +81,9 @@ curl -X POST 'https://api.example.test/status/subscriptions/confirm' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.confirmSubscription({ token: '<token>' })
+const result = await deployer.statusPage.confirmSubscription({
+    token: '<token>',
+})
 ```
 
 ## `statusPage.get`
@@ -93,9 +95,9 @@ Retrieve a specific statusPage by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `slug` | yes | string |
+| Location | Name   | Required | Type   |
+| -------- | ------ | -------- | ------ |
+| params   | `slug` | yes      | string |
 
 ### Response
 
@@ -122,12 +124,12 @@ Create a new statusPageIncident in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `rootId` | yes | string |
-| body | `title` | yes | string |
-| body | `severity` | no | enum (blocking \| action) |
-| body | `status` | no | enum (investigating \| identified \| monitoring \| resolved) |
+| Location | Name       | Required | Type                                                         |
+| -------- | ---------- | -------- | ------------------------------------------------------------ |
+| body     | `rootId`   | yes      | string                                                       |
+| body     | `title`    | yes      | string                                                       |
+| body     | `severity` | no       | enum (blocking \| action)                                    |
+| body     | `status`   | no       | enum (investigating \| identified \| monitoring \| resolved) |
 
 ### Response
 
@@ -145,7 +147,12 @@ curl -X POST 'https://api.example.test/status-page/incidents/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.incidentCreate({ rootId: '<rootId>', title: '<title>', severity: 'blocking', status: 'investigating' })
+const result = await deployer.statusPage.incidentCreate({
+    rootId: '<rootId>',
+    title: '<title>',
+    severity: 'blocking',
+    status: 'investigating',
+})
 ```
 
 ## `statusPage.incidentsList`
@@ -157,9 +164,9 @@ Retrieve a list of statusPageIncidentss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `rootId` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `rootId` | yes      | string |
 
 ### Response
 
@@ -187,13 +194,13 @@ Create a new statusPageIncidentUpdate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `rootId` | yes | string |
-| body | `incidentId` | no | string |
-| body | `incidentKey` | no | string |
-| body | `kind` | no | enum (investigating \| identified \| monitoring \| resolved \| note) |
-| body | `body` | yes | string |
+| Location | Name          | Required | Type                                                                 |
+| -------- | ------------- | -------- | -------------------------------------------------------------------- |
+| body     | `rootId`      | yes      | string                                                               |
+| body     | `incidentId`  | no       | string                                                               |
+| body     | `incidentKey` | no       | string                                                               |
+| body     | `kind`        | no       | enum (investigating \| identified \| monitoring \| resolved \| note) |
+| body     | `body`        | yes      | string                                                               |
 
 ### Response
 
@@ -211,7 +218,13 @@ curl -X POST 'https://api.example.test/status-page/incident-updates/create' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.incidentUpdateCreate({ rootId: '<rootId>', incidentId: '<incidentId>', incidentKey: '<incidentKey>', kind: 'investigating', body: '<body>' })
+const result = await deployer.statusPage.incidentUpdateCreate({
+    rootId: '<rootId>',
+    incidentId: '<incidentId>',
+    incidentKey: '<incidentKey>',
+    kind: 'investigating',
+    body: '<body>',
+})
 ```
 
 ## `statusPage.invalidate`
@@ -223,12 +236,12 @@ Create a new statusPageInvalidate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `rootId` | yes | string |
-| body | `slug` | yes | string |
-| body | `previousSlug` | no | string |
-| body | `enabled` | yes | boolean |
+| Location | Name           | Required | Type    |
+| -------- | -------------- | -------- | ------- |
+| body     | `rootId`       | yes      | string  |
+| body     | `slug`         | yes      | string  |
+| body     | `previousSlug` | no       | string  |
+| body     | `enabled`      | yes      | boolean |
 
 ### Response
 
@@ -246,7 +259,12 @@ curl -X POST 'https://api.example.test/status-page/invalidate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.invalidate({ rootId: '<rootId>', slug: '<slug>', previousSlug: '<previousSlug>', enabled: true })
+const result = await deployer.statusPage.invalidate({
+    rootId: '<rootId>',
+    slug: '<slug>',
+    previousSlug: '<previousSlug>',
+    enabled: true,
+})
 ```
 
 ## `statusPage.preview`
@@ -258,10 +276,10 @@ Create a new statusPagePreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `rootId` | no | string |
-| body | `draft` | no | object |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| body     | `rootId` | no       | string |
+| body     | `draft`  | no       | object |
 
 ### Response
 
@@ -279,7 +297,10 @@ curl -X POST 'https://api.example.test/status-page/preview' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.preview({ rootId: '<rootId>', draft: {} })
+const result = await deployer.statusPage.preview({
+    rootId: '<rootId>',
+    draft: {},
+})
 ```
 
 ## `statusPage.refreshChecks`
@@ -291,9 +312,9 @@ Create a new statusCheckRefresh in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceIds` | no | array |
+| Location | Name         | Required | Type  |
+| -------- | ------------ | -------- | ----- |
+| body     | `serviceIds` | no       | array |
 
 ### Response
 
@@ -323,10 +344,10 @@ Update an existing statusCheck in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `enabled` | yes | boolean |
+| Location | Name        | Required | Type    |
+| -------- | ----------- | -------- | ------- |
+| params   | `serviceId` | yes      | string  |
+| body     | `enabled`   | yes      | boolean |
 
 ### Response
 
@@ -344,7 +365,10 @@ curl -X PUT 'https://api.example.test/status-checks/<serviceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.setCheck({ params: { serviceId: '<serviceId>' }, body: { enabled: true } })
+const result = await deployer.statusPage.setCheck({
+    params: { serviceId: '<serviceId>' },
+    body: { enabled: true },
+})
 ```
 
 ## `statusPage.subscribe`
@@ -356,11 +380,11 @@ Create a new statusPageSubscribed in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `slug` | yes | string |
-| body | `channel` | yes | enum (email \| webhook) |
-| body | `address` | yes | string |
+| Location | Name      | Required | Type                    |
+| -------- | --------- | -------- | ----------------------- |
+| params   | `slug`    | yes      | string                  |
+| body     | `channel` | yes      | enum (email \| webhook) |
+| body     | `address` | yes      | string                  |
 
 ### Response
 
@@ -377,7 +401,10 @@ curl -X POST 'https://api.example.test/status/<slug>/subscribe' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.subscribe({ params: { slug: '<slug>' }, body: { channel: 'email', address: '<address>' } })
+const result = await deployer.statusPage.subscribe({
+    params: { slug: '<slug>' },
+    body: { channel: 'email', address: '<address>' },
+})
 ```
 
 ## `statusPage.unsubscribe`
@@ -389,9 +416,9 @@ Create a new statusPageSubscribed in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `token` | yes | string |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| body     | `token` | yes      | string |
 
 ### Response
 
@@ -420,11 +447,11 @@ Create a new statusPageValidate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `rootId` | yes | string |
-| body | `slug` | yes | string |
-| body | `enabled` | yes | boolean |
+| Location | Name      | Required | Type    |
+| -------- | --------- | -------- | ------- |
+| body     | `rootId`  | yes      | string  |
+| body     | `slug`    | yes      | string  |
+| body     | `enabled` | yes      | boolean |
 
 ### Response
 
@@ -442,5 +469,9 @@ curl -X POST 'https://api.example.test/status-page/validate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.statusPage.validate({ rootId: '<rootId>', slug: '<slug>', enabled: true })
+const result = await deployer.statusPage.validate({
+    rootId: '<rootId>',
+    slug: '<slug>',
+    enabled: true,
+})
 ```

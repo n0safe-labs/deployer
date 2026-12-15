@@ -5,11 +5,11 @@ B06-owned paths because the file is shared with the other workstreams or is a
 root/generated file, plus the wiring that connects the three features.
 
 - Migration slots owned by B06: **0134, 0135, 0136 ONLY**.
-  - `20261210140000_0134_storage_buckets`
-  - `20261210141000_0135_database_branches`
-  - `20261210142000_0136_storage_bucket_usage_samples`
-  They sort strictly after the B01–B05 slots and before the later 0137/0138 work; the
-  ordering is verified by `packages/nest/schema/src/__tests__/global-migrations.spec.ts`.
+    - `20261210140000_0134_storage_buckets`
+    - `20261210141000_0135_database_branches`
+    - `20261210142000_0136_storage_bucket_usage_samples`
+      They sort strictly after the B01–B05 slots and before the later 0137/0138 work; the
+      ordering is verified by `packages/nest/schema/src/__tests__/global-migrations.spec.ts`.
 - No B06 edit was made to the fixed shared list: `apps/api/tier/*/src/app.module.ts`,
   `packages/nest/schema/src/index.ts`, `packages/nest/schema/src/global/{runtime,project}/index.ts`,
   `packages/nest/schema/src/ownership/table-ownership.ts`, `packages/contracts/bff/index.ts`,
@@ -21,11 +21,11 @@ root/generated file, plus the wiring that connects the three features.
 
 ## 1. New tables and ownership
 
-| Table | Owner | Migration | Written by |
-|---|---|---|---|
-| `storage_buckets` | `runtime` | `20261210140000_0134_storage_buckets` | svc-runtime storage-bucket service |
+| Table                          | Owner     | Migration                                          | Written by                          |
+| ------------------------------ | --------- | -------------------------------------------------- | ----------------------------------- |
+| `storage_buckets`              | `runtime` | `20261210140000_0134_storage_buckets`              | svc-runtime storage-bucket service  |
 | `storage_bucket_usage_samples` | `runtime` | `20261210142000_0136_storage_bucket_usage_samples` | svc-runtime storage-bucket metering |
-| `database_branches` | `runtime` | `20261210141000_0135_database_branches` | svc-runtime branch service |
+| `database_branches`            | `runtime` | `20261210141000_0135_database_branches`            | svc-runtime branch service          |
 
 `storage_bucket_usage_samples.bucket_id → storage_buckets(id) ON DELETE CASCADE`.
 `database_branches.source_database_id` is a **semantic** reference to
@@ -240,12 +240,12 @@ In `apps/api/tier/runtime/src/modules/runners/docker/docker-runtime-runner.servi
 compute the materialization BEFORE the environment is sanitized and merge it:
 
 ```ts
-const storageMaterialization: ReturnType<
-    typeof materializeStorageBinding
-> = yield* Effect.try({
-    try: () => materializeStorageBinding(storageBinding),
-    catch: (cause) => cause,
-})
+const storageMaterialization: ReturnType<typeof materializeStorageBinding> =
+    yield *
+    Effect.try({
+        try: () => materializeStorageBinding(storageBinding),
+        catch: (cause) => cause,
+    })
 const sanitizedEnvironmentVariables = sanitizeEnvironmentVariables({
     ...executorOptions?.environmentVariables,
     ...storageMaterialization.environment,
@@ -261,9 +261,9 @@ are outside B06 ownership and must be replaced when 4.1/4.2 land:
 
 - `swarm-runtime-runner.service.spec.ts` — “mounts the service volume for a non-volume
   binding” is the removed behaviour. Replace with:
-  - an s3 binding without object-store metadata → rejects `RuntimeInvalid`;
-  - an object-store binding → no `deployer-storage-` volume and
-    `DEPLOYER_STORAGE_BUCKET=<bucket>` in the service spec.
+    - an s3 binding without object-store metadata → rejects `RuntimeInvalid`;
+    - an object-store binding → no `deployer-storage-` volume and
+      `DEPLOYER_STORAGE_BUCKET=<bucket>` in the service spec.
 - any docker runner assertion that expects s3 to produce no env; s3 now returns
   `environment` from `materializeStorageBinding`.
 
@@ -277,10 +277,10 @@ are outside B06 ownership and must be replaced when 4.1/4.2 land:
 import { servicesStorageContract } from './modules/services-storage'
 
 // in BffContractShape:
-    storageBuckets: typeof servicesStorageContract
+storageBuckets: typeof servicesStorageContract
 
 // in the oc.router({ … }):
-    storageBuckets: servicesStorageContract
+storageBuckets: servicesStorageContract
 
 // with the other re-exports:
 export * from './modules/services-storage'
@@ -499,36 +499,37 @@ dev/prod service files):
 
 ```yaml
 services:
-  minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: server /data --console-address ":9001"
-    restart: unless-stopped
-    environment:
-      MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
-      MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
-    volumes:
-      - deployer-minio-data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
+    minio:
+        image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+        command: server /data --console-address ":9001"
+        restart: unless-stopped
+        environment:
+            MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
+            MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
+        volumes:
+            - deployer-minio-data:/data
+        healthcheck:
+            test:
+                ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
+            interval: 10s
+            timeout: 5s
+            retries: 10
+            start_period: 10s
 
 volumes:
-  deployer-minio-data:
+    deployer-minio-data:
 ```
 
 API environment block (same file that carries the other API env):
 
 ```yaml
-      OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-minio}
-      OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-http://minio:9000}
-      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
-      OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
-      OBJECT_STORAGE_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
-      OBJECT_STORAGE_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
-      OBJECT_STORAGE_FORCE_PATH_STYLE: ${OBJECT_STORAGE_FORCE_PATH_STYLE:-true}
+OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-minio}
+OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-http://minio:9000}
+OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
+OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
+OBJECT_STORAGE_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
+OBJECT_STORAGE_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
+OBJECT_STORAGE_FORCE_PATH_STYLE: ${OBJECT_STORAGE_FORCE_PATH_STYLE:-true}
 ```
 
 No bootstrap `mc` step is required: the runtime creates buckets with SigV4 `PUT
@@ -557,20 +558,27 @@ Provision: keep the `seed: 'none'` empty-database path; for `schema` and
 `latest-backup` create a real branch instead of the inline copy/restore:
 
 ```ts
-const branches = yield* DatabaseBranchService
-const branch = yield* branches.create({
-    projectId: input.projectId,
-    sourceDatabaseId: source.id,
-    name: previewDatabaseName(input.runId, dependency.serviceId),
-    mode: strategy === 'latest-backup' ? 'backup' : 'live',
-    createdBy: 'preview',
-    metadata: { owner: input.runId, preview: true },
-})
+const branches = yield * DatabaseBranchService
+const branch =
+    yield *
+    branches.create({
+        projectId: input.projectId,
+        sourceDatabaseId: source.id,
+        name: previewDatabaseName(input.runId, dependency.serviceId),
+        mode: strategy === 'latest-backup' ? 'backup' : 'live',
+        createdBy: 'preview',
+        metadata: { owner: input.runId, preview: true },
+    })
 if (!branch.usable) {
-    return yield* Effect.fail(
-        new RuntimeInvalid({
-            reason: branch.lastError ?? `Preview branch '${branch.name}' is ${branch.status}, not ready`,
-        })
+    return (
+        yield *
+        Effect.fail(
+            new RuntimeInvalid({
+                reason:
+                    branch.lastError ??
+                    `Preview branch '${branch.name}' is ${branch.status}, not ready`,
+            })
+        )
     )
 }
 ```
@@ -583,9 +591,12 @@ branch and `null` for the empty database.
 Release: only delete branches owned by the run:
 
 ```ts
-const owners = [...new Set(resources.flatMap((r) => (r.owner === null ? [] : [r.owner])))]
+const owners = [
+    ...new Set(resources.flatMap((r) => (r.owner === null ? [] : [r.owner]))),
+]
 for (const owner of owners) {
-    yield* branches.deleteOwnedBy(owner).pipe(Effect.catchCause(() => Effect.void))
+    yield *
+        branches.deleteOwnedBy(owner).pipe(Effect.catchCause(() => Effect.void))
 }
 ```
 

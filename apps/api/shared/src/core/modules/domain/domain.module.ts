@@ -4,6 +4,7 @@ import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 import { TraefikCoreModule } from '../traefik/traefik.module'
 
+import { CustomCertificateService } from './certificates/custom-certificate.service'
 import { ProjectDomainRepository } from './repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from './repositories/service-domain-mapping.repository'
 import { DomainConflictService } from './services/domain-conflict/domain-conflict.service'
@@ -64,6 +65,13 @@ export const CoreDomainModule = createGlobalModule({
             ) => new DomainVerificationService.live(projectDomains, database),
             inject: [ProjectDomainRepository, DatabasePort],
         },
+        {
+            provide: CustomCertificateService,
+            useFactory: (
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => new CustomCertificateService.live(database),
+            inject: [DatabasePort],
+        },
     ],
     exports: [
         DomainVerificationService,
@@ -71,5 +79,6 @@ export const CoreDomainModule = createGlobalModule({
         DomainRoutingService,
         ProjectDomainRepository,
         ServiceDomainMappingRepository,
+        CustomCertificateService,
     ],
 })

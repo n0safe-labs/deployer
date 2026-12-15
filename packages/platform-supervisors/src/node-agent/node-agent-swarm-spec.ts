@@ -26,6 +26,8 @@ import {
     NODE_AGENT_PIDS_LIMIT,
     NODE_AGENT_ROLE,
     NODE_AGENT_ROLE_LABEL,
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_VOLUME,
     NODE_AGENT_RUN_DIR,
     NODE_AGENT_RUN_VOLUME,
     NODE_AGENT_TMPFS_DIR,
@@ -65,6 +67,8 @@ export type NodeAgentSwarmSpecOptions = {
     readonly port?: number | undefined
     /** The Docker socket's group, so a non-root task can open it. Defaults to the socket inode's gid, as the container does. */
     readonly dockerSocketGid?: number | undefined
+    readonly runtimeEnabled?: boolean | undefined
+    readonly runtimeSocketPath?: string | undefined
 }
 
 /**
@@ -89,6 +93,10 @@ export function nodeAgentSwarmSpec(
             port: options.port,
             // The task's build, so a swarm member reports the same version a host-container rollout compares.
             version: options.image,
+            runtimeEnabled: options.runtimeEnabled === true,
+            ...(options.runtimeSocketPath === undefined
+                ? {}
+                : { runtimeSocketPath: options.runtimeSocketPath }),
         }),
         command: [],
         args: [],
@@ -122,6 +130,16 @@ export function nodeAgentSwarmSpec(
                 target: NODE_AGENT_DOCKER_SOCKET,
                 readOnly: false,
             },
+            ...(options.runtimeEnabled === true
+                ? [
+                      {
+                          type: 'volume' as const,
+                          source: NODE_AGENT_RUNTIME_VOLUME,
+                          target: NODE_AGENT_RUNTIME_DIR,
+                          readOnly: false,
+                      },
+                  ]
+                : []),
             // The read-only rootfs keeps exactly one writable non-volume path: the same tmpfs the host shape mounts.
             {
                 type: 'tmpfs',

@@ -158,7 +158,7 @@ describe('fleet authz declarations', () => {
         expect(
             [...converted].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['cluster', 33],
+            ['cluster', 36],
             ['cloud', 13],
             ['nodes', 14],
             ['previews', 3],
@@ -170,7 +170,7 @@ describe('fleet authz declarations', () => {
             ['ingress', 25],
             ['statusChecks', 4],
             // 9 connection procedures + 3 previews + 1 public webhook.
-            ['gitProviders', 13],
+            ['gitProviders', 28],
         ])
     })
 

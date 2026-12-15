@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
+import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 import { DomainRoutingFailure } from '@deployer/shared/core/modules/domain/errors/index'
 
 import {
@@ -397,6 +398,74 @@ describe('PreviewProvisioningService', () => {
             expect(t.routing.addPreviewRoute).not.toHaveBeenCalled()
             expect(t.dns.createRecord).not.toHaveBeenCalled()
             expect(t.store.upsertPreview).not.toHaveBeenCalled()
+        })
+
+        it('refuses provisioning when the policy disables previews or has problems', async () => {
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed(
+                    resolvePreviewPolicy({
+                        groupSettings: { 'previews.enabled': false },
+                    })
+                )
+            )
+            const disabled = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+            expect(disabled).toMatchObject({
+                action: 'skipped',
+                reason: 'previews_disabled',
+            })
+            expect(t.routing.addPreviewRoute).not.toHaveBeenCalled()
+
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed(
+                    resolvePreviewPolicy({
+                        groupSettings: {
+                            'previews.baseline': 'production',
+                            'previews.dependencies': 'read-write',
+                        },
+                    })
+                )
+            )
+            const refused = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+            expect(refused).toMatchObject({
+                action: 'skipped',
+                reason: 'preview_policy_production_write_refused',
+            })
+        })
+
+        it('writes no expiry for a merged TTL policy and renders a custom url pattern', async () => {
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed(
+                    resolvePreviewPolicy({
+                        groupSettings: {
+                            'previews.ttl': 'merged',
+                            'previews.urlPattern':
+                                'pr-{number}-{branch}.{domain}',
+                        },
+                    })
+                )
+            )
+            const result = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+            expect(result).toMatchObject({
+                action: 'provisioned',
+                host: 'pr-7-feat-x.example.com',
+            })
+            expect(t.store.upsertPreview).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    fullDomain: 'pr-7-feat-x.example.com',
+                    ttlHours: null,
+                })
+            )
+            expect(t.routing.addPreviewRoute).toHaveBeenCalledWith(
+                'svc-1',
+                'pr-7-feat-x.example.com',
+                { sslEnabled: true }
+            )
         })
 
         it('admits a refresh of an existing preview even at the cap', async () => {

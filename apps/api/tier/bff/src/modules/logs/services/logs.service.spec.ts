@@ -1,7 +1,10 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { LogsExplorerQuery } from '@deployer/bff-contracts/modules/logs'
+import {
+    logsExplorerQuerySchema,
+    type LogsExplorerQuery,
+} from '@deployer/bff-contracts/modules/logs'
 
 import {
     ProjectReadsPort,
@@ -20,12 +23,20 @@ const OTHER = '22222222-2222-4222-8222-222222222222'
 
 const SERVICES = [{ id: VISIBLE, name: 'api', projectId: 'p-1' }]
 
-function run(
+type TestService = { id: string; name: string; projectId: string }
+
+function runWithReads(
     explore: ReturnType<typeof vi.fn>,
-    services: readonly { id: string; name: string; projectId: string }[],
-    query: Partial<LogsExplorerQuery> = {},
-    findService: ReturnType<typeof vi.fn> = vi.fn(() => Effect.succeed(null))
+    options: {
+        readonly services?: readonly TestService[]
+        readonly projectServices?: readonly TestService[]
+        readonly query?: Partial<LogsExplorerQuery>
+        readonly findService?: ReturnType<typeof vi.fn>
+    } = {}
 ) {
+    const services = options.services ?? SERVICES
+    const projectServices = options.projectServices ?? services
+    const findService = options.findService ?? vi.fn(() => Effect.succeed(null))
     const clients = {
         effectFor: vi.fn(() => ({ explore })),
     } as unknown as never
@@ -38,7 +49,7 @@ function run(
         ),
         listProjectServices: vi.fn(() =>
             Effect.succeed({
-                data: services,
+                data: projectServices,
                 meta: { limit: 200, hasMore: false },
             })
         ),
@@ -47,10 +58,9 @@ function run(
         ),
         findService,
     } as unknown as ScreenReadServiceShape
-
-    return Effect.runPromise(
+    const promise = Effect.runPromise(
         new LogsService.live()
-            .explore({ limit: 300, ...query })
+            .explore({ limit: 300, ...options.query })
             .pipe(
                 Effect.provideService(LogsClientsPort, clients),
                 Effect.provideService(ScreenReadService, reads),
@@ -58,6 +68,16 @@ function run(
                 Effect.provideService(RuntimeReadsPort, {} as never)
             )
     )
+    return { promise, reads, findService }
+}
+
+function run(
+    explore: ReturnType<typeof vi.fn>,
+    services: readonly TestService[],
+    query: Partial<LogsExplorerQuery> = {},
+    findService: ReturnType<typeof vi.fn> = vi.fn(() => Effect.succeed(null))
+) {
+    return runWithReads(explore, { services, query, findService }).promise
 }
 
 describe('the log explorer screen read', () => {
@@ -163,5 +183,125 @@ describe('the log explorer screen read', () => {
 
         expect(page.retentionFrom).toBe(new Date(0).toISOString())
         expect(page.notChecked).toEqual(['logs'])
+    })
+
+    it('resolves project services only and forwards the project filter', async () => {
+        const projectId = '33333333-3333-4333-8333-333333333333'
+        const inProject = {
+            id: VISIBLE,
+            name: 'api',
+            projectId,
+        }
+        const elsewhere = { id: OTHER, name: 'worker', projectId: 'p-2' }
+        const explore = vi.fn((_input: unknown) =>
+            Effect.succeed({
+                lines: [],
+                nextCursor: null,
+                truncated: false,
+                retentionFrom: '2026-12-02T10:00:00.000Z',
+                generatedAt: '2026-12-09T10:00:01.000Z',
+            })
+        )
+
+        const { promise, reads } = runWithReads(explore, {
+            services: [inProject, elsewhere],
+            projectServices: [inProject],
+            query: { projectId },
+        })
+        const page = await promise
+
+        expect(reads.listProjectServices).toHaveBeenCalledWith(projectId)
+        expect(reads.listServices).not.toHaveBeenCalled()
+        expect(page.services).toEqual([{ id: VISIBLE, name: 'api', projectId }])
+        expect(page.services.some((service) => service.id === OTHER)).toBe(
+            false
+        )
+        expect(explore.mock.calls[0]?.[0]).toMatchObject({
+            query: { serviceIds: [VISIBLE], projectId },
+        })
+    })
+
+    it('denies a deep-linked service outside the selected project', async () => {
+        const projectId = '33333333-3333-4333-8333-333333333333'
+        const inProject = { id: VISIBLE, name: 'api', projectId }
+        const elsewhere = { id: OTHER, name: 'worker', projectId: 'p-2' }
+        const explore = vi.fn(() => Effect.succeed({}))
+        const findService = vi.fn(() => Effect.succeed(elsewhere))
+
+        const { promise } = runWithReads(explore, {
+            services: [inProject],
+            projectServices: [inProject],
+            query: { projectId, serviceIds: [OTHER] },
+            findService,
+        })
+        const page = await promise
+
+        expect(findService).toHaveBeenCalledWith(OTHER)
+        expect(page.denied).toEqual(['services'])
+        expect(page.services).toEqual([inProject])
+        expect(explore).not.toHaveBeenCalled()
+    })
+
+    it('accepts a deep-linked service inside the selected project', async () => {
+        const projectId = '33333333-3333-4333-8333-333333333333'
+        const inProject = { id: VISIBLE, name: 'api', projectId }
+        const deep = { id: OTHER, name: 'worker', projectId }
+        const explore = vi.fn((_input: unknown) =>
+            Effect.succeed({
+                lines: [],
+                nextCursor: null,
+                truncated: false,
+                retentionFrom: '2026-12-02T10:00:00.000Z',
+                generatedAt: '2026-12-09T10:00:01.000Z',
+            })
+        )
+        const findService = vi.fn(() => Effect.succeed(deep))
+
+        const { promise } = runWithReads(explore, {
+            services: [inProject],
+            projectServices: [inProject],
+            query: { projectId, serviceIds: [OTHER] },
+            findService,
+        })
+        const page = await promise
+
+        expect(page.denied).toEqual([])
+        expect(page.services).toEqual([inProject, deep])
+        expect(explore.mock.calls[0]?.[0]).toMatchObject({
+            query: { serviceIds: [OTHER], projectId },
+        })
+    })
+
+    it('forwards structured search intact and caps it at 512 characters', async () => {
+        const explore = vi.fn((_input: unknown) =>
+            Effect.succeed({
+                lines: [],
+                nextCursor: null,
+                truncated: false,
+                retentionFrom: '2026-12-02T10:00:00.000Z',
+                generatedAt: '2026-12-09T10:00:01.000Z',
+            })
+        )
+        const search =
+            'level:error stream:stderr -timeout "connection reset" environment:production'
+
+        const page = await run(explore, SERVICES, { search })
+
+        expect(page.denied).toEqual([])
+        expect(explore.mock.calls[0]?.[0]).toMatchObject({
+            query: { serviceIds: [VISIBLE], search },
+        })
+        expect(
+            logsExplorerQuerySchema.safeParse({
+                serviceIds: [VISIBLE],
+                search: 'x'.repeat(512),
+            }).success
+        ).toBe(true)
+        expect(
+            logsExplorerQuerySchema.safeParse({
+                serviceIds: [VISIBLE],
+                search: 'x'.repeat(513),
+            }).success
+        ).toBe(false)
     })
 })

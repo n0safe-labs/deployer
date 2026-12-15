@@ -1,7 +1,8 @@
 'use client'
 
-import { Select } from '@deployer/ui/dashboard'
+import { Button, Select } from '@deployer/ui/dashboard'
 
+import { previewCopy } from '@/domains/previews/copy'
 import { previewStatusLabel } from '@/domains/previews/pr-previews/model'
 
 import type {
@@ -48,17 +49,31 @@ export function PreviewsFilters({
     status,
     project,
     projects,
+    service,
+    services,
+    connection,
+    connections,
     onProvider,
     onStatus,
     onProject,
+    onService,
+    onConnection,
+    onOpenConnection,
 }: {
     provider: ProviderFilter
     status: StatusFilter
     project: string
     projects: readonly { id: string; name: string }[]
+    service: string
+    services: readonly { id: string; name: string }[]
+    connection: string
+    connections: readonly { id: string; name: string }[]
     onProvider: (value: ProviderFilter) => void
     onStatus: (value: StatusFilter) => void
     onProject: (value: string) => void
+    onService: (value: string) => void
+    onConnection: (value: string) => void
+    onOpenConnection?: () => void
 }) {
     return (
         <div className="flex flex-wrap items-center gap-2">
@@ -104,6 +119,48 @@ export function PreviewsFilters({
                     })),
                 ]}
             />
+            <Select
+                aria-label={previewCopy.filters.service}
+                className="w-48"
+                value={service === '' ? 'all' : service}
+                onValueChange={(value) => {
+                    onService(value === 'all' ? '' : value)
+                }}
+                options={[
+                    { value: 'all', label: previewCopy.filters.everyService },
+                    ...services.map((entry) => ({
+                        value: entry.id,
+                        label: entry.name,
+                    })),
+                ]}
+            />
+            <Select
+                aria-label={previewCopy.filters.connection}
+                className="w-48"
+                value={connection === '' ? 'all' : connection}
+                onValueChange={(value) => {
+                    onConnection(value === 'all' ? '' : value)
+                }}
+                options={[
+                    {
+                        value: 'all',
+                        label: previewCopy.filters.everyConnection,
+                    },
+                    ...connections.map((entry) => ({
+                        value: entry.id,
+                        label: entry.name,
+                    })),
+                ]}
+            />
+            {connection !== '' && onOpenConnection !== undefined ? (
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={onOpenConnection}
+                >
+                    {previewCopy.filters.connectionDetails}
+                </Button>
+            ) : null}
         </div>
     )
 }

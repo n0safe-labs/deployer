@@ -183,3 +183,234 @@ export type PreviewStatusCheckView = z.output<
     typeof previewStatusCheckViewSchema
 >
 export type PullRequestPreviewView = z.output<typeof pullRequestPreviewSchema>
+
+export const previewApprovalStatusSchema = z.enum([
+    'pending',
+    'approved',
+    'rejected',
+    'withdrawn',
+])
+
+export const previewApprovalSchema = z.object({
+    id: z.string(),
+    previewId: z.string(),
+    projectId: z.string(),
+    serviceId: z.string(),
+    serviceName: z.string(),
+    connectionId: z.string(),
+    connectionName: z.string(),
+    provider: gitProviderSchema,
+    previewName: z.string(),
+    repositoryFullName: z.string(),
+    pullRequestNumber: z.number().int(),
+    headSha: z.string(),
+    headBranch: z.string().nullable(),
+    baseBranch: z.string(),
+    previewStatus: pullRequestPreviewStatusSchema,
+    status: previewApprovalStatusSchema,
+    requestedBy: z.string(),
+    requestedDeliveryId: z.string().nullable(),
+    decidedBy: z.string().nullable(),
+    decidedAt: z.string().nullable(),
+    decisionReason: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+
+export const previewAccessModeSchema = z.enum(['none', 'sign-in', 'token'])
+
+export const previewAccessStatusSchema = z.enum([
+    'active',
+    'pending',
+    'refused',
+])
+
+export const previewAccessStateSchema = z.object({
+    previewId: z.string(),
+    mode: previewAccessModeSchema,
+    status: previewAccessStatusSchema,
+    enforced: z.boolean(),
+    reason: z.string().nullable(),
+    updatedAt: z.string(),
+})
+
+export const previewSecretSourceSchema = z.enum([
+    'literal',
+    'environment-variable',
+    'platform-secret',
+])
+
+export const previewSecretBindingSchema = z.object({
+    id: z.string(),
+    serviceId: z.string(),
+    projectId: z.string(),
+    key: z.string(),
+    source: previewSecretSourceSchema,
+    secretRef: z.string().nullable(),
+    hasValue: z.boolean(),
+    required: z.boolean(),
+    createdBy: z.string(),
+    updatedBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+
+export const previewDependencyBindingModeSchema = z.enum([
+    'shared',
+    'staging',
+    'isolated',
+    'ephemeral',
+    'external',
+])
+
+export const previewDependencyBindingSeedSchema = z.enum([
+    'none',
+    'schema',
+    'latest-backup',
+])
+
+export const previewDependencyBindingSchema = z.object({
+    id: z.string(),
+    serviceId: z.string(),
+    projectId: z.string(),
+    dependencyKey: z.string(),
+    dependencyServiceId: z.string().nullable(),
+    mode: previewDependencyBindingModeSchema,
+    seed: previewDependencyBindingSeedSchema,
+    externalUrl: z.string().nullable(),
+    linkConfig: z.record(z.string(), z.string()),
+    createdBy: z.string(),
+    updatedBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+
+export const previewOperatorActionSchema = z.object({
+    id: z.string(),
+    previewId: z.string().nullable(),
+    projectId: z.string().nullable(),
+    serviceId: z.string().nullable(),
+    action: z.enum([
+        'trigger',
+        'retry',
+        'redeploy',
+        'extend',
+        'teardown',
+        'approve',
+        'reject',
+    ]),
+    actorId: z.string(),
+    outcome: z.enum(['succeeded', 'refused', 'failed']),
+    reason: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()).nullable(),
+    createdAt: z.string(),
+})
+
+export const previewOperatorOutcomeSchema = z.object({
+    id: z.string(),
+    serviceId: z.string(),
+    status: pullRequestPreviewStatusSchema,
+    reason: z.string().nullable(),
+    deploymentId: z.string().nullable(),
+})
+
+export const previewExtendOutputSchema = z.object({
+    id: z.string(),
+    ttlAt: z.string().nullable(),
+    previousTtlAt: z.string().nullable(),
+    extendedHours: z.number().int(),
+})
+
+export const previewApprovalDecisionSchema = z.object({
+    approval: previewApprovalSchema,
+    preview: previewOperatorOutcomeSchema,
+})
+
+export const previewApprovalListSchema = z.object({
+    approvals: z.array(previewApprovalSchema),
+    total: z.number().int(),
+    limit: z.number().int(),
+    offset: z.number().int(),
+})
+
+export const previewAccessOutputSchema = z.object({
+    access: previewAccessStateSchema.nullable(),
+})
+
+export const previewSecretBindingsOutputSchema = z.object({
+    bindings: z.array(previewSecretBindingSchema),
+})
+
+export const previewDependencyBindingsOutputSchema = z.object({
+    bindings: z.array(previewDependencyBindingSchema),
+})
+
+export const previewRemoveBindingOutputSchema = z.object({
+    id: z.string(),
+    removed: z.boolean(),
+    alreadyGone: z.boolean(),
+})
+
+export const previewOperatorActionsOutputSchema = z.object({
+    actions: z.array(previewOperatorActionSchema),
+    total: z.number().int(),
+    limit: z.number().int(),
+    offset: z.number().int(),
+})
+
+export const previewApprovalsQuerySchema = z.object({
+    projectId: z.uuid().optional(),
+    serviceId: z.uuid().optional(),
+    previewId: z.uuid().optional(),
+    status: previewApprovalStatusSchema.default('pending'),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+})
+
+export const previewOperatorActionsQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+})
+
+export type PreviewApprovalStatus = z.output<typeof previewApprovalStatusSchema>
+export type PreviewApproval = z.output<typeof previewApprovalSchema>
+export type PreviewAccessMode = z.output<typeof previewAccessModeSchema>
+export type PreviewAccessStatus = z.output<typeof previewAccessStatusSchema>
+export type PreviewAccessState = z.output<typeof previewAccessStateSchema>
+export type PreviewSecretSource = z.output<typeof previewSecretSourceSchema>
+export type PreviewSecretBinding = z.output<typeof previewSecretBindingSchema>
+export type PreviewDependencyBindingMode = z.output<
+    typeof previewDependencyBindingModeSchema
+>
+export type PreviewDependencyBindingSeed = z.output<
+    typeof previewDependencyBindingSeedSchema
+>
+export type PreviewDependencyBinding = z.output<
+    typeof previewDependencyBindingSchema
+>
+export type PreviewOperatorAction = z.output<typeof previewOperatorActionSchema>
+export type PreviewOperatorOutcome = z.output<
+    typeof previewOperatorOutcomeSchema
+>
+export type PreviewExtendOutput = z.output<typeof previewExtendOutputSchema>
+export type PreviewApprovalDecision = z.output<
+    typeof previewApprovalDecisionSchema
+>
+export type PreviewApprovalList = z.output<typeof previewApprovalListSchema>
+export type PreviewAccessOutput = z.output<typeof previewAccessOutputSchema>
+export type PreviewSecretBindingsOutput = z.output<
+    typeof previewSecretBindingsOutputSchema
+>
+export type PreviewDependencyBindingsOutput = z.output<
+    typeof previewDependencyBindingsOutputSchema
+>
+export type PreviewRemoveBindingOutput = z.output<
+    typeof previewRemoveBindingOutputSchema
+>
+export type PreviewOperatorActionsOutput = z.output<
+    typeof previewOperatorActionsOutputSchema
+>
+export type PreviewApprovalsQuery = z.output<typeof previewApprovalsQuerySchema>
+export type PreviewOperatorActionsQuery = z.output<
+    typeof previewOperatorActionsQuerySchema
+>

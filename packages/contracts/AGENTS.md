@@ -5,19 +5,19 @@ boundary between a producer (a service, or the BFF) and its consumers.
 
 ## The packages
 
-| Package | Owner | Serves |
-|---|---|---|
-| `@deployer/contracts-entities` | — | Entity (Zod) schemas. The lowest layer; no routers. |
-| `@deployer/contracts-common` | — | Schemas shared across domains (environments, providers, runners). |
-| `@deployer/identity-contracts` | `svc-identity` | `user`, `push`, `analytics` |
-| `@deployer/project-contracts` | `svc-project` | `project`, `service`, `domain` |
-| `@deployer/runtime-contracts` | `svc-runtime` | `deployment`, `docker` |
-| `@deployer/fleet-contracts` | `svc-fleet` | `cluster`, `nodes`, `providers`, `provider-schema`, `reachability`, `mesh`, `platform`, `events` |
-| `@deployer/health-contracts` | `svc-health` | `health` |
-| `@deployer/node-agent-contracts` | `svc-node-agent` | `mesh/directory` (internal: never composed into the BFF router) |
-| `@deployer/orchestrator-contracts` | `svc-orchestrator` | setup/upgrade orchestration |
-| `@deployer/setup-contracts` | `svc-orchestrator` | setup session, relay and security envelopes |
-| `@deployer/bff-contracts` | `svc-bff` | `setup`, `test`, `template` — the BFF's screen contract. The full template contract is owned by `@deployer/project-contracts`; the BFF mounts only the composed template reads and gated writes. |
+| Package                            | Owner              | Serves                                                                                                                                                                                           |
+| ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@deployer/contracts-entities`     | —                  | Entity (Zod) schemas. The lowest layer; no routers.                                                                                                                                              |
+| `@deployer/contracts-common`       | —                  | Schemas shared across domains (environments, providers, runners).                                                                                                                                |
+| `@deployer/identity-contracts`     | `svc-identity`     | `user`, `push`, `analytics`                                                                                                                                                                      |
+| `@deployer/project-contracts`      | `svc-project`      | `project`, `service`, `domain`                                                                                                                                                                   |
+| `@deployer/runtime-contracts`      | `svc-runtime`      | `deployment`, `docker`                                                                                                                                                                           |
+| `@deployer/fleet-contracts`        | `svc-fleet`        | `cluster`, `nodes`, `providers`, `provider-schema`, `reachability`, `mesh`, `platform`, `events`                                                                                                 |
+| `@deployer/health-contracts`       | `svc-health`       | `health`                                                                                                                                                                                         |
+| `@deployer/node-agent-contracts`   | `svc-node-agent`   | `mesh/directory` (internal: never composed into the BFF router)                                                                                                                                  |
+| `@deployer/orchestrator-contracts` | `svc-orchestrator` | setup/upgrade orchestration                                                                                                                                                                      |
+| `@deployer/setup-contracts`        | `svc-orchestrator` | setup session, relay and security envelopes                                                                                                                                                      |
+| `@deployer/bff-contracts`          | `svc-bff`          | `setup`, `test`, `template` — the BFF's screen contract. The full template contract is owned by `@deployer/project-contracts`; the BFF mounts only the composed template reads and gated writes. |
 
 ## Dependency direction (no cycles)
 
@@ -55,10 +55,10 @@ serialization limit (TS7056), which would block declaration emit for the package
 
 Consumers that need the full surface compose it locally, where `declaration` is off:
 
-| Consumer | Composition |
-|---|---|
-| `apps/api/tier/bff` | `src/orpc/app-contract.ts` |
-| `apps/dashboard` | `src/lib/orpc/app-contract.ts` |
+| Consumer            | Composition                    |
+| ------------------- | ------------------------------ |
+| `apps/api/tier/bff` | `src/orpc/app-contract.ts`     |
+| `apps/dashboard`    | `src/lib/orpc/app-contract.ts` |
 
 Application code that needs ONE contract (controllers, services) imports that
 module's contract directly — never a composed router.

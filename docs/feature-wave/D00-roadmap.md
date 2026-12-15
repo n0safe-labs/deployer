@@ -49,18 +49,18 @@ is the primary's call once that refactor lands.
 
 ## Bundles
 
-| Bundle | Features | Slots |
-|---|---|---|
-| D01 | Operator actions: node drain/pause with consequence preview; replica scale with guardrails; unified deployment cancel/retry/rollback action centre | 0179–0181 |
-| D02 | Public developer platform: OpenAPI export, generated TypeScript SDK + typed examples, API reference portal with API-key UX | 0182–0184 |
-| D03 | Template marketplace v2: catalogue gallery with categories and search, parameter forms with validation, version pins and verified badges | 0185–0187 |
-| D04 | Development environments: dev-session lifecycle (token, provisioning, heartbeat, cleanup), per-environment runtime capability, dev-mode console | 0188–0190 |
-| D05 | Collaboration: resource comments with mentions, activity feed per project, watch subscriptions with in-app delivery | 0191–0193 |
-| D06 | Discovery: permission-aware global search, saved views and filters, recent/favourite resources | 0194–0196 |
-| D07 | Billing self-serve: plan and seat management, invoice PDF download with tax IDs, usage-to-invoice reconciliation | 0197–0199 |
-| D08 | Support bundle: one-click diagnostics collection with redaction, log/metric bundle export, upload or download with a support reference | 0200–0202 |
-| D09 | First-run excellence: guided first project with a sample deployment, onboarding checklist with real completion state, post-setup health sweep | 0203–0205 |
-| D10 | Reach: complete en/de translation coverage with a coverage gate, RTL-safe layout primitives, accessibility audit gate with a shrink-only backlog | 0206–0208 |
+| Bundle | Features                                                                                                                                           | Slots     |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| D01    | Operator actions: node drain/pause with consequence preview; replica scale with guardrails; unified deployment cancel/retry/rollback action centre | 0179–0181 |
+| D02    | Public developer platform: OpenAPI export, generated TypeScript SDK + typed examples, API reference portal with API-key UX                         | 0182–0184 |
+| D03    | Template marketplace v2: catalogue gallery with categories and search, parameter forms with validation, version pins and verified badges           | 0185–0187 |
+| D04    | Development environments: dev-session lifecycle (token, provisioning, heartbeat, cleanup), per-environment runtime capability, dev-mode console    | 0188–0190 |
+| D05    | Collaboration: resource comments with mentions, activity feed per project, watch subscriptions with in-app delivery                                | 0191–0193 |
+| D06    | Discovery: permission-aware global search, saved views and filters, recent/favourite resources                                                     | 0194–0196 |
+| D07    | Billing self-serve: plan and seat management, invoice PDF download with tax IDs, usage-to-invoice reconciliation                                   | 0197–0199 |
+| D08    | Support bundle: one-click diagnostics collection with redaction, log/metric bundle export, upload or download with a support reference             | 0200–0202 |
+| D09    | First-run excellence: guided first project with a sample deployment, onboarding checklist with real completion state, post-setup health sweep      | 0203–0205 |
+| D10    | Reach: complete en/de translation coverage with a coverage gate, RTL-safe layout primitives, accessibility audit gate with a shrink-only backlog   | 0206–0208 |
 
 ## Integration order
 

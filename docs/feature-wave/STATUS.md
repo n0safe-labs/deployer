@@ -5,19 +5,19 @@ measured on this tree, not inferred.
 
 ## Gates
 
-| Gate | Result |
-|---|---|
-| `tsc --noEmit` across 21 workspaces (8 API tiers, 5 apps, 8 packages) | **0 errors each** |
-| `bun check:access-requirements` | OK — every served procedure declares exactly one middleware; 47 legacy exceptions, none added |
-| `bun check:contract-implementations` | OK — 1,745 procedures across 7 contract packages |
-| `bun check:contract-errors` | OK — 1,750 procedures declare `.errors()` |
-| `bun check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims` | OK |
-| `bun check:package-subpath-imports` | OK — every `@deployer` subpath is exported |
-| `bun check:dashboard-polling` | PASS — 3 legacy refetch sites, 2 approved timers |
-| `bun check:design-tokens` | PASS — 20 recorded sites, no new |
-| `bun check:abort-signal` | OK — 180 known sites |
-| `bun check:a11y-audit` | PASS — 6 recorded sites |
-| `bun check:effect-runtime` | OK |
+| Gate                                                                                    | Result                                                                                        |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `tsc --noEmit` across 21 workspaces (8 API tiers, 5 apps, 8 packages)                   | **0 errors each**                                                                             |
+| `bun check:access-requirements`                                                         | OK — every served procedure declares exactly one middleware; 47 legacy exceptions, none added |
+| `bun check:contract-implementations`                                                    | OK — 1,745 procedures across 7 contract packages                                              |
+| `bun check:contract-errors`                                                             | OK — 1,750 procedures declare `.errors()`                                                     |
+| `bun check:di-graph`, `check:di-imports`, `check:global-modules`, `check:module-claims` | OK                                                                                            |
+| `bun check:package-subpath-imports`                                                     | OK — every `@deployer` subpath is exported                                                    |
+| `bun check:dashboard-polling`                                                           | PASS — 3 legacy refetch sites, 2 approved timers                                              |
+| `bun check:design-tokens`                                                               | PASS — 20 recorded sites, no new                                                              |
+| `bun check:abort-signal`                                                                | OK — 180 known sites                                                                          |
+| `bun check:a11y-audit`                                                                  | PASS — 6 recorded sites                                                                       |
+| `bun check:effect-runtime`                                                              | OK                                                                                            |
 
 Two gates cannot run in this worktree and are CI's to run: `check:quality-ratchet`
 and root `build:types` (both drive turbo, and this worktree has `vendor/` copied in
@@ -25,26 +25,26 @@ against the standalone lockfile). See `D00-integration-ledger.md`.
 
 ## Tests
 
-| Workspace | Tests |
-|---|---:|
-| runtime | 3,126 |
-| dashboard | 2,675 |
-| BFF | 1,761 |
-| fleet | 1,220 |
-| project | 1,065 |
-| node-agent | 682 |
-| identity | 568 |
-| orchestrator | 464 |
-| capabilities | 230 |
-| UI | 180 |
-| schema | 140 |
-| setup | 140 |
-| CLI | 96 |
-| SDK | 55 |
-| MCP | 46 |
-| contracts (bff/runtime/project/identity) | 182 |
-| health | 26 |
-| **total** | **12,656** |
+| Workspace                                |      Tests |
+| ---------------------------------------- | ---------: |
+| runtime                                  |      3,126 |
+| dashboard                                |      2,675 |
+| BFF                                      |      1,761 |
+| fleet                                    |      1,220 |
+| project                                  |      1,065 |
+| node-agent                               |        682 |
+| identity                                 |        568 |
+| orchestrator                             |        464 |
+| capabilities                             |        230 |
+| UI                                       |        180 |
+| schema                                   |        140 |
+| setup                                    |        140 |
+| CLI                                      |         96 |
+| SDK                                      |         55 |
+| MCP                                      |         46 |
+| contracts (bff/runtime/project/identity) |        182 |
+| health                                   |         26 |
+| **total**                                | **12,656** |
 
 ## Migrations
 

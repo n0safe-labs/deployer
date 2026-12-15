@@ -63,6 +63,10 @@ import {
     PlatformWebTargetService,
     type PlatformWebTargetServiceShape,
 } from '../../platform-ingress/services/platform-web-target/platform-web-target.service'
+import {
+    TlsSettingsService,
+    type TlsSettingsServiceShape,
+} from '../../platform-ingress/services/tls-policy/tls-settings.service'
 import { CoreReachabilityModule } from '../../reachability/core-reachability.module'
 import {
     NodeNetworkConfigRepository,
@@ -113,6 +117,7 @@ export const SupervisorsPlatformModule = createGlobalModule({
             PublicEdgeService,
             NodeNetworkConfigRepository,
             NodeConfigSnapshot,
+            TlsSettingsService,
         ],
         build: (
             engine: DockerEngineShape,
@@ -128,7 +133,8 @@ export const SupervisorsPlatformModule = createGlobalModule({
             appInstances: AppInstanceServiceShape,
             edge: PublicEdgeServiceShape,
             nodeConfigs: NodeNetworkConfigRepositoryShape,
-            nodeConfig: NodeConfigSnapshotShape
+            nodeConfig: NodeConfigSnapshotShape,
+            tlsSettings: TlsSettingsServiceShape
         ) => {
             const traefik = makeTraefikRegistration({
                 engine,
@@ -143,6 +149,7 @@ export const SupervisorsPlatformModule = createGlobalModule({
                 bus,
                 platformSecret: () =>
                     nodeConfig.current()?.platformSecret ?? null,
+                tlsSettings,
             }).registration
 
             return [

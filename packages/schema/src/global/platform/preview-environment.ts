@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+    boolean,
     check,
     index,
     integer,
@@ -13,6 +14,8 @@ import {
 
 import { projects, services } from '../project/deployment'
 import { deployments } from '../runtime/deployment'
+
+import { encryptedText } from '../../codecs/codec-registry'
 
 import { gitProviderConnections } from './git-provider-connection'
 
@@ -129,3 +132,286 @@ export const pullRequestPreviews = pgTable(
 
 export type PullRequestPreviewRow = typeof pullRequestPreviews.$inferSelect
 export type PullRequestPreviewInsert = typeof pullRequestPreviews.$inferInsert
+
+// ─── F05: preview protection, approvals, scoped resources and operator ledger ─
+
+/**
+ * One approval request for a preview that requires a person's decision before
+ * it deploys. The partial unique index keeps at most one `pending` request per
+ * preview, so two concurrent webhook deliveries cannot open two queues.
+ */
+export type PreviewApprovalStatus =
+    'pending' | 'approved' | 'rejected' | 'withdrawn'
+
+export const previewApprovals = pgTable(
+    'preview_approvals',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        previewId: uuid('preview_id')
+            .notNull()
+            .references(() => pullRequestPreviews.id, { onDelete: 'cascade' }),
+        projectId: uuid('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        status: text('status')
+            .$type<PreviewApprovalStatus>()
+            .notNull()
+            .default('pending'),
+        requestedBy: text('requested_by').notNull(),
+        requestedDeliveryId: text('requested_delivery_id'),
+        decidedBy: text('decided_by'),
+        decidedAt: timestamp('decided_at', { withTimezone: true }),
+        decisionReason: text('decision_reason'),
+        headSha: text('head_sha').notNull(),
+        pullRequestNumber: integer('pull_request_number').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('preview_approvals_pending_preview_uidx')
+            .on(table.previewId)
+            .where(sql`${table.status} = 'pending'`),
+        index('preview_approvals_project_status_idx').on(
+            table.projectId,
+            table.status
+        ),
+        index('preview_approvals_service_status_idx').on(
+            table.serviceId,
+            table.status
+        ),
+        check(
+            'preview_approvals_status_check',
+            sql`${table.status} IN ('pending', 'approved', 'rejected', 'withdrawn')`
+        ),
+        check(
+            'preview_approvals_pull_request_number_check',
+            sql`${table.pullRequestNumber} > 0`
+        ),
+    ]
+)
+
+export type PreviewApprovalRow = typeof previewApprovals.$inferSelect
+export type PreviewApprovalInsert = typeof previewApprovals.$inferInsert
+
+/** The access gate enforced for one preview: open, sign-in, or link token. */
+export type PreviewAccessMode = 'none' | 'sign-in' | 'token'
+export type PreviewAccessStatus = 'active' | 'pending' | 'refused'
+
+export const previewAccessStates = pgTable(
+    'preview_access_states',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        previewId: uuid('preview_id')
+            .notNull()
+            .references(() => pullRequestPreviews.id, { onDelete: 'cascade' }),
+        mode: text('mode').$type<PreviewAccessMode>().notNull().default('none'),
+        status: text('status')
+            .$type<PreviewAccessStatus>()
+            .notNull()
+            .default('pending'),
+        enforced: boolean('enforced').notNull().default(false),
+        reason: text('reason'),
+        tokenHash: text('token_hash'),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('preview_access_states_preview_id_uidx').on(
+            table.previewId
+        ),
+        check(
+            'preview_access_states_mode_check',
+            sql`${table.mode} IN ('none', 'sign-in', 'token')`
+        ),
+        check(
+            'preview_access_states_status_check',
+            sql`${table.status} IN ('active', 'pending', 'refused')`
+        ),
+    ]
+)
+
+export type PreviewAccessStateRow = typeof previewAccessStates.$inferSelect
+export type PreviewAccessStateInsert = typeof previewAccessStates.$inferInsert
+
+/** A preview-scoped secret: a literal, an environment-variable reference, or a named platform secret. */
+export type PreviewSecretSource =
+    'literal' | 'environment-variable' | 'platform-secret'
+
+export const previewSecretBindings = pgTable(
+    'preview_secret_bindings',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        projectId: uuid('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        key: text('key').notNull(),
+        source: text('source').$type<PreviewSecretSource>().notNull(),
+        value: encryptedText('value'),
+        secretRef: text('secret_ref'),
+        required: boolean('required').notNull().default(true),
+        createdBy: text('created_by').notNull(),
+        updatedBy: text('updated_by'),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('preview_secret_bindings_service_key_uidx').on(
+            table.serviceId,
+            table.key
+        ),
+        index('preview_secret_bindings_project_service_idx').on(
+            table.projectId,
+            table.serviceId
+        ),
+        check(
+            'preview_secret_bindings_source_check',
+            sql`${table.source} IN ('literal', 'environment-variable', 'platform-secret')`
+        ),
+        check(
+            'preview_secret_bindings_key_check',
+            sql`${table.key} ~ '^[A-Za-z_][A-Za-z0-9_]*$'`
+        ),
+    ]
+)
+
+export type PreviewSecretBindingRow = typeof previewSecretBindings.$inferSelect
+export type PreviewSecretBindingInsert =
+    typeof previewSecretBindings.$inferInsert
+
+/** How a preview's dependency is bound: shared, staging, isolated, ephemeral or external. */
+export type PreviewDependencyBindingMode =
+    'shared' | 'staging' | 'isolated' | 'ephemeral' | 'external'
+export type PreviewDependencyBindingSeed = 'none' | 'schema' | 'latest-backup'
+
+export const previewDependencyBindings = pgTable(
+    'preview_dependency_bindings',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        projectId: uuid('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        dependencyKey: text('dependency_key').notNull(),
+        dependencyServiceId: uuid('dependency_service_id'),
+        mode: text('mode')
+            .$type<PreviewDependencyBindingMode>()
+            .notNull()
+            .default('shared'),
+        seed: text('seed')
+            .$type<PreviewDependencyBindingSeed>()
+            .notNull()
+            .default('none'),
+        externalUrl: text('external_url'),
+        linkConfig: jsonb('link_config')
+            .$type<Record<string, string>>()
+            .notNull()
+            .default({}),
+        createdBy: text('created_by').notNull(),
+        updatedBy: text('updated_by'),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('preview_dependency_bindings_service_key_uidx').on(
+            table.serviceId,
+            table.dependencyKey
+        ),
+        index('preview_dependency_bindings_project_service_idx').on(
+            table.projectId,
+            table.serviceId
+        ),
+        check(
+            'preview_dependency_bindings_mode_check',
+            sql`${table.mode} IN ('shared', 'staging', 'isolated', 'ephemeral', 'external')`
+        ),
+        check(
+            'preview_dependency_bindings_seed_check',
+            sql`${table.seed} IN ('none', 'schema', 'latest-backup')`
+        ),
+    ]
+)
+
+export type PreviewDependencyBindingRow =
+    typeof previewDependencyBindings.$inferSelect
+export type PreviewDependencyBindingInsert =
+    typeof previewDependencyBindings.$inferInsert
+
+/** Operator action ledger for preview controls (trigger, retry, extend, teardown, approval). */
+export type PreviewOperatorAction =
+    | 'trigger'
+    | 'retry'
+    | 'redeploy'
+    | 'extend'
+    | 'teardown'
+    | 'approve'
+    | 'reject'
+export type PreviewOperatorActionOutcome = 'succeeded' | 'refused' | 'failed'
+
+export const previewOperatorActions = pgTable(
+    'preview_operator_actions',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        previewId: uuid('preview_id').references(() => pullRequestPreviews.id, {
+            onDelete: 'set null',
+        }),
+        projectId: uuid('project_id'),
+        serviceId: uuid('service_id'),
+        action: text('action').$type<PreviewOperatorAction>().notNull(),
+        actorId: text('actor_id').notNull(),
+        outcome: text('outcome')
+            .$type<PreviewOperatorActionOutcome>()
+            .notNull(),
+        reason: text('reason'),
+        detail: jsonb('detail').$type<Record<string, unknown>>(),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        index('preview_operator_actions_preview_created_idx').on(
+            table.previewId,
+            table.createdAt
+        ),
+        index('preview_operator_actions_service_created_idx').on(
+            table.serviceId,
+            table.createdAt
+        ),
+        check(
+            'preview_operator_actions_action_check',
+            sql`${table.action} IN ('trigger', 'retry', 'redeploy', 'extend', 'teardown', 'approve', 'reject')`
+        ),
+        check(
+            'preview_operator_actions_outcome_check',
+            sql`${table.outcome} IN ('succeeded', 'refused', 'failed')`
+        ),
+    ]
+)
+
+export type PreviewOperatorActionRow =
+    typeof previewOperatorActions.$inferSelect
+export type PreviewOperatorActionInsert =
+    typeof previewOperatorActions.$inferInsert

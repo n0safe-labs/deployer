@@ -202,11 +202,126 @@ describe('LogDrainDispatcher', () => {
             dispatcher.record(record('2'))
             dispatcher.record(record('3'))
         }).not.toThrow()
-        await expect(dispatcher.flushNow()).resolves.toBeUndefined()
+        await expect(dispatcher.flushNow()).resolves.toMatchObject({
+            batches: 0,
+            queue: { capacity: 2, dropped: 1 },
+        })
         expect(dispatcher.snapshot()).toMatchObject({
             capacity: 2,
             dropped: 1,
         })
+    })
+
+    it('forces a partial batch on manual flush and returns an honest summary', async () => {
+        const store = new FakeStore([
+            drain({ batchSize: 10, flushIntervalMs: 60_000 }),
+        ])
+        const send = vi.fn(() => Promise.resolve(result(true, 202)))
+        const dispatcher = new LogDrainDispatcher(store, {
+            sender: { send },
+            now: () => 5_000,
+            warn: () => undefined,
+        })
+        dispatcher.record(record())
+        expect(dispatcher.snapshot().depth).toBe(1)
+
+        const summary = await dispatcher.flushNow()
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(summary).toEqual({
+            batches: 1,
+            queue: { depth: 0, capacity: 5_000, dropped: 0 },
+            at: new Date(5_000).toISOString(),
+        })
+        expect(store.deliveries[0]).toMatchObject({
+            status: 'delivered',
+            attempts: 1,
+            statusCode: 202,
+        })
+    })
+
+    it('records a failed receiver as dead-letter with a redacted bounded error', async () => {
+        const target =
+            'https://logs.example.com/ingest/private?api_key=query-secret-123'
+        const ownToken = 'drain-token-secret-456'
+        const ownHeader = 'header-secret-789'
+        const store = new FakeStore([
+            drain({
+                url: target,
+                token: ownToken,
+                headers: { 'X-Scope-OrgID': ownHeader },
+                batchSize: 1,
+                flushIntervalMs: 1_000,
+            }),
+        ])
+        const send = vi.fn(() =>
+            Promise.resolve({
+                delivered: false,
+                statusCode: 401,
+                error: `rejected ${target} host logs.example.com path /ingest/private query api_key=query-secret-123 token ${ownToken} header ${ownHeader} ${'x'.repeat(500)}`,
+            })
+        )
+        const dispatcher = new LogDrainDispatcher(store, {
+            sender: { send },
+            now: () => 1_000,
+            sleep: () => Promise.resolve(),
+            maxAttempts: 1,
+            warn: () => undefined,
+        })
+        dispatcher.record(record())
+        const summary = await dispatcher.flushNow()
+
+        expect(summary.batches).toBe(1)
+        expect(store.deliveries).toHaveLength(1)
+        const row = store.deliveries[0]!
+        expect(row).toMatchObject({
+            status: 'dead-letter',
+            attempts: 1,
+            statusCode: 401,
+        })
+        expect(row.status).not.toBe('delivered')
+        expect(row.error).not.toBeNull()
+        expect(row.error).not.toContain('logs.example.com')
+        expect(row.error).not.toContain('/ingest/private')
+        expect(row.error).not.toContain('query-secret-123')
+        expect(row.error).not.toContain(ownToken)
+        expect(row.error).not.toContain(ownHeader)
+        expect(row.error!.length).toBeLessThanOrEqual(301)
+    })
+
+    it('records a failed live test as failed with a redacted error', async () => {
+        const ownToken = 'drain-token-test-321'
+        const store = new FakeStore([
+            drain({
+                url: 'https://logs.example.com/hook?secret=query-test',
+                token: ownToken,
+            }),
+        ])
+        const send = vi.fn(() =>
+            Promise.resolve({
+                delivered: false,
+                statusCode: 500,
+                error: `failed at https://logs.example.com/hook?secret=query-test with ${ownToken}`,
+            })
+        )
+        const dispatcher = new LogDrainDispatcher(store, {
+            sender: { send },
+            now: () => 1_000,
+            warn: () => undefined,
+        })
+
+        const test = await dispatcher.sendTest('drain-a')
+
+        expect(test.delivered).toBe(false)
+        expect(test.error).not.toContain('logs.example.com')
+        expect(test.error).not.toContain('query-test')
+        expect(test.error).not.toContain(ownToken)
+        expect(store.deliveries[0]).toMatchObject({
+            status: 'failed',
+            attempts: 1,
+            statusCode: 500,
+        })
+        expect(store.deliveries[0]?.error).not.toContain('logs.example.com')
     })
 
     it('flushes on a tick from the injected schedule, not a timer', async () => {

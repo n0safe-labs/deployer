@@ -103,11 +103,18 @@ function makeRepository(routes: readonly NotificationRouteRow[]) {
             }),
         createDigest,
         listDigests: () => Effect.succeed([]),
+        listRecentDigests: () => Effect.succeed([]),
+        countDigests: () => Effect.succeed({ pendingCount: 0, dueCount: 0 }),
         listDueDigests: () => Effect.succeed([]),
+        claimDueDigests: () => Effect.succeed([]),
+        releaseDigestClaim: () => Effect.void,
         markDigestFlushed: () => Effect.void,
         markDigestFailed: () => Effect.void,
         markDigestNotConfigured: () => Effect.void,
         markDigestSuppressed: () => Effect.void,
+        readDigestWorkerState: () => Effect.succeed(null),
+        startDigestWorkerTick: () => Effect.void,
+        finishDigestWorkerTick: () => Effect.void,
     }
     return { shape, acks, digests, cancelled, createAck, createDigest }
 }

@@ -58,6 +58,25 @@ import {
     type ClusterSettingsShape,
 } from '../cluster-settings/cluster-settings'
 
+function nodeAgentRuntimeOptions(): {
+    runtimeEnabled: boolean
+    runtimeSocketPath?: string
+    runtimeVolume?: string
+} {
+    const runtimeEnabled = ['true', '1'].includes(
+        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
+    )
+    const runtimeSocketPath =
+        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() || undefined
+    const runtimeVolume =
+        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() || undefined
+    return {
+        runtimeEnabled,
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeVolume === undefined ? {} : { runtimeVolume }),
+    }
+}
+
 export type AgentRolloutShape = ServiceLifecycleShape & {
     /** One reconcile pass: read the desired build, plan, and replace this node's agent when it is its turn. Never fails. */
     readonly reconcile: () => Effect.Effect<void>
@@ -185,6 +204,7 @@ export class AgentRollout extends Context.Service<
                     ensureNodeAgentContainer(engine, {
                         image,
                         declaredAddress,
+                        ...nodeAgentRuntimeOptions(),
                     }),
                 catch: (cause) => cause,
             }).pipe(

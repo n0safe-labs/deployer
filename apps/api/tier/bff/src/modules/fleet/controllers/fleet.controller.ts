@@ -224,6 +224,81 @@ export class FleetController {
             })
     }
 
+    @Implement(bffContract.fleet.tasks)
+    tasks() {
+        return procedure(bffContract.fleet.tasks)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns persisted task history and decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.tasks(input.query ?? {})
+            })
+    }
+
+    @Implement(bffContract.fleet.serviceProvenance)
+    serviceProvenance() {
+        return procedure(bffContract.fleet.serviceProvenance)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the fleet service owns persisted service operation provenance and decides what the caller may see; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.serviceProvenance(input.query ?? {})
+            })
+    }
+
+    @Implement(bffContract.fleet.eventRetention)
+    eventRetention() {
+        return procedure(bffContract.fleet.eventRetention)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the BFF owns the fleet event retention policy row and delegates the caller check to auth; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* () {
+                const fleet = yield* FleetService
+                return yield* fleet.eventRetention()
+            })
+    }
+
+    @Implement(bffContract.fleet.imageScanPolicy)
+    imageScanPolicy() {
+        return procedure(bffContract.fleet.imageScanPolicy)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the BFF owns the persisted image scan policy row and delegates the caller check to auth; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* () {
+                const fleet = yield* FleetService
+                return yield* fleet.imageScanPolicy()
+            })
+    }
+
+    @Implement(bffContract.fleet.imageScanRollup)
+    imageScanRollup() {
+        return procedure(bffContract.fleet.imageScanRollup)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the BFF aggregates persisted scan rows and the runtime owns the scans; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* () {
+                const fleet = yield* FleetService
+                return yield* fleet.imageScanRollup()
+            })
+    }
+
     @Implement(bffContract.fleet.swarmServices)
     swarmServices() {
         return procedure(bffContract.fleet.swarmServices)
@@ -663,6 +738,54 @@ export class FleetController {
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.rollbackSwarmService(input.serviceId)
+            })
+    }
+
+    @Implement(bffContract.fleet.forceUpdateSwarmService)
+    forceUpdateSwarmService() {
+        return procedure(bffContract.fleet.forceUpdateSwarmService)
+            .use(requireAuth())
+            .use(requirePlatformRole([...CLUSTER_OPERATOR_ROLES]))
+            .use(
+                accessDelegated(
+                    'the fleet service decides whether this caller may change the service; the BFF forwards the credentials and re-checks the platform role'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.forceUpdateSwarmService(input.serviceId)
+            })
+    }
+
+    @Implement(bffContract.fleet.updateEventRetention)
+    updateEventRetention() {
+        return procedure(bffContract.fleet.updateEventRetention)
+            .use(requireAuth())
+            .use(requirePlatformRole([...CLUSTER_OPERATOR_ROLES]))
+            .use(
+                accessDelegated(
+                    'the BFF owns the fleet event retention policy row; the BFF forwards the credentials and re-checks the platform role'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.updateEventRetention(input)
+            })
+    }
+
+    @Implement(bffContract.fleet.updateImageScanPolicy)
+    updateImageScanPolicy() {
+        return procedure(bffContract.fleet.updateImageScanPolicy)
+            .use(requireAuth())
+            .use(requirePlatformRole([...CLUSTER_OPERATOR_ROLES]))
+            .use(
+                accessDelegated(
+                    'the BFF owns the persisted image scan policy row; the BFF forwards the credentials and re-checks the platform role'
+                )
+            )
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.updateImageScanPolicy(input)
             })
     }
 }

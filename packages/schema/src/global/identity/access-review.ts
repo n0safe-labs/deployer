@@ -165,7 +165,13 @@ export const accessReviewItem = pgTable(
         subjectLabel: text('subject_label').notNull(),
         /** Which identity write removes it. `platform_role` has no grant row to remove. */
         grantKind: text('grant_kind')
-            .$type<'organization_member' | 'role_grant' | 'platform_role'>()
+            .$type<
+                | 'organization_member'
+                | 'role_grant'
+                | 'platform_role'
+                | 'project_collaborator'
+                | 'group_grant'
+            >()
             .notNull(),
         /**
          * The exact identifiers the apply step needs: organizationId, role,
@@ -206,7 +212,7 @@ export const accessReviewItem = pgTable(
         ),
         check(
             'access_review_item_grant_kind_check',
-            sql`${table.grantKind} in ('organization_member', 'role_grant', 'platform_role')`
+            sql`${table.grantKind} in ('organization_member', 'role_grant', 'platform_role', 'project_collaborator', 'group_grant')`
         ),
         check(
             'access_review_item_decision_check',

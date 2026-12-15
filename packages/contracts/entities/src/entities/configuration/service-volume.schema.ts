@@ -42,6 +42,49 @@ export type ServiceVolume = z.infer<typeof serviceVolumeSchema>
 /** A legacy `[source:]target[:ro]` spec, or the typed form. */
 export type ServiceVolumeInput = string | ServiceVolume
 
+/** P0-4: the ONE source-allowlist shared by settings validation and runners. */
+export const SERVICE_VOLUME_BIND_ALLOWLIST = [
+    '/srv',
+    '/data',
+    '/cache',
+] as const
+
+export function serviceVolumeSourceViolation(input: {
+    readonly type?: ServiceVolumeType
+    readonly source?: string
+}): string | null {
+    const source = input.source?.trim()
+    if (!source) return null
+    if (source.includes('\0'))
+        return 'volume source must not contain a NUL byte'
+    if (source.split(/[\\/]/).includes('..'))
+        return 'volume source must not contain ".." traversal'
+    const denied = [
+        '/var/run/docker.sock',
+        '/run/deployer-node',
+        '/run/deployer-node-admin',
+        '/run/deployer-runtime',
+        '/var/lib/deployer/node-agent',
+        '/app/data',
+        '/proc',
+        '/sys',
+        '/dev',
+    ]
+    if (denied.some((root) => source === root || source.startsWith(`${root}/`)))
+        return `volume source ${source} is on the platform deny list`
+    if (source.startsWith('/')) {
+        if (input.type === 'volume') return 'host paths require type: bind'
+        return SERVICE_VOLUME_BIND_ALLOWLIST.some(
+            (root) => source === root || source.startsWith(`${root}/`)
+        )
+            ? null
+            : `absolute bind source must be under ${SERVICE_VOLUME_BIND_ALLOWLIST.join(', ')}`
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(source))
+        return 'volume source must be a named volume or allowlisted host path'
+    return null
+}
+
 export type ResolvedServiceVolume = {
     /** Stable identity, accepted by `docker volume` name rules. */
     name: string

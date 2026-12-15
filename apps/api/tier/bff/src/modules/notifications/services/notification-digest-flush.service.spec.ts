@@ -146,9 +146,14 @@ function makeRouteRepository() {
         lastError: null,
         deliveredAt: null,
         createdAt: NOW,
+        claimOwner: null,
+        claimExpiresAt: null,
     }
     const digests = new Map([[digest.id, digest]])
     const retryable = new Set(['pending', 'failed', 'not_configured'])
+    const claims: Parameters<
+        NotificationRouteRepositoryShape['claimDueDigests']
+    >[0][] = []
     const setStatus = (
         id: string,
         status: NotificationRouteDigestViewRow['status'],
@@ -164,6 +169,8 @@ function makeRouteRepository() {
                 lastError: error,
                 deliveredAt,
                 attempts: existing.attempts + 1,
+                claimOwner: null,
+                claimExpiresAt: null,
             })
         })
     const shape: NotificationRouteRepositoryShape = {
@@ -183,6 +190,16 @@ function makeRouteRepository() {
         cancelPendingAcksForResource: () => Effect.succeed(0),
         createDigest: () => Effect.succeed(null),
         listDigests: () => Effect.succeed([...digests.values()]),
+        listRecentDigests: () => Effect.succeed([...digests.values()]),
+        countDigests: (at) => {
+            const rows = [...digests.values()].filter((entry) =>
+                retryable.has(entry.status)
+            )
+            return Effect.succeed({
+                pendingCount: rows.length,
+                dueCount: rows.filter((entry) => entry.dueAt <= at).length,
+            })
+        },
         listDueDigests: (routeId) =>
             Effect.succeed(
                 [...digests.values()].filter(
@@ -191,14 +208,58 @@ function makeRouteRepository() {
                         (routeId === null || entry.routeId === routeId)
                 )
             ),
+        claimDueDigests: (input) =>
+            Effect.sync(() => {
+                claims.push(input)
+                const claimed: NotificationRouteDigestViewRow[] = []
+                for (const entry of [...digests.values()]) {
+                    if (claimed.length >= input.limit) break
+                    if (!retryable.has(entry.status)) continue
+                    if (entry.dueAt > input.at) continue
+                    if (
+                        input.routeId !== null &&
+                        entry.routeId !== input.routeId
+                    )
+                        continue
+                    if (
+                        entry.claimExpiresAt !== null &&
+                        entry.claimExpiresAt > input.at
+                    )
+                        continue
+                    const next: NotificationRouteDigestViewRow = {
+                        ...entry,
+                        claimOwner: input.owner,
+                        claimExpiresAt: new Date(
+                            input.at.getTime() + input.claimTtlMs
+                        ),
+                    }
+                    digests.set(entry.id, next)
+                    claimed.push(next)
+                }
+                return claimed
+            }),
+        releaseDigestClaim: (id, owner) =>
+            Effect.sync(() => {
+                const existing = digests.get(id)
+                if (existing === undefined || existing.claimOwner !== owner)
+                    return
+                digests.set(id, {
+                    ...existing,
+                    claimOwner: null,
+                    claimExpiresAt: null,
+                })
+            }),
         markDigestFlushed: (id, at) => setStatus(id, 'flushed', null, at),
         markDigestFailed: (id, reason) => setStatus(id, 'failed', reason, null),
         markDigestNotConfigured: (id, reason) =>
             setStatus(id, 'not_configured', reason, null),
         markDigestSuppressed: (id, reason) =>
             setStatus(id, 'suppressed', reason, null),
+        readDigestWorkerState: () => Effect.succeed(null),
+        startDigestWorkerTick: () => Effect.void,
+        finishDigestWorkerTick: () => Effect.void,
     }
-    return { shape, digests, state }
+    return { shape, digests, state, claims }
 }
 
 type DispatcherShape = Context.Service.Shape<typeof NotificationDispatcher>
@@ -207,6 +268,7 @@ async function flush(options: {
     channels: NotificationRepositoryShape
     routes: NotificationRouteRepositoryShape
     dispatcher: DispatcherShape
+    audit?: { recordQuietly: (input: unknown) => Effect.Effect<void> }
 }) {
     const service = new NotificationRoutesService.live()
     return Effect.runPromise(
@@ -217,9 +279,12 @@ async function flush(options: {
             Effect.provideService(NotificationEnvPort, {
                 get: () => undefined,
             }),
-            Effect.provideService(PlatformAuditService, {
-                recordQuietly: () => Effect.void,
-            } as never),
+            Effect.provideService(
+                PlatformAuditService,
+                (options.audit ?? {
+                    recordQuietly: () => Effect.void,
+                }) as never
+            ),
             Effect.provideService(PlatformAuditRepository, {} as never),
             Effect.provideService(DatabasePort, { db: {} } as never)
         )
@@ -363,5 +428,32 @@ describe('NotificationRoutesService.flush', () => {
         expect(result.suppressedCount).toBe(1)
         expect(routes.digests.get('digest-1')?.status).toBe('suppressed')
         expect(send).not.toHaveBeenCalled()
+    })
+
+    it('claims due rows for the manual owner and audits the flush', async () => {
+        const channels = makeChannels()
+        const routes = makeRouteRepository()
+        const { dispatcher, send } = makeDispatcher(channels.shape)
+        const audit = { recordQuietly: vi.fn(() => Effect.void) }
+
+        const result = await flush({
+            channels: channels.shape,
+            routes: routes.shape,
+            dispatcher,
+            audit,
+        })
+
+        expect(result.notConfiguredCount).toBe(1)
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(routes.claims).toHaveLength(1)
+        expect(routes.claims[0]?.owner).toMatch(/^manual:user-1:/)
+        expect(routes.claims[0]?.routeId).toBeNull()
+        expect(audit.recordQuietly).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'notification.digest.flushed',
+                resourceType: 'notification_route_digest',
+                summary: 'Flushed 1 route digest(s)',
+            })
+        )
     })
 })

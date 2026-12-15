@@ -11,12 +11,16 @@ import {
     expiringSoon,
     expiryPresets,
     filterAudit,
+    isRealSubjectUserId,
     parseSavedFilters,
     rangeBounds,
     resolveActor,
     resolveTarget,
     resourceOf,
     recurrenceLabel,
+    reviewerLabel,
+    reviewersLabel,
+    reviewersOf,
     reviewCampaignScope,
     reviewGrantLabel,
     reviewLastUsedLabel,
@@ -294,6 +298,97 @@ describe('access review dates and labels', () => {
                 grantRef: { scopeId: null },
             })
         ).toBe('Platform role')
+    })
+
+    it('names group grants by group name and project collaborators cleanly', () => {
+        expect(
+            reviewGrantLabel({
+                grantKind: 'group_grant',
+                grantSnapshot: {
+                    scope: 'group',
+                    scopeId: 'g-1',
+                    groupName: 'Platform',
+                },
+                grantRef: { scopeId: 'g-1' },
+            })
+        ).toBe('Group Platform')
+        expect(
+            reviewGrantLabel({
+                grantKind: 'group_grant',
+                grantSnapshot: {
+                    scope: 'group',
+                    scopeId: 'g-1',
+                    groupName: null,
+                },
+                grantRef: { scopeId: 'g-1' },
+            })
+        ).toBe('Group g-1')
+        expect(
+            reviewGrantLabel({
+                grantKind: 'project_collaborator',
+                grantSnapshot: { scope: 'project', scopeId: 'p-1' },
+                grantRef: { scopeId: 'p-1' },
+            })
+        ).toBe('Project collaborator · p-1')
+        expect(
+            reviewGrantLabel({
+                grantKind: 'project_collaborator',
+                grantSnapshot: { scope: null, scopeId: null },
+                grantRef: { scopeId: null },
+            })
+        ).toBe('Project collaborator')
+    })
+
+    it('only links real user subject ids, never synthetic role ids', () => {
+        expect(isRealSubjectUserId('u-1')).toBe(true)
+        expect(isRealSubjectUserId('role:owner')).toBe(false)
+        expect(isRealSubjectUserId('')).toBe(false)
+    })
+
+    it('resolves assigned reviewers and marks unknown ids explicitly', () => {
+        const directory = [
+            {
+                id: 'u1',
+                name: 'Ada Lovelace',
+                email: 'ada@example.com',
+                role: 'admin',
+                roleLabel: 'Admin',
+            },
+            {
+                id: 'u2',
+                name: 'Grace Hopper',
+                email: 'grace@example.com',
+                role: 'superAdmin',
+                roleLabel: 'Super admin',
+            },
+        ]
+        const resolved = reviewersOf(['u1', 'ghost'], directory)
+        expect(resolved).toEqual([
+            {
+                id: 'u1',
+                name: 'Ada Lovelace',
+                email: 'ada@example.com',
+                role: 'admin',
+                roleLabel: 'Admin',
+                known: true,
+            },
+            {
+                id: 'ghost',
+                name: 'ghost',
+                email: null,
+                role: null,
+                roleLabel: null,
+                known: false,
+            },
+        ])
+        expect(reviewerLabel(resolved[0]!)).toBe(
+            'Ada Lovelace · ada@example.com · Admin'
+        )
+        expect(reviewerLabel(resolved[1]!)).toBe('ghost (unknown)')
+        expect(reviewersLabel(['u1', 'u2', 'ghost'], directory)).toBe(
+            'Ada Lovelace · ada@example.com · Admin; Grace Hopper · grace@example.com · Super admin; ghost (unknown)'
+        )
+        expect(reviewersLabel([], directory)).toBe('No reviewers assigned')
     })
 
     it('says no recorded activity when the audit store has no event', () => {

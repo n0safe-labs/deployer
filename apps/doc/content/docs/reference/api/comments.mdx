@@ -1,6 +1,6 @@
 ---
 title: comments API
-description: "Operations in the comments namespace of the Deployer BFF API."
+description: 'Operations in the comments namespace of the Deployer BFF API.'
 order: 15
 ---
 
@@ -30,13 +30,13 @@ Create a new bffComment in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | no | string |
-| body | `resourceKind` | yes | enum (project \| service \| release \| incident) |
-| body | `resourceId` | yes | string |
-| body | `body` | yes | string |
-| body | `mentionUserIds` | no | array |
+| Location | Name             | Required | Type                                             |
+| -------- | ---------------- | -------- | ------------------------------------------------ |
+| body     | `projectId`      | no       | string                                           |
+| body     | `resourceKind`   | yes      | enum (project \| service \| release \| incident) |
+| body     | `resourceId`     | yes      | string                                           |
+| body     | `body`           | yes      | string                                           |
+| body     | `mentionUserIds` | no       | array                                            |
 
 ### Response
 
@@ -54,7 +54,13 @@ curl -X POST 'https://api.example.test/comments' \
 ### TypeScript
 
 ```ts
-const result = await deployer.comments.create({ projectId: '<projectId>', resourceKind: 'project', resourceId: '<resourceId>', body: '<body>', mentionUserIds: [] })
+const result = await deployer.comments.create({
+    projectId: '<projectId>',
+    resourceKind: 'project',
+    resourceId: '<resourceId>',
+    body: '<body>',
+    mentionUserIds: [],
+})
 ```
 
 ## `comments.history`
@@ -66,9 +72,9 @@ Retrieve a specific bffCommentHistory by their commentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `commentId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `commentId` | yes      | string |
 
 ### Response
 
@@ -84,7 +90,9 @@ curl -X GET 'https://api.example.test/comments/<commentId>/history' \
 ### TypeScript
 
 ```ts
-const result = await deployer.comments.history({ params: { commentId: '<commentId>' } })
+const result = await deployer.comments.history({
+    params: { commentId: '<commentId>' },
+})
 ```
 
 ## `comments.list`
@@ -96,13 +104,13 @@ Retrieve a list of bffCommentPages
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `resourceKind` | yes | enum (project \| service \| release \| incident) |
-| query | `resourceId` | yes | string |
-| query | `page` | no | number |
-| query | `pageSize` | no | number |
+| Location | Name           | Required | Type                                             |
+| -------- | -------------- | -------- | ------------------------------------------------ |
+| query    | `projectId`    | no       | string                                           |
+| query    | `resourceKind` | yes      | enum (project \| service \| release \| incident) |
+| query    | `resourceId`   | yes      | string                                           |
+| query    | `page`         | no       | number                                           |
+| query    | `pageSize`     | no       | number                                           |
 
 ### Response
 
@@ -118,7 +126,15 @@ curl -X GET 'https://api.example.test/comments?projectId=<projectId>&resourceKin
 ### TypeScript
 
 ```ts
-const result = await deployer.comments.list({ query: { projectId: '<projectId>', resourceKind: 'project', resourceId: '<resourceId>', page: 0, pageSize: 0 } })
+const result = await deployer.comments.list({
+    query: {
+        projectId: '<projectId>',
+        resourceKind: 'project',
+        resourceId: '<resourceId>',
+        page: 0,
+        pageSize: 0,
+    },
+})
 ```
 
 ## `comments.remove`
@@ -130,9 +146,9 @@ Delete a bffCommentRemoved by commentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `commentId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `commentId` | yes      | string |
 
 ### Response
 
@@ -148,7 +164,9 @@ curl -X DELETE 'https://api.example.test/comments/<commentId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.comments.remove({ params: { commentId: '<commentId>' } })
+const result = await deployer.comments.remove({
+    params: { commentId: '<commentId>' },
+})
 ```
 
 ## `comments.update`
@@ -160,11 +178,11 @@ Update an existing bffComment in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `commentId` | yes | string |
-| body | `body` | yes | string |
-| body | `mentionUserIds` | no | array |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| params   | `commentId`      | yes      | string |
+| body     | `body`           | yes      | string |
+| body     | `mentionUserIds` | no       | array  |
 
 ### Response
 
@@ -182,5 +200,8 @@ curl -X PUT 'https://api.example.test/comments/<commentId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.comments.update({ params: { commentId: '<commentId>' }, body: { body: '<body>', mentionUserIds: [] } })
+const result = await deployer.comments.update({
+    params: { commentId: '<commentId>' },
+    body: { body: '<body>', mentionUserIds: [] },
+})
 ```

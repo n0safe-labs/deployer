@@ -1,0 +1,20 @@
+{
+    "name": "pagination-invalid-cursor",
+    "category": "pagination",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/items?cursor=not-a-cursor",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT"
+        }
+    },
+    "requires": "fake-agent"
+}

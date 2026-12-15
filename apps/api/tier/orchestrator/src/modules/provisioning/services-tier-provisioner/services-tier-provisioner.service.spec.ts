@@ -11,6 +11,7 @@ import {
     planTierReplicas,
     ServicesTierProvisioner,
     tierReplicaFlags,
+    tierRuntimeDoorProvisioning,
     type TierImageOverrides,
     type TierVersionOverrides,
 } from './services-tier-provisioner.service'
@@ -527,6 +528,141 @@ describe('ServicesTierProvisioner', () => {
             expect(empty.envOf('svc-bff')).not.toContain(
                 'RATE_LIMIT_STORE=redis'
             )
+        })
+    })
+
+    describe('P0-3: no local node_config database in any tier app', () => {
+        it('omits NODE_LOCAL_DB_PATH and the /app/data volume from every app spec', async () => {
+            const { apps, created, envOf } = await schedule({
+                NODE_LOCAL_DB_VOLUME: 'api_local_db_data_prod',
+            })
+
+            for (const app of apps) {
+                expect(envOf(app.name)).not.toContain(
+                    'NODE_LOCAL_DB_PATH=/app/data/local.db'
+                )
+                expect(
+                    envOf(app.name).some((entry) =>
+                        entry.startsWith('NODE_LOCAL_DB_PATH=')
+                    )
+                ).toBe(false)
+                const spec = created.find((s) => s.Name === app.name)
+                const mounts = spec?.TaskTemplate.ContainerSpec.Mounts ?? []
+                expect(
+                    mounts.some(
+                        (mount) =>
+                            mount.Target === '/app/data' ||
+                            mount.Source === 'api_local_db_data_prod'
+                    )
+                ).toBe(false)
+            }
+        })
+    })
+
+    describe('workload runtime door provisioning (explicit, off by default)', () => {
+        it('keeps the runtime door off by default and passes no runtime socket/volume', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    NODE_AGENT_RUNTIME_ENABLED: undefined,
+                    NODE_AGENT_RUNTIME_SOCKET: undefined,
+                    NODE_AGENT_RUNTIME_VOLUME: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(envOf('svc-runtime')).toContain(
+                'NODE_AGENT_RUNTIME_ENABLED=false'
+            )
+            expect(
+                envOf('svc-runtime').some((entry) =>
+                    entry.startsWith('NODE_AGENT_RUNTIME_SOCKET=')
+                )
+            ).toBe(false)
+            expect(
+                envOf('svc-runtime').some((entry) =>
+                    entry.startsWith('NODE_AGENT_RUNTIME_VOLUME=')
+                )
+            ).toBe(false)
+            expect(
+                envOf('svc-bff').some((entry) =>
+                    entry.startsWith('NODE_AGENT_RUNTIME_ENABLED=')
+                )
+            ).toBe(false)
+        })
+
+        it('passes explicit enablement, dedicated socket and volume to svc-runtime when enabled', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    NODE_AGENT_RUNTIME_ENABLED: 'true',
+                    NODE_AGENT_RUNTIME_SOCKET: undefined,
+                    NODE_AGENT_RUNTIME_VOLUME: undefined,
+                },
+                () => schedule({})
+            )
+
+            const runtime = envOf('svc-runtime')
+            expect(runtime).toContain('NODE_AGENT_RUNTIME_ENABLED=true')
+            expect(runtime).toContain(
+                'NODE_AGENT_RUNTIME_SOCKET=/run/deployer-runtime/runtime.sock'
+            )
+            expect(runtime).toContain(
+                'NODE_AGENT_RUNTIME_VOLUME=deployer-node-runtime'
+            )
+            // Never falls back to the node/admin socket paths.
+            expect(
+                runtime.find((e) => e.startsWith('NODE_AGENT_RUNTIME_SOCKET='))
+            ).not.toContain('NODE_AGENT_SOCKET')
+            expect(
+                runtime
+                    .find((e) => e.startsWith('NODE_AGENT_RUNTIME_SOCKET='))
+                    ?.split('=')[1]
+            ).not.toMatch(/deployer-node(\/|-admin)/)
+        })
+
+        it('accepts an explicit dedicated socket and volume, and refuses invalid config while enabled', () => {
+            expect(
+                tierRuntimeDoorProvisioning({
+                    NODE_AGENT_RUNTIME_ENABLED: '1',
+                    NODE_AGENT_RUNTIME_SOCKET:
+                        '/run/deployer-runtime/custom.sock',
+                    NODE_AGENT_RUNTIME_VOLUME: 'custom-runtime',
+                })
+            ).toEqual({
+                enabled: true,
+                socketPath: '/run/deployer-runtime/custom.sock',
+                volumeName: 'custom-runtime',
+            })
+            expect(
+                tierRuntimeDoorProvisioning({
+                    NODE_AGENT_RUNTIME_ENABLED: 'yes',
+                })
+            ).toEqual({ enabled: false })
+            expect(() =>
+                tierRuntimeDoorProvisioning({
+                    NODE_AGENT_RUNTIME_ENABLED: 'true',
+                    NODE_AGENT_RUNTIME_SOCKET:
+                        '/run/deployer-node-admin/admin.sock',
+                })
+            ).toThrow(/NODE_AGENT_RUNTIME_SOCKET/)
+            expect(() =>
+                tierRuntimeDoorProvisioning({
+                    NODE_AGENT_RUNTIME_ENABLED: 'true',
+                    NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-agent-admin',
+                })
+            ).toThrow(/NODE_AGENT_RUNTIME_VOLUME/)
+        })
+
+        it('refuses scheduling the runtime app when explicit runtime config is invalid', async () => {
+            await expect(
+                withProcessEnv(
+                    {
+                        NODE_AGENT_RUNTIME_ENABLED: 'true',
+                        NODE_AGENT_RUNTIME_SOCKET:
+                            '/run/deployer-node/agent.sock',
+                    },
+                    () => schedule({})
+                )
+            ).rejects.toThrow(/NODE_AGENT_RUNTIME_SOCKET/)
         })
     })
 

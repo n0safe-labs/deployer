@@ -162,6 +162,16 @@ export type RunbookRepositoryShape = {
         DbError,
         RunbookRepositoryRequirements
     >
+    /**
+     * Enabled books configured for a trigger and dedupe key, for the signed
+     * system-dispatch fan-out. Bounded so a wildcard misconfiguration cannot
+     * turn one alert into an unbounded sweep.
+     */
+    readonly listEnabledByTriggerDedupe: (filter: {
+        readonly triggerKind: RunbookTriggerKind
+        readonly dedupeKey: string
+        readonly organizationId?: string
+    }) => Effect.Effect<RunbookRow[], DbError, RunbookRepositoryRequirements>
     readonly findServiceScope: (
         serviceId: string
     ) => Effect.Effect<
@@ -481,6 +491,29 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 .where(eq(runbooks.id, id))
                 .limit(1)
             return row ?? null
+        })
+    }
+
+    listEnabledByTriggerDedupe(
+        filter: Parameters<
+            RunbookRepositoryShape['listEnabledByTriggerDedupe']
+        >[0]
+    ): ReturnType<RunbookRepositoryShape['listEnabledByTriggerDedupe']> {
+        return this.use(async (db) => {
+            const conditions = [
+                eq(runbooks.enabled, true),
+                eq(runbooks.triggerKind, filter.triggerKind),
+                sql`${runbooks.triggerConfig} ->> 'dedupeKey' = ${filter.dedupeKey}`,
+                ...(filter.organizationId === undefined
+                    ? []
+                    : [eq(runbooks.organizationId, filter.organizationId)]),
+            ]
+            return db
+                .select()
+                .from(runbooks)
+                .where(and(...conditions))
+                .orderBy(runbooks.createdAt)
+                .limit(50)
         })
     }
 

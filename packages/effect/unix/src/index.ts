@@ -1,6 +1,12 @@
 // Public surface of '@deployer/effect-unix'.
+export * from './audit/audit.errors'
+export * from './audit/unix-audit'
 export * from './auth/auth.errors'
 export * from './auth/unix-auth.provider'
+export * from './policy/unix-policy'
+export * from './rate-limit/rate-limit.errors'
+export * from './rate-limit/unix-rate-limiter'
+export * from './unix-protocol'
 export * from './unix-transport.options'
 export * from './unix-transport.service'
 export * from './unix-transport.errors'

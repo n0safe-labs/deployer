@@ -32,6 +32,7 @@
         "@deployer/node-agent-container": "*",
         "@deployer/node-agent-contracts": "*",
         "@deployer/orpc-utils": "*",
+        "@deployer/rate-limit": "*",
         "@deployer/runtime-app-contracts": "*",
         "@deployer/shared": "*",
         "@deployer/shared-utils": "*",

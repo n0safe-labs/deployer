@@ -281,6 +281,61 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.backupScheduleUpdate)
+    backupScheduleUpdate() {
+        return procedure(contract.backupScheduleUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupScheduleUpdate(input)
+            })
+    }
+
+    @Implement(contract.backupSchedulePause)
+    backupSchedulePause() {
+        return procedure(contract.backupSchedulePause)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupSchedulePause(input)
+            })
+    }
+
+    @Implement(contract.backupScheduleResume)
+    backupScheduleResume() {
+        return procedure(contract.backupScheduleResume)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupScheduleResume(input)
+            })
+    }
+
+    @Implement(contract.backupScheduleEvents)
+    backupScheduleEvents() {
+        return procedure(contract.backupScheduleEvents)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupScheduleEvents(input)
+            })
+    }
+
+    @Implement(contract.backupDestinationStatus)
+    backupDestinationStatus() {
+        return procedure(contract.backupDestinationStatus)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.backupDestinationStatus(input)
+            })
+    }
+
     @Implement(contract.backupScheduleDelete)
     backupScheduleDelete() {
         return procedure(contract.backupScheduleDelete)

@@ -22,7 +22,7 @@
 
 import { readFile } from 'node:fs/promises'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import {
     enabledLanes,
@@ -31,6 +31,7 @@ import {
 import { DockerEngine } from '@deployer/docker'
 
 import { EdgeProviderRegistry } from '../../../edge/edge-provider.registry'
+import { TlsLaneConfigService } from '../../../platform-ingress/services/tls-lane-config/tls-lane-config.service'
 import { IngressLanesService } from '../../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     buildLaneTraefikConfig,
@@ -597,7 +598,17 @@ class TraefikIngressConfigServiceImpl {
                 (warning) => Effect.logWarning(warning),
                 { discard: true }
             )
-            return merged.config
+            const tlsLane = yield* Effect.serviceOption(TlsLaneConfigService)
+            if (Option.isNone(tlsLane)) return merged.config
+            return yield* tlsLane.value
+                .applyToLaneConfig(merged.config)
+                .pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `TLS lane config unavailable; serving base ingress (${error.publicMessage()})`
+                        ).pipe(Effect.as(merged.config))
+                    )
+                )
         })
     }
 }

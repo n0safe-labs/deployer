@@ -11,6 +11,7 @@ import {
 
 import { NetworkReadService } from '../services/network-read.service'
 import { NetworkWriteService } from '../services/network-write.service'
+import { type TlsAuditActor } from '../network-tls-audit'
 import { recordSwarmAudit, type SwarmAuditActor } from '../swarm'
 
 /**
@@ -44,6 +45,14 @@ function swarmActor(
         actorLabel: user.name.trim() || user.email || user.id,
         path,
     }
+}
+
+/** The TLS audit actor uses the same session identity as the swarm audit rows. */
+function tlsActor(
+    context: Parameters<typeof swarmActor>[0],
+    path: string
+): TlsAuditActor {
+    return swarmActor(context, path)
 }
 
 /**
@@ -150,6 +159,50 @@ export class NetworkController {
             .effect(function* () {
                 const reads = yield* NetworkReadService
                 return yield* reads.certificates()
+            })
+    }
+
+    @Implement(bffContract.network.managedCertificates)
+    managedCertificates() {
+        return procedure(bffContract.network.managedCertificates)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.managedCertificates()
+            })
+    }
+
+    @Implement(bffContract.network.certificateAssignments)
+    certificateAssignments() {
+        return procedure(bffContract.network.certificateAssignments)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.certificateAssignments()
+            })
+    }
+
+    @Implement(bffContract.network.tlsSettings)
+    tlsSettings() {
+        return procedure(bffContract.network.tlsSettings)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.tlsSettings()
+            })
+    }
+
+    @Implement(bffContract.network.certificateAttempts)
+    certificateAttempts() {
+        return procedure(bffContract.network.certificateAttempts)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* (_, input) {
+                const reads = yield* NetworkReadService
+                return yield* reads.certificateAttempts(input.query ?? {})
             })
     }
 
@@ -266,6 +319,87 @@ export class NetworkController {
             .effect(function* () {
                 const writes = yield* NetworkWriteService
                 return yield* writes.refreshCertificates()
+            })
+    }
+
+    @Implement(bffContract.network.uploadCertificate)
+    uploadCertificate() {
+        return procedure(bffContract.network.uploadCertificate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.uploadCertificate(
+                    input,
+                    tlsActor(context, '/network/certificates/managed/upload')
+                )
+            })
+    }
+
+    @Implement(bffContract.network.assignCertificate)
+    assignCertificate() {
+        return procedure(bffContract.network.assignCertificate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.assignCertificate(
+                    input,
+                    tlsActor(context, '/network/certificates/managed/assign')
+                )
+            })
+    }
+
+    @Implement(bffContract.network.revokeCertificate)
+    revokeCertificate() {
+        return procedure(bffContract.network.revokeCertificate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.revokeCertificate(
+                    input,
+                    tlsActor(context, '/network/certificates/managed/revoke')
+                )
+            })
+    }
+
+    @Implement(bffContract.network.updateTlsSettings)
+    updateTlsSettings() {
+        return procedure(bffContract.network.updateTlsSettings)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.updateTlsSettings(
+                    input,
+                    tlsActor(context, '/network/tls/settings')
+                )
+            })
+    }
+
+    @Implement(bffContract.network.checkCertificateReachability)
+    checkCertificateReachability() {
+        return procedure(bffContract.network.checkCertificateReachability)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* (_, input) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.checkCertificateReachability(input)
+            })
+    }
+
+    @Implement(bffContract.network.issueCertificate)
+    issueCertificate() {
+        return procedure(bffContract.network.issueCertificate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                return yield* writes.issueCertificate(
+                    input,
+                    tlsActor(context, '/network/certificates/issue')
+                )
             })
     }
 

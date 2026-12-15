@@ -1,6 +1,6 @@
 ---
 title: savedViews API
-description: "Operations in the savedViews namespace of the Deployer BFF API."
+description: 'Operations in the savedViews namespace of the Deployer BFF API.'
 order: 58
 ---
 
@@ -30,13 +30,13 @@ Create a new savedView in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `scope` | yes | enum (user \| project) |
-| body | `projectId` | no | string |
-| body | `screen` | yes | enum (services \| releases \| incidents) |
-| body | `filters` | yes | record |
+| Location | Name        | Required | Type                                     |
+| -------- | ----------- | -------- | ---------------------------------------- |
+| body     | `name`      | yes      | string                                   |
+| body     | `scope`     | yes      | enum (user \| project)                   |
+| body     | `projectId` | no       | string                                   |
+| body     | `screen`    | yes      | enum (services \| releases \| incidents) |
+| body     | `filters`   | yes      | record                                   |
 
 ### Response
 
@@ -54,7 +54,13 @@ curl -X POST 'https://api.example.test/saved-views' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.create({ name: '<name>', scope: 'user', projectId: '<projectId>', screen: 'services', filters: {} })
+const result = await deployer.savedViews.create({
+    name: '<name>',
+    scope: 'user',
+    projectId: '<projectId>',
+    screen: 'services',
+    filters: {},
+})
 ```
 
 ## `savedViews.favouriteCreate`
@@ -66,12 +72,12 @@ Create a new favouriteResource in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | string |
-| body | `resourceId` | yes | string |
-| body | `name` | yes | string |
-| body | `path` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `kind`       | yes      | string |
+| body     | `resourceId` | yes      | string |
+| body     | `name`       | yes      | string |
+| body     | `path`       | yes      | string |
 
 ### Response
 
@@ -89,7 +95,12 @@ curl -X POST 'https://api.example.test/favourite-resources' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.favouriteCreate({ kind: '<kind>', resourceId: '<resourceId>', name: '<name>', path: '<path>' })
+const result = await deployer.savedViews.favouriteCreate({
+    kind: '<kind>',
+    resourceId: '<resourceId>',
+    name: '<name>',
+    path: '<path>',
+})
 ```
 
 ## `savedViews.favouriteList`
@@ -129,9 +140,9 @@ Delete a savedViewDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -147,7 +158,9 @@ curl -X DELETE 'https://api.example.test/favourite-resources/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.favouriteRemove({ params: { id: '<id>' } })
+const result = await deployer.savedViews.favouriteRemove({
+    params: { id: '<id>' },
+})
 ```
 
 ## `savedViews.favouriteToggle`
@@ -159,12 +172,12 @@ Create a new favouriteToggle in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | string |
-| body | `resourceId` | yes | string |
-| body | `name` | yes | string |
-| body | `path` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `kind`       | yes      | string |
+| body     | `resourceId` | yes      | string |
+| body     | `name`       | yes      | string |
+| body     | `path`       | yes      | string |
 
 ### Response
 
@@ -182,7 +195,12 @@ curl -X POST 'https://api.example.test/favourite-resources/toggle' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.favouriteToggle({ kind: '<kind>', resourceId: '<resourceId>', name: '<name>', path: '<path>' })
+const result = await deployer.savedViews.favouriteToggle({
+    kind: '<kind>',
+    resourceId: '<resourceId>',
+    name: '<name>',
+    path: '<path>',
+})
 ```
 
 ## `savedViews.list`
@@ -194,10 +212,10 @@ Retrieve a list of savedViewss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `screen` | no | enum (services \| releases \| incidents) |
-| query | `projectId` | no | string |
+| Location | Name        | Required | Type                                     |
+| -------- | ----------- | -------- | ---------------------------------------- |
+| query    | `screen`    | no       | enum (services \| releases \| incidents) |
+| query    | `projectId` | no       | string                                   |
 
 ### Response
 
@@ -213,7 +231,9 @@ curl -X GET 'https://api.example.test/saved-views?screen=services&projectId=<pro
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.list({ query: { screen: 'services', projectId: '<projectId>' } })
+const result = await deployer.savedViews.list({
+    query: { screen: 'services', projectId: '<projectId>' },
+})
 ```
 
 ## `savedViews.recentList`
@@ -225,9 +245,9 @@ Retrieve a list of recentResourcess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -255,12 +275,12 @@ Create a new recentResource in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `kind` | yes | string |
-| body | `resourceId` | yes | string |
-| body | `name` | yes | string |
-| body | `path` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `kind`       | yes      | string |
+| body     | `resourceId` | yes      | string |
+| body     | `name`       | yes      | string |
+| body     | `path`       | yes      | string |
 
 ### Response
 
@@ -278,7 +298,12 @@ curl -X POST 'https://api.example.test/recent-resources' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.recordRecent({ kind: '<kind>', resourceId: '<resourceId>', name: '<name>', path: '<path>' })
+const result = await deployer.savedViews.recordRecent({
+    kind: '<kind>',
+    resourceId: '<resourceId>',
+    name: '<name>',
+    path: '<path>',
+})
 ```
 
 ## `savedViews.remove`
@@ -290,9 +315,9 @@ Delete a savedViewDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -320,9 +345,9 @@ Delete a savedViewDeleted by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -338,7 +363,9 @@ curl -X DELETE 'https://api.example.test/recent-resources/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.removeRecent({ params: { id: '<id>' } })
+const result = await deployer.savedViews.removeRecent({
+    params: { id: '<id>' },
+})
 ```
 
 ## `savedViews.update`
@@ -350,11 +377,11 @@ Update specific fields of savedView
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `filters` | no | record |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| body     | `name`    | no       | string |
+| body     | `filters` | no       | record |
 
 ### Response
 
@@ -372,5 +399,8 @@ curl -X PATCH 'https://api.example.test/saved-views/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.savedViews.update({ params: { id: '<id>' }, body: { name: '<name>', filters: {} } })
+const result = await deployer.savedViews.update({
+    params: { id: '<id>' },
+    body: { name: '<name>', filters: {} },
+})
 ```
