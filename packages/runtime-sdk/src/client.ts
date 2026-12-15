@@ -9,6 +9,7 @@ import {
 } from '@deployer/orpc-utils/client/fetch-with-timeout'
 import { isTimeoutError } from '@deployer/orpc-utils/client/normalize-error'
 import { redactSecret } from '@deployer/orpc-utils/client/redact'
+import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
 import { runtimeAppContract } from './contract'
 import {
@@ -22,19 +23,18 @@ import {
     normalizeHttpResponseError,
     normalizeRuntimeError,
 } from './errors'
+import { isRetryableError } from './helpers/retry'
 import {
     RUNTIME_PROTOCOL_VERSION,
     readTokenFile,
     resolveCallOptions,
     resolveRuntimeOptions,
 } from './options'
-import { isRetryableError } from './helpers/retry'
 import { SseParser } from './transport/sse'
 import { unixSocketFetch } from './transport/unix-fetch'
 
 import type { RuntimeAppClient } from './contract'
 import type { RuntimeError } from './errors'
-import type { SseMessage } from './transport/sse'
 import type { FetchLike } from './fetch'
 import type {
     ResolvedRuntimeOptions,
@@ -42,7 +42,7 @@ import type {
     RuntimeClientOptions,
     RuntimeStreamOptions,
 } from './options'
-import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
+import type { SseMessage } from './transport/sse'
 
 export type { RuntimeCallOptions, RuntimeStreamOptions } from './options'
 export type { RuntimeClientOptions } from './options'
@@ -144,7 +144,7 @@ function readLinkCallOptions(value: unknown): RuntimeCallOptions {
         context as { readonly [CALL_OPTIONS_SYMBOL]?: unknown }
     )[CALL_OPTIONS_SYMBOL]
     if (typeof callOptions !== 'object' || callOptions === null) return {}
-    return callOptions as RuntimeCallOptions
+    return callOptions
 }
 
 /**
@@ -465,8 +465,8 @@ export class RuntimeClient {
     ): Promise<RuntimeInfo> {
         return this.api.meta.info(
             {},
-            friendlyOptions(callOptions) as never
-        ) as Promise<RuntimeInfo>
+            friendlyOptions(callOptions)
+        )
     }
 
     private negotiate(callOptions: RuntimeCallOptions): Promise<RuntimeInfo> {
@@ -916,7 +916,7 @@ export class RuntimeClient {
         const iterator: AsyncIterableIterator<RuntimeLogLine> = {
             next: () => {
                 if (queue.length > 0) {
-                    const line = queue.shift() as RuntimeLogLine
+                    const line = queue.shift()!
                     queueBytes -= Buffer.byteLength(
                         JSON.stringify(line),
                         'utf8'

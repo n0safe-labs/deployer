@@ -9,9 +9,6 @@ import {
     metricRollups,
     metricSamples,
 } from '@deployer/schema/global/platform/metric-sample'
-import { dockerRuntimeActivities } from '@deployer/schema/global/runtime/docker-runtime-activity'
-import { logDrainDeliveries } from '@deployer/schema/global/runtime/log-drain'
-import { requestEvents } from '@deployer/schema/global/runtime/request-events'
 import {
     auditLegalHolds,
     retentionEnforcementRuns,
@@ -24,6 +21,9 @@ import {
     type RetentionPolicyRow,
     type RetentionScope,
 } from '@deployer/schema/global/platform/retention'
+import { dockerRuntimeActivities } from '@deployer/schema/global/runtime/docker-runtime-activity'
+import { logDrainDeliveries } from '@deployer/schema/global/runtime/log-drain'
+import { requestEvents } from '@deployer/schema/global/runtime/request-events'
 import {
     DatabasePort,
     storage,

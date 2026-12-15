@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
+import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
 import {
     DockerEngine,
@@ -14,7 +15,6 @@ import {
     MeshDirectoryRepository,
     type MeshDirectoryRepositoryShape,
 } from '../../mesh/repositories/directory.repository'
-import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 import {
     MeshDirectory,
     type MeshDirectoryShape,
@@ -33,7 +33,7 @@ import {
 } from './runtime.service'
 
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
-import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
+import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 
 const FIXED_NOW = 1_700_000_000_000
 const FAR_FUTURE = 4_102_444_800_000

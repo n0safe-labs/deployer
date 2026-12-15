@@ -47,16 +47,10 @@ import { resolveRequestTimeoutMs } from './http/request-timeout'
 import { SocketFiles, type SocketFilesShape } from './lifecycle/socket-files'
 import { assertSocketPath } from './lifecycle/socket-path'
 import { SocketProbe, type SocketProbeShape } from './lifecycle/socket-probe'
-import type { UnixPolicyShape } from './policy/unix-policy'
 import {
     RATE_LIMIT_UNAVAILABLE_MESSAGE,
     RateLimitUnavailableError,
 } from './rate-limit/rate-limit.errors'
-import type {
-    UnixRateLimitInput,
-    UnixRateLimitReleaseInput,
-    UnixRateLimiterShape,
-} from './rate-limit/unix-rate-limiter'
 import {
     UNIX_MAX_VERSION_HEADER,
     UNIX_MIN_VERSION_HEADER,
@@ -68,6 +62,12 @@ import {
 import { UnixTransportError } from './unix-transport.errors'
 import { resolveUnixTransportOptions } from './unix-transport.options'
 
+import type { UnixPolicyShape } from './policy/unix-policy'
+import type {
+    UnixRateLimitInput,
+    UnixRateLimitReleaseInput,
+    UnixRateLimiterShape,
+} from './rate-limit/unix-rate-limiter'
 import type {
     ResolvedUnixTransportOptions,
     UnixContext,

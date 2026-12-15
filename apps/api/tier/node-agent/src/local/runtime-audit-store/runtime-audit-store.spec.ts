@@ -10,13 +10,13 @@ import {
     runtimeAuditEventHash,
     type RuntimeAuditEventInput,
 } from '../../modules/runtime/rules/runtime-audit/runtime-audit'
+import { openSqlite } from '../sqlite'
 
 import {
     RuntimeGovernanceStoreError,
     openRuntimeGovernanceStore,
     runtimeGovernanceStoreOver,
 } from './runtime-audit-store'
-import { openSqlite } from '../sqlite'
 
 const dirs: string[] = []
 const freshDir = () => {

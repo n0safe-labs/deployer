@@ -1,5 +1,6 @@
-import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import { describe, expect, it } from 'vitest'
+
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { isMissingRelationError } from './repositories/fleet-ops.repository'
 

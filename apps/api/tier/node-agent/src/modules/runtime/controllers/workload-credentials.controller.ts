@@ -1,13 +1,13 @@
 import { Controller } from '@nestjs/common'
 import { Effect } from 'effect'
 
-import { procedure } from '@deployer/nest-effect'
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
+import { procedure } from '@deployer/nest-effect'
+import { workloadCredentialSyncContract } from '@deployer/node-agent-contracts/node/workload-credentials'
 
 import { requireNodeDoor } from '../../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { WorkloadCredentialSync } from '../services/workload-credential-sync.service'
-import { workloadCredentialSyncContract } from '@deployer/node-agent-contracts/node/workload-credentials'
 
 /**
  * Admin-door workload credential projection sync. `door: 'node'` serves it

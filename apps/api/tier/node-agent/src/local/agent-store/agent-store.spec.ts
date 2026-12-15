@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { openAgentStore, type StoredWorkloadCredential } from './agent-store'
 import { openSqlite } from '../sqlite'
+
+import { openAgentStore, type StoredWorkloadCredential } from './agent-store'
 
 const dirs: string[] = []
 const freshDir = () => {

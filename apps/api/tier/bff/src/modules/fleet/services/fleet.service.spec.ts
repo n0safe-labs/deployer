@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor, provideTo } from '@n0safe-labs/effect-core'
 
-import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 import { ImageScanTablesUnavailable } from '../fleet-scan.errors'
+import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 import {
     FleetOpsRepository,
     type ImageScanPolicyRecord,

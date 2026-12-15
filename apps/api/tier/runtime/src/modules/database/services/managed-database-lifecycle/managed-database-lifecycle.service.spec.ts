@@ -134,8 +134,12 @@ function fakeBackupDestination(
         secondaryStatus: vi.fn(() =>
             Effect.succeed(disabledDestinationStatus())
         ),
-        upload: vi.fn(() => Effect.fail(new Error('upload not used'))),
-        download: vi.fn(input.download ?? (() => Effect.succeed(null))),
+        upload: vi.fn(() =>
+            Effect.fail(new Error('upload not used'))
+        ) as BackupDestinationShape['upload'],
+        download: vi.fn(
+            input.download ?? (() => Effect.succeed(null))
+        ) as BackupDestinationShape['download'],
         head: vi.fn(() => Effect.succeed(null)),
         delete: vi.fn(() => Effect.succeed(true)),
         list: vi.fn(() => Effect.succeed([])),

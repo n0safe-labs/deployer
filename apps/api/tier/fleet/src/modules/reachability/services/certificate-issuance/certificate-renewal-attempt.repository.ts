@@ -100,10 +100,10 @@ export function toCertificateRenewalAttemptView(
         id: row.id,
         host: row.host,
         domains: [...row.domains],
-        trigger: row.trigger as CertificateRenewalAttemptTrigger,
-        challenge: row.challenge as CertificateRenewalAttemptChallenge,
+        trigger: row.trigger,
+        challenge: row.challenge,
         ca: row.ca,
-        status: row.status as CertificateRenewalAttemptStatus,
+        status: row.status,
         failureCode: row.failureCode,
         detail: row.detail,
         checklist:

@@ -333,7 +333,7 @@ export async function runConformanceCli(
                 vectorsDir: args.vectorsDir,
                 target: { kind: 'socket', socketPath: started.socketPath },
                 ...(args.filter === undefined ? {} : { filter: args.filter }),
-                onResult: (result) => human(formatHumanLine(result)),
+                onResult: (result) => { human(formatHumanLine(result)); },
             })
             return emitReport(report, args.json, write)
         } finally {
@@ -350,7 +350,7 @@ export async function runConformanceCli(
                   socketPath: args.socketPath ?? '',
               },
         ...(args.filter === undefined ? {} : { filter: args.filter }),
-        onResult: (result) => human(formatHumanLine(result)),
+        onResult: (result) => { human(formatHumanLine(result)); },
     })
     return emitReport(report, args.json, write)
 }

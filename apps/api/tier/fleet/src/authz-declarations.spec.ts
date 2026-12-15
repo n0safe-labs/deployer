@@ -28,11 +28,11 @@ import { PreviewController } from './modules/providers/code/github/controllers/p
 import { GitlabAppsController } from './modules/providers/code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './modules/providers/code/gitlab/controllers/gitlab.webhooks.controller'
 import { CloudflareController } from './modules/providers/dns/cloudflare/controllers/cloudflare.controller'
-import { DnsProvidersController } from './shared/dns/controllers/dns-providers.controller'
 import { RegistriesController } from './modules/providers/registry/controllers/registries.controller'
 import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
 import { StatusChecksController } from './modules/status-checks/controllers/status-checks.controller'
+import { DnsProvidersController } from './shared/dns/controllers/dns-providers.controller'
 
 /**
  * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).

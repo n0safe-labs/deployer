@@ -38,10 +38,10 @@ import type {
     PullRequestPreviewRow,
     PullRequestPreviewStatus,
 } from '@deployer/schema/global/platform/preview-environment'
-
-import { describeFailure } from '@deployer/shared/core/utils/effects'
-import { FleetDb } from '@/core/database/fleet-db'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
+
+import { FleetDb } from '@/core/database/fleet-db'
 import {
     FleetConflict,
     FleetInvalid,
@@ -58,15 +58,15 @@ import type {
     GitProviderName,
     GitProviderStatusState,
 } from '@/modules/git-providers/services/git-provider.types'
-import {
-    DeploymentTriggerGateway,
-    type DeploymentTriggerGatewayShape,
-} from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
 import { PreviewAdmissionGate } from '@/modules/previews/preview-admission.gate'
 import {
     PreviewPolicyResolver,
     type PreviewPolicyResolution,
 } from '@/modules/previews/preview-policy.service'
+import {
+    DeploymentTriggerGateway,
+    type DeploymentTriggerGatewayShape,
+} from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
 import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
@@ -77,7 +77,6 @@ import {
     type LinkedServiceRow,
     type PullRequestPreviewsStoreShape,
 } from '../../repositories/pull-request-previews.repository'
-
 import {
     parsePreviewEvent,
     previewDeliveryId,
@@ -449,7 +448,7 @@ export class PreviewLifecycleService extends Context.Service<
             serviceId: string,
             event: Pick<ParsedPullRequestEvent, 'deliveryId'>,
             reason: string,
-            description: string = `Preview not provisioned: ${reason}`
+            description = `Preview not provisioned: ${reason}`
         ): Effect.Effect<
             PreviewLifecycleOutcome,
             unknown,

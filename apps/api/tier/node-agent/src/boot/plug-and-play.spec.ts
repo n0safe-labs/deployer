@@ -1,9 +1,10 @@
 import { Effect } from 'effect'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
+import { agentLink, createMeshClient } from '@deployer/mesh-client'
+
 import { openAgentStore } from '@/local/agent-store/agent-store'
 
-import { agentLink, createMeshClient } from '@deployer/mesh-client'
 
 import {
     adminClient,

@@ -188,7 +188,6 @@ export function useRotateSecretRotationNow() {
         mutationFn: (policyId) =>
             secretRotationEndpoints.policiesRotateNow.call({
                 params: { policyId },
-                body: {},
             }),
         onSuccess: enhanced.policiesRotateNow.withInvalidationOnSuccess(
             () => undefined
@@ -217,7 +216,6 @@ export function useRevealSecretRotationLease() {
         mutationFn: (leaseId) =>
             secretRotationEndpoints.leaseReveal.call({
                 params: { leaseId },
-                body: {},
             }),
         onSuccess: enhanced.leaseReveal.withInvalidationOnSuccess(
             () => undefined

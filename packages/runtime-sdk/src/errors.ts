@@ -689,7 +689,7 @@ function normalizeMaybeHttp(
     fallbackStatus: number
 ): RuntimeError | undefined {
     const failure = rawHttpFailure(error, fallbackStatus)
-    if (failure === undefined || failure.status === undefined) return undefined
+    if (failure?.status === undefined) return undefined
     return buildHttpError(failure, {
         token: context.token,
         label,

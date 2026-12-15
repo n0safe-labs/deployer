@@ -21,11 +21,11 @@ import {
     PlatformAuditService,
     type PlatformAuditActor,
 } from '../../platform-audit/services/platform-audit.service'
+import { SecretRotationClientsPort } from '../secret-rotation.clients.port'
 import {
     SecretRotationStepUpRequired,
     SecretRotationStepUpUnavailable,
 } from '../secret-rotation.errors'
-import { SecretRotationClientsPort } from '../secret-rotation.clients.port'
 
 export type SecretRotationListQuery = {
     readonly targetKind?: SecretRotationTargetKind

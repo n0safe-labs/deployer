@@ -62,6 +62,7 @@ import {
     type EdgeResourceRow,
 } from '../network-mappers'
 import { recordTlsAudit, type TlsAuditActor } from '../network-tls-audit'
+import { NetworkClientsPort } from '../network.clients.port'
 import {
     NetworkCertificateProbeError,
     NetworkProviderEdgeInUseError,
@@ -71,7 +72,6 @@ import {
     NetworkTunnelInUseError,
     NetworkTunnelUnverifiedError,
 } from '../network.errors'
-import { NetworkClientsPort } from '../network.clients.port'
 import { toNetworkSwarmData } from '../swarm'
 
 import { NetworkReadService } from './network-read.service'

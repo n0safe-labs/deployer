@@ -33,15 +33,15 @@ import {
     type NotificationMessage,
 } from '../types'
 
+import type { StorageFailure } from '../../database/storage'
 import type { AlertRuleRepositoryShape } from '../alert-control.repository'
-import type { MaintenanceWindowDefinition } from '../maintenance-rules/maintenance-rules'
 import type { ChannelAdapterRegistryShape } from '../channels/registry'
 import type { NotificationControlRepositoryShape } from '../control.repository'
+import type { MaintenanceWindowDefinition } from '../maintenance-rules/maintenance-rules'
 import type {
     NotificationChannelRow,
     NotificationRepositoryShape,
 } from '../repository'
-import type { StorageFailure } from '../../database/storage'
 
 /** A service that stays down must not page once a minute: one delivery per cooldown window. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60 * 1000
@@ -101,7 +101,7 @@ export type RunbookIncidentTrigger = (input: {
     readonly eventId: string
     readonly projectId: string | null
     readonly serviceId: string | null
-}) => Effect.Effect<void, never>
+}) => Effect.Effect<void>
 
 export type NotificationDispatcherShape = {
     /** Consumer entry point: one envelope in, at most one delivery per enabled channel. */

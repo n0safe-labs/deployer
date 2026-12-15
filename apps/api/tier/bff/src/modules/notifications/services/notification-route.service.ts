@@ -61,11 +61,12 @@ import {
     type NotificationRouteWrite,
 } from '../repositories/notification-route.repository'
 
+import { processClaimedDigest } from './notification-route-digest-delivery'
 import {
     buildDigestFlusherStatus,
     NOTIFICATION_ROUTE_DIGEST_FLUSH_INTERVAL_MS,
 } from './notification-route-digest-flusher.service'
-import { processClaimedDigest } from './notification-route-digest-delivery'
+
 import type { NotificationSettingsActor } from './notification-settings.service'
 
 /** The list reads never return an unbounded page; a settings screen has no infinite scroll. */
@@ -81,7 +82,7 @@ const invalid = (reason: string): NotificationRouteInvalidError =>
 const envSource = (env: {
     readonly get: (key: keyof ApiEnv) => unknown
 }): { readonly get: (key: string) => unknown } => ({
-    get: (key: string) => env.get(key as keyof ApiEnv),
+    get: (key: string) => env.get(key),
 })
 
 const isSmtpConfigured = (env: {

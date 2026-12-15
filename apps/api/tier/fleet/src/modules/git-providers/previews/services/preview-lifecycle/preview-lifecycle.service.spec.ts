@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/preview-environment'
 
-import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 
 import { FleetConflict, FleetUnauthorized } from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
@@ -12,19 +12,19 @@ import type {
     GitProviderConnectionSecrets,
     GitProviderStatusState,
 } from '@/modules/git-providers/services/git-provider.types'
-import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
-import { PreviewProvisioningService } from '@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service'
 import { PreviewAdmissionGate } from '@/modules/previews/preview-admission.gate'
 import { PreviewPolicyResolver } from '@/modules/previews/preview-policy.service'
+import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
+import { PreviewProvisioningService } from '@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service'
 
 import { PullRequestPreviewsStore } from '../../repositories/pull-request-previews.repository'
+import { PreviewStatusService } from '../preview-status/preview-status.service'
 
 import {
     connectionCoversRepository,
     PreviewLifecycleService,
     previewNameFor,
 } from './preview-lifecycle.service'
-import { PreviewStatusService } from '../preview-status/preview-status.service'
 
 import type { ParsedPullRequestEvent } from '../preview-event/preview-event.parser'
 import type { PreviewStatusTransitionInput } from '../preview-status/preview-status.service'
@@ -880,7 +880,7 @@ describe('PreviewLifecycleService operator controls (F05)', () => {
         ).rejects.toBeInstanceOf(FleetConflict)
 
         rows = [makeRow({ id: 'preview-1', status: 'failed' })]
-        connections.findById.mockReturnValueOnce(Effect.succeed(null))
+        connections.findById.mockReturnValueOnce(Effect.succeed(null as never))
         await expect(
             run(service().retryPreview('preview-1', 'actor-1'))
         ).rejects.toThrow(/is not configured/)

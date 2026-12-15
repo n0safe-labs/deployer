@@ -525,7 +525,7 @@ describe('FakeRuntimeAgent', () => {
         await expect(pending).rejects.toMatchObject({ kind: 'aborted' })
 
         const closeController = new AbortController()
-        void closeController
+        closeController
         const secondIterator = client.logs
             .stream({}, { heartbeatTimeoutMs: 0 })
             [Symbol.asyncIterator]()

@@ -15,9 +15,9 @@ import {
 } from '@deployer/runtime-contracts'
 import { projects, services } from '@deployer/schema/global/project/deployment'
 import { groupSettings, groups } from '@deployer/schema/global/project/group'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 export type PreviewPolicyGroupRow = {
     readonly key: string
@@ -29,7 +29,7 @@ export type PreviewPolicyGroupRow = {
 
 export type PreviewPolicyResolution = {
     readonly policy: PreviewPolicy
-    readonly groupRows: ReadonlyArray<PreviewPolicyGroupRow>
+    readonly groupRows: readonly PreviewPolicyGroupRow[]
     readonly rawGroupSettings: Record<string, unknown>
 }
 

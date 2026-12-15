@@ -28,8 +28,8 @@ import {
     type PreviewSecretBindingRow,
     type PreviewSecretSource,
 } from '@deployer/schema/global/platform/preview-environment'
-import { environmentVariables } from '@deployer/schema/global/project/environment'
 import { services } from '@deployer/schema/global/project/deployment'
+import { environmentVariables } from '@deployer/schema/global/project/environment'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
@@ -497,7 +497,7 @@ export class PreviewBindingService extends Context.Service<
             confirm: boolean
         ): ReturnType<PreviewBindingServiceShape['removeSecretBinding']> {
             return Effect.gen(function* () {
-                if (confirm !== true) {
+                if (!confirm) {
                     return yield* new FleetInvalid({
                         reason: 'removing a preview secret binding requires confirm: true',
                     })
@@ -648,7 +648,7 @@ export class PreviewBindingService extends Context.Service<
             confirm: boolean
         ): ReturnType<PreviewBindingServiceShape['removeDependencyBinding']> {
             return Effect.gen(function* () {
-                if (confirm !== true) {
+                if (!confirm) {
                     return yield* new FleetInvalid({
                         reason: 'removing a preview dependency binding requires confirm: true',
                     })

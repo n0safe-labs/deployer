@@ -1,8 +1,8 @@
 import { Controller } from '@nestjs/common'
 import { Effect } from 'effect'
 
-import { procedure } from '@deployer/nest-effect'
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
+import { procedure } from '@deployer/nest-effect'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
 import { serveMeshPeer } from '../../../core/orpc/serve'

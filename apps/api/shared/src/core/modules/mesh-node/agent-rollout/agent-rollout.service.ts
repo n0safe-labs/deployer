@@ -44,6 +44,10 @@ import {
     NodeNetworkConfigRepository,
     type NodeNetworkConfigRepositoryShape,
 } from '../../reachability/repositories/node-network-config.repository'
+import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from '../cluster-settings/cluster-settings'
 
 import {
     agentDrained,
@@ -53,10 +57,6 @@ import {
     agentUpgradeVerdict,
     planAgentRollout,
 } from './agent-rollout'
-import {
-    ClusterSettings,
-    type ClusterSettingsShape,
-} from '../cluster-settings/cluster-settings'
 
 function nodeAgentRuntimeOptions(): {
     runtimeEnabled: boolean

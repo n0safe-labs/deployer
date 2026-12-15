@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import type { LaneTraefikConfig } from '../lane-traefik-config/lane-traefik-config'
 import {
     applyTlsPolicyToLaneConfig,
     buildAcmeResolverArgs,
@@ -15,6 +14,8 @@ import {
     DEFAULT_ACME_SETTINGS,
     type AcmeSettings,
 } from './tls-settings.service'
+
+import type { LaneTraefikConfig } from '../lane-traefik-config/lane-traefik-config'
 
 const laneConfig = (): LaneTraefikConfig => ({
     http: {

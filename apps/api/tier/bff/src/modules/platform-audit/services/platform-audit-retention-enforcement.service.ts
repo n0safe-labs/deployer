@@ -12,6 +12,13 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import {
+    METRIC_ROLLUPS_RETENTION_SCOPE,
+    METRIC_SAMPLES_RETENTION_SCOPE,
+    metricRetentionCutoff,
+    resolveMetricRollupsRetention,
+    resolveMetricSamplesRetention,
+} from '../../platform-metrics/observability/metric-retention'
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
 import { PlatformAuditRetentionRepository } from '../repositories/platform-audit-retention.repository'
 import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
@@ -24,13 +31,6 @@ import {
     type PrunableRetentionScope,
 } from '../retention-scopes'
 
-import {
-    METRIC_ROLLUPS_RETENTION_SCOPE,
-    METRIC_SAMPLES_RETENTION_SCOPE,
-    metricRetentionCutoff,
-    resolveMetricRollupsRetention,
-    resolveMetricSamplesRetention,
-} from '../../platform-metrics/observability/metric-retention'
 import {
     PLATFORM_AUDIT_RETENTION_SCOPE,
     resolvePlatformAuditRetention,
@@ -547,7 +547,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                     }
                 } else {
                     const resolved = resolveDayRetentionScope({
-                        scope: scope as DayRetentionScope,
+                        scope: scope,
                         policy,
                     })
                     enabled = resolved.enabled

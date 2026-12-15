@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { MalformedResponseError, ORPCError } from '@orpc/client'
 import { afterAll, describe, expect, it } from 'vitest'
 
+import { redactSecret, redactValue } from '@deployer/orpc-utils/client/redact'
+
 import {
     PlatformAbsentError,
     RUNTIME_ERROR_BRAND,
@@ -24,7 +26,6 @@ import {
     readTokenFile,
     resolveRuntimeOptions,
 } from './options'
-import { redactSecret, redactValue } from '@deployer/orpc-utils/client/redact'
 
 const TOKEN = 'tok_live_secret_123'
 

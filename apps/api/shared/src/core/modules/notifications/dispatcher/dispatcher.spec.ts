@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
 import { ChannelAdapterRegistry } from '../channels/registry'
+
 import {
     NotificationDispatcher,
     type RunbookIncidentTrigger,
@@ -1156,7 +1157,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
             undefined,
             null,
             null,
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
         const message = alertMessage()
 
@@ -1190,7 +1191,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
             undefined,
             null,
             null,
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
 
         await Effect.runPromise(
@@ -1219,7 +1220,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
             undefined,
             null,
             null,
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
 
         await Effect.runPromise(
@@ -1244,7 +1245,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
             undefined,
             null,
             null,
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
         const message = alertMessage()
 
@@ -1274,7 +1275,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
                 maintenance: evaluation(true, [suppressionWindow]),
             }),
             null,
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
 
         await Effect.runPromise(
@@ -1293,7 +1294,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
             undefined,
             null,
             makeAlerts(true, 'silenced by operator'),
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
 
         await Effect.runPromise(
@@ -1314,7 +1315,7 @@ describe('NotificationDispatcher runbook dispatch hook', () => {
             undefined,
             null,
             null,
-            triggerRunbooks as RunbookIncidentTrigger
+            triggerRunbooks
         )
 
         const logged = await captureWarnings(

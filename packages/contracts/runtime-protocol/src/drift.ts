@@ -166,7 +166,7 @@ export async function checkDrift(
         for (const code of RUNTIME_ERROR_CODES) {
             issues.push({
                 code: 'missing-error-code',
-                message: `No conformance vector expects taxonomy code ${code as RuntimeErrorCode}`,
+                message: `No conformance vector expects taxonomy code ${code}`,
             })
         }
     } else {
@@ -189,7 +189,7 @@ export async function checkDrift(
             if (!codes.has(code)) {
                 issues.push({
                     code: 'missing-error-code',
-                    message: `No conformance vector expects taxonomy code ${code as RuntimeErrorCode}`,
+                    message: `No conformance vector expects taxonomy code ${code}`,
                 })
             }
         }

@@ -50,7 +50,7 @@ export const SERVICE_VOLUME_BIND_ALLOWLIST = [
 ] as const
 
 export function serviceVolumeSourceViolation(input: {
-    readonly type?: ServiceVolumeType
+    readonly type?: ServiceVolumeType | 'tmpfs'
     readonly source?: string
 }): string | null {
     const source = input.source?.trim()

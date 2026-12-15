@@ -4,6 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
+
+/** The store returns the canonical policy with the legacy numeric TTL attached. */
+const resolvedPreviewPolicy = (
+    input: Parameters<typeof resolvePreviewPolicy>[0]
+) => {
+    const policy = resolvePreviewPolicy(input)
+    return {
+        ...policy,
+        ttlHours: policy.ttlHours ?? policy.autoCleanupDays * 24,
+    }
+}
 import { DomainRoutingFailure } from '@deployer/shared/core/modules/domain/errors/index'
 
 import {
@@ -23,11 +34,11 @@ import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
 } from '../../repositories/preview-environment.repository'
-
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
 } from '../deployment-trigger/deployment-trigger.gateway'
+
 import { PreviewProvisioningService } from './preview-provisioning.service'
 
 const input = {
@@ -403,7 +414,7 @@ describe('PreviewProvisioningService', () => {
         it('refuses provisioning when the policy disables previews or has problems', async () => {
             t.store.findPolicyForService.mockReturnValue(
                 Effect.succeed(
-                    resolvePreviewPolicy({
+                    resolvedPreviewPolicy({
                         groupSettings: { 'previews.enabled': false },
                     })
                 )
@@ -419,7 +430,7 @@ describe('PreviewProvisioningService', () => {
 
             t.store.findPolicyForService.mockReturnValue(
                 Effect.succeed(
-                    resolvePreviewPolicy({
+                    resolvedPreviewPolicy({
                         groupSettings: {
                             'previews.baseline': 'production',
                             'previews.dependencies': 'read-write',
@@ -439,7 +450,7 @@ describe('PreviewProvisioningService', () => {
         it('writes no expiry for a merged TTL policy and renders a custom url pattern', async () => {
             t.store.findPolicyForService.mockReturnValue(
                 Effect.succeed(
-                    resolvePreviewPolicy({
+                    resolvedPreviewPolicy({
                         groupSettings: {
                             'previews.ttl': 'merged',
                             'previews.urlPattern':

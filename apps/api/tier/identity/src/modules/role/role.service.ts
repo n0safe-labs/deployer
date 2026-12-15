@@ -35,9 +35,9 @@ import {
     installRoleSnapshot,
     permissionsOfRole,
 } from '@deployer/shared/core/authz/role-catalog/role-catalog'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
+
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 

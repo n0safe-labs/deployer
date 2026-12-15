@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { runbookSystemDispatchContract } from '@deployer/runtime-contracts/modules/automation'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import {
     SYSTEM_ACTOR_HEADER,
     verifySystemActorClaim,
 } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 import type { RunbookIncidentTrigger } from '@deployer/shared/core/modules/notifications/index'
-import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type { ServiceClientShape } from '@deployer/shared/server'
 
 import { RunbookTriggerClient } from './runbook-trigger.client'

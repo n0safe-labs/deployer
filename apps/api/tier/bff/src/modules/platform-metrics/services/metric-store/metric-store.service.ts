@@ -13,15 +13,15 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import {
-    readObservabilityEnv,
-    type ObservabilityEnv,
-} from '../../observability/observability.env'
-import {
     METRIC_RAW_RETENTION_ENV,
     METRIC_ROLLUP_RETENTION_ENV,
     metricRetentionCutoff,
     resolveMetricRetention,
 } from '../../observability/metric-retention'
+import {
+    readObservabilityEnv,
+    type ObservabilityEnv,
+} from '../../observability/observability.env'
 import {
     chooseStep,
     clampRange,

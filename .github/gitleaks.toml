@@ -50,7 +50,11 @@ paths = [
     '''apps/api/tier/bff/src/modules/ai/ai\.redaction\.spec\.ts''',
     '''apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client(/git-provider-client)?\.registry\.spec\.ts''',
     '''build-log-pipeline(/build-log-pipeline)?\.spec\.ts''',
-    '''packages/runtime-sdk/src/errors\.spec\.ts''',
+    '''packages/runtime-sdk/src/errors(-v1)?\.spec\.ts''',
+    # F03 certificate fixtures: generated test PEM material and placeholder PEMs
+    # the specs assert are parsed, matched or refused; no credential.
+    '''apps/api/shared/src/core/modules/domain/certificates/(certificate-pem|custom-certificate\.service)\.spec\.ts''',
+    '''apps/dashboard/src/domains/certificates/models/management\.spec\.ts''',
     # Audit prose quoting a redacted example shape, not a credential.
     '''docs/audit-2026-12-13/runtime-sdk/02-routing\.md''',
     # The build-server form only contains the literal placeholder shown to the user

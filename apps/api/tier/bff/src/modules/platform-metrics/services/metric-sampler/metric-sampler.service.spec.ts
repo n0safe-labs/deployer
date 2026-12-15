@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { deploymentStatusSchema } from '@deployer/contracts-entities'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { OBSERVABILITY_ENV_DEFAULTS } from '../../observability/observability.env'
 import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
+import { OBSERVABILITY_ENV_DEFAULTS } from '../../observability/observability.env'
 import {
     MetricStoreRepository,
     type FinishIngestInput,
@@ -16,6 +16,10 @@ import {
     PlatformMetricsRepository,
     type PlatformMetricsRepositoryShape,
 } from '../../repositories/platform-metrics.repository'
+import {
+    MetricStoreService,
+    type MetricStoreServiceShape,
+} from '../metric-store/metric-store.service'
 
 import {
     CONTAINER_CPU_METRIC,
@@ -28,10 +32,6 @@ import {
     PLATFORM_QUEUE_READY_METRIC,
     PLATFORM_QUEUE_RUNNING_METRIC,
 } from './metric-sampler.service'
-import {
-    MetricStoreService,
-    type MetricStoreServiceShape,
-} from '../metric-store/metric-store.service'
 
 const NOW = Date.parse('2026-06-01T12:00:00.000Z')
 

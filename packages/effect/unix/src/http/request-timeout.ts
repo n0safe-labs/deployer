@@ -1,6 +1,7 @@
+import { UNIX_TIMEOUT_HEADER } from '../unix-protocol'
+
 import type { IncomingHttpHeaders } from 'node:http'
 
-import { UNIX_TIMEOUT_HEADER } from '../unix-protocol'
 
 export type RequestTimeoutResult =
     | { readonly ok: true; readonly timeoutMs: number }

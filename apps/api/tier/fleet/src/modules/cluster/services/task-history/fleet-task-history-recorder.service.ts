@@ -5,12 +5,13 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { SwarmFleetShape } from '@deployer/swarm'
 
-import type { FleetHistoryRepositoryShape } from '../../repositories/fleet-history.repository'
-
 import {
     buildTaskHistoryRows,
     type TaskHistorySnapshot,
 } from './task-history-mapping'
+
+import type { FleetHistoryRepositoryShape } from '../../repositories/fleet-history.repository'
+
 
 export const TASK_HISTORY_REFRESH_INTERVAL_MS = 30_000
 
@@ -107,7 +108,7 @@ export class FleetTaskHistoryRecorder extends Context.Service<
             }).pipe(
                 Effect.catchCause((cause) =>
                     Cause.hasInterrupts(cause)
-                        ? Effect.failCause(cause as Cause.Cause<never>)
+                        ? Effect.failCause(cause)
                         : Effect.logWarning(
                               `Task history observation failed: ${Cause.pretty(cause)}`
                           )

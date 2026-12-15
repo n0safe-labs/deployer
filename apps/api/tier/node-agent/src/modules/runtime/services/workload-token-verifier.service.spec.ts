@@ -137,7 +137,7 @@ async function seed(options?: {
                     platformSecret: options?.secret ?? SECRET,
                     platformSecretGeneration: options?.generation ?? 1,
                     platformSecretPrevious: [...(options?.previous ?? [])],
-                } as never)
+                })
                 .pipe(
                     Effect.provideService(AgentStore, store),
                     Effect.provideService(NodeIdentity, identity)

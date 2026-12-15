@@ -14,11 +14,11 @@ import {
     services,
 } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
 import { PreviewPolicyResolver } from '@/modules/previews/preview-policy.service'
+import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
 
 /** DEPLOY-107: how a preview's own provisioning ended (the deployment is a separate status). */
 export type PreviewProvisioningStatus = 'provisioning' | 'ready' | 'failed'

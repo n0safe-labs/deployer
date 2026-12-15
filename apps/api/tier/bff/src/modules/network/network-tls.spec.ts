@@ -8,10 +8,10 @@ import {
     networkTlsCertificateUploadInputSchema,
     networkTlsSettingsUpdateInputSchema,
 } from '@deployer/bff-contracts'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     toNetworkCertificateReachabilityCheck,

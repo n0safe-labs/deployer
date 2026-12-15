@@ -9,16 +9,17 @@ import type {
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { NotificationRouteRepository } from '../repositories/notification-route.repository'
+
+
+import { processClaimedDigest } from './notification-route-digest-delivery'
+
+import type { NotificationRouteDigestDeliveryRequirements } from './notification-route-digest-delivery'
 import type {
     NotificationRouteDigestBacklog,
     NotificationRouteDigestFlushCounts,
     NotificationRouteDigestViewRow,
     NotificationRouteDigestWorkerStateRow,
 } from '../repositories/notification-route.repository'
-
-import { processClaimedDigest } from './notification-route-digest-delivery'
-
-import type { NotificationRouteDigestDeliveryRequirements } from './notification-route-digest-delivery'
 
 /** One pass a minute: route digest windows are minute/hour granularity. */
 export const NOTIFICATION_ROUTE_DIGEST_FLUSH_INTERVAL_MS = 60_000

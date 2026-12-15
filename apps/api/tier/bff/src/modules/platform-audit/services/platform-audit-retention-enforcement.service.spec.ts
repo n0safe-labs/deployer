@@ -69,7 +69,7 @@ const runRow = (
 function doubles() {
     const runs: RetentionRunRecord[] = []
     const auditRows: PlatformAuditEventInput[] = []
-    const pruned: Array<{ scope: string; cutoff: Date }> = []
+    const pruned: { scope: string; cutoff: Date }[] = []
     const policies = new Map<string, RetentionPolicyRow | null>()
     let nextRun = 1
 

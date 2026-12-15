@@ -1,12 +1,13 @@
 import '@orpc/effect/extensions/effect'
 
+import { getEventMeta } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { getEventMeta } from '@orpc/server'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import { callProcedure } from '@deployer/orpc-utils/testing'
+import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
 import { DockerEngineError } from '../../../network/doors/docker-engine/docker-engine'
 import { RuntimeLogCursorInvalid } from '../services/runtime-log-cursor'
@@ -17,7 +18,6 @@ import {
 
 import { RuntimeController } from './runtime.controller'
 
-import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
 const PRINCIPAL: WorkloadPrincipal = {
     workloadId: 'api:production',

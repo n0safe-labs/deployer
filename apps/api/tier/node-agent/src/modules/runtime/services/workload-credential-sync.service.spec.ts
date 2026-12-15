@@ -3,6 +3,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { WorkloadCredentialSyncInput } from '@deployer/node-agent-contracts/node/workload-credentials'
+
 import {
     AgentStore,
     agentStoreOver,
@@ -14,7 +16,6 @@ import {
     WorkloadCredentialSyncRefused,
 } from './workload-credential-sync.service'
 
-import type { WorkloadCredentialSyncInput } from '@deployer/node-agent-contracts/node/workload-credentials'
 
 const projection = (
     overrides: Partial<WorkloadCredentialSyncInput['credentials'][number]> = {}

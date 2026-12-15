@@ -26,12 +26,13 @@ import {
     StorageFailure,
 } from '../../../database/storage'
 import { TlsCertificateVolumeUnavailable } from '../../platform-ingress.errors'
-import type { LaneTraefikConfig } from '../lane-traefik-config/lane-traefik-config'
 import {
     applyTlsPolicyToLaneConfig,
     type TlsCertificateFileRef,
 } from '../tls-policy/tls-policy'
 import { TlsSettingsService } from '../tls-policy/tls-settings.service'
+
+import type { LaneTraefikConfig } from '../lane-traefik-config/lane-traefik-config'
 
 export const TRAEFIK_SHARED_CONFIG_MOUNT = '/config'
 export const TLS_CERT_FILE_PREFIX = 'tls-'

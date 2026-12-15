@@ -285,7 +285,7 @@ describe('runbooks service forwarding', () => {
 
         await provide(service.replaceActions(ACTOR, RUNBOOK_ID, { actions }))
         client.trigger.mockReturnValueOnce(
-            Effect.succeed(run({ dryRun: true })) as never
+            Effect.succeed(run({ dryRun: true }))
         )
         await provide(service.trigger(ACTOR, RUNBOOK_ID, { dryRun: true }))
         await provide(

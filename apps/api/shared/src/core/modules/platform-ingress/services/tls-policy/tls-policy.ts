@@ -9,8 +9,8 @@
 
 import { TRAEFIK_ACME_RESOLVER } from '../lane-traefik-config/lane-traefik-config'
 
-import type { LaneTraefikConfig } from '../lane-traefik-config/lane-traefik-config'
 import type { AcmeSettings } from './tls-settings.service'
+import type { LaneTraefikConfig } from '../lane-traefik-config/lane-traefik-config'
 
 export const TLS_MIDDLEWARE_REDIRECT = 'tls-https-redirect'
 export const TLS_MIDDLEWARE_HSTS = 'tls-hsts'

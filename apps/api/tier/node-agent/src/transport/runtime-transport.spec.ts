@@ -1,4 +1,4 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- the spec sets the runtime-door env vars before compiling the app; they are runtime inputs, not build inputs */
+ 
 import { createHash, createHmac } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,18 +7,17 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import type { UnixTransportShape } from '@deployer/effect-unix'
 import { unixFetch } from '@deployer/effect-unix/testing'
+import type { EffectHostShape } from '@deployer/nest-effect'
 import { RuntimeClient, RuntimeHttpError } from '@deployer/runtime-sdk'
 
-import type { UnixTransportShape } from '@deployer/effect-unix'
-import type { EffectHostShape } from '@deployer/nest-effect'
 
 import type { AgentStore } from '../local/agent-store/agent-store'
 import type { RuntimeGovernanceStoreShape } from '../local/runtime-audit-store/runtime-audit-store'
 import type { MeshDirectoryShape } from '../modules/mesh/services/directory/directory.service'
 import type { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import type { NodeState } from '../modules/node/services/node-state/node-state.service'
-
 import type { INestApplication } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
 

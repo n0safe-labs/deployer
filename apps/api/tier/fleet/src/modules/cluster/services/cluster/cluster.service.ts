@@ -54,12 +54,17 @@ import {
     withIngress,
     withPlatformRole,
 } from '@deployer/node-state'
-import type { ClusterNodesRow } from '@deployer/schema/local'
 import type {
     DockerServiceOperationRow,
     DockerTaskHistoryRow,
 } from '@deployer/schema/global/runtime/docker-runtime-activity'
+import type { ClusterNodesRow } from '@deployer/schema/local'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    attempt,
+    attemptSync,
+    describeFailure,
+} from '@deployer/shared/core/utils/effects'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     checkNodeOperationQuorum,
@@ -67,11 +72,6 @@ import {
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
-import {
-    attempt,
-    attemptSync,
-    describeFailure,
-} from '@deployer/shared/core/utils/effects'
 import { FleetInvalid } from '../../../../core/fleet.errors'
 import {
     IngressDnsPort,
@@ -1021,9 +1021,7 @@ export class ClusterService extends Context.Service<
                         ...template,
                         ForceUpdate: next,
                     },
-                } as unknown as Parameters<
-                    DockerEngineShape['swarmServices']['update']
-                >[2]
+                } as unknown
                 yield* engine.swarmServices.update(
                     current.ID,
                     current.Version.Index,

@@ -782,7 +782,7 @@ function parseTriggerRule(
             ? [rawOn]
             : Array.isArray(rawOn) &&
                 rawOn.every((entry) => typeof entry === 'string')
-              ? (rawOn as string[])
+              ? (rawOn)
               : null
     if (
         on === null ||

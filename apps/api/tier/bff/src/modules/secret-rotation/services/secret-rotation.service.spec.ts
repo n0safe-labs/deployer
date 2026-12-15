@@ -14,11 +14,11 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import { SecretRotationClientsPort } from '../secret-rotation.clients.port'
 import {
     SecretRotationStepUpRequired,
     SecretRotationStepUpUnavailable,
 } from '../secret-rotation.errors'
-import { SecretRotationClientsPort } from '../secret-rotation.clients.port'
 
 import { SecretRotationService } from './secret-rotation.service'
 

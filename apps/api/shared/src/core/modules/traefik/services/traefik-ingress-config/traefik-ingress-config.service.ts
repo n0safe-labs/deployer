@@ -31,7 +31,6 @@ import {
 import { DockerEngine } from '@deployer/docker'
 
 import { EdgeProviderRegistry } from '../../../edge/edge-provider.registry'
-import { TlsLaneConfigService } from '../../../platform-ingress/services/tls-lane-config/tls-lane-config.service'
 import { IngressLanesService } from '../../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import {
     buildLaneTraefikConfig,
@@ -51,8 +50,8 @@ import {
     isReservedLabel,
     reservedHosts,
 } from '../../../platform-ingress/services/reserved-hosts/reserved-hosts'
+import { TlsLaneConfigService } from '../../../platform-ingress/services/tls-lane-config/tls-lane-config.service'
 import { TraefikRepository } from '../../repositories/traefik.repository'
-
 import {
     mergePublishedIngress,
     selectLiveIngressDocuments,

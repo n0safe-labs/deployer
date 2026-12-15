@@ -10,14 +10,14 @@ import {
     billingMetaGetContract,
     billingSubscriptionGetContract,
 } from './billing/billing'
+import { networkReachabilityContract } from './edge/network'
 import {
     bffScimTokenListContract,
     bffSsoProviderListContract,
     bffSsoPublicProvidersContract,
 } from './identity/identity-sso'
-import { networkReachabilityContract } from './edge/network'
-import { setupContract } from './setup'
 import { bffSecretRotationHealthContract } from './secret-rotation/secret-rotation'
+import { setupContract } from './setup'
 
 /**
  * A GET with no inputs must accept the empty query the OpenAPI codec sends.

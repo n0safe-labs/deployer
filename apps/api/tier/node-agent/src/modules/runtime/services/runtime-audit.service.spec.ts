@@ -16,6 +16,7 @@ import {
     type RuntimeGovernanceStoreShape,
 } from '../../../local/runtime-audit-store/runtime-audit-store'
 import { openSqlite } from '../../../local/sqlite'
+
 import { RuntimeAuditService } from './runtime-audit.service'
 
 const dirs: string[] = []

@@ -27,6 +27,7 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import { ImageScanTablesUnavailable } from '../fleet-scan.errors'
+
 import type {
     ScanRollupLifecycleRow,
     ScanRollupScanRow,

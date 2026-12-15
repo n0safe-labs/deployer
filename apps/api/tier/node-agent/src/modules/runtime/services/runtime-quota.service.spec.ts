@@ -15,6 +15,7 @@ import {
     type RuntimeGovernanceStoreShape,
 } from '../../../local/runtime-audit-store/runtime-audit-store'
 import { openSqlite } from '../../../local/sqlite'
+
 import {
     RUNTIME_QUOTA_DEFAULTS,
     RuntimeQuotaService,
@@ -354,12 +355,12 @@ describe('RuntimeQuotaService', () => {
             .prepare(
                 'SELECT workload_key, kind, count FROM runtime_quota_budgets'
             )
-            .all() as unknown[]
+            .all()
         const leaseRows = handle
             .prepare(
                 'SELECT lease_id, workload_key, kind FROM runtime_quota_leases'
             )
-            .all() as unknown[]
+            .all()
         const leaseColumns = handle
             .prepare('PRAGMA table_info(runtime_quota_leases)')
             .all() as { name: string }[]

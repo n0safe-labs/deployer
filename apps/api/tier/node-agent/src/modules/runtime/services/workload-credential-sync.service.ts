@@ -2,6 +2,11 @@ import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
+import type {
+    WorkloadCredentialSyncInput,
+    WorkloadCredentialSyncOutput,
+} from '@deployer/node-agent-contracts/node/workload-credentials'
+
 import {
     AgentStore,
     type AgentStoreError,
@@ -9,10 +14,6 @@ import {
 } from '../../../local/agent-store/agent-store'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 
-import type {
-    WorkloadCredentialSyncInput,
-    WorkloadCredentialSyncOutput,
-} from '@deployer/node-agent-contracts/node/workload-credentials'
 
 /** The sync snapshot names another node (or another node's credential). */
 export class WorkloadCredentialSyncRefused extends domainError(

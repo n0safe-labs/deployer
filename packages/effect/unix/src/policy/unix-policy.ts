@@ -1,6 +1,6 @@
+import type { WorkloadPrincipal } from '../auth/unix-auth.provider'
 import type { Effect } from 'effect'
 
-import type { WorkloadPrincipal } from '../auth/unix-auth.provider'
 
 /**
  * What the optional policy/authorizer port sees after auth and context, before

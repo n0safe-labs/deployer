@@ -11,8 +11,8 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { SYSTEM_ROLES_TABLE, capabilitiesOfRole } from '@deployer/auth/authz'
 import { clearRoleSnapshot } from '@deployer/shared/core/authz/role-catalog/role-catalog'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 

@@ -31,14 +31,13 @@ import {
     LANE_ENTRYPOINTS,
     TRAEFIK_ACME_RESOLVER,
 } from '../../../platform-ingress/services/lane-traefik-config/lane-traefik-config'
-import { buildAcmeResolverArgs } from '../../../platform-ingress/services/tls-policy/tls-policy'
-import type { TlsSettingsServiceShape } from '../../../platform-ingress/services/tls-policy/tls-settings.service'
 import { PlatformConfigService } from '../../../platform-ingress/services/platform-config.service'
 import {
     PLATFORM_WEB_INTERNAL_PORT,
     platformApiServiceName,
     platformTraefikContainerName,
 } from '../../../platform-ingress/services/platform-names'
+import { buildAcmeResolverArgs } from '../../../platform-ingress/services/tls-policy/tls-policy'
 import {
     buildSupervisor,
     type SupervisorEventBusFacade,
@@ -51,6 +50,7 @@ import type { ClusterSettingsShape } from '../../../mesh-node/cluster-settings/c
 import type { IngressLanesServiceShape } from '../../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { PlatformConfigServiceShape } from '../../../platform-ingress/services/platform-config.service'
 import type { PlatformWebTargetServiceShape } from '../../../platform-ingress/services/platform-web-target/platform-web-target.service'
+import type { TlsSettingsServiceShape } from '../../../platform-ingress/services/tls-policy/tls-settings.service'
 
 export { PLATFORM_INGRESS_SUPERVISOR_ID }
 

@@ -21,18 +21,18 @@ import {
     alertRuleMatches,
     alertRuleTestRuns,
 } from '@deployer/schema/global/platform/alert-evaluator'
+import type { AlertEvaluatorNotChecked } from '@deployer/schema/global/platform/alert-evaluator'
 import {
     alertRules,
     notificationEscalationPolicies,
 } from '@deployer/schema/global/platform/notifications'
+import type { AlertRuleScope } from '@deployer/schema/global/platform/notifications'
 import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
     storage,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { AlertEvaluatorNotChecked } from '@deployer/schema/global/platform/alert-evaluator'
-import type { AlertRuleScope } from '@deployer/schema/global/platform/notifications'
 import type { MetricConditionInput } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/index'
 

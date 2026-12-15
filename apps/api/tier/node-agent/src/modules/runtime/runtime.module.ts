@@ -2,6 +2,7 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { AgentLocalModule } from '../../local/agent-local.module'
 import { MeshDomainModule } from '../mesh/mesh.module'
+
 import { RuntimeController } from './controllers/runtime.controller'
 import { WorkloadCredentialsController } from './controllers/workload-credentials.controller'
 import {
@@ -52,7 +53,7 @@ export class RuntimeModule extends createModuleContext({
             provide: RuntimeService,
             useFactory: (): RuntimeService['Service'] =>
                 new RuntimeService.live({
-                    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime feature advertisement input, not a build variable
+                     
                     features: resolveRuntimeFeatures(
                         process.env.NODE_AGENT_RUNTIME_FEATURES
                     ),

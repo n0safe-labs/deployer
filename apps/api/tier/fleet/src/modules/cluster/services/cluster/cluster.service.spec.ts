@@ -6,11 +6,11 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     ClusterNodeRepository,
     NodeConfigRepository,
 } from '@deployer/node-state'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     SwarmCluster,
     SwarmParticipation,
@@ -28,7 +28,6 @@ import {
     SwarmFleetPort,
     SwarmParticipationPort,
 } from '../../cluster.ports'
-
 import {
     FleetHistoryRepository,
     type NewServiceOperation,

@@ -174,7 +174,7 @@ function componentsSection(schemas: JsonObject): JsonObject {
     for (const entry of ERROR_RESPONSES) {
         responseComponents[entry.key] = errorResponseObject(entry.description)
     }
-    responseComponents['VersionMismatch'] = {
+    responseComponents.VersionMismatch = {
         description:
             'Missing, non-numeric or unsupported X-Deployer-Runtime-Version (426 FAILED_PRECONDITION).',
         headers: VERSION_MISMATCH_HEADERS,
@@ -289,12 +289,12 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
     for (const artifact of schemaArtifacts) {
         schemas[capitalize(artifact.name)] = stripSchemaDialect(artifact.schema)
     }
-    schemas['RuntimeVersionMismatchError'] = stripSchemaDialect(
+    schemas.RuntimeVersionMismatchError = stripSchemaDialect(
         z.toJSONSchema(runtimeVersionMismatchErrorSchema, {
             target: 'draft-2020-12',
-        }) as Record<string, unknown>
+        })
     )
-    schemas['RuntimeLogStream'] = {
+    schemas.RuntimeLogStream = {
         type: 'string',
         description:
             'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeLogLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
@@ -419,7 +419,7 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
     }
 
     const allCodes = Object.keys(RUNTIME_ERROR_TAXONOMY)
-    const errorBodySchema = asObject(schemas['RuntimeErrorBody'] ?? {})
+    const errorBodySchema = asObject(schemas.RuntimeErrorBody ?? {})
     const errorCodeSchema = asObject(
         asObject(errorBodySchema.properties ?? {}).code ?? {}
     )

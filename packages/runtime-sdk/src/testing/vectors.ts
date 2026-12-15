@@ -2,14 +2,14 @@ import { linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { SseParser } from '../transport/sse'
 import { unixSocketFetch } from '../transport/unix-fetch'
 
-import type { SseMessage } from '../transport/sse'
 import type { FakeRuntimeAgent } from './fake-agent'
+import type { SseMessage } from '../transport/sse'
 
 /** Default vectors directory relative to this source file. */
 export const DEFAULT_VECTORS_DIRECTORY = fileURLToPath(
@@ -355,7 +355,7 @@ async function readBodyForExpectation(
                         readonly value?: undefined
                     }>((resolve) => {
                         timer = setTimeout(
-                            () => resolve({ done: true }),
+                            () => { resolve({ done: true }); },
                             remaining
                         )
                     }),
@@ -595,11 +595,11 @@ export async function runVector(
         try {
             await new Promise<void>((resolve, reject) => {
                 listener.once('error', reject)
-                listener.listen(livePath, () => resolve())
+                listener.listen(livePath, () => { resolve(); })
             })
             linkSync(livePath, stalePath)
             await new Promise<void>((resolve) => {
-                listener.close(() => resolve())
+                listener.close(() => { resolve(); })
             })
             return await execute(stalePath)
         } finally {

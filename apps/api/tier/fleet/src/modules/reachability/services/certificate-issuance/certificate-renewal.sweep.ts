@@ -13,7 +13,6 @@ import {
     type TlsCertificateView,
 } from '@deployer/shared/core/modules/domain/certificates/custom-certificate.service'
 import { TlsSettingsService } from '@deployer/shared/core/modules/platform-ingress/services/tls-policy/tls-settings.service'
-
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
 import {
@@ -83,7 +82,7 @@ export function runRenewalSweep(
                     ).pipe(Effect.as(null))
                 )
             )
-        if (settings === null || !settings.acme.autoRenewEnabled) return
+        if (!settings?.acme.autoRenewEnabled) return
 
         const current = now()
         const repository = yield* CertificateRenewalAttemptRepository

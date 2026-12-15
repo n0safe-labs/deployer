@@ -173,7 +173,7 @@ function fakeSwarm(options: SwarmOptions = {}) {
                 if (current === undefined) {
                     return Effect.fail(new Error(`service ${id} missing`))
                 }
-                const captured = spec as unknown as Record<string, unknown>
+                const captured = spec as Record<string, unknown>
                 updates.push({ id, version, spec: captured })
                 services.set(id, {
                     ...current,

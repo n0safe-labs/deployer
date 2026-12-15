@@ -24,6 +24,7 @@ import {
     type EffectHostShape,
 } from '@deployer/nest-effect'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
@@ -39,7 +40,6 @@ import { PublicAccessPointService } from '@deployer/shared/core/modules/reachabi
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { DomainRouting } from '@/core/ports/domain-routing.port'
 import { GitHub, type GitHubShape } from '@/core/ports/github.port'

@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { PreviewOperatorActionRow } from '@deployer/schema/global/platform/preview-environment'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'

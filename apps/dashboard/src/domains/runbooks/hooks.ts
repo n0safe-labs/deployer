@@ -237,7 +237,6 @@ export function useCancelRunbookRun(
         mutationFn: (input: { id: string; runId: string }) =>
             runbooksEndpoints.cancel.call({
                 params: { id: input.id, runId: input.runId },
-                body: {},
             }),
         onSuccess: leaves.cancel.withInvalidationOnSuccess((data) =>
             options.onDone?.(data as RunbookRun)

@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { LogDrainsClientsPort } from '../log-drains.clients.port'
+
 import { LogDrainsService } from './log-drains.service'
 
 function setup() {
@@ -28,7 +29,7 @@ function setup() {
                 Effect.provideService(LogDrainsClientsPort, {
                     effectFor: () => runtime,
                 } as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
     return { service, runtime, run }
 }

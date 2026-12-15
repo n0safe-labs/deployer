@@ -6,7 +6,6 @@ import {
     type UnixAuditSinkShape,
 } from '@deployer/effect-unix'
 
-import type { RuntimeGovernanceStoreShape } from '../../../local/runtime-audit-store/runtime-audit-store'
 import {
     runtimeAuditEventInput,
     runtimeAuditEventsToJsonl,
@@ -14,6 +13,8 @@ import {
     type RuntimeAuditEvent,
     type RuntimeAuditVerification,
 } from '../rules/runtime-audit/runtime-audit'
+
+import type { RuntimeGovernanceStoreShape } from '../../../local/runtime-audit-store/runtime-audit-store'
 
 const unavailable = () => new AuditUnavailableError()
 

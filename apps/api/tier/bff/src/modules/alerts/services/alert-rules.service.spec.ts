@@ -19,12 +19,13 @@ import {
 } from '@deployer/shared/core/modules/notifications/index'
 import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/index'
 
+import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
-import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { AlertEvaluatorRepository } from '../repositories/alert-evaluator.repository'
+
 import { AlertEvaluationService } from './alert-evaluation.service'
 import { AlertRulesService } from './alert-rules.service'
 
@@ -115,7 +116,7 @@ function provideRuleDeps(
         staleAfterMs: 300_000,
     })
     return Effect.runPromise(
-        (effect as Effect.Effect<unknown, unknown, never>).pipe(
+        (effect as Effect.Effect<unknown, unknown>).pipe(
             Effect.provideService(
                 AlertEvaluatorRepository,
                 deps.evaluator as never

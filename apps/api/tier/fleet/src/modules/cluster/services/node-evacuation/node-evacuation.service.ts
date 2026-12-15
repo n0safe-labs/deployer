@@ -18,8 +18,8 @@ import type {
 } from '@deployer/fleet-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ClusterNodesRow } from '@deployer/schema/local'
-
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+
 import {
     NodeEventPort,
     NodeInventoryPort,
@@ -708,9 +708,7 @@ export class NodeEvacuationService extends Context.Service<
                         ...template,
                         ForceUpdate: next,
                     },
-                } as unknown as Parameters<
-                    DockerEngineShape['swarmServices']['update']
-                >[2]
+                } as unknown
                 yield* engine.swarmServices.update(
                     current.ID,
                     current.Version.Index,

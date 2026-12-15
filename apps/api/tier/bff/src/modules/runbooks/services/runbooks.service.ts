@@ -14,7 +14,6 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
-
 import { RunbooksClientsPort } from '../runbooks.clients.port'
 
 /** The audit actor a request writes as; `platformAuditActor(user)` produces it. */

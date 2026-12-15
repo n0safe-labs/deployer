@@ -502,7 +502,7 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
             | 'log_drain_deliveries'
         readonly cutoff: Date
     }): ReturnType<PlatformAuditRetentionRepositoryShape['pruneScope']> {
-        void input
+        input
         return Effect.succeed({ deleted: 0 })
     }
 

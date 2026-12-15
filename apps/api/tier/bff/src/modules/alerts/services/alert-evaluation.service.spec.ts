@@ -18,8 +18,8 @@ import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/i
 import { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
-
 import { AlertEvaluatorRepository } from '../repositories/alert-evaluator.repository'
+
 import { AlertEvaluationService } from './alert-evaluation.service'
 
 import type {
@@ -804,7 +804,7 @@ describe('AlertEvaluationService multi-scope and adapter coverage', () => {
         const fired = await runOnce({
             rules: [rule],
             snapshot: () =>
-                Effect.succeed(summary({ slo: sloSummary as never })),
+                Effect.succeed(summary({ slo: sloSummary })),
         })
         expect(fired.outcome[0]?.fired).toBe(true)
         expect(fired.outcome[0]?.signal.value).toBe(14.4)
@@ -818,7 +818,7 @@ describe('AlertEvaluationService multi-scope and adapter coverage', () => {
             snapshot: () =>
                 Effect.succeed(
                     summary({
-                        notChecked: ['slo' as never],
+                        notChecked: ['slo'],
                         slo: null,
                     })
                 ),
@@ -877,7 +877,7 @@ describe('AlertEvaluationService multi-scope and adapter coverage', () => {
                                     },
                                 }),
                             ],
-                        } as never,
+                        },
                     })
                 ),
         })
@@ -938,7 +938,7 @@ describe('AlertEvaluationService multi-scope and adapter coverage', () => {
             snapshot: () =>
                 Effect.succeed(
                     summary({
-                        denied: ['engine' as never],
+                        denied: ['engine'],
                         fleet: { registry: null, engine: null },
                     })
                 ),

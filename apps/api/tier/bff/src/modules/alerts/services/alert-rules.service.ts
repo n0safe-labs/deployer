@@ -48,18 +48,19 @@ import {
     type AlertRuleConditionRow,
     type AlertRuleWithConditions,
 } from '../repositories/alert-evaluator.repository'
-import { notCheckedEntries } from './alert-rule-signals'
 
 import {
     AlertEvaluationService,
     type AlertRulePreviewResult,
 } from './alert-evaluation.service'
+import { notCheckedEntries } from './alert-rule-signals'
 
+
+import type { NotificationSettingsActor } from '../../notifications/services/notification-settings.service'
 import type { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import type { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
 
-import type { NotificationSettingsActor } from '../../notifications/services/notification-settings.service'
 
 /** A condition as submitted by the screen, before the store assigns ids. */
 type SubmittedCondition = AlertRuleConditionInput
@@ -895,10 +896,7 @@ export class AlertRulesService extends Context.Service<
                         )
                     saved = false
                     mode = 'draft'
-                    storedInput = { rule: draft } as unknown as Record<
-                        string,
-                        unknown
-                    >
+                    storedInput = { rule: draft }
                     const write = writeOf(draft, actor.label)
                     if (write.conditionKind === 'event')
                         return yield* Effect.fail(
@@ -1029,7 +1027,7 @@ export class AlertRulesService extends Context.Service<
                     actorUserId: actor.userId,
                     actorLabel: actor.label,
                     input: storedInput,
-                    result: result as unknown as Record<string, unknown>,
+                    result: result,
                     notChecked: result.notChecked,
                     evaluatedAt: at,
                 })

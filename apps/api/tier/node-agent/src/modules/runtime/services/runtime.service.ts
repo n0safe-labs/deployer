@@ -40,10 +40,9 @@ import {
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 import type { MeshNoReplica } from '../../mesh/mesh.errors'
 import type { MeshDirectoryRepository } from '../../mesh/repositories/directory.repository'
+import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 import type { MeshClock } from '../../mesh/services/mesh-clock.service'
 import type { NodeIdentity } from '../../mesh/services/node-identity.service'
-import type { ReplicaRecord } from '../../mesh/rules/replica-record'
-
 import type { z } from 'zod/v4'
 
 /**

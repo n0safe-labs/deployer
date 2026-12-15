@@ -36,7 +36,7 @@ describe('RuntimeLogsRepository.explore structured search', () => {
 
         expect(where).toHaveBeenCalledTimes(1)
         const compiled = new PgDialect().sqlToQuery(
-            where.mock.calls[0]?.[0] as never
+            (where.mock.calls[0] as unknown[] | undefined)?.[0] as never
         )
         expect(compiled.sql).toContain('"runtime_logs"."service_id" in')
         expect(compiled.sql).toContain('"runtime_logs"."project_id" =')
@@ -79,7 +79,7 @@ describe('RuntimeLogsRepository.explore structured search', () => {
         })
 
         const compiled = new PgDialect().sqlToQuery(
-            where.mock.calls[0]?.[0] as never
+            (where.mock.calls[0] as unknown[] | undefined)?.[0] as never
         )
         expect(compiled.sql).toMatch(/"runtime_logs"\."message"\s+ilike/i)
         expect(compiled.sql).not.toContain('"runtime_logs"."level" =')

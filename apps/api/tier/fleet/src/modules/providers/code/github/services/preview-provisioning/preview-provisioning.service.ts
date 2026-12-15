@@ -34,6 +34,7 @@ import {
     type PreviewPolicy,
 } from '@deployer/runtime-contracts'
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -58,7 +59,6 @@ import {
     type PreviewProvisioningStatus,
     type ProjectPreviewRow,
 } from '../../repositories/preview-environment.repository'
-
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
@@ -372,9 +372,7 @@ export class PreviewProvisioningService extends Context.Service<
                 const policy = yield* store.findPolicyForService(
                     input.serviceId
                 )
-                const policyRecord = policy as PreviewPolicyLike & {
-                    enabled?: boolean
-                }
+                const policyRecord = policy
                 if (policyRecord.enabled === false) {
                     return {
                         admission: {

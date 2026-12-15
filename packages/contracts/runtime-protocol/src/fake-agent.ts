@@ -108,7 +108,7 @@ function headerValue(
     headers: IncomingHttpHeaders,
     name: string
 ): string | undefined {
-    const raw = headers[name] as HeaderValue
+    const raw = headers[name]
     if (Array.isArray(raw)) return raw[0]
     return raw
 }
@@ -415,7 +415,7 @@ export class FakeAgent {
         if (this.closed) return
         this.closed = true
         await new Promise<void>((resolve) => {
-            this.server.close(() => resolve())
+            this.server.close(() => { resolve(); })
             this.server.closeAllConnections()
         })
         if (this.directory !== undefined) {
@@ -1467,7 +1467,7 @@ export class FakeAgent {
             for (const [name, value] of Object.entries(error.headers)) {
                 response.setHeader(name, value)
             }
-            if (error.headers['connection']?.toLowerCase() === 'close') {
+            if (error.headers.connection?.toLowerCase() === 'close') {
                 response.shouldKeepAlive = false
             }
         }

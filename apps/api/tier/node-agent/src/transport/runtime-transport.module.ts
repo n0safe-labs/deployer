@@ -230,7 +230,7 @@ function generateOpenApiSchemas(): Record<string, Record<string, unknown>> {
         z.toJSONSchema(schema as z.ZodType, {
             target: 'draft-2020-12',
             io,
-        }) as Record<string, unknown>
+        })
     const artifacts = [
         { name: 'runtimeInfo', schema: runtimeInfoSchema },
         { name: 'runtimeWhoami', schema: runtimeWhoamiSchema },

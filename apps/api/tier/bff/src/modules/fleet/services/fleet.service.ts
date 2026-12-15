@@ -56,6 +56,12 @@ import {
     optional,
     type Section,
 } from '../../../shared/screen-read/services/screen-read.service'
+import { buildFleetImageScanRollup } from '../fleet-scan-rollup'
+import {
+    imageScanUnavailableOrpcError,
+    isImageScanTablesUnavailable,
+} from '../fleet-scan.errors'
+import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 import {
     buildFleetNodes,
     buildFleetSwarmServices,
@@ -77,12 +83,6 @@ import {
     type NodeMeta,
     type SwarmTaskSource,
 } from '../fleet.mappers'
-import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
-import {
-    imageScanUnavailableOrpcError,
-    isImageScanTablesUnavailable,
-} from '../fleet-scan.errors'
-import { buildFleetImageScanRollup } from '../fleet-scan-rollup'
 import {
     DEFAULT_EVENT_RETENTION_DAYS,
     FleetOpsRepository,

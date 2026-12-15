@@ -16,7 +16,6 @@ import {
     type RuntimeAuditEventInput,
     type RuntimeAuditVerification,
 } from '../../modules/runtime/rules/runtime-audit/runtime-audit'
-
 import { type SqliteHandle, openSqlite } from '../sqlite'
 
 /** The node's runtime governance store (audit chain + quota budgets) could not be read or written. */

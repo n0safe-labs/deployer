@@ -115,8 +115,7 @@ function collectSchemaFields(
         typeof def.typeName === 'string' ? def.typeName.toLowerCase() : ''
     const kind = type !== '' ? type.toLowerCase() : typeName
 
-    const recurse = (child: unknown, path: readonly string[] = prefix) =>
-        collectSchemaFields(child, path, out, seen)
+    const recurse = (child: unknown, path: readonly string[] = prefix) => { collectSchemaFields(child, path, out, seen); }
 
     if (kind === 'object') {
         const shape = def.shape

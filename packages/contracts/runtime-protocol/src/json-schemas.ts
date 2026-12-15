@@ -31,7 +31,7 @@ function contractSchema(name: string): unknown {
 function logStreamQuerySchema(): unknown {
     // The contract package gains `runtimeLogStreamQuerySchema` with logs.stream;
     // before that lands, the protocol's frozen query fallback is the schema.
-    const exported = contractExports['runtimeLogStreamQuerySchema']
+    const exported = contractExports.runtimeLogStreamQuerySchema
     return exported ?? runtimeLogStreamQuerySchema
 }
 
