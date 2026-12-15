@@ -559,7 +559,7 @@ export function emptyReachabilityForm(): ReachabilityFormValues {
     return { domain: '', dnsProviderId: NO_DNS_PROVIDER }
 }
 
-export function domainError(value: string): string | undefined {
+export function hostnameError(value: string): string | undefined {
     return hostnameProblem(value, {
         required: copy.validation.domainRequired,
         invalid: copy.validation.domainInvalid,
@@ -569,7 +569,7 @@ export function domainError(value: string): string | undefined {
 export function reachabilityFormErrors(
     values: ReachabilityFormValues
 ): Partial<Record<keyof ReachabilityFormValues, string>> {
-    const domain = domainError(values.domain)
+    const domain = hostnameError(values.domain)
     return domain === undefined ? {} : { domain }
 }
 
@@ -597,7 +597,7 @@ export function emptyIssueForm(): IssueFormValues {
 export function issueFormErrors(
     values: IssueFormValues
 ): Partial<Record<keyof IssueFormValues, string>> {
-    const domain = domainError(values.domain)
+    const domain = hostnameError(values.domain)
     return domain === undefined ? {} : { domain }
 }
 

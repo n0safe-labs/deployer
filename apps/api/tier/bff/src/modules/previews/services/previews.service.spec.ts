@@ -254,14 +254,8 @@ describe('the pull-request preview delegation', () => {
         const retried = await Effect.runPromise(service.retry('p1'))
         const redeployed = await Effect.runPromise(service.redeploy('p1'))
 
-        expect(previews.retry).toHaveBeenCalledWith({
-            params: { id: 'p1' },
-            body: {},
-        })
-        expect(previews.redeploy).toHaveBeenCalledWith({
-            params: { id: 'p1' },
-            body: {},
-        })
+        expect(previews.retry).toHaveBeenCalledWith({ params: { id: 'p1' } })
+        expect(previews.redeploy).toHaveBeenCalledWith({ params: { id: 'p1' } })
         expect(retried).toBe(outcome)
         expect(redeployed).toBe(outcome)
     })
@@ -331,7 +325,6 @@ describe('the pull-request preview delegation', () => {
         expect(previews.approvals).toHaveBeenCalledWith({ query })
         expect(previews.approve).toHaveBeenCalledWith({
             params: { approvalId: 'a1' },
-            body: {},
         })
         expect(previews.reject).toHaveBeenCalledWith({
             params: { approvalId: 'a1' },

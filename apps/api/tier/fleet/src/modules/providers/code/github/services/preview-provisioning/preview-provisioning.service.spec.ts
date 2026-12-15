@@ -78,7 +78,11 @@ function setup() {
         upsertPreview: vi.fn(() => Effect.void),
         // PROJ-071 / DEPLOY-108: project policy, quota and the managed row actions.
         findPolicyForService: vi.fn(() =>
-            Effect.succeed({ ttlHours: 72, maxPreviews: 5 })
+            Effect.succeed(
+                resolvedPreviewPolicy({
+                    legacyProjectSettings: { maxPreviewEnvironments: 5 },
+                })
+            )
         ),
         findActiveBySubdomain: vi.fn(() =>
             Effect.succeed<{
@@ -390,7 +394,11 @@ describe('PreviewProvisioningService', () => {
         it('refuses a NEW preview above the project cap before provisioning anything', async () => {
             t.store.findActiveBySubdomain.mockReturnValue(Effect.succeed(null))
             t.store.findPolicyForService.mockReturnValue(
-                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        legacyProjectSettings: { maxPreviewEnvironments: 3 },
+                    })
+                )
             )
             t.store.countActiveForServiceProject.mockReturnValue(
                 Effect.succeed(3)
@@ -480,7 +488,11 @@ describe('PreviewProvisioningService', () => {
 
         it('admits a refresh of an existing preview even at the cap', async () => {
             t.store.findPolicyForService.mockReturnValue(
-                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        legacyProjectSettings: { maxPreviewEnvironments: 3 },
+                    })
+                )
             )
             t.store.countActiveForServiceProject.mockReturnValue(
                 Effect.succeed(3)
@@ -516,7 +528,11 @@ describe('PreviewProvisioningService', () => {
         it('does not queue a preview the quota refuses', async () => {
             t.store.findActiveBySubdomain.mockReturnValue(Effect.succeed(null))
             t.store.findPolicyForService.mockReturnValue(
-                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        legacyProjectSettings: { maxPreviewEnvironments: 3 },
+                    })
+                )
             )
             t.store.countActiveForServiceProject.mockReturnValue(
                 Effect.succeed(3)

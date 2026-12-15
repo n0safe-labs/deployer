@@ -680,6 +680,18 @@ describe('DeploymentService', () => {
                     vulnerabilities: [],
                     scanSummary: null,
                 }),
+            },
+            null,
+            {
+                issueForDeployment: vi.fn().mockResolvedValue({
+                    token: 'deployer-workload-fixture-token',
+                    credential: { credentialId: 'cred-1' },
+                    snapshot: { credentials: [] },
+                }),
+                revokeCredential: vi.fn().mockResolvedValue({
+                    credential: { credentialId: 'cred-1' },
+                    snapshot: { credentials: [] },
+                }),
             }
         )
         // Test-only construction: `live` takes its collaborators positionally, exactly as the module wires them.

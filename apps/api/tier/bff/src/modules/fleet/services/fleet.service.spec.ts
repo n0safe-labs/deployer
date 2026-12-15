@@ -1002,7 +1002,7 @@ describe('the fleet persisted history reads', () => {
         )
 
         expect(forceUpdateService).toHaveBeenCalledWith({
-            body: { serviceId: 'svc-1' },
+            serviceId: 'svc-1',
         })
         expect(result).toEqual({ serviceId: 'svc-1', forceUpdate: 3 })
     })
