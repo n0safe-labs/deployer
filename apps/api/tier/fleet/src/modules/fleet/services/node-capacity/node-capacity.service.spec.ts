@@ -13,7 +13,6 @@ import type {
 } from '@deployer/schema/global/fleet/cluster'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
-
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
 import {
     FleetDatabasePort,

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/preview-environment'
 
-
 import { FleetConflict, FleetUnauthorized } from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
 import { GitProviderSignatureService } from '@/modules/git-providers/services/git-provider-signature/git-provider-signature.service'
