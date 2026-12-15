@@ -373,7 +373,7 @@ export class PreviewProvisioningService extends Context.Service<
                     input.serviceId
                 )
                 const policyRecord = policy
-                if (policyRecord.enabled === false) {
+                if (!policyRecord.enabled) {
                     return {
                         admission: {
                             allowed: false,
@@ -417,14 +417,13 @@ export class PreviewProvisioningService extends Context.Service<
                           )
                         : null
                 const deploymentId = input.deploymentId ?? latest?.id ?? null
-                const maxPreviews =
-                    policy.maxConcurrent ?? policy.maxPreviews ?? 10
+                const maxPreviews = policy.maxConcurrent ?? 10
                 const ttlHours =
                     policy.ttl === 'merged'
                         ? null
                         : typeof policy.ttlHours === 'number'
                           ? policy.ttlHours
-                          : (policy.autoCleanupDays ?? 30) * 24
+                          : policy.autoCleanupDays * 24
 
                 const existing = yield* store.findActiveBySubdomain(
                     input.previewName

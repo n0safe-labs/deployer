@@ -390,7 +390,7 @@ export class PreviewOperatorService extends Context.Service<
                 })
                 return {
                     actions: rows.map(toPreviewOperatorActionView),
-                    total: Number(totals[0]?.count ?? 0),
+                    total: totals[0]?.count ?? 0,
                     limit,
                     offset,
                 }

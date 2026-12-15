@@ -113,8 +113,8 @@ export function toPreviewSecretBindingView(
         secretRef: row.secretRef,
         hasValue:
             row.source === 'literal'
-                ? row.value !== null && row.value !== undefined
-                : row.secretRef !== null && row.secretRef !== undefined,
+                ? row.value !== null
+                : row.secretRef !== null,
         required: row.required,
         createdBy: row.createdBy,
         updatedBy: row.updatedBy,
@@ -135,7 +135,7 @@ export function toPreviewDependencyBindingView(
         mode: row.mode,
         seed: row.seed,
         externalUrl: row.externalUrl,
-        linkConfig: row.linkConfig ?? {},
+        linkConfig: row.linkConfig,
         createdBy: row.createdBy,
         updatedBy: row.updatedBy,
         createdAt: row.createdAt.toISOString(),
@@ -394,9 +394,7 @@ export class PreviewBindingService extends Context.Service<
                     return row ?? null
                 })
                 const existingLiteralValue =
-                    existing?.source === 'literal' &&
-                    existing.value !== null &&
-                    existing.value !== undefined
+                    existing?.source === 'literal' && existing.value !== null
 
                 const problems = secretBindingProblems({
                     key: input.key,

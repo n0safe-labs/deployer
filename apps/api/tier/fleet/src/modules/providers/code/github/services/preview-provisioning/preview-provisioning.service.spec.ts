@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
-
 import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 
 /** The store returns the canonical policy with the legacy numeric TTL attached. */

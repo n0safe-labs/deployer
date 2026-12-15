@@ -231,10 +231,9 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const book = yield* runbooks.get({ params: { id } }).pipe(
-                    Effect.map((row) => row as Runbook),
-                    Effect.catch(() => Effect.succeed(null))
-                )
+                const book = yield* runbooks
+                    .get({ params: { id } })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
                 const result = yield* runbooks.delete({ params: { id } })
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
@@ -263,7 +262,7 @@ export class RunbooksService extends Context.Service<
                 const result = yield* runbooks.listActions({
                     params: { id },
                 })
-                return { data: result.data as Runbook['actions'] }
+                return { data: result.data }
             })
         }
 
@@ -275,10 +274,9 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const book = yield* runbooks.get({ params: { id } }).pipe(
-                    Effect.map((row) => row as Runbook),
-                    Effect.catch(() => Effect.succeed(null))
-                )
+                const book = yield* runbooks
+                    .get({ params: { id } })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
                 const result = yield* runbooks.replaceActions({
                     params: { id },
                     body: input,
@@ -300,7 +298,7 @@ export class RunbooksService extends Context.Service<
                         200
                     ),
                 })
-                return { data: result.data as Runbook['actions'] }
+                return { data: result.data }
             })
         }
 
@@ -312,14 +310,13 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const book = yield* runbooks.get({ params: { id } }).pipe(
-                    Effect.map((row) => row as Runbook),
-                    Effect.catch(() => Effect.succeed(null))
-                )
-                const run = (yield* runbooks.trigger({
+                const book = yield* runbooks
+                    .get({ params: { id } })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                const run = yield* runbooks.trigger({
                     params: { id },
                     body: input,
-                })) as RunbookRun
+                })
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,
@@ -350,14 +347,13 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const book = yield* runbooks.get({ params: { id } }).pipe(
-                    Effect.map((row) => row as Runbook),
-                    Effect.catch(() => Effect.succeed(null))
-                )
-                const run = (yield* runbooks.approve({
+                const book = yield* runbooks
+                    .get({ params: { id } })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                const run = yield* runbooks.approve({
                     params: { id, runId },
                     body: input,
-                })) as RunbookRun
+                })
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,
@@ -388,14 +384,13 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const book = yield* runbooks.get({ params: { id } }).pipe(
-                    Effect.map((row) => row as Runbook),
-                    Effect.catch(() => Effect.succeed(null))
-                )
-                const run = (yield* runbooks.reject({
+                const book = yield* runbooks
+                    .get({ params: { id } })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                const run = yield* runbooks.reject({
                     params: { id, runId },
                     body: input,
-                })) as RunbookRun
+                })
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,
@@ -427,7 +422,7 @@ export class RunbooksService extends Context.Service<
                     params: { id },
                     query: { limit },
                 })
-                return { data: result.data as RunbookRun[] }
+                return { data: result.data }
             })
         }
 
@@ -437,9 +432,9 @@ export class RunbooksService extends Context.Service<
         ): ReturnType<RunbooksServiceShape['getRun']> {
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
-                return (yield* runbooks.getRun({
+                return yield* runbooks.getRun({
                     params: { id, runId },
-                })) as RunbookRunDetail
+                })
             })
         }
 
@@ -451,13 +446,12 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const book = yield* runbooks.get({ params: { id } }).pipe(
-                    Effect.map((row) => row as Runbook),
-                    Effect.catch(() => Effect.succeed(null))
-                )
-                const run = (yield* runbooks.cancel({
+                const book = yield* runbooks
+                    .get({ params: { id } })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                const run = yield* runbooks.cancel({
                     params: { id, runId },
-                })) as RunbookRun
+                })
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,

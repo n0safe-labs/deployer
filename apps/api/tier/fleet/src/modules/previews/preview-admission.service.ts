@@ -44,7 +44,6 @@ import {
     type PreviewStatusServiceShape,
 } from '../git-providers/previews/services/preview-status/preview-status.service'
 
-
 import {
     type PreviewAdmissionDecision,
     type PreviewAdmissionGateShape,
@@ -495,7 +494,7 @@ export class PreviewAdmissionService extends Context.Service<
                 })
                 return {
                     approvals: rows.map(toPreviewApprovalView),
-                    total: Number(totals[0]?.total ?? 0),
+                    total: totals[0]?.total ?? 0,
                     limit: query.limit,
                     offset: query.offset,
                 }
