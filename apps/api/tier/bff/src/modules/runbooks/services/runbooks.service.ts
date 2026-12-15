@@ -159,14 +159,14 @@ export class RunbooksService extends Context.Service<
                         limit: query.limit,
                     },
                 })
-                return { data: result.data as Runbook[] }
+                return { data: result.data }
             })
         }
 
         get(id: string): ReturnType<RunbooksServiceShape['get']> {
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
-                return (yield* runbooks.get({ params: { id } })) as Runbook
+                return yield* runbooks.get({ params: { id } })
             })
         }
 
@@ -177,7 +177,7 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const row = (yield* runbooks.create(input)) as Runbook
+                const row = yield* runbooks.create(input)
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,
@@ -201,10 +201,10 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const row = (yield* runbooks.update({
+                const row = yield* runbooks.update({
                     params: { id },
                     body: input,
-                })) as Runbook
+                })
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,

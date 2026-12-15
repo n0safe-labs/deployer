@@ -466,7 +466,7 @@ describe('AlertRulesService.history', () => {
             actorUserId: 'user-1',
             actorLabel: 'Operator',
             input: { ruleId: RULE_ID },
-            result: evaluation as unknown as Record<string, unknown>,
+            result: evaluation,
             notChecked,
             evaluatedAt: NOW,
             createdAt: NOW,

@@ -417,7 +417,7 @@ export class PreviewProvisioningService extends Context.Service<
                           )
                         : null
                 const deploymentId = input.deploymentId ?? latest?.id ?? null
-                const maxPreviews = policy.maxConcurrent ?? 10
+                const maxPreviews = policy.maxConcurrent
                 const ttlHours =
                     policy.ttl === 'merged'
                         ? null
