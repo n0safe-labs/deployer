@@ -633,16 +633,14 @@ export class RuntimeService extends Context.Service<
                     })
                 }
                 const lines = yield* Effect.tryPromise({
-                    try: (signal) => {
+                    try: async (signal) => {
                         signal.throwIfAborted()
-                        const result = await(
-                            collectStreamLines({
-                                selected,
-                                frames,
-                                query: input,
-                                after,
-                            })
-                        )
+                        const result = await collectStreamLines({
+                            selected,
+                            frames,
+                            query: input,
+                            after,
+                        })
                         signal.throwIfAborted()
                         return result
                     },

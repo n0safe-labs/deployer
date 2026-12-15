@@ -165,9 +165,9 @@ export function loadVerifiedBackupArtifact(input: {
         const storageKey = execution.storageKey
         if (storageKey !== null) {
             const read = yield* Effect.tryPromise({
-                try: (signal) => {
+                try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await(readFile(join(input.root, storageKey)))
+                    const result = await readFile(join(input.root, storageKey))
                     signal.throwIfAborted()
                     return result
                 },

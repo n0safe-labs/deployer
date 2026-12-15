@@ -250,13 +250,11 @@ export function runCertificateReachabilityCheck(
             })
         } else {
             const caCheck = yield* Effect.tryPromise({
-                try: (signal) => {
+                try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await(
-                        probeAcmeDirectory(
-                            directoryUrl,
-                            input.fetch ?? globalThis.fetch
-                        )
+                    const result = await probeAcmeDirectory(
+                        directoryUrl,
+                        input.fetch ?? globalThis.fetch
                     )
                     signal.throwIfAborted()
                     return result

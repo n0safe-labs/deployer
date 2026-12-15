@@ -248,9 +248,9 @@ function waitForTxtRecords(input: {
         for (let attempt = 0; attempt < attempts; attempt++) {
             let records: string[][] = []
             yield* Effect.tryPromise({
-                try: (signal) => {
+                try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await(input.resolveTxt(input.name))
+                    const result = await input.resolveTxt(input.name)
                     signal.throwIfAborted()
                     return result
                 },
@@ -292,9 +292,9 @@ function waitForAuthorization(
         )
         for (let attempt = 0; attempt < attempts; attempt++) {
             const authz = yield* Effect.tryPromise({
-                try: (signal) => {
+                try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await(client.fetchAuthorization(url))
+                    const result = await client.fetchAuthorization(url)
                     signal.throwIfAborted()
                     return result
                 },
@@ -346,9 +346,9 @@ function waitForOrderCertificate(
         )
         for (let attempt = 0; attempt < attempts; attempt++) {
             const order = yield* Effect.tryPromise({
-                try: (signal) => {
+                try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await(client.fetchOrder(orderUrl))
+                    const result = await client.fetchOrder(orderUrl)
                     signal.throwIfAborted()
                     return result
                 },
@@ -584,15 +584,13 @@ export class CertificateIssuanceService extends Context.Service<
                     )
 
                     const account = yield* Effect.tryPromise({
-                        try: (signal) => {
+                        try: async (signal) => {
                             signal.throwIfAborted()
-                            const result = await(
-                                client.ensureAccount({
-                                    existingAccountUrl:
-                                        storedAccount?.accountUrl ?? null,
-                                    email: settings.acme.email,
-                                })
-                            )
+                            const result = await client.ensureAccount({
+                                existingAccountUrl:
+                                    storedAccount?.accountUrl ?? null,
+                                email: settings.acme.email,
+                            })
                             signal.throwIfAborted()
                             return result
                         },
@@ -620,9 +618,9 @@ export class CertificateIssuanceService extends Context.Service<
                     }
 
                     const order = yield* Effect.tryPromise({
-                        try: (signal) => {
+                        try: async (signal) => {
                             signal.throwIfAborted()
-                            const result = await(client.newOrder(domains))
+                            const result = await client.newOrder(domains)
                             signal.throwIfAborted()
                             return result
                         },
@@ -643,11 +641,12 @@ export class CertificateIssuanceService extends Context.Service<
                         }[] = []
                         for (const authzUrl of order.authorizations) {
                             const authz = yield* Effect.tryPromise({
-                                try: (signal) => {
+                                try: async (signal) => {
                                     signal.throwIfAborted()
-                                    const result = await(
-                                        client.fetchAuthorization(authzUrl)
-                                    )
+                                    const result =
+                                        await client.fetchAuthorization(
+                                            authzUrl
+                                        )
                                     signal.throwIfAborted()
                                     return result
                                 },
@@ -741,11 +740,12 @@ export class CertificateIssuanceService extends Context.Service<
 
                         for (const challenge of challenges) {
                             yield* Effect.tryPromise({
-                                try: (signal) => {
+                                try: async (signal) => {
                                     signal.throwIfAborted()
-                                    const result = await(
-                                        client.respondChallenge(challenge.url)
-                                    )
+                                    const result =
+                                        await client.respondChallenge(
+                                            challenge.url
+                                        )
                                     signal.throwIfAborted()
                                     return result
                                 },
@@ -792,10 +792,11 @@ export class CertificateIssuanceService extends Context.Service<
                             privateKeyPem: certificateKeyPem,
                         })
                         yield* Effect.tryPromise({
-                            try: (signal) => {
+                            try: async (signal) => {
                                 signal.throwIfAborted()
-                                const result = await(
-                                    client.finalizeOrder(order.finalize, csr)
+                                const result = await client.finalizeOrder(
+                                    order.finalize,
+                                    csr
                                 )
                                 signal.throwIfAborted()
                                 return result
@@ -825,12 +826,10 @@ export class CertificateIssuanceService extends Context.Service<
                             )
                         }
                         const certificateChainPem = yield* Effect.tryPromise({
-                            try: (signal) => {
+                            try: async (signal) => {
                                 signal.throwIfAborted()
-                                const result = await(
-                                    client.downloadCertificate(
-                                        finalized.certificateUrl
-                                    )
+                                const result = await client.downloadCertificate(
+                                    finalized.certificateUrl
                                 )
                                 signal.throwIfAborted()
                                 return result

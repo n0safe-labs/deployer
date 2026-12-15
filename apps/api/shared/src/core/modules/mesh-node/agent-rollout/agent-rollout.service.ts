@@ -200,15 +200,13 @@ export class AgentRollout extends Context.Service<
             declaredAddress: string | null
         ): Effect.Effect<boolean> {
             return Effect.tryPromise({
-                try: (signal) => {
+                try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await(
-                        ensureNodeAgentContainer(engine, {
-                            image,
-                            declaredAddress,
-                            ...nodeAgentRuntimeOptions(),
-                        })
-                    )
+                    const result = await ensureNodeAgentContainer(engine, {
+                        image,
+                        declaredAddress,
+                        ...nodeAgentRuntimeOptions(),
+                    })
                     signal.throwIfAborted()
                     return result
                 },

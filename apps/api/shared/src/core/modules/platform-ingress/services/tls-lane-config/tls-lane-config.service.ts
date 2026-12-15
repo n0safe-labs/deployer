@@ -200,9 +200,9 @@ function writeMaterial(
     StorageFailure
 > {
     return Effect.tryPromise({
-        try: (signal) => {
+        try: async (signal) => {
             signal.throwIfAborted()
-            const result = await(writeCertificateMaterial(basePath, rows))
+            const result = await writeCertificateMaterial(basePath, rows)
             signal.throwIfAborted()
             return result
         },

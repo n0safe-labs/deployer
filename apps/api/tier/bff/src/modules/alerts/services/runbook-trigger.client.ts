@@ -101,7 +101,7 @@ export class RunbookTriggerClient extends Context.Service<
                 const result = yield* Effect.tryPromise({
                     try: async (signal): Promise<DispatchResult> => {
                         signal.throwIfAborted()
-                        const result = await ((await client({
+                        const result = (await client({
                             trigger: input.trigger,
                             dedupeKey: input.dedupeKey,
                             reason: input.reason,
@@ -112,7 +112,7 @@ export class RunbookTriggerClient extends Context.Service<
                             ...(input.serviceId === null
                                 ? {}
                                 : { serviceId: input.serviceId }),
-                        })) as DispatchResult)
+                        })) as DispatchResult
                         signal.throwIfAborted()
                         return result
                     },
