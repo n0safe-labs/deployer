@@ -382,9 +382,7 @@ describe('the pull-request preview delegation', () => {
         const upserted = await Effect.runPromise(
             service.upsertSecretBinding(body)
         )
-        const gone = await Effect.runPromise(
-            service.removeSecretBinding('b1', { confirm: false })
-        )
+        const gone = await Effect.runPromise(service.removeSecretBinding('b1'))
 
         expect(previews.secretBindings).toHaveBeenCalledWith({
             query: { serviceId: 's1' },
@@ -426,7 +424,7 @@ describe('the pull-request preview delegation', () => {
             service.upsertDependencyBinding(body)
         )
         const gone = await Effect.runPromise(
-            service.removeDependencyBinding('d1', { confirm: false })
+            service.removeDependencyBinding('d1')
         )
 
         expect(previews.dependencyBindings).toHaveBeenCalledWith({
