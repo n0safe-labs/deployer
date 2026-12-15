@@ -1,7 +1,6 @@
 import type { WorkloadPrincipal } from '../auth/unix-auth.provider'
 import type { Effect } from 'effect'
 
-
 /**
  * What the optional policy/authorizer port sees after auth and context, before
  * rate limiting, auditing and the handler. It carries only the verified

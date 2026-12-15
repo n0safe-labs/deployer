@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import type { AuditUnavailableError } from './audit.errors'
 import type { Effect } from 'effect'
 
-
 /** Whether an audited call was admitted, refused, or failed. */
 export type UnixAuditDecision = 'allowed' | 'denied' | 'error'
 

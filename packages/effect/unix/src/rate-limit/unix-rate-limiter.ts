@@ -1,7 +1,6 @@
 import type { RateLimitUnavailableError } from './rate-limit.errors'
 import type { Effect } from 'effect'
 
-
 /**
  * What the rate limiter sees for one authenticated request.
  *
