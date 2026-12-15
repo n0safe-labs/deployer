@@ -112,13 +112,21 @@ export function previewVolumeName(name: string, previewKey: string): string {
 }
 
 function slugOf(value: string, fallback: string, max: number): string {
-    return (
-        value
-            .replace(/[^a-zA-Z0-9]+/g, '_')
-            .replace(/^_+|_+$/g, '')
-            .toLowerCase()
-            .slice(0, max) || fallback
-    )
+    let out = ''
+    let lastUnderscore = false
+    for (const ch of value.toLowerCase()) {
+        const code = ch.charCodeAt(0)
+        const alnum = (code >= 48 && code <= 57) || (code >= 97 && code <= 122)
+        if (alnum) {
+            out += ch
+            lastUnderscore = false
+        } else if (out.length > 0 && !lastUnderscore) {
+            out += '_'
+            lastUnderscore = true
+        }
+    }
+    if (out.endsWith('_')) out = out.slice(0, -1)
+    return out.slice(0, max) || fallback
 }
 
 function isBindSource(source: string): boolean {

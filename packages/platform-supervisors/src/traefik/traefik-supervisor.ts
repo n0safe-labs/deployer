@@ -104,10 +104,6 @@ export type AcmeDnsChallengeConfig = {
     readonly env?: Readonly<Record<string, string>>
 }
 
-const ACME_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-/** `example.com`/`.org`/`.net` are reserved for documentation: NEVER a usable ACME contact. */
-const RESERVED_EMAIL_DOMAIN = /(^|\.)example\.(com|net|org)$/i
-
 /**
  * Whether Let's Encrypt will accept this contact. Empty, malformed and the old
  * `admin@example.com` placeholder all fail: the supervisor refuses to start a
@@ -116,9 +112,19 @@ const RESERVED_EMAIL_DOMAIN = /(^|\.)example\.(com|net|org)$/i
 export function isUsableAcmeEmail(email: string | undefined): boolean {
     const value = email?.trim()
     if (value === undefined || value === '') return false
-    if (!ACME_EMAIL.test(value)) return false
-    const domain = value.split('@')[1] ?? ''
-    return !RESERVED_EMAIL_DOMAIN.test(domain)
+    if (/\s/u.test(value)) return false
+    const at = value.indexOf('@')
+    if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1)
+        return false
+    const domain = value.slice(at + 1).toLowerCase()
+    if (domain.startsWith('.') || domain.endsWith('.') || !domain.includes('.'))
+        return false
+    const parts = domain.split('.')
+    if (parts.some((part) => part.length === 0)) return false
+    const reserved =
+        parts.at(-2) === 'example' &&
+        ['com', 'net', 'org'].includes(parts.at(-1) ?? '')
+    return !reserved
 }
 
 /** What the public edge asks of Traefik: published ports, who serves HTTPS. Seeded to "nothing", the only safe direction to be wrong in. */

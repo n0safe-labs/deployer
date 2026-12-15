@@ -978,23 +978,36 @@ export function evaluatePreviewTriggerRules(
 
 // ─── Preview URL rendering ────────────────────────────────────────────────
 
+function sanitizeLabelWithFallback(value: string, fallback: string): string {
+    let out = ''
+    let lastDash = true
+    for (const ch of value.toLowerCase()) {
+        const code = ch.charCodeAt(0)
+        const allowed =
+            (code >= 48 && code <= 57) ||
+            (code >= 97 && code <= 122) ||
+            code === 45
+        if (allowed) {
+            if (ch === '-' && lastDash) continue
+            out += ch
+            lastDash = ch === '-'
+        } else {
+            if (lastDash) continue
+            out += '-'
+            lastDash = true
+        }
+    }
+    while (out.endsWith('-')) out = out.slice(0, -1)
+    return out.length > 0 ? out : fallback
+}
+
 function sanitizeLabel(value: string): string {
-    const cleaned = value
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-+|-+$/g, '')
-    return cleaned.length > 0 ? cleaned : 'x'
+    return sanitizeLabelWithFallback(value, 'x')
 }
 
 function sanitizeBranch(value: string | null | undefined): string {
     if (value === null || value === undefined) return 'branch'
-    const cleaned = value
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-+|-+$/g, '')
-    return cleaned.length > 0 ? cleaned : 'branch'
+    return sanitizeLabelWithFallback(value, 'branch')
 }
 
 /** Render a preview hostname from the policy pattern, sanitized to DNS labels. */
