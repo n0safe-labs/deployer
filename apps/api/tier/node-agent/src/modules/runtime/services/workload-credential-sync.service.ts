@@ -14,7 +14,6 @@ import {
 } from '../../../local/agent-store/agent-store'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 
-
 /** The sync snapshot names another node (or another node's credential). */
 export class WorkloadCredentialSyncRefused extends domainError(
     'WorkloadCredentialSyncRefused',

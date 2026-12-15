@@ -10,7 +10,6 @@ import {
 } from '@deployer/shared/core/modules/auth/utils/auth-utils'
 import { DEPLOYER_VERSION } from '@deployer/shared/core/utils/deployer-version/deployer-version'
 
-
 import { PlatformHealthService } from '../services/platform-health.service'
 
 import {

@@ -31,7 +31,6 @@ import {
     type ServiceSearchRow,
 } from '../search.model'
 
-
 /**
  * The search store: one visibility-scoped read per kind.
  *

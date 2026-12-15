@@ -13,7 +13,6 @@ import { IncidentRepository } from '../inbox/repositories/incident.repository'
 import { AttentionOwnershipController } from './attention-ownership.controller'
 import { AttentionItemRepository } from './repositories/attention-item.repository'
 
-
 /**
  * Attention ownership (E05): assign/snooze-with-reason for the persisted
  * queue. Self-assemblable like `ServiceHealthTabsModule`/`BffCommentsModule`:

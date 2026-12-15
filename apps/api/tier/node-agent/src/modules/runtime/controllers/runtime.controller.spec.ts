@@ -4,7 +4,6 @@ import { getEventMeta } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
@@ -17,7 +16,6 @@ import {
 } from '../services/runtime.service'
 
 import { RuntimeController } from './runtime.controller'
-
 
 const PRINCIPAL: WorkloadPrincipal = {
     workloadId: 'api:production',

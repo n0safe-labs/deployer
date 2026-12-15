@@ -15,7 +15,6 @@ import {
 
 import { SearchService } from './search.service'
 
-
 /**
  * Two-persona permission isolation over an in-memory repository.
  *

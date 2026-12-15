@@ -30,7 +30,6 @@ import type {
     DeploymentDeltaRecord,
 } from '../brief.model'
 
-
 /**
  * The brief's store: the mark, and one bounded read per section source.
  *

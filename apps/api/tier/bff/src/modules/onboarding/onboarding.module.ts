@@ -8,7 +8,6 @@ import { ScreenReadService } from '@/shared/screen-read/services/screen-read.ser
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 import { TemplateService } from '../template/services/template.service'
 
-
 import { OnboardingController } from './controllers/onboarding.controller'
 import {
     OnboardingFactsPort,

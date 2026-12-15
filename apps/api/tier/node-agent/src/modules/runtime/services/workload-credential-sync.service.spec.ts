@@ -16,7 +16,6 @@ import {
     WorkloadCredentialSyncRefused,
 } from './workload-credential-sync.service'
 
-
 const projection = (
     overrides: Partial<WorkloadCredentialSyncInput['credentials'][number]> = {}
 ): WorkloadCredentialSyncInput['credentials'][number] => ({

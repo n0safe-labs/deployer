@@ -19,7 +19,6 @@ import { ScreenReadService } from '@/shared/screen-read/services/screen-read.ser
 import { IncidentNotFoundError } from '../../inbox/inbox.errors'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
 
-
 type BffComment = ResourceComment & {
     readonly canEdit: boolean
     readonly canDelete: boolean

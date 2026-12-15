@@ -48,7 +48,6 @@ import {
     subscriptionRow,
 } from '../testing/billing.fakes'
 
-
 import { BillingSelfServeService } from './billing-self-serve.service'
 
 const ACTOR = { userId: 'user-1', label: 'Ada' }

@@ -53,7 +53,6 @@ export class RuntimeModule extends createModuleContext({
             provide: RuntimeService,
             useFactory: (): RuntimeService['Service'] =>
                 new RuntimeService.live({
-                     
                     features: resolveRuntimeFeatures(
                         process.env.NODE_AGENT_RUNTIME_FEATURES
                     ),
