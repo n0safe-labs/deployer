@@ -1,6 +1,7 @@
+import { isMeshController, type MeshRouterEntries } from '@deployer/mesh-router'
+
 import type { DiscoveryService } from '@nestjs/core'
 
-import { isMeshController, type MeshRouterEntries } from '@deployer/mesh-router'
 
 /**
  * The Nest discovery behind the mesh routers, as the entries thunk the resolver reads.

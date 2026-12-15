@@ -15,14 +15,14 @@ import {
 import { EnvModule } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
+import {
     ChannelAdapterRegistry,
     type ChannelAdapter,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@deployer/shared/core/modules/database/storage'
 
 import { PushController } from './controllers/push.controller'
 import { PushDomainModule } from './push.module'

@@ -1,9 +1,10 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { provideTo } from '@n0safe-labs/effect-core'
+
 import type { EnvironmentVariableEntry } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 
-import { provideTo } from '@n0safe-labs/effect-core'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'

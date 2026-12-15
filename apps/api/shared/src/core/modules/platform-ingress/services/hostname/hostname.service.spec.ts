@@ -7,7 +7,7 @@ import type { EnvService } from '../../../../../config/env/env.module'
 function makeEnv(prefix: string): EnvService {
     // `EnvService` exposes `schema`, `parsedEnv`, `parseEnv`, `use` and more; these tests
     // only read one value, so the member is stubbed and asserted at the boundary.
-    return { get: () => prefix } as unknown as EnvService
+    return { get: () => prefix }
 }
 
 describe('EnvHostnameService', () => {

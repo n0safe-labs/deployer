@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    planWorkloadTrafficPolicy,
+    type WorkloadTrafficPolicyInput,
+} from '../workload-traffic-policy/workload-traffic-policy'
+
+import {
     toTrafficPolicyReportView,
     workloadIdentityOf,
     type TrafficPolicyReportScope,
     type TrafficPolicyReportView,
 } from './traffic-policy-report'
-import {
-    planWorkloadTrafficPolicy,
-    type WorkloadTrafficPolicyInput,
-} from '../workload-traffic-policy/workload-traffic-policy'
 
 const GROUP_ID = '11111111-1111-1111-1111-111111111111'
 const SERVICE_ID = '22222222-2222-2222-2222-222222222222'

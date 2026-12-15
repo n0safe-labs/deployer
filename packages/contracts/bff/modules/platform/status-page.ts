@@ -8,7 +8,6 @@ import {
     statusCheckUpdateInputSchema,
     statusCheckViewSchema,
 } from '@deployer/fleet-contracts/modules/status-checks/contracts'
-
 import type { StatusCheckView as FleetStatusCheckView } from '@deployer/fleet-contracts/modules/status-checks/contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 

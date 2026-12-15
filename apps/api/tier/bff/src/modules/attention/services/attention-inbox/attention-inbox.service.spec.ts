@@ -5,17 +5,17 @@ import type { AttentionItem } from '@deployer/bff-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { IncidentRepository } from '../../../inbox/repositories/incident.repository'
-import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import { AttentionClientsPort } from '../../attention.clients.port'
 import {
     AttentionItemRepository,
     type AttentionItemRepositoryShape,
 } from '../../repositories/attention-item.repository'
+import { AttentionService } from '../attention/attention.service'
 
 import { AttentionInboxService } from './attention-inbox.service'
-import { AttentionService } from '../attention/attention.service'
 
 import type {
     AttentionRow,

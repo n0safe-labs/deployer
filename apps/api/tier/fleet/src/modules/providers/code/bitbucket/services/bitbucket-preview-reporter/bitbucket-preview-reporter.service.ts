@@ -16,7 +16,6 @@ import {
     normalizeBitbucketWorkspace,
     type BitbucketAppsStoreShape,
 } from '../../repositories/bitbucket-apps.repository'
-
 import { bitbucketApiAuth } from '../bitbucket-api/bitbucket-api.client'
 
 /** The comment marker: the one comment the bot edits in place. */

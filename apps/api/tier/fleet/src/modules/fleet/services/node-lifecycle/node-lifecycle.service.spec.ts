@@ -10,10 +10,9 @@ import type {
     SwarmTaskRuntime,
 } from '@deployer/contracts-entities'
 import { DockerEngine, DockerUnavailable } from '@deployer/docker'
-import type { SwarmClusterShape, SwarmFleetShape } from '@deployer/swarm'
-
 import type { clusterNodes } from '@deployer/schema/global/fleet/cluster'
 import type { NodeDrainStateRow } from '@deployer/schema/global/fleet/node-drain-state'
+import type { SwarmClusterShape, SwarmFleetShape } from '@deployer/swarm'
 
 import {
     FleetInvalid,
@@ -25,6 +24,7 @@ import {
     SwarmFleetPort,
 } from '../../../cluster/cluster.ports'
 import { FleetDatabasePort } from '../../repositories/fleet.repository'
+
 import {
     NodeLifecycleServiceImpl,
     type NodeLifecycleRepositoryShape,

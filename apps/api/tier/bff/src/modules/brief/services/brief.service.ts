@@ -10,8 +10,8 @@ import type {
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
-
 import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
+
 import {
     BRIEF_ITEM_CAP,
     computeEmpty,

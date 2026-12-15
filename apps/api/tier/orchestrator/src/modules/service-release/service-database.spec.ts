@@ -281,7 +281,7 @@ describe('ServiceDatabaseProvisioner.adminDatabaseUrl', () => {
     const provisioner = (row: unknown) =>
         new ServiceDatabaseProvisioner.live(environment, {
             find: () => Effect.succeed(row),
-        } as unknown as LocalNodeConfig['Service'])
+        })
 
     it('is null when this node has no configuration row', async () => {
         await expect(
@@ -304,7 +304,7 @@ describe('ServiceDatabaseProvisioner.adminDatabaseUrl', () => {
     it('is null when reading the row fails', async () => {
         const failing = new ServiceDatabaseProvisioner.live(environment, {
             find: () => Effect.fail(new Error('local database is locked')),
-        } as unknown as LocalNodeConfig['Service'])
+        })
 
         await expect(
             Effect.runPromise(failing.adminDatabaseUrl())

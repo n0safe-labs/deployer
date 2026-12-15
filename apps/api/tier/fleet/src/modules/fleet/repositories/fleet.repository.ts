@@ -14,7 +14,6 @@ import {
     type NodeDrainStateRow,
 } from '@deployer/schema/global/fleet/node-drain-state'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
 
 /**

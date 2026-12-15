@@ -31,7 +31,7 @@ function repository(
         } as never,
         {
             find: () => Effect.succeed(null),
-        } as unknown as NodeConfigRepositoryShape,
+        },
         door
     )
 }

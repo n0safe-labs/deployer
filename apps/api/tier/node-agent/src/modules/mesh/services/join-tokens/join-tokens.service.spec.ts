@@ -12,9 +12,9 @@ import {
 } from '../../../../local/join-token/join-token'
 import { SwarmCredential } from '../../../../local/swarm-credential/swarm-credential'
 import { meshFixture } from '../../testing/mesh.fixtures'
+import { RosterGossip } from '../roster-gossip/roster-gossip.service'
 
 import { JoinTokens } from './join-tokens.service'
-import { RosterGossip } from '../roster-gossip/roster-gossip.service'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 

@@ -354,10 +354,9 @@ async function readBodyForExpectation(
                         readonly done: true
                         readonly value?: undefined
                     }>((resolve) => {
-                        timer = setTimeout(
-                            () => { resolve({ done: true }); },
-                            remaining
-                        )
+                        timer = setTimeout(() => {
+                            resolve({ done: true })
+                        }, remaining)
                     }),
                 ])
             } finally {
@@ -480,7 +479,7 @@ export async function runVector(
               : [vector.requires]
     const knownRequires = new Set(['live-socket', 'fake-agent', 'none'])
     const unknownRequires = requiresList.filter(
-        (item) => !knownRequires.has(item)
+        (item: unknown) => !knownRequires.has(item)
     )
     if (unknownRequires.length > 0) {
         return {
@@ -595,11 +594,15 @@ export async function runVector(
         try {
             await new Promise<void>((resolve, reject) => {
                 listener.once('error', reject)
-                listener.listen(livePath, () => { resolve(); })
+                listener.listen(livePath, () => {
+                    resolve()
+                })
             })
             linkSync(livePath, stalePath)
             await new Promise<void>((resolve) => {
-                listener.close(() => { resolve(); })
+                listener.close(() => {
+                    resolve()
+                })
             })
             return await execute(stalePath)
         } finally {

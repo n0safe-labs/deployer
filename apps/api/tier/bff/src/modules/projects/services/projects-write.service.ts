@@ -725,7 +725,7 @@ class ProjectsWriteServiceImpl {
                     : ({
                           ...(isRecord(stored) ? stored : {}),
                           ...patch,
-                      } as UpdateBody[K])
+                      })
             // A rollout strategy is saved as service configuration (the resolver
             // applies the environment's override at deploy time, so one row can
             // still behave differently per environment).
@@ -943,7 +943,7 @@ class ProjectsWriteServiceImpl {
                         Reflect.deleteProperty(builderConfig, key)
                 }
                 if (input.composeProfiles === null) {
-                    delete (builderConfig as Record<string, unknown>).profiles
+                    delete (builderConfig).profiles
                 }
             }
             yield* projects.effect.service.crud.update({

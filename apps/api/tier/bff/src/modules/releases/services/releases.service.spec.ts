@@ -19,11 +19,11 @@ import type { Deployment } from '@deployer/contracts-entities'
 import type { DeploymentProgressEvent } from '@deployer/runtime-contracts/modules/deployment/stream'
 
 import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { ReleasesClientsPort } from '../releases.clients.port'
 import {
     ReleaseNotFoundError,
     ReleaseServiceNotFoundError,
 } from '../releases.errors'
-import { ReleasesClientsPort } from '../releases.clients.port'
 
 import { ReleasesService } from './releases.service'
 

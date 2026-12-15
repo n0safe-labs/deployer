@@ -40,14 +40,13 @@ import {
     deploymentReconcileOrphansContract,
     deploymentScaleContract,
 } from './crud'
+import { deploymentDeployHookContract } from './deploy-hook'
 import {
     deploymentCompareContract,
     deploymentRedeployContract,
     deploymentRedeployPlanContract,
     deploymentTimelineContract,
 } from './depth'
-import { deploymentScalePreviewContract } from './scale'
-import { deploymentDeployHookContract } from './deploy-hook'
 import { deploymentDryRunContract } from './dry-run'
 import {
     deploymentCancelExecutionContract,
@@ -65,18 +64,17 @@ import {
     deploymentNodeLifecycleEventsStreamContract,
 } from './lifecycle-events'
 import { deploymentListContract } from './list'
-import { deploymentWindowContract } from './window'
+import {
+    deploymentPassportContract,
+    deploymentReplayContract,
+    deploymentRollbackFromManifestContract,
+} from './passport'
 import {
     deploymentCreateCompiledPlanSnapshotContract,
     deploymentGetCompiledPlanSnapshotByRunContract,
     deploymentGetCompiledPlanSnapshotContract,
     deploymentListCompiledPlanSnapshotsContract,
 } from './plan-snapshot'
-import {
-    deploymentPassportContract,
-    deploymentReplayContract,
-    deploymentRollbackFromManifestContract,
-} from './passport'
 import {
     deploymentPreviewSleepContract,
     deploymentPreviewWakeContract,
@@ -111,6 +109,7 @@ import {
     deploymentListRetryPoliciesContract,
     deploymentResolveRetryPolicyContract,
 } from './retry-policy'
+import { deploymentScalePreviewContract } from './scale'
 import {
     deploymentApplyPhaseTransitionContract,
     deploymentListPhaseTransitionsContract,
@@ -123,6 +122,7 @@ import {
     deploymentStreamsListContract,
     deploymentStreamFindByIdContract,
 } from './stream'
+import { deploymentWindowContract } from './window'
 
 /**
  * Peer-only procedures: called by another SERVICE with a system-actor claim, never by a session.

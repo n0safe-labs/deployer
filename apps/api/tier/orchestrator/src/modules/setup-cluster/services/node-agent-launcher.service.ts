@@ -135,9 +135,9 @@ function nodeAgentRuntimeOptions(): {
         (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
     )
     const runtimeSocketPath =
-        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() || undefined
+        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? undefined
     const runtimeVolume =
-        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() || undefined
+        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? undefined
     return {
         runtimeEnabled,
         ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),

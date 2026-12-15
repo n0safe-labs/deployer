@@ -2,15 +2,16 @@ import { context, propagation } from '@opentelemetry/api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import {
+    installTestTraceContext,
+    resetTestTraceContext,
+} from '../trace-context.test-harness'
+
+import {
     activeTraceparent,
     outboundTraceHeaders,
     runInSpan,
     runWithExtractedTrace,
 } from './propagation'
-import {
-    installTestTraceContext,
-    resetTestTraceContext,
-} from '../trace-context.test-harness'
 
 const TRACE_ID = '0af7651916cd43dd8448eb211c80319c'
 const SPAN_ID = 'b7ad6b7169203331'

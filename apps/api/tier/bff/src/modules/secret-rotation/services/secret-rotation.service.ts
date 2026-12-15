@@ -267,7 +267,6 @@ class SecretRotationServiceImpl implements SecretRotationServiceShape {
             const runtime = yield* runtimeClient()
             const run = yield* runtime.policies.rotateNow({
                 params: { policyId },
-                body: {},
             })
             yield* recordPolicyAudit(actor, {
                 action: 'secret_rotation.policy.rotated',
@@ -345,7 +344,6 @@ class SecretRotationServiceImpl implements SecretRotationServiceShape {
             const runtime = yield* runtimeClient()
             const revealed = yield* runtime.leases.reveal({
                 params: { leaseId },
-                body: {},
             })
             yield* recordRevealAudit(actor, leaseId)
             return revealed

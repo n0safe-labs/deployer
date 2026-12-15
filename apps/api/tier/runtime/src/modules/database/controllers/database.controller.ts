@@ -428,7 +428,7 @@ export class DatabaseController {
                 const backups = yield* DatabaseBackupService
                 return yield* backups.updateSchedule(
                     schedule.id,
-                    input.body,
+                    input.body ?? {},
                     callerId(context)
                 )
             })

@@ -13,8 +13,8 @@ import {
     supervisesNodeAgent,
 } from './node-agent-bootstrap.service'
 
-import type { ClusterSettingsShape } from '../cluster-settings/cluster-settings'
 import type { NodeNetworkConfigRepositoryShape } from '../../reachability/repositories/node-network-config.repository'
+import type { ClusterSettingsShape } from '../cluster-settings/cluster-settings'
 
 function build(setupState: string) {
     const labels = vi.fn(() => Promise.resolve({}))
@@ -120,7 +120,7 @@ describe('declared public address (NET-057)', () => {
             {
                 find: () =>
                     Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
-            } as unknown as NodeConfigRepositoryShape,
+            },
             {
                 findByNodeId: () => Effect.succeed(options.row),
             } as unknown as NodeNetworkConfigRepositoryShape,
@@ -133,7 +133,7 @@ describe('declared public address (NET-057)', () => {
                         interfaceUp: true,
                         ...options.status,
                     }),
-            } as unknown as NodeDoorClient,
+            },
             {
                 read: () => Effect.succeed('agent:v2'),
             } as unknown as ClusterSettingsShape,
@@ -225,13 +225,13 @@ describe('agent supervision restart budget', () => {
             {
                 find: () =>
                     Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
-            } as unknown as NodeConfigRepositoryShape,
+            },
             null,
             {
                 labels: () => Promise.resolve({}),
                 view: () => Promise.resolve(null),
                 status: () => Promise.resolve(null),
-            } as unknown as NodeDoorClient,
+            },
             {
                 read: () => Effect.succeed('agent:v2'),
             } as unknown as ClusterSettingsShape,

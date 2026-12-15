@@ -13,8 +13,8 @@ import {
 
 import { installedMfaPolicy } from '../../../../authz/access-policy/access-policy'
 
-import type { UserSession } from '../auth-utils/auth-utils'
 import type { Auth } from '../../../../../auth'
+import type { UserSession } from '../auth-utils/auth-utils'
 
 /** Better Auth could not answer; the caller treats it as "no session" and logs it. */
 export class SessionLookupFailed extends Data.TaggedError(

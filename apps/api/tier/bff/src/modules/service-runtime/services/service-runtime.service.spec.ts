@@ -3,18 +3,18 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { ProjectsWriteService } from '../../projects/services/projects-write.service'
 import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import { ProjectsWriteService } from '../../projects/services/projects-write.service'
+import { ServiceRuntimeClientsPort } from '../service-runtime.clients.port'
 import {
     ServiceRuntimeEnvironmentNotComparableError,
     ServiceRuntimeNoSuccessfulReleaseError,
 } from '../service-runtime.errors'
-import { ServiceRuntimeClientsPort } from '../service-runtime.clients.port'
 
 import { ServiceRuntimeService } from './service-runtime.service'
 
-import type { ProjectsWriteServiceShape } from '../../projects/services/projects-write.service'
 import type { ScreenReadServiceShape } from '../../../shared/screen-read/services/screen-read.service'
+import type { ProjectsWriteServiceShape } from '../../projects/services/projects-write.service'
 
 /**
  * Restarting a service: what the BFF asks of the runtime.

@@ -9,13 +9,13 @@ import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/c
 import { dockerContract } from '@deployer/runtime-contracts'
 
 import { toFleetContainer } from '../../fleet/fleet.mappers'
+import { ContainersClientsPort } from '../containers.clients.port'
 import {
     isDenial,
     toContainerConfig,
     toMetricSample,
     toTerminalEvent,
 } from '../containers.mappers'
-import { ContainersClientsPort } from '../containers.clients.port'
 
 function now(): string {
     return new Date().toISOString()

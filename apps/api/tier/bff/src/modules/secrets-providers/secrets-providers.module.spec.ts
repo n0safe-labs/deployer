@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { SecretsProvidersModule } from './secrets-providers.module'
 import { SecretsProvidersClientsPort } from './secrets-providers.clients.port'
+import { SecretsProvidersModule } from './secrets-providers.module'
 
 type Provider = {
     readonly provide?: unknown

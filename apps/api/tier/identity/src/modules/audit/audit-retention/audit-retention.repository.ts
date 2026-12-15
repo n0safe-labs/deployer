@@ -11,7 +11,6 @@ import {
     type RetentionEnforcementStatus,
     type RetentionEnforcementTrigger,
 } from '@deployer/schema/global/platform/retention'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import type { StoredAuthAuditRetention } from './audit-retention'

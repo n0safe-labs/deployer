@@ -1928,9 +1928,7 @@ class FleetServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
             const cluster = clients.effectFor('fleet', clusterContract)
-            const updated = yield* cluster.forceUpdateService({
-                body: { serviceId },
-            })
+            const updated = yield* cluster.forceUpdateService({ serviceId })
             const result: FleetForceUpdateSwarmServiceResult = {
                 serviceId: updated.serviceId,
                 forceUpdate: updated.forceUpdate,

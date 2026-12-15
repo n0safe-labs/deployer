@@ -31,7 +31,6 @@ import {
     serviceSettingsViewSchema,
 } from '@deployer/project-contracts'
 
-import { serviceSchedulesContract } from '../schedules/schedules'
 import {
     projectAckSchema,
     projectCreatedSchema,
@@ -47,6 +46,8 @@ import {
     projectVariableUpdateInputSchema,
     projectVariablesViewSchema,
 } from '../projects/service-schemas'
+import { serviceSchedulesContract } from '../schedules/schedules'
+
 import { importConfigContract } from './services-import'
 
 /**

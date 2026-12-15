@@ -58,10 +58,9 @@ describe('runtime OpenAPI document', () => {
 
     it('requires the version header and common response headers on every operation', async () => {
         const doc = (await generateOpenApiDocument()) as Record<string, any>
-        for (const pathItem of Object.values(doc.paths) as Record<
-            string,
-            any
-        >[]) {
+        for (const pathItem of Object.values(
+            doc.paths as Record<string, Record<string, unknown>>
+        )) {
             for (const operation of Object.values(pathItem) as Record<
                 string,
                 any
@@ -180,8 +179,13 @@ describe('runtime OpenAPI document', () => {
         expect(
             doc.components.schemas.RuntimeLogStream['x-deployer-sse-event'].$ref
         ).toBe('#/components/schemas/RuntimeLogLine')
-        const names = (operation.parameters as Record<string, any>[]).map(
-            (parameter) => parameter.$ref ?? `${parameter.in}:${parameter.name}`
+        const names = (
+            operation.parameters as
+                { $ref?: string; in?: string; name?: string }[] | undefined
+        )?.map((parameter) =>
+            parameter.$ref !== undefined
+                ? parameter.$ref
+                : `${parameter.in ?? ''}:${parameter.name ?? ''}`
         )
         expect(names).toEqual(
             expect.arrayContaining([
@@ -199,8 +203,11 @@ describe('runtime OpenAPI document', () => {
     it('documents all component responses with canonical error schema references', async () => {
         const doc = (await generateOpenApiDocument()) as Record<string, any>
         for (const [name, response] of Object.entries(
-            doc.components.responses
-        ) as [string, any][]) {
+            doc.components.responses as Record<
+                string,
+                { headers?: Record<string, unknown> }
+            >
+        )) {
             expect(response.headers, name).toHaveProperty('X-Request-Id')
             expect(response.headers, name).toHaveProperty(
                 'X-Deployer-Runtime-Version'

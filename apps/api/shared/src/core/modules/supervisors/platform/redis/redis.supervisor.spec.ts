@@ -17,7 +17,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         ...overrides,
     }
     // Only reads are needed; `ManagedServices` parses the flat `MANAGED_REDIS_*` keys through `get`.
-    return { get: vi.fn((key: string) => values[key]) } as unknown as EnvService
+    return { get: vi.fn((key: string) => values[key]) }
 }
 
 function makeSupervisor(envOverrides: Partial<Record<string, unknown>> = {}) {

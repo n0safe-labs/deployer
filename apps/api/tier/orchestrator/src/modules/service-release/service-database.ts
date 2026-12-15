@@ -1,8 +1,8 @@
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Context, Effect } from 'effect'
+import { Pool } from 'pg'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
-import { Pool } from 'pg'
 
 import {
     DB_SERVICES,

@@ -1,4 +1,5 @@
 import z from 'zod/v4'
+
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /** Where a hardware fact came from: this node's own daemon, or the swarm's node record. */

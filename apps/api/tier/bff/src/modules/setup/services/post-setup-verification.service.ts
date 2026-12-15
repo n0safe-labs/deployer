@@ -6,7 +6,6 @@ import type {
     SetupPostSetupVerification,
     SetupVerificationTarget,
 } from '@deployer/contracts-entities'
-
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
 import type { PlatformConfigServiceShape } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'

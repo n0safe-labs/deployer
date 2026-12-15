@@ -10,8 +10,8 @@ import {
 } from '@n0safe-labs/effect-core'
 
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { AuditService } from '@identity/modules/audit/audit.service'
 
 import { ApiKeyForbidden, ApiKeyInvalid } from './api-key.errors'

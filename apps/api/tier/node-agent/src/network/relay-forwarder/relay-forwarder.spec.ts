@@ -2,9 +2,9 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { RelayMetrics } from '../../modules/mesh/services/relay-metrics.service'
+import { relayPortFor } from '../relay-plan/relay-plan'
 
 import { RelayForwarder, type UdpBinder } from './relay-forwarder'
-import { relayPortFor } from '../relay-plan/relay-plan'
 
 type Sent = {
     readonly data: Uint8Array

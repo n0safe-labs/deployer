@@ -18,6 +18,8 @@ import {
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import type { IncidentRowView } from '@/modules/inbox/incident-read-model/incident-read-model'
+
 import {
     DOMAIN_READ_PROJECT_ROLES,
     READ_PROJECT_ROLES,
@@ -29,7 +31,6 @@ import {
     type ServiceSearchRow,
 } from '../search.model'
 
-import type { IncidentRowView } from '@/modules/inbox/incident-read-model/incident-read-model'
 
 /**
  * The search store: one visibility-scoped read per kind.

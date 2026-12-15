@@ -5,7 +5,6 @@ import { Effect } from 'effect'
 import { bffContract } from '@deployer/bff-contracts'
 import type { PlatformStatus } from '@deployer/bff-contracts/modules/health'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {

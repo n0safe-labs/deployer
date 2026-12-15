@@ -75,7 +75,7 @@ function makeSupervisor(
     }
     const supervisor = harness(
         makeManagedWebRegistration({
-            engine: engine as unknown as DockerEngineShape,
+            engine: engine,
             hostnameService: hostnames,
             env,
             platformConfig,

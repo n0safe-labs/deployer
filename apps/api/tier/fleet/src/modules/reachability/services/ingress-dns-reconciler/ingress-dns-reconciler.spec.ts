@@ -5,11 +5,12 @@ import type { Over, RequirementsOf } from '@n0safe-labs/effect-core'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { startIngressDnsReconciler } from './ingress-dns-reconciler'
 import {
     IngressEdgeService,
     type IngressEdgeServiceShape,
 } from '../ingress-edge/ingress-edge.service'
+
+import { startIngressDnsReconciler } from './ingress-dns-reconciler'
 
 /** What the ingress edge's methods leave open while they run — its collaborators and their needs. */
 type IngressEdgePorts = RequirementsOf<IngressEdgeServiceShape>

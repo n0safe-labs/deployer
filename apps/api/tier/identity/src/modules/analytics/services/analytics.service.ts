@@ -24,7 +24,6 @@ import type {
     getUsageInputSchema,
     userActivitySchema,
 } from '@deployer/identity-contracts'
-
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {

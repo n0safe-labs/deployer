@@ -19,7 +19,7 @@ describe('InitializationService', () => {
                 find,
                 save: vi.fn(),
                 update: vi.fn(),
-            } as unknown as NodeConfigRepositoryShape,
+            },
             localInitializationService: { initialize: vi.fn() },
             remoteInitializationService: { initialize: vi.fn() },
             // The flows are mocked with no requirements, so the bare runtime is enough here.

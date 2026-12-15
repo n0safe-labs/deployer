@@ -24,16 +24,16 @@ import { PlatformConfigService } from '../../../platform-ingress/services/platfo
 import { PlatformRoutesSource } from '../../../platform-ingress/services/platform-routes-source/platform-routes-source.service'
 import { PlatformWebTargetService } from '../../../platform-ingress/services/platform-web-target/platform-web-target.service'
 import { TraefikRepository } from '../../repositories/traefik.repository'
-
 import { PublishedIngressStore } from '../published-ingress-store.service'
+
 import { TraefikIngressConfigService } from './traefik-ingress-config.service'
 
-import type { PublishedLaneDocument } from '../published-ingress/published-ingress'
-import type { PublishedIngressStoreShape } from '../published-ingress-store.service'
 import type { EnvService } from '../../../../../config/env/env.module'
 import type { PlatformConfigServiceShape } from '../../../platform-ingress/services/platform-config.service'
 import type { SupervisedRoute } from '../../../platform-ingress/services/platform-routes-source/platform-routes-source.service'
 import type { TraefikRepositoryShape } from '../../repositories/traefik.repository'
+import type { PublishedLaneDocument } from '../published-ingress/published-ingress'
+import type { PublishedIngressStoreShape } from '../published-ingress-store.service'
 
 async function makeService(
     options: {

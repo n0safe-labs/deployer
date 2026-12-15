@@ -69,7 +69,7 @@ export function tierRuntimeDoorProvisioning(
     const raw = env.NODE_AGENT_RUNTIME_ENABLED?.trim().toLowerCase()
     if (raw !== 'true' && raw !== '1') return { enabled: false }
     const socketPath =
-        env.NODE_AGENT_RUNTIME_SOCKET?.trim() || NODE_AGENT_RUNTIME_SOCKET_PATH
+        env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? NODE_AGENT_RUNTIME_SOCKET_PATH
     if (
         socketPath.includes('\0') ||
         socketPath.split(/[\\/]/).includes('..') ||
@@ -81,7 +81,7 @@ export function tierRuntimeDoorProvisioning(
         )
     }
     const volumeName =
-        env.NODE_AGENT_RUNTIME_VOLUME?.trim() || NODE_AGENT_RUNTIME_VOLUME
+        env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? NODE_AGENT_RUNTIME_VOLUME
     if (
         !RUNTIME_NAMED_VOLUME.test(volumeName) ||
         volumeName === NODE_AGENT_RUN_VOLUME ||

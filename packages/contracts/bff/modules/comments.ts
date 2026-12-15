@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import { standard } from '@deployer/orpc-utils'
 import {
     resourceCommentCreateInputSchema,
     resourceCommentDomainErrorContracts,
@@ -10,7 +11,6 @@ import {
     resourceCommentSchema,
     resourceCommentUpdateInputSchema,
 } from '@deployer/project-contracts/modules/comments/index'
-import { standard } from '@deployer/orpc-utils'
 
 /**
  * Comments — the browser's view of resource comments (D05).

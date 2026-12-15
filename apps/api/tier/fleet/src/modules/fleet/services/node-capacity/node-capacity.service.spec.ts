@@ -7,18 +7,19 @@ import type {
     DockerodeTaskSummary,
 } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
-import type { SwarmClusterShape } from '@deployer/swarm'
-
 import type {
     clusterNodes,
     clusterServerAllocations,
 } from '@deployer/schema/global/fleet/cluster'
+import type { SwarmClusterShape } from '@deployer/swarm'
+
 
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
 import {
     FleetDatabasePort,
     type FleetRepositoryShape,
 } from '../../repositories/fleet.repository'
+
 import {
     forecastCapacity,
     matchesNode,

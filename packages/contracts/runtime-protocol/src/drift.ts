@@ -3,11 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { generateArtifacts } from './artifacts'
-import {
-    REQUIRED_VECTOR_CATEGORIES,
-    RUNTIME_ERROR_CODES,
-    type RuntimeErrorCode,
-} from './constants'
+import { REQUIRED_VECTOR_CATEGORIES, RUNTIME_ERROR_CODES } from './constants'
 import { loadVectors } from './runner'
 
 export type DriftIssue = {

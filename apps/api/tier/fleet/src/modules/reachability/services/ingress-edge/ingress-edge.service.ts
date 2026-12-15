@@ -60,17 +60,16 @@ import {
     type PublicEdgeServiceShape,
 } from '@deployer/shared/core/modules/reachability/services/public-edge.service'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
+import { attempt } from '@deployer/shared/core/utils/effects'
 
 import type { DnsProviderRegistryServices } from '@/shared/dns/dns-provider-registry.service'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     FleetInvalid,
     FleetUpstreamFailed,
 } from '../../../../core/fleet.errors'
 import { NodeAgentUnsupported } from '../../reachability.errors'
 import { HostnamesPort, NodeAgentPort } from '../../reachability.ports'
-
 import {
     EdgeDnsService,
     type LaneDnsResult,

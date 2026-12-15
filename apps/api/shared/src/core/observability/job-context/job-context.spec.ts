@@ -1,12 +1,13 @@
 import { context, propagation } from '@opentelemetry/api'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { injectJobTraceContext, withJobTraceContext } from './job-context'
 import { activeTraceparent } from '../propagation/propagation'
 import {
     installTestTraceContext,
     resetTestTraceContext,
 } from '../trace-context.test-harness'
+
+import { injectJobTraceContext, withJobTraceContext } from './job-context'
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736'
 const SPAN_ID = '00f067aa0ba902b7'

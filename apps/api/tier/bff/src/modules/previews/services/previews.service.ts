@@ -89,14 +89,14 @@ class PreviewsServiceImpl {
     retry(id: string) {
         return Effect.gen(function* () {
             const previews = yield* fleetPreviews
-            return yield* previews.retry({ params: { id }, body: {} })
+            return yield* previews.retry({ params: { id } })
         })
     }
 
     redeploy(id: string) {
         return Effect.gen(function* () {
             const previews = yield* fleetPreviews
-            return yield* previews.redeploy({ params: { id }, body: {} })
+            return yield* previews.redeploy({ params: { id } })
         })
     }
 
@@ -119,7 +119,6 @@ class PreviewsServiceImpl {
             const previews = yield* fleetPreviews
             return yield* previews.approve({
                 params: { approvalId },
-                body: {},
             })
         })
     }

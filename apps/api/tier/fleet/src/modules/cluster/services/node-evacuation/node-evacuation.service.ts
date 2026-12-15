@@ -708,7 +708,7 @@ export class NodeEvacuationService extends Context.Service<
                         ...template,
                         ForceUpdate: next,
                     },
-                } as unknown
+                } as Parameters<DockerEngineShape['swarmServices']['update']>[2]
                 yield* engine.swarmServices.update(
                     current.ID,
                     current.Version.Index,

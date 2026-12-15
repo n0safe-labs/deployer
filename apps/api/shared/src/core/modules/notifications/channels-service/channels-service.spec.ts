@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest'
 
 import { serializeChannelSecrets } from '../channel-config'
 import { signWebhookPayload } from '../channels/adapters/adapters'
-import { maskTarget, NotificationChannelsService } from './channels-service'
 import { NotificationChannelNotFound } from '../errors'
+
+import { maskTarget, NotificationChannelsService } from './channels-service'
 
 import type { NotificationDispatcherShape } from '../dispatcher/dispatcher'
 import type {

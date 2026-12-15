@@ -4,10 +4,10 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { InboxModule } from '../inbox/inbox.module'
-import { ReleasesModule } from '../releases/releases.module'
-import { ReleasesClientsPort } from '../releases/releases.clients.port'
 import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
+import { InboxModule } from '../inbox/inbox.module'
+import { ReleasesClientsPort } from '../releases/releases.clients.port'
+import { ReleasesModule } from '../releases/releases.module'
 
 import { AiEnvPort } from './ai.ports'
 import { AiTransport } from './ai.transport'

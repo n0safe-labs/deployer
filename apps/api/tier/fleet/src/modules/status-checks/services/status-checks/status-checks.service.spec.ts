@@ -14,7 +14,6 @@ import {
     StatusCheckTargetMissingError,
 } from '../../status-checks.errors'
 import { STATUS_CHECK_RETENTION_MS } from '../../status-checks.model'
-
 import {
     StatusCheckProbe,
     type StatusCheckProbeResult,
@@ -25,6 +24,7 @@ import {
     type StatusCheckTargetResolution,
     type StatusCheckTargetsShape,
 } from '../status-check-targets.service'
+
 import { StatusChecksService } from './status-checks.service'
 
 import type {

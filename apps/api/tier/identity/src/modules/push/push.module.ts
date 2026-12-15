@@ -2,14 +2,14 @@ import { Effect } from 'effect'
 
 import { createModuleContext } from '@deployer/nest-effect'
 import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
+import {
     ChannelAdapterRegistry,
     NotificationsModule,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@deployer/shared/core/modules/database/storage'
 
 import { makePushChannelAdapter } from './adapters/push-channel.adapter'
 import { NotificationChannelsController } from './controllers/notification-channels.controller'

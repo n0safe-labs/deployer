@@ -35,8 +35,8 @@ import {
     OperationalReportRepository,
     type OperationalReportView,
 } from '../repositories/operational-report.repository'
-import { UsageReportNotReadyError } from '../usage.errors'
 import { UsageClientsPort } from '../usage.clients.port'
+import { UsageReportNotReadyError } from '../usage.errors'
 
 import type { AttentionClientsPort } from '../../attention/attention.clients.port'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'

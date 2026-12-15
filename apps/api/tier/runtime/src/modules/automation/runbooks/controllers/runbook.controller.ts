@@ -159,7 +159,7 @@ export class RunbookController {
                 return {
                     data: yield* runbooks.replaceActions({
                         id: input.params.id,
-                        actions: input.body.actions,
+                        actions: input.actions,
                         requesterId: callerId(context),
                     }),
                 }
@@ -192,21 +192,21 @@ export class RunbookController {
             .effect(function* ({ input }) {
                 const runbooks = yield* RunbookService
                 return yield* runbooks.dispatchSystem({
-                    trigger: input.body.trigger,
-                    dedupeKey: input.body.dedupeKey,
-                    reason: input.body.reason,
-                    ...(input.body.eventType === undefined
+                    trigger: input.trigger,
+                    dedupeKey: input.dedupeKey,
+                    reason: input.reason,
+                    ...(input.eventType === undefined
                         ? {}
-                        : { eventType: input.body.eventType }),
-                    ...(input.body.projectId === undefined
+                        : { eventType: input.eventType }),
+                    ...(input.projectId === undefined
                         ? {}
-                        : { projectId: input.body.projectId }),
-                    ...(input.body.serviceId === undefined
+                        : { projectId: input.projectId }),
+                    ...(input.serviceId === undefined
                         ? {}
-                        : { serviceId: input.body.serviceId }),
-                    ...(input.body.organizationId === undefined
+                        : { serviceId: input.serviceId }),
+                    ...(input.organizationId === undefined
                         ? {}
-                        : { organizationId: input.body.organizationId }),
+                        : { organizationId: input.organizationId }),
                 })
             })
     }
@@ -221,11 +221,11 @@ export class RunbookController {
                 const runbooks = yield* RunbookService
                 return yield* runbooks.triggerSystem({
                     id: input.params.id,
-                    trigger: input.body.trigger,
-                    reason: input.body.reason,
-                    ...(input.body.dedupeKey === undefined
+                    trigger: input.trigger,
+                    reason: input.reason,
+                    ...(input.dedupeKey === undefined
                         ? {}
-                        : { dedupeKey: input.body.dedupeKey }),
+                        : { dedupeKey: input.dedupeKey }),
                 })
             })
     }

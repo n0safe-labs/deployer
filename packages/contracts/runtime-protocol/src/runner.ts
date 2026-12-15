@@ -47,7 +47,7 @@ export type ConformanceReasonCode =
     | 'client-timeout'
 
 export type ConformanceReason = {
-    readonly code: ConformanceReasonCode | string
+    readonly code: string
     readonly message: string
     readonly details?: Record<string, unknown>
 }
@@ -218,12 +218,14 @@ function performRequest(
         let responseEnded = false
         let currentResponse: RawResponse | undefined
         let timedOut = false
-        let timer: ReturnType<typeof setTimeout> | undefined
+        const timeout: {
+            handle: ReturnType<typeof setTimeout> | undefined
+        } = { handle: undefined }
 
         const finish = (outcome: RequestOutcome): void => {
             if (settled) return
             settled = true
-            if (timer !== undefined) clearTimeout(timer)
+            if (timeout.handle !== undefined) clearTimeout(timeout.handle)
             resolve(outcome)
         }
 
@@ -294,7 +296,7 @@ function performRequest(
             return
         }
 
-        timer = setTimeout(() => {
+        timeout.handle = setTimeout(() => {
             timedOut = true
             outgoing.destroy()
             finish({
@@ -303,7 +305,7 @@ function performRequest(
                 message: 'Conformance runner client timeout exceeded',
             })
         }, 30_000)
-        timer.unref?.()
+        timeout.handle.unref()
 
         outgoing.on('error', (error: NodeJS.ErrnoException) => {
             if (responseEnded && currentResponse !== undefined) return
@@ -609,7 +611,7 @@ export async function runConformance(
         return errorReport(
             {
                 code: 'invalid-filter',
-                message: `Unknown vector category ${String(options.filter)}; expected one of ${VECTOR_CATEGORIES.join(', ')}`,
+                message: `Unknown vector category ${options.filter}; expected one of ${VECTOR_CATEGORIES.join(', ')}`,
             },
             null
         )

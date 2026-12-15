@@ -390,7 +390,7 @@ function validLegacyPolicy(record: Record<string, unknown> | null): boolean {
  */
 function triggersDocument(raw: unknown): unknown[] | null {
     if (raw === undefined || raw === null || raw === '') return null
-    if (Array.isArray(raw)) return raw
+    if (Array.isArray(raw)) return raw as unknown[]
     if (typeof raw !== 'string') return null
     try {
         const parsed: unknown = JSON.parse(raw)
@@ -782,7 +782,7 @@ function parseTriggerRule(
             ? [rawOn]
             : Array.isArray(rawOn) &&
                 rawOn.every((entry) => typeof entry === 'string')
-              ? (rawOn)
+              ? rawOn
               : null
     if (
         on === null ||
@@ -927,12 +927,9 @@ function evaluateCondition(
                             new RegExp(wantedText).test(actualText)
                         )
                     case 'contains':
-                        return (
-                            actualText !== null &&
-                            actualText
-                                .toLowerCase()
-                                .includes(wantedText.toLowerCase())
-                        )
+                        return actualText
+                            .toLowerCase()
+                            .includes(wantedText.toLowerCase())
                     default:
                         return false
                 }

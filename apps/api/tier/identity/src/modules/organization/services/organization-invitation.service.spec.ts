@@ -14,8 +14,8 @@ import type {
     OrganizationInvitationStatus,
     OrganizationRole,
 } from '@deployer/identity-contracts'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { AuditService } from '@identity/modules/audit/audit.service'
 
 import {

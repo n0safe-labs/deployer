@@ -1093,7 +1093,7 @@ function selectedServiceObservable<
                 sequence: index + 1,
                 replayed: false,
                 emittedAt: new Date().toISOString(),
-            } as SelectedServiceEnvelope<TService, K>
+            }
         })
     )
 }

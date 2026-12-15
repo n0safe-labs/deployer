@@ -76,8 +76,8 @@ function make(
     } as unknown as IngressLanesServiceShape
     const supervisor = harness(
         makeEdgeConnectorRegistration({
-            engine: engine as unknown as DockerEngineShape,
-            env: { get: vi.fn(() => '') } as unknown as EnvService,
+            engine: engine,
+            env: { get: vi.fn(() => '') },
             lanes,
             settings: {
                 write: vi.fn(() => Effect.void),

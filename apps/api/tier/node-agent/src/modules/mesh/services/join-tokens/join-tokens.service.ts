@@ -30,7 +30,6 @@ import {
 import { WireguardTick } from '../../../../network/wireguard-tick/wireguard-tick.service'
 import { MeshJoinRejected } from '../../mesh.errors'
 import { DEFAULT_OPERATOR_SCOPE, normalizeScope } from '../../rules/admission'
-
 import { MeshClock } from '../mesh-clock.service'
 import { NodeIdentity } from '../node-identity.service'
 import {
@@ -39,14 +38,14 @@ import {
     RosterGossip,
 } from '../roster-gossip/roster-gossip.service'
 
+import type { NodeLabels } from '../../../node/services/node-labels/node-labels.service'
+import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 import type { AgentLinkFactory } from '../agent-link-factory.service'
 import type { MeshDirectory } from '../directory/directory.service'
 import type { NodeAgents } from '../node-agents/node-agents.service'
 import type { PendingSeeds } from '../pending-seeds.service'
 import type { RosterAuthority } from '../roster-authority.service'
 import type { GossipDeps } from '../roster-gossip/roster-gossip.service'
-import type { NodeLabels } from '../../../node/services/node-labels/node-labels.service'
-import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 
 type Deps =
     | AgentStore

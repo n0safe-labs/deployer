@@ -37,7 +37,7 @@ const existingRelease = {
 }
 
 const nodeRow = (setupState: NodeConfigRow['setupState']): NodeConfigRow =>
-    ({ setupState }) as unknown as NodeConfigRow
+    ({ setupState })
 
 type FakeInput = {
     readonly selected: readonly DbService[]
@@ -87,7 +87,7 @@ const fakeNodeConfig = (input: FakeInput): LocalNodeConfig['Service'] =>
             input.findFails === true
                 ? Effect.fail(new Error('node_config is unreadable'))
                 : Effect.succeed(input.row),
-    }) as unknown as LocalNodeConfig['Service']
+    })
 
 const fakeRepository = (input: FakeInput) => {
     const saved: SaveDeployedReleaseInput[] = []

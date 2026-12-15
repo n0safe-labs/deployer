@@ -9,8 +9,8 @@ import {
 } from '../modules/mesh/services/relay-metrics.service'
 import { DockerEngine } from '../network/doors/docker-engine/docker-engine'
 import { HostCommands } from '../network/host-commands.port'
-import { WireguardPaths } from '../network/wireguard-paths.port'
 import { WireguardDriver } from '../network/wireguard/wireguard.service'
+import { WireguardPaths } from '../network/wireguard-paths.port'
 
 import {
     AgentMetrics,

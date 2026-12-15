@@ -202,7 +202,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         API_PORT: 3005,
         ...overrides,
     }
-    return { get: vi.fn((key: string) => values[key]) } as never
+    return { get: vi.fn((key: string) => values[key]) }
 }
 
 function makeSupervisor(

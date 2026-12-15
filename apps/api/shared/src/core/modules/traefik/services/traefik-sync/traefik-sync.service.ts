@@ -12,7 +12,6 @@ import {
     ConfigSyncFailure,
 } from '../../errors'
 import { TraefikRepository } from '../../repositories/traefik.repository'
-
 import { TraefikFileSystemService } from '../traefik-file-system/traefik-file-system.service'
 
 import type {

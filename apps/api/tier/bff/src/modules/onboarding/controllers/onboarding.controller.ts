@@ -3,9 +3,9 @@ import { Implement } from '@orpc/nest'
 
 import { onboardingContract } from '@deployer/bff-contracts/modules/onboarding'
 import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { OnboardingService } from '../services/onboarding.service'
 

@@ -10,7 +10,6 @@ import type {
 } from '@deployer/bff-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
 import { UpgradeConfirmationRequired } from '../domain/upgrade.errors'
 import {
     UpgradeBackupClientsPort,
@@ -18,6 +17,7 @@ import {
     UpgradeEnvPort,
     UpgradeReleaseSourcePort,
 } from '../domain/upgrade.ports'
+import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
 
 import { UpgradePreflightService } from './upgrade.preflight'
 import { UpgradeService } from './upgrade.service'

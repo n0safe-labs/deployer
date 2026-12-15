@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-    type DoorPlan,
-    doorContainerSpec,
-    planDoors,
-    renderDoorNginxConfig,
-} from './door-config'
-import {
     DOOR_HASH_LABEL,
     DOOR_LABEL,
     LOOPBACK_DOOR_ADDRESS,
     type NodeDoorsSetting,
 } from '../doors.types'
+
+import {
+    type DoorPlan,
+    doorContainerSpec,
+    planDoors,
+    renderDoorNginxConfig,
+} from './door-config'
 
 const setting: NodeDoorsSetting = {
     image: 'nginx:alpine',

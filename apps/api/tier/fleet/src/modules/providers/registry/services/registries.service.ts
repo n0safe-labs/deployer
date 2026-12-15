@@ -18,8 +18,8 @@ import type {
     RegistryView,
     UpdateRegistryInput,
 } from '@deployer/fleet-contracts'
-
 import { describeFailure } from '@deployer/shared/core/utils/effects'
+
 import {
     FleetConflict,
     FleetInvalid,

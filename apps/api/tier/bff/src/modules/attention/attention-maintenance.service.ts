@@ -13,6 +13,11 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 import {
+    maintenanceWindowDefinitionOf,
+    type MaintenanceWindowRow,
+    type MaintenanceWindowWrite,
+} from '@deployer/shared/core/modules/notifications/index'
+import {
     MAINTENANCE_NEVER_SUPPRESSIBLE_EVENT_TYPES,
     MAINTENANCE_SUPPRESSIBLE_EVENT_TYPES,
     isMaintenanceWindowActive,
@@ -20,11 +25,6 @@ import {
     maintenanceWindowProblems,
     nextMaintenanceWindowEnd,
 } from '@deployer/shared/core/modules/notifications/maintenance-rules/maintenance-rules'
-import {
-    maintenanceWindowDefinitionOf,
-    type MaintenanceWindowRow,
-    type MaintenanceWindowWrite,
-} from '@deployer/shared/core/modules/notifications/index'
 
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../platform-audit/services/platform-audit.metadata'

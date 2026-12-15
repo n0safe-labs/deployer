@@ -38,9 +38,9 @@ import type { OrchestrationStreamService } from '@/modules/setup-progress/servic
 import type { SetupGateService } from '@/modules/setup-wizard/setup-gate/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
 
+import type { HandoverResult } from '../../handover.types'
 import type { ApiReadinessWatcherService } from '../api-readiness-watcher/api-readiness-watcher.service'
 import type { IngressHandoverService } from '../ingress-handover/ingress-handover.service'
-import type { HandoverResult } from '../../handover.types'
 
 /**
  * Drives the handover: wait for the API, retarget the ingress, publish `ready`.

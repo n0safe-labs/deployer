@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { startFakeSmtpServer } from '../__tests__/fake-smtp-server'
+
 import { createEmailChannelAdapter } from './email-adapter'
 
 import type { ChannelTarget, NotificationMessage } from '../../types'

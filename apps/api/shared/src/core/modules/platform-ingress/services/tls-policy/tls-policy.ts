@@ -27,6 +27,13 @@ export type TlsPolicy = {
     httpsRedirect: boolean
 }
 
+export type TlsPolicyCandidate = {
+    readonly minVersion?: string
+    readonly cipherSuites?: unknown
+    readonly hsts?: unknown
+    readonly httpsRedirect?: unknown
+}
+
 export type TlsCertificateFileRef = {
     host: string
     certFile: string
@@ -72,20 +79,21 @@ export function isHttpsDirectoryUrl(value: string | undefined): boolean {
 }
 
 /** Validate the operator's TLS policy; null when valid, else one readable reason. */
-export function validateTlsPolicy(policy: TlsPolicy): string | null {
+export function validateTlsPolicy(policy: TlsPolicyCandidate): string | null {
     if (policy.minVersion !== '1.2' && policy.minVersion !== '1.3') {
         return 'TLS minimum version must be 1.2 or 1.3.'
     }
     if (!Array.isArray(policy.cipherSuites)) {
         return 'TLS cipher suites must be a list.'
     }
-    if (policy.cipherSuites.length > 32) {
+    const suites = policy.cipherSuites as unknown[]
+    if (suites.length > 32) {
         return 'TLS cipher suites may list at most 32 entries.'
     }
     const seen = new Set<string>()
-    for (const suite of policy.cipherSuites) {
+    for (const suite of suites) {
         if (typeof suite !== 'string' || !TLS_CIPHER_SUITE.test(suite)) {
-            return `Unsupported TLS cipher suite "${String(suite)}".`
+            return `Unsupported TLS cipher suite "${suite === undefined ? 'undefined' : String(suite)}".`
         }
         if (seen.has(suite)) {
             return `Duplicate TLS cipher suite "${suite}".`
@@ -96,17 +104,19 @@ export function validateTlsPolicy(policy: TlsPolicy): string | null {
     if (hsts === null || typeof hsts !== 'object') {
         return 'HSTS settings are required.'
     }
+    const hstsRecord = hsts as Record<string, unknown>
     if (
-        typeof hsts.enabled !== 'boolean' ||
-        typeof hsts.includeSubdomains !== 'boolean' ||
-        typeof hsts.preload !== 'boolean'
+        typeof hstsRecord.enabled !== 'boolean' ||
+        typeof hstsRecord.includeSubdomains !== 'boolean' ||
+        typeof hstsRecord.preload !== 'boolean'
     ) {
         return 'HSTS toggles must be true or false.'
     }
     if (
-        !Number.isInteger(hsts.maxAgeSeconds) ||
-        hsts.maxAgeSeconds < 0 ||
-        hsts.maxAgeSeconds > 63_072_000
+        typeof hstsRecord.maxAgeSeconds !== 'number' ||
+        !Number.isInteger(hstsRecord.maxAgeSeconds) ||
+        hstsRecord.maxAgeSeconds < 0 ||
+        hstsRecord.maxAgeSeconds > 63_072_000
     ) {
         return 'HSTS max age must be between 0 and 63072000 seconds.'
     }

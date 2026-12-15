@@ -3,11 +3,9 @@ import { Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
-
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
 import { STATUS_CHECK_INTERVAL_MS } from '../../status-checks.model'
-
 import { StatusChecksService } from '../status-checks/status-checks.service'
 
 /**

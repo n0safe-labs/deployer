@@ -1,6 +1,6 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
 import { EmailOutboxService } from '@identity/modules/role/invitations/email/email-outbox.service'
 import { RoleDomainModule } from '@identity/modules/role/role.module'

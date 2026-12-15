@@ -8,7 +8,6 @@ import {
     authEmailOutbox,
     type AuthEmailOutboxRow,
 } from '@deployer/schema/global/identity/auth-email'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /** A durable failure of the outbox store, not of a delivery. */

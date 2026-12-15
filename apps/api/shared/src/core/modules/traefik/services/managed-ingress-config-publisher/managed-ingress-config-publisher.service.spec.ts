@@ -12,8 +12,8 @@ import {
     type ManagedIngressConfigPublisherShape,
 } from './managed-ingress-config-publisher.service'
 
-import type { TraefikIngressConfigServiceShape } from '../traefik-ingress-config/traefik-ingress-config.service'
 import type { EnvService } from '../../../../../config/env/env.module'
+import type { TraefikIngressConfigServiceShape } from '../traefik-ingress-config/traefik-ingress-config.service'
 
 const config = {
     buildDynamicConfig: () =>

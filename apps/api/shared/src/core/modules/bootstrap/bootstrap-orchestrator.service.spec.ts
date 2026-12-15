@@ -33,7 +33,7 @@ function makeOrchestrator(
         orchestrator: { convergeNow } as never,
         managed: new ManagedServices.live({
             get: () => undefined,
-        } as never),
+        }),
     })
     /** The boot pipeline is the service's `onApplicationBootstrap` lifecycle step: it runs once every module has initialised. */
     const boot = () => Effect.runPromise(service.onApplicationBootstrap())

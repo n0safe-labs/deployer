@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
-import { buildNotificationMessage } from './event-message'
 import {
     EVENT_REGISTRY,
     TOGGLABLE_EVENT_TYPES,
     eventDefinition,
 } from '../events.registry'
 import { NOTIFIABLE_EVENT_TYPES, RECOVERY_EVENT_TYPES } from '../types'
+
+import { buildNotificationMessage } from './event-message'
 
 const envelope = (
     eventType: string,

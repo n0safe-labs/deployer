@@ -102,8 +102,6 @@ const BEARER_PATTERN = /^Bearer +(\S+)$/i
 
 type Principal = FakeTokenPrincipal
 
-type HeaderValue = string | string[] | undefined
-
 function headerValue(
     headers: IncomingHttpHeaders,
     name: string
@@ -415,7 +413,9 @@ export class FakeAgent {
         if (this.closed) return
         this.closed = true
         await new Promise<void>((resolve) => {
-            this.server.close(() => { resolve(); })
+            this.server.close(() => {
+                resolve()
+            })
             this.server.closeAllConnections()
         })
         if (this.directory !== undefined) {
@@ -790,6 +790,7 @@ export class FakeAgent {
         response: ServerResponse,
         result: Extract<BodyReadResult, { ok: false }>
     ): Promise<void> {
+        await Promise.resolve()
         if (result.kind === 'too_large') {
             this.sendError(response, requestId, {
                 status: 413,
@@ -1337,6 +1338,7 @@ export class FakeAgent {
         requestId: string,
         url: URL
     ): Promise<void> {
+        await Promise.resolve()
         const level = url.searchParams.get('level')
         if (
             level !== null &&

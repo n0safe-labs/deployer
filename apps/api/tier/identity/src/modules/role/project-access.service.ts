@@ -2,7 +2,6 @@ import { Context, Effect } from 'effect'
 
 import type { Permission } from '@deployer/auth/authz'
 import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.source'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /**

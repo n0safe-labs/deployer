@@ -10,8 +10,8 @@ import type {
     MiddlewareDefinitionRow,
     MiddlewareValueRow,
 } from '@deployer/schema/global/traefik/ingress'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { FleetDb } from '@/core/database/fleet-db'
 import { FleetConflict, FleetInvalid } from '@/core/fleet.errors'
 

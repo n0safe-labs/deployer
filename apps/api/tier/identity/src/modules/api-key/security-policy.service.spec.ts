@@ -10,7 +10,6 @@ import {
 } from '@n0safe-labs/effect-core'
 
 import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { SecurityPolicyForbidden } from './security-policy.errors'

@@ -12,8 +12,9 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { operatorBriefMarks } from '@deployer/schema/global/platform/operator-brief-mark'
+import type { BriefWindow } from '@deployer/bff-contracts/modules/brief'
 import { attentionItems } from '@deployer/schema/global/platform/attention-item'
+import { operatorBriefMarks } from '@deployer/schema/global/platform/operator-brief-mark'
 import { projectActivityEvents } from '@deployer/schema/global/project/project-activity'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
@@ -29,7 +30,6 @@ import type {
     DeploymentDeltaRecord,
 } from '../brief.model'
 
-import type { BriefWindow } from '@deployer/bff-contracts/modules/brief'
 
 /**
  * The brief's store: the mark, and one bounded read per section source.

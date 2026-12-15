@@ -9,7 +9,6 @@ import {
 import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 

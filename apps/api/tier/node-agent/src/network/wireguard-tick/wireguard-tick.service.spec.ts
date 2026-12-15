@@ -10,7 +10,6 @@ import { NodeAgents } from '../../modules/mesh/services/node-agents/node-agents.
 import { NodeIdentity } from '../../modules/mesh/services/node-identity.service'
 import { RelayMetrics } from '../../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../../modules/mesh/services/roster-gossip/roster-gossip.service'
-
 import { HostCommands } from '../host-commands.port'
 import {
     MESH_REVOKED_SECRET,
@@ -50,16 +49,17 @@ vi.mock('../endpoint-discovery/endpoint-discovery', async (importOriginal) => ({
     discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
 }))
 
+import {
+    WireguardDriver,
+    type WireguardDriverShape,
+} from '../wireguard/wireguard.service'
 import { WireguardPaths } from '../wireguard-paths.port'
+
 import {
     OverlaySettings,
     WireguardTick,
     type WireguardConvergence,
 } from './wireguard-tick.service'
-import {
-    WireguardDriver,
-    type WireguardDriverShape,
-} from '../wireguard/wireguard.service'
 
 const PEER: AgentOverlay = {
     wireguardKey: 'PEERKEY',

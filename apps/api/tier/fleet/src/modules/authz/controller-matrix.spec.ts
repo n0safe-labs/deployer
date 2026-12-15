@@ -19,9 +19,9 @@ import { GithubWebhooksController } from '@/modules/providers/code/github/contro
 import { GitlabAppsController } from '@/modules/providers/code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from '@/modules/providers/code/gitlab/controllers/gitlab.webhooks.controller'
 import { CloudflareController } from '@/modules/providers/dns/cloudflare/controllers/cloudflare.controller'
-import { DnsProvidersController } from '@/shared/dns/controllers/dns-providers.controller'
 import { ReachabilityController } from '@/modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from '@/modules/secrets/secret-inventory.controller'
+import { DnsProvidersController } from '@/shared/dns/controllers/dns-providers.controller'
 
 /**
  * The fleet controller authorization matrix (`SEC-038`, `SEC-098`).

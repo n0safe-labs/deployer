@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { chatopsContract } from '@deployer/bff-contracts/modules/chatops'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ChatopsService } from '../services/chatops.service'

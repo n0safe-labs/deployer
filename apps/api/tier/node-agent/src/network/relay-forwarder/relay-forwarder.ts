@@ -5,7 +5,6 @@ import { Context, Effect } from 'effect'
 import { nodeAgentLog } from '@/observability/log'
 
 import { RelayMetrics } from '../../modules/mesh/services/relay-metrics.service'
-
 import { relayPortFor } from '../relay-plan/relay-plan'
 
 /** One bound UDP socket. The port exists so a spec can forward datagrams in memory. */

@@ -33,13 +33,13 @@ import {
     variableTemplates,
 } from '@deployer/schema/global/project/environment'
 import { groupGrants, groups } from '@deployer/schema/global/project/group'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     buildFilterCondition,
     listBuilder,
     type FilterResolvers,
 } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'

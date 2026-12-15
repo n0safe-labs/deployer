@@ -209,12 +209,12 @@ describe('agentDrained', () => {
         expect(
             agentDrained({
                 load: { eventLoopLagMs: 0, bytesPerSecond: 0, openStreams: 2 },
-            } as never)
+            })
         ).toBe(false)
         expect(
             agentDrained({
                 load: { eventLoopLagMs: 0, bytesPerSecond: 0, openStreams: 0 },
-            } as never)
+            })
         ).toBe(true)
     })
 })

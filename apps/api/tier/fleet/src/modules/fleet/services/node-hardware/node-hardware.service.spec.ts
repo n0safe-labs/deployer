@@ -8,9 +8,9 @@ import {
     DockerUnavailable,
     type DockerEngineShape,
 } from '@deployer/docker'
+import type { clusterNodes } from '@deployer/schema/global/fleet/cluster'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
-import type { clusterNodes } from '@deployer/schema/global/fleet/cluster'
 
 import { FleetNotFound } from '../../../../core/fleet.errors'
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
@@ -18,8 +18,10 @@ import {
     FleetDatabasePort,
     type FleetRepositoryShape,
 } from '../../repositories/fleet.repository'
-import type { HostFacts } from './host-facts'
+
 import { NodeHardwareServiceImpl } from './node-hardware.service'
+
+import type { HostFacts } from './host-facts'
 
 /**
  * The hardware inventory over a fake registry row, a fake swarm port and a

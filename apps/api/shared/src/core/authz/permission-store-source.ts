@@ -6,9 +6,9 @@ import { identityCatalogueFetcher } from './identity-catalogue-fetcher'
 import { PermissionStoreService } from './permission-store.service'
 import { RemotePermissionStore } from './remote-permission-store'
 
+import type { ServiceClientShape } from '../../server/service-client/service-client'
 import type { PlatformSecretShape } from '../modules/auth/orpc/secrets'
 import type { GlobalDatabase } from '../modules/database/global/global-database/global-database.service'
-import type { ServiceClientShape } from '../../server/service-client/service-client'
 
 export type RoleCatalogueSource = 'auto' | 'database' | 'identity'
 

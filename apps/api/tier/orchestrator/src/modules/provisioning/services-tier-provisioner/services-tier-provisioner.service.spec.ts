@@ -85,7 +85,7 @@ async function withProcessEnv<T>(
 
 /** A door that answers once with `status`, or not at all (null) — the two states the provisioner must handle. */
 const doorWith = (status: NodeDoorStatus | null): NodeDoorClient =>
-    ({ status: () => Promise.resolve(status) })
+    ({ status: () => Promise.resolve(status) }) as NodeDoorClient
 
 /** The provisioner with its door replaced: a test has no agent socket to dial. */
 class TestTier extends ServicesTierProvisioner.live {
@@ -117,9 +117,7 @@ async function schedule(
         swarmServices: {
             reconcile: (input: Parameters<typeof toDockerServiceSpec>[0]) =>
                 Effect.sync(() => {
-                    created.push(
-                        toDockerServiceSpec(input)
-                    )
+                    created.push(toDockerServiceSpec(input) as CreatedSpec)
                 }),
         },
     }
@@ -265,7 +263,7 @@ describe('ServicesTierProvisioner', () => {
         it("gives every app the agent's host on its own port", async () => {
             const { apps, envOf } = await schedule({}, null, {
                 advertiseAddress: 'ws://10.0.0.7:3106/mesh/ws',
-            })
+            } as NodeDoorStatus)
 
             for (const app of apps) {
                 expect(advertised(envOf(app.name))).toBe(

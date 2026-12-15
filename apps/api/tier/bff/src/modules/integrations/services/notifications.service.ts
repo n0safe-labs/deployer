@@ -27,13 +27,13 @@ import {
     filterFor,
 } from '../event-catalog/event-catalog'
 import {
-    IntegrationChannelMissingError,
-    IntegrationNoEventsError,
-} from '../integrations.errors'
-import {
     IntegrationsClientsPort,
     IntegrationsEnvPort,
 } from '../integrations.clients.port'
+import {
+    IntegrationChannelMissingError,
+    IntegrationNoEventsError,
+} from '../integrations.errors'
 import {
     attemptsState,
     failedSources,
@@ -64,7 +64,7 @@ const EMAIL_MISSING_SMTP_REASON =
 const envSource = (env: {
     readonly get: (key: keyof ApiEnv) => unknown
 }): { readonly get: (key: string) => unknown } => ({
-    get: (key: string) => env.get(key as keyof ApiEnv),
+    get: (key: string) => env.get(key),
 })
 
 /**

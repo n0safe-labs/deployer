@@ -19,12 +19,12 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import { toLiveMetricSample } from '../../../service-observability/service-observability.mappers'
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     readObservabilityEnv,
     type ObservabilityEnv,
 } from '../../observability/observability.env'
 import { seriesKeyOf } from '../../observability/observability.model'
-import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     MetricStoreRepository,
     type MetricSampleWrite,
@@ -33,7 +33,6 @@ import {
     PlatformMetricsRepository,
     type PlatformMetricsRepositoryShape,
 } from '../../repositories/platform-metrics.repository'
-
 import { MetricStoreService } from '../metric-store/metric-store.service'
 
 /**

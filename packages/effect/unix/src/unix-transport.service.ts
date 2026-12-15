@@ -1510,7 +1510,9 @@ function handleWithDeadline<T>(
                 if (settled) return
                 settled = true
                 clearTimeout(timer)
-                reject(error)
+                reject(
+                    error instanceof Error ? error : new Error(String(error))
+                )
             }
         )
     })

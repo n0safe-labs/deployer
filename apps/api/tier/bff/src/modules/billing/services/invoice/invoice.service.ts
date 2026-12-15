@@ -30,6 +30,7 @@ import type { StorageFailure } from '@deployer/shared/core/modules/database/stor
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt, newOutcomes } from '../../../settings/read-outcome'
+import { BillingClientsPort } from '../../billing.clients.port'
 import {
     BillingConflictError,
     BillingDependencyMissingError,
@@ -43,7 +44,6 @@ import {
     type BillingProviderEventResult,
 } from '../../billing.events'
 import { toInvoice, toInvoiceDetail } from '../../billing.mapper'
-import { BillingClientsPort } from '../../billing.clients.port'
 import { taxMinor } from '../../domain/money'
 import { meteringWindowFor } from '../../domain/period'
 import { rateShowback, type RatingCostCentre } from '../../domain/rating'

@@ -343,8 +343,10 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
             const rawOperation = item[method]
             if (rawOperation === undefined) continue
             const operation = asObject(rawOperation)
-            const existingParameters = Array.isArray(operation.parameters)
-                ? operation.parameters
+            const existingParameters: unknown[] = Array.isArray(
+                operation.parameters
+            )
+                ? (operation.parameters as unknown[])
                 : []
             const hasVersion = existingParameters.some(
                 (parameter) =>

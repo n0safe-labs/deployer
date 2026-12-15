@@ -2,9 +2,9 @@ import { and, desc, eq, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { apikey, roles } from '@deployer/schema/global/identity/index'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ApiKeyRepositoryFailure } from './api-key.errors'
 import { credentialRoleOf, scopesOfStatement } from './api-key.utils'

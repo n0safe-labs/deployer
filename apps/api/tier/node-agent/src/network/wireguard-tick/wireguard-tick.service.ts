@@ -10,7 +10,6 @@ import { NodeAgents } from '../../modules/mesh/services/node-agents/node-agents.
 import { NodeIdentity } from '../../modules/mesh/services/node-identity.service'
 import { RelayMetrics } from '../../modules/mesh/services/relay-metrics.service'
 import { AdvertisedAddress } from '../../modules/mesh/services/roster-gossip/roster-gossip.service'
-
 import {
     type ReflexiveCandidate,
     chooseEndpoint,
@@ -45,8 +44,8 @@ import {
 import { WireguardDriver } from '../wireguard/wireguard.service'
 
 import type { HostCommands } from '../host-commands.port'
-import type { WireguardPaths } from '../wireguard-paths.port'
 import type { WireguardCommandError } from '../wireguard/wireguard.errors'
+import type { WireguardPaths } from '../wireguard-paths.port'
 
 /** Where this node's WireGuard listener answers: deployment configuration, not node state. */
 export class OverlaySettings extends Context.Service<

@@ -19,8 +19,9 @@ import {
     type ChatopsStoreReads,
 } from '../chatops.port'
 import { parseChatopsCommand, parseChatopsEvent } from '../parsers'
-import { ChatopsService } from './chatops.service'
 import { verifyDiscordSignature, verifySlackSignature } from '../signatures'
+
+import { ChatopsService } from './chatops.service'
 
 const SECRET = 'slack-signing-secret'
 const NOW = Math.floor(Date.now() / 1000)

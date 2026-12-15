@@ -2,7 +2,6 @@ import { Context, Effect } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ApiEnvironment } from '@deployer/shared/config/env/env.module'
-
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { renderReportFile } from '../domain/analytics/analytics.report-render'

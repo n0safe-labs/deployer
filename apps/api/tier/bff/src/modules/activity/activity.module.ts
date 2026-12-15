@@ -3,18 +3,18 @@ import { Context, Effect } from 'effect'
 import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
+    EventConsumerRegistry,
+    type EventConsumerRegistryShape,
+} from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import {
     NotificationControlRepository,
     type NotificationControlRepositoryShape,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import {
-    EventConsumerRegistry,
-    type EventConsumerRegistryShape,
-} from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@/core/modules/events/events.module'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { AttentionItemRepository } from '../attention/repositories/attention-item.repository'
-import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { BffActivityController } from './controllers/activity.controller'
 import { BffActivityService } from './services/activity.service'

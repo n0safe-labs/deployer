@@ -49,7 +49,7 @@ function makeSupervisor(values: Record<string, unknown>) {
     } as unknown as EnvService
     const managed = new ManagedServices.live(env)
     const registration = makeDatabaseServiceRegistration({
-        engine: engine as unknown as DockerEngineShape,
+        engine: engine,
         env,
         managed,
         bus: testBus(),

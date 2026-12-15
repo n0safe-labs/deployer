@@ -7,13 +7,13 @@ import {
     AgentStore,
     type AgentStoreShape,
 } from '../../../local/agent-store/agent-store'
-
 import {
     DoorConverger,
     type DoorConvergerShape,
 } from '../door-converger/door-converger'
-import { DoorAddresses, DoorsTick } from './doors-tick.service'
 import { DoorImage } from '../doors.setting'
+
+import { DoorAddresses, DoorsTick } from './doors-tick.service'
 
 import type { NodeDoorsSetting } from '../doors.types'
 

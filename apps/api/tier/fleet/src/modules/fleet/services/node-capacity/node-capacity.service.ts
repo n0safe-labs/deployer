@@ -6,15 +6,17 @@ import type { FleetNodeCapacityResult } from '@deployer/fleet-contracts'
 
 import { FleetUpstreamFailed } from '../../../../core/fleet.errors'
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
-import type {
-    FleetDatabasePort,
-    FleetRepositoryShape,
-} from '../../repositories/fleet.repository'
+
 import {
     forecastCapacity,
     type CapacityCandidate,
     type CapacityNode,
 } from './capacity-forecast'
+
+import type {
+    FleetDatabasePort,
+    FleetRepositoryShape,
+} from '../../repositories/fleet.repository'
 
 /**
  * NodeCapacityService — the static capacity forecast for one fleet node,

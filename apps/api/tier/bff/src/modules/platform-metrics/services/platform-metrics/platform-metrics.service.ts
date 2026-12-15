@@ -15,6 +15,7 @@ import {
     isBackgroundFiber,
 } from '@/clients/service-auth-context'
 
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     ALERT_DEPLOYMENT_WINDOW,
     derivePlatformAlerts,
@@ -32,7 +33,6 @@ import {
     type RawRecentDeployment,
     type RawRegistryServer,
 } from '../../domain/platform-metrics.model'
-import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     attemptSource,
     newPlatformMetricOutcomes,

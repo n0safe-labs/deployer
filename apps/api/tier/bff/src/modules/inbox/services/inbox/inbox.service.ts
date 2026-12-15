@@ -8,17 +8,17 @@ import type {
 } from '@deployer/bff-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
 
-import { ATTENTION_SOURCES } from '../../../attention/attention-sources'
-import { AttentionClientsPort } from '../../../attention/attention.clients.port'
-import {
-    AttentionInboxService,
-    type AttentionInboxFilter,
-} from '../../../attention/services/attention-inbox/attention-inbox.service'
-import { AttentionService } from '../../../attention/services/attention/attention.service'
 import {
     optional,
     type Section,
 } from '../../../../shared/screen-read/services/screen-read.service'
+import { ATTENTION_SOURCES } from '../../../attention/attention-sources'
+import { AttentionClientsPort } from '../../../attention/attention.clients.port'
+import { AttentionService } from '../../../attention/services/attention/attention.service'
+import {
+    AttentionInboxService,
+    type AttentionInboxFilter,
+} from '../../../attention/services/attention-inbox/attention-inbox.service'
 import { failedSources, toInboxItem } from '../../inbox-items/inbox-items'
 
 /** Every pending request an approver could act on; one page is wider than a queue should be. */

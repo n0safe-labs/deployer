@@ -17,8 +17,8 @@ import {
     optional,
     type Section,
 } from '../../../shared/screen-read/services/screen-read.service'
-import { MeshViewUnavailable } from '../mesh-view.errors'
 import { MeshViewClientsPort } from '../mesh-view.clients.port'
+import { MeshViewUnavailable } from '../mesh-view.errors'
 
 import { toMeshLocal, toMeshPeers, toMeshTopology } from './mesh-view.mappers'
 

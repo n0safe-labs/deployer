@@ -136,10 +136,10 @@ function fakeBackupDestination(
         ),
         upload: vi.fn(() =>
             Effect.fail(new Error('upload not used'))
-        ) as BackupDestinationShape['upload'],
+        ) as unknown as BackupDestinationShape['upload'],
         download: vi.fn(
             input.download ?? (() => Effect.succeed(null))
-        ) as BackupDestinationShape['download'],
+        ) as unknown as BackupDestinationShape['download'],
         head: vi.fn(() => Effect.succeed(null)),
         delete: vi.fn(() => Effect.succeed(true)),
         list: vi.fn(() => Effect.succeed([])),

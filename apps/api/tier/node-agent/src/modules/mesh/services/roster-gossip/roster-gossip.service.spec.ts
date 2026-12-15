@@ -18,13 +18,13 @@ import {
     replicaRecord,
     LEASE_SECRET,
 } from '../../testing/mesh.fixtures'
-
 import { MeshDirectory } from '../directory/directory.service'
 import { NodeAgents } from '../node-agents/node-agents.service'
 import { PendingSeeds } from '../pending-seeds.service'
 import { RosterCheckpoints } from '../roster-checkpoints.service'
-import { RosterGossip } from './roster-gossip.service'
 import { SettingSigner } from '../setting-signer.service'
+
+import { RosterGossip } from './roster-gossip.service'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 

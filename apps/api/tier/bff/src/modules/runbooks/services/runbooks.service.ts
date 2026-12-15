@@ -459,7 +459,6 @@ export class RunbooksService extends Context.Service<
                 )
                 const run = (yield* runbooks.cancel({
                     params: { id, runId },
-                    body: {},
                 })) as RunbookRun
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor, provideTo } from '@n0safe-labs/effect-core'
 
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { ImageScanTablesUnavailable } from '../fleet-scan.errors'
 import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 import {
@@ -95,6 +97,7 @@ function makeService(
                 effectFor,
             } as never),
             Effect.provideService(FleetOpsRepository, repository as never),
+            Effect.provideService(DatabasePort, {} as never),
             Effect.provideService(
                 CurrentActor,
                 Actor.user('actor-1', 'operator', 'session-1')
@@ -339,7 +342,12 @@ describe('the fleet activity stream', () => {
                 } as never),
                 Effect.provideService(ScanClientsPort, {
                     effectFor,
-                } as never)
+                } as never),
+                Effect.provideService(
+                    FleetOpsRepository,
+                    defaultRepository() as never
+                ),
+                Effect.provideService(DatabasePort, {} as never)
             )
         )
         return {

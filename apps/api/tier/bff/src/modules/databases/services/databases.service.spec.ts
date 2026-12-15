@@ -3,6 +3,7 @@ import { of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DatabasesClientsPort } from '../databases.clients.port'
 
@@ -22,7 +23,8 @@ function makeService(runtime: Record<string, unknown>) {
         effect.pipe(
             Effect.provideService(DatabasesClientsPort, {
                 effectFor,
-            } as never)
+            } as never),
+            Effect.provideService(DatabasePort, {} as never)
         )
     )
     return { service, effectFor, runtime }

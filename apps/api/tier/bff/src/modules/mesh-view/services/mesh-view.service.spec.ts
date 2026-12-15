@@ -12,8 +12,8 @@ import type {
 } from '@deployer/contracts-entities'
 import type { IngressState, MeshMemberView } from '@deployer/fleet-contracts'
 
-import { MeshViewUnavailable } from '../mesh-view.errors'
 import { MeshViewClientsPort } from '../mesh-view.clients.port'
+import { MeshViewUnavailable } from '../mesh-view.errors'
 
 import { MeshViewService } from './mesh-view.service'
 

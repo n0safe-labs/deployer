@@ -5,8 +5,8 @@ import { CHANNEL_TEST_BUDGET_MS } from '@deployer/shared/core/modules/notificati
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
-import { IntegrationsModule } from './integrations.module'
 import { IntegrationsClientsPort } from './integrations.clients.port'
+import { IntegrationsModule } from './integrations.module'
 
 type Provider = {
     readonly provide?: unknown

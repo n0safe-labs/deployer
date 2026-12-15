@@ -26,7 +26,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         NODE_AGENT_SWARM_MODE: false,
         ...overrides,
     }
-    return { get: vi.fn((key: string) => values[key]) } as unknown as EnvService
+    return { get: vi.fn((key: string) => values[key]) }
 }
 
 function setup(envOverrides: Partial<Record<string, unknown>> = {}) {

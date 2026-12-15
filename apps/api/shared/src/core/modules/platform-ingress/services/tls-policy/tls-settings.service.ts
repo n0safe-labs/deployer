@@ -41,6 +41,16 @@ export type AcmeSettings = {
     renewBeforeDays: number
 }
 
+export type AcmeSettingsCandidate = {
+    readonly email?: unknown
+    readonly ca?: unknown
+    readonly caDirectoryUrl?: unknown
+    readonly challenge?: unknown
+    readonly autoRenewEnabled?: unknown
+    readonly renewBeforeDays?: unknown
+    readonly dnsProviderId?: unknown
+}
+
 export type TlsSettingsView = {
     policy: TlsPolicy
     acme: AcmeSettings
@@ -69,7 +79,9 @@ export const DEFAULT_ACME_SETTINGS: AcmeSettings = {
 const TLS_SETTINGS_ID = 'default'
 
 /** Validate the operator's ACME settings; null when valid, else one readable reason. */
-export function validateAcmeSettings(acme: AcmeSettings): string | null {
+export function validateAcmeSettings(
+    acme: AcmeSettingsCandidate
+): string | null {
     if (typeof acme.email !== 'string' || !isUsableAcmeEmail(acme.email)) {
         return 'ACME needs a usable contact email address (not empty, malformed, or an example.com/net/org address).'
     }

@@ -12,11 +12,11 @@ import { deploymentContract } from '@deployer/runtime-contracts/modules/deployme
 import { dockerContract } from '@deployer/runtime-contracts/modules/docker'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { AttentionClientsPort } from '../../../attention/attention.clients.port'
 import {
     optional,
     type Section,
 } from '../../../../shared/screen-read/services/screen-read.service'
+import { AttentionClientsPort } from '../../../attention/attention.clients.port'
 import { failedSources } from '../../inbox-items/inbox-items'
 import { IncidentClosedError, IncidentNotFoundError } from '../../inbox.errors'
 import { toPostmortemSummary } from '../../incident-postmortem/incident-postmortem.model'

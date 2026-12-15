@@ -91,7 +91,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             {} as never,
             // No `AUTH_SECRET` in the spec: claim enforcement is OFF, which is
             // the dev branch; the claim itself is covered in `setup-claim.spec`.
-            { get: () => undefined } as never
+            { get: () => undefined }
         )
     })
 

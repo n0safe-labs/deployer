@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { FleetDb } from '@/core/database/fleet-db'
 
 import { IngressController } from './controllers/ingress.controller'

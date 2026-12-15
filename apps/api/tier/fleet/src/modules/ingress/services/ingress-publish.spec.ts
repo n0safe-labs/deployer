@@ -2,9 +2,9 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { IngressConfigSnapshotRow } from '@deployer/schema/global/traefik/ingress'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { FleetInvalid } from '@/core/fleet.errors'
 

@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
-
 import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
-import { AttentionClientsPort } from '../../attention.clients.port'
 
+import { AttentionClientsPort } from '../../attention.clients.port'
 import { AttentionStateService } from '../attention-state/attention-state.service'
+
 import { AttentionService } from './attention.service'
 
 import type { AttentionRow } from '../../attention-item.model'

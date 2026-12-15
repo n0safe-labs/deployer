@@ -174,7 +174,7 @@ export abstract class BaseEventService<
             }),
         })
         Effect.runSync(this.journal.start)
-        BaseEventService.registerInstance(this as unknown as BaseEventService)
+        BaseEventService.registerInstance(this)
     }
 
     get namespace(): TNamespace {
@@ -279,7 +279,7 @@ export abstract class BaseEventService<
             }
             this.events.set(
                 fullEventName,
-                subscription as unknown as EventSubscriptionData<unknown>
+                subscription
             )
         }
 
@@ -458,7 +458,7 @@ export abstract class BaseEventService<
             }
             this.events.set(
                 fullEventName,
-                created as unknown as EventSubscriptionData<unknown>
+                created
             )
             return
         }

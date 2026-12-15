@@ -14,7 +14,6 @@ import {
     user,
 } from '@deployer/schema/global/identity/index'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { OrganizationRepositoryFailure } from '../organization.errors'

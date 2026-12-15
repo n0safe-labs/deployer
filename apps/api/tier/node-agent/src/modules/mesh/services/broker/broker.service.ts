@@ -1,14 +1,13 @@
 import { Context, Effect } from 'effect'
 
 import { MeshNoReplica, MeshRedirectExhausted } from '../../mesh.errors'
-
 import { MeshDirectory } from '../directory/directory.service'
 import { KeyHints } from '../key-hints/key-hints.service'
 
-import type { MeshClock } from '../mesh-clock.service'
-import type { NodeIdentity } from '../node-identity.service'
 import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 import type { ReplicaRecord } from '../../rules/replica-record'
+import type { MeshClock } from '../mesh-clock.service'
+import type { NodeIdentity } from '../node-identity.service'
 
 /**
  * What one attempt on one replica came to. The wire layer maps the oRPC error code `MESH_REDIRECT` to `redirect`,

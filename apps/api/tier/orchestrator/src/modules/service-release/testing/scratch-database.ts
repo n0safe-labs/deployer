@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+
 import { Pool } from 'pg'
 
 import { ensureServiceDatabase, quoteIdentifier } from '../service-database'

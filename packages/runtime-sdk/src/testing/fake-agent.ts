@@ -20,7 +20,6 @@ import type {
 
 import { runtimeAppContract } from '../contract'
 
-
 type FakeWhoami = {
     readonly workloadId: string
     readonly serviceId: string
@@ -294,7 +293,13 @@ function waitForAbort(signal: AbortSignal | undefined): Promise<void> {
     if (signal === undefined) return new Promise<void>(() => undefined)
     if (signal.aborted) return Promise.resolve()
     return new Promise<void>((resolve) => {
-        signal.addEventListener('abort', () => { resolve(); }, { once: true })
+        signal.addEventListener(
+            'abort',
+            () => {
+                resolve()
+            },
+            { once: true }
+        )
     })
 }
 
@@ -385,8 +390,6 @@ export class FakeRuntimeAgent {
         const bodyLimitBytes = options.bodyLimitBytes ?? 16 * 1024 * 1024
         const delayMs = options.delayMs ?? 0
         let streamConnections = 0
-        const requestCounter = 0
-
         const featureRefusal = (
             feature: RuntimeFeature
         ): {

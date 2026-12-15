@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
+import { StatusChecksService } from '../status-checks/status-checks.service'
+
 import {
     STATUS_CHECK_SWEEP_LEASE,
     StatusCheckScheduler,
     statusCheckSweep,
 } from './status-check-scheduler'
-import { StatusChecksService } from '../status-checks/status-checks.service'
 
 /** A host that records the program instead of running it. */
 function fakeHost() {

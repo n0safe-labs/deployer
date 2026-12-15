@@ -88,7 +88,7 @@ const toPreference = (
 const envSource = (env: {
     readonly get: (key: keyof ApiEnv) => unknown
 }): { readonly get: (key: string) => unknown } => ({
-    get: (key: string) => env.get(key as keyof ApiEnv),
+    get: (key: string) => env.get(key),
 })
 
 const invalid = (reason: string) =>

@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { storageContract } from '@deployer/bff-contracts/modules/storage'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { StorageProductsService } from '../services/storage-products.service'
