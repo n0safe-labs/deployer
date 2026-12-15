@@ -5,7 +5,6 @@ import z from 'zod/v4'
 import { platformHealthViewSchema } from '@deployer/bff-contracts/modules/platform/platform-health'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
-
 /**
  * Support diagnostic bundles — the `/diagnostics` console screen (D08).
  *

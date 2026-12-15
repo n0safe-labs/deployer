@@ -1034,10 +1034,11 @@ export function applyPreviewUrlPattern(
     for (const [token, value] of Object.entries(replacements)) {
         rendered = rendered.split(token).join(value)
     }
-    return rendered
+    const labels = rendered
         .toLowerCase()
         .split('.')
         .map((label) => sanitizeLabel(label))
-        .join('.')
-        .replace(/^\.+|\.+$/g, '')
+    while (labels.length > 0 && labels[0] === '') labels.shift()
+    while (labels.length > 0 && labels[labels.length - 1] === '') labels.pop()
+    return labels.join('.')
 }
