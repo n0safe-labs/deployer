@@ -61,7 +61,14 @@ export function startDockerImageScanPolicyScheduler(
                             const listener =
                                 yield* DockerImageAutoScanListenerService
                             const result = yield* Effect.tryPromise({
-                                try: () => listener.runRescanPolicyPass(policy),
+                                try: (signal) => {
+                                    signal.throwIfAborted()
+                                    const result = await(
+                                        listener.runRescanPolicyPass(policy)
+                                    )
+                                    signal.throwIfAborted()
+                                    return result
+                                },
                                 catch: (error) => error,
                             }).pipe(
                                 Effect.catch((error) =>

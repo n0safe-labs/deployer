@@ -200,7 +200,12 @@ function writeMaterial(
     StorageFailure
 > {
     return Effect.tryPromise({
-        try: () => writeCertificateMaterial(basePath, rows),
+        try: (signal) => {
+            signal.throwIfAborted()
+            const result = await(writeCertificateMaterial(basePath, rows))
+            signal.throwIfAborted()
+            return result
+        },
         catch: (cause) => new StorageFailure({ cause }),
     })
 }

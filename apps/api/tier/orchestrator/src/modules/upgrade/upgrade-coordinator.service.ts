@@ -1250,11 +1250,17 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
             const outcome = yield* Effect.match(
                 Effect.tryPromise({
-                    try: () =>
-                        ensureNodeAgentContainer(
-                            new NodeAgentEngineAdapter(this.docker),
-                            { image, ...nodeAgentRuntimeOptions() }
-                        ),
+                    try: (signal) => {
+                        signal.throwIfAborted()
+                        const result = await(
+                            ensureNodeAgentContainer(
+                                new NodeAgentEngineAdapter(this.docker),
+                                { image, ...nodeAgentRuntimeOptions() }
+                            )
+                        )
+                        signal.throwIfAborted()
+                        return result
+                    },
                     catch: upgradeReason,
                 }),
                 {

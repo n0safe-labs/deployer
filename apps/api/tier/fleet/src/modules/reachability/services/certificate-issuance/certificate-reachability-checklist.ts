@@ -250,11 +250,17 @@ export function runCertificateReachabilityCheck(
             })
         } else {
             const caCheck = yield* Effect.tryPromise({
-                try: () =>
-                    probeAcmeDirectory(
-                        directoryUrl,
-                        input.fetch ?? globalThis.fetch
-                    ),
+                try: (signal) => {
+                    signal.throwIfAborted()
+                    const result = await(
+                        probeAcmeDirectory(
+                            directoryUrl,
+                            input.fetch ?? globalThis.fetch
+                        )
+                    )
+                    signal.throwIfAborted()
+                    return result
+                },
                 catch: (error) => error,
             }).pipe(
                 Effect.as({

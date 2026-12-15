@@ -633,13 +633,19 @@ export class RuntimeService extends Context.Service<
                     })
                 }
                 const lines = yield* Effect.tryPromise({
-                    try: () =>
-                        collectStreamLines({
-                            selected,
-                            frames,
-                            query: input,
-                            after,
-                        }),
+                    try: (signal) => {
+                        signal.throwIfAborted()
+                        const result = await(
+                            collectStreamLines({
+                                selected,
+                                frames,
+                                query: input,
+                                after,
+                            })
+                        )
+                        signal.throwIfAborted()
+                        return result
+                    },
                     catch: (error) =>
                         error instanceof DockerEngineError
                             ? error
