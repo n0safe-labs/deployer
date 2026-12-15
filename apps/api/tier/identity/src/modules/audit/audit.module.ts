@@ -9,7 +9,6 @@ import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/cons
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 
-
 import { AuditRetentionRepository } from './audit-retention/audit-retention.repository'
 import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
 import { AuditRepository } from './audit.repository'

@@ -13,7 +13,6 @@ import {
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
-
 import { Analytics } from '../access/analytics.resource'
 import { csvOfReportContent } from '../domain/analytics/analytics.csv'
 import { AnalyticsFieldRequired } from '../domain/analytics/analytics.errors'

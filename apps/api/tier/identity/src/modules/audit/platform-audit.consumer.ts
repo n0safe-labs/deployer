@@ -10,7 +10,6 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 
-
 import { platformAuditEventFromDomainEvent } from './platform-audit-events/platform-audit-events'
 
 import type { AuditServiceShape } from './audit.service'

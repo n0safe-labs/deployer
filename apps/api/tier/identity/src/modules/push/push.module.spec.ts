@@ -23,7 +23,6 @@ import {
     type ChannelAdapter,
 } from '@deployer/shared/core/modules/notifications/index'
 
-
 import { PushController } from './controllers/push.controller'
 import { PushDomainModule } from './push.module'
 import { PushRepository } from './repositories/push.repository'

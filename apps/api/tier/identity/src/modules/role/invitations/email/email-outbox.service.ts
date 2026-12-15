@@ -10,7 +10,6 @@ import {
     type SmtpSendResult,
 } from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
 
-
 import {
     EmailOutboxRepository,
     type EmailOutboxFailure,

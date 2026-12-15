@@ -40,7 +40,6 @@ import {
     type FilterResolvers,
 } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'
 

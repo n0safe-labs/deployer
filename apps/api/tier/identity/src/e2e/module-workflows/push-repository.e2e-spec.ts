@@ -19,7 +19,6 @@ import {
 import type { PushRepositoryFailure } from '@/modules/push/push.failures'
 import { PushRepository } from '@/modules/push/repositories/push.repository'
 
-
 /**
  * The push repository against a REAL Postgres.
  *

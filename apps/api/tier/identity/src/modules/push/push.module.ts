@@ -10,7 +10,6 @@ import {
     NotificationsModule,
 } from '@deployer/shared/core/modules/notifications/index'
 
-
 import { makePushChannelAdapter } from './adapters/push-channel.adapter'
 import { NotificationChannelsController } from './controllers/notification-channels.controller'
 import { PushController } from './controllers/push.controller'
