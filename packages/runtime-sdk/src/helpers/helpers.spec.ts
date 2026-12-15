@@ -98,8 +98,9 @@ describe('deadline and abort helpers', () => {
         const error = await withTimeout(
             (signal) =>
                 new Promise((_resolve, reject) => {
-                    signal.addEventListener('abort', () => { reject(new Error('aborted')); }
-                    )
+                    signal.addEventListener('abort', () => {
+                        reject(new Error('aborted'))
+                    })
                 }),
             20,
             { operationId: 'op_1' }
@@ -118,8 +119,9 @@ describe('deadline and abort helpers', () => {
         const pending = withAbortSignal(
             (signal) =>
                 new Promise((_resolve, reject) => {
-                    signal.addEventListener('abort', () => { reject(new DOMException('gone', 'AbortError')); }
-                    )
+                    signal.addEventListener('abort', () => {
+                        reject(new DOMException('gone', 'AbortError'))
+                    })
                 }),
             controller.signal
         )
