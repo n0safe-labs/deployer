@@ -85,7 +85,7 @@ export class RunbookTriggerClient extends Context.Service<
                     Effect.catch((cause) =>
                         Effect.logWarning(
                             `runbook dispatch for '${input.eventType}' (${input.dedupeKey}) skipped: the system-actor claim could not be signed: ${boundedError(cause)}`
-                        ).pipe(Effect.as(null as string | null))
+                        ).pipe(Effect.as(null))
                     )
                 )
                 if (token === null) return

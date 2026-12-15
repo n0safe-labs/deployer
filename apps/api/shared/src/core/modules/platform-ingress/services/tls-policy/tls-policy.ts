@@ -92,8 +92,11 @@ export function validateTlsPolicy(policy: TlsPolicyCandidate): string | null {
     }
     const seen = new Set<string>()
     for (const suite of suites) {
-        if (typeof suite !== 'string' || !TLS_CIPHER_SUITE.test(suite)) {
-            return `Unsupported TLS cipher suite "${suite === undefined ? 'undefined' : String(suite)}".`
+        if (typeof suite !== 'string') {
+            return `Unsupported TLS cipher suite type "${typeof suite}".`
+        }
+        if (!TLS_CIPHER_SUITE.test(suite)) {
+            return `Unsupported TLS cipher suite "${suite}".`
         }
         if (seen.has(suite)) {
             return `Duplicate TLS cipher suite "${suite}".`
@@ -160,7 +163,7 @@ export function applyTlsPolicyToLaneConfig(
             },
         }
         for (const router of Object.values(next.http.routers)) {
-            if (!(router.entryPoints ?? []).includes('public')) continue
+            if (!router.entryPoints.includes('public')) continue
             attachMiddleware(router, TLS_MIDDLEWARE_REDIRECT)
         }
     }
@@ -180,7 +183,7 @@ export function applyTlsPolicyToLaneConfig(
         for (const router of Object.values(next.http.routers)) {
             const tlsRouter =
                 router.tls !== undefined ||
-                (router.entryPoints ?? []).includes('public-tls')
+                router.entryPoints.includes('public-tls')
             if (!tlsRouter) continue
             attachMiddleware(router, TLS_MIDDLEWARE_HSTS)
         }
@@ -246,26 +249,32 @@ export function buildAcmeResolverArgs(input: {
             reason: 'ACME needs an https:// CA directory URL.',
         }
     }
-    const resolver = input.resolverName?.trim() || TRAEFIK_ACME_RESOLVER
+    const trimmedResolver = input.resolverName?.trim() ?? ''
+    const resolver =
+        trimmedResolver === '' ? TRAEFIK_ACME_RESOLVER : trimmedResolver
     const prefix = `--certificatesresolvers.${resolver}.acme`
     const args = [
         `${prefix}.email=${settings.email.trim()}`,
         `${prefix}.caserver=${settings.caDirectoryUrl.trim()}`,
         `${prefix}.storage=${input.storagePath ?? '/acme/acme.json'}`,
     ]
-    if (settings.challenge === 'dns-01') {
-        const provider = input.dnsProviderType?.trim() ?? ''
-        if (provider === '') {
-            return {
-                ok: false,
-                reason: 'DNS-01 needs a DNS provider account type',
+    switch (settings.challenge) {
+        case 'dns-01': {
+            const provider = input.dnsProviderType?.trim() ?? ''
+            if (provider === '') {
+                return {
+                    ok: false,
+                    reason: 'DNS-01 needs a DNS provider account type',
+                }
             }
+            args.push(`${prefix}.dnschallenge.provider=${provider}`)
+            break
         }
-        args.push(`${prefix}.dnschallenge.provider=${provider}`)
-    } else if (settings.challenge === 'http-01') {
-        args.push(`${prefix}.httpchallenge.entrypoint=public`)
-    } else {
-        return { ok: false, reason: 'Unsupported ACME challenge type.' }
+        case 'http-01':
+            args.push(`${prefix}.httpchallenge.entrypoint=public`)
+            break
+        default:
+            return { ok: false, reason: 'Unsupported ACME challenge type.' }
     }
     return { ok: true, args }
 }

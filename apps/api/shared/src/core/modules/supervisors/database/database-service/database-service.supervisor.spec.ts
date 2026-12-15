@@ -44,12 +44,13 @@ function makeSupervisor(values: Record<string, unknown>) {
             listTasks: () => Effect.succeed([{ Status: { State: 'running' } }]),
         },
     }
+    const dockerService = engine as unknown as DockerEngineShape
     const env = {
         get: vi.fn((key: string) => values[key]),
     } as unknown as EnvService
     const managed = new ManagedServices.live(env)
     const registration = makeDatabaseServiceRegistration({
-        engine: engine,
+        engine: dockerService,
         env,
         managed,
         bus: testBus(),

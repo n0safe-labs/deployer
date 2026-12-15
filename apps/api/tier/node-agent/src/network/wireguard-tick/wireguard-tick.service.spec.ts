@@ -24,6 +24,17 @@ import {
 } from '../overlay/overlay'
 import { RelayForwarder } from '../relay-forwarder/relay-forwarder'
 import { RELAY_MTU, relayPortFor } from '../relay-plan/relay-plan'
+import {
+    WireguardDriver,
+    type WireguardDriverShape,
+} from '../wireguard/wireguard.service'
+import { WireguardPaths } from '../wireguard-paths.port'
+
+import {
+    OverlaySettings,
+    WireguardTick,
+    type WireguardConvergence,
+} from './wireguard-tick.service'
 
 // No real interface on the test host: the LAN source is decided by each case.
 const lan = vi.hoisted(() => ({ addresses: [] as string[] }))
@@ -48,18 +59,6 @@ vi.mock('../endpoint-discovery/endpoint-discovery', async (importOriginal) => ({
     >()),
     discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
 }))
-
-import {
-    WireguardDriver,
-    type WireguardDriverShape,
-} from '../wireguard/wireguard.service'
-import { WireguardPaths } from '../wireguard-paths.port'
-
-import {
-    OverlaySettings,
-    WireguardTick,
-    type WireguardConvergence,
-} from './wireguard-tick.service'
 
 const PEER: AgentOverlay = {
     wireguardKey: 'PEERKEY',

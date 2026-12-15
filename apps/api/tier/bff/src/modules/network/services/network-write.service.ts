@@ -10,7 +10,6 @@ import type {
     NetworkDomainQuery,
     NetworkHostnameCheck,
     NetworkIssueCertificateInput,
-    NetworkIssueCertificateOutput,
     NetworkLaneCheck,
     NetworkLaneKey,
     NetworkOverview,
@@ -25,13 +24,9 @@ import type {
     NetworkSwarmDataRotateOutput,
     NetworkSwarmDataUnmountInput,
     NetworkTlsCertificateAssignInput,
-    NetworkTlsCertificateAssignResult,
     NetworkTlsCertificateRevokeInput,
-    NetworkTlsCertificateRevokeResult,
     NetworkTlsCertificateUploadInput,
-    NetworkTlsCertificateUploadResult,
     NetworkTlsSettingsUpdateInput,
-    NetworkTlsSettingsUpdateResult,
 } from '@deployer/bff-contracts'
 import {
     cloudflareProviderContract,

@@ -927,9 +927,11 @@ function evaluateCondition(
                             new RegExp(wantedText).test(actualText)
                         )
                     case 'contains':
-                        return actualText
-                            .toLowerCase()
-                            .includes(wantedText.toLowerCase())
+                        return (
+                            actualText
+                                ?.toLowerCase()
+                                .includes(wantedText.toLowerCase()) ?? false
+                        )
                     default:
                         return false
                 }

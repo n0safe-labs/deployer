@@ -10,7 +10,6 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { NotificationRouteRepository } from '../repositories/notification-route.repository'
 
-
 import { processClaimedDigest } from './notification-route-digest-delivery'
 
 import type { NotificationRouteDigestDeliveryRequirements } from './notification-route-digest-delivery'
@@ -193,7 +192,7 @@ export class NotificationRouteDigestFlusher extends Context.Service<
                         leaseTtlMs: this.claimTtlMs(),
                     })
                     .pipe(
-                        Effect.map(() => null as string | null),
+                        Effect.map((): string | null => null),
                         Effect.catchCause((cause) =>
                             Effect.succeed(errorText(cause))
                         )
@@ -220,20 +219,29 @@ export class NotificationRouteDigestFlusher extends Context.Service<
                         claimTtlMs: this.claimTtlMs(),
                     })
                     .pipe(
-                        Effect.map((rows) => ({
-                            rows,
-                            error: null as string | null,
-                        })),
+                        Effect.map(
+                            (
+                                rows
+                            ): {
+                                rows: NotificationRouteDigestViewRow[]
+                                error: string | null
+                            } => ({
+                                rows,
+                                error: null,
+                            })
+                        ),
                         Effect.catchCause((cause) => {
                             const message = errorText(cause)
+                            const failed: {
+                                rows: NotificationRouteDigestViewRow[]
+                                error: string
+                            } = {
+                                rows: [],
+                                error: message,
+                            }
                             return Effect.logWarning(
                                 `route digest flusher claim failed: ${message}`
-                            ).pipe(
-                                Effect.as({
-                                    rows: [] as NotificationRouteDigestViewRow[],
-                                    error: message,
-                                })
-                            )
+                            ).pipe(Effect.as(failed))
                         })
                     )
                 let failure = claim.error
@@ -252,20 +260,29 @@ export class NotificationRouteDigestFlusher extends Context.Service<
                             owner,
                             at
                         ).pipe(
-                            Effect.map((entry) => ({
-                                entry,
-                                error: null as string | null,
-                            })),
+                            Effect.map(
+                                (
+                                    entry
+                                ): {
+                                    entry: NotificationRouteDigestFlushEntry
+                                    error: null
+                                } => ({
+                                    entry,
+                                    error: null,
+                                })
+                            ),
                             Effect.catchCause((cause) => {
                                 const message = errorText(cause)
+                                const failed: {
+                                    entry: null
+                                    error: string
+                                } = {
+                                    entry: null,
+                                    error: message,
+                                }
                                 return Effect.logWarning(
                                     `route digest flusher failed for ${digest.id}: ${message}`
-                                ).pipe(
-                                    Effect.as({
-                                        entry: null as NotificationRouteDigestFlushEntry | null,
-                                        error: message,
-                                    })
-                                )
+                                ).pipe(Effect.as(failed))
                             })
                         )
                         if (result.entry === null) {
@@ -331,7 +348,7 @@ export class NotificationRouteDigestFlusher extends Context.Service<
                         counts,
                     })
                     .pipe(
-                        Effect.map(() => null as string | null),
+                        Effect.map((): string | null => null),
                         Effect.catchCause((cause) =>
                             Effect.succeed(errorText(cause))
                         )

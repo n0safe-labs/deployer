@@ -72,6 +72,7 @@ export { logDrainDeliveries, logDrains } from '../../global/runtime/log-drain'
 export { requestCaptures, runtimeLogs } from '../../global/runtime/logs'
 export {
     databaseBackupExecutions,
+    databaseBackupScheduleEvents,
     databaseBackupSchedules,
     databaseBaseBackups,
     databasePitrConfig,
@@ -123,3 +124,4 @@ export {
     devSessions,
     serviceEnvironmentCapabilities,
 } from '../../global/runtime/dev-session'
+export { workloadCredentials } from '../../global/runtime/workload-token'

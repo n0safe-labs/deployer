@@ -55,12 +55,10 @@ import {
 } from './alert-evaluation.service'
 import { notCheckedEntries } from './alert-rule-signals'
 
-
 import type { NotificationSettingsActor } from '../../notifications/services/notification-settings.service'
 import type { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import type { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
-
 
 /** A condition as submitted by the screen, before the store assigns ids. */
 type SubmittedCondition = AlertRuleConditionInput
@@ -746,7 +744,7 @@ export class AlertRulesService extends Context.Service<
                     currentConditions.length <= 1
                 ) {
                     const next = legacyConditionInputs(merged)
-                    const currentRow = current?.conditions?.[0]
+                    const currentRow = current?.conditions[0]
                     const unchanged =
                         currentConditions.length === 1 &&
                         currentRow !== undefined &&

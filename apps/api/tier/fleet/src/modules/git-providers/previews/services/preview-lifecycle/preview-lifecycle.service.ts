@@ -1398,7 +1398,7 @@ export class PreviewLifecycleService extends Context.Service<
                 const coverage = connectionCoversRepository(connection, event)
                 if (!coverage.covered) {
                     return yield* new FleetUnauthorized({
-                        reason: `git provider connection '${connection.id}' does not cover repository '${service.repositoryUrl}': ${coverage.reason ?? 'not covered'}`,
+                        reason: `git provider connection '${connection.id}' does not cover repository '${service.repositoryUrl}': ${coverage.reason}`,
                     })
                 }
                 const rows = yield* previews.findByPullRequest(

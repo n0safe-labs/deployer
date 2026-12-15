@@ -43,6 +43,13 @@ import type { IncidentRepository } from '../../inbox/repositories/incident.repos
 
 type DateLike = Date | string
 
+const mediaTypeOf = (type: string | null | undefined): string => {
+    if (type === null || type === undefined || type === '') {
+        return 'application/octet-stream'
+    }
+    return type
+}
+
 /** The three kinds identity generates; the other two are rendered by this service. */
 type IdentityReportKind = 'usage' | 'deployments' | 'audit'
 
@@ -861,7 +868,7 @@ class UsageServiceImpl {
             const text = yield* Effect.tryPromise(() => file.text())
             return {
                 filename: file.name,
-                mediaType: file.type || 'application/octet-stream',
+                mediaType: mediaTypeOf(file.type),
                 text,
             }
         })

@@ -64,7 +64,9 @@ describe('bffServiceClientOptions.decorateLink', () => {
         expect(decorate).toBeDefined()
 
         const decorated = decorate?.(tickingLink, contract)
-        const result = await decorated?.call(['ticks'], undefined, {})
+        const result = await decorated?.call(['ticks'], undefined, {
+            context: {},
+        })
 
         expect(typeof (result as { subscribe?: unknown }).subscribe).toBe(
             'function'
@@ -93,7 +95,7 @@ describe('bffServiceClientOptions.decorateLink', () => {
         )
 
         await expect(
-            decorated?.call(['ping'], undefined, {})
+            decorated?.call(['ping'], undefined, { context: {} })
         ).resolves.toBe(ping)
     })
 })

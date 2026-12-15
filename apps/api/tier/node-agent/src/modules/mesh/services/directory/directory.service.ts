@@ -231,7 +231,7 @@ export class MeshDirectory extends Context.Service<
                 const { nodeId } = yield* NodeIdentity
                 const clock = yield* MeshClock
                 const current = yield* repository.get(replicaId, clock.now())
-                if (current === undefined || current.nodeId !== nodeId) {
+                if (current?.nodeId !== nodeId) {
                     return false
                 }
                 return yield* repository.remove(replicaId)

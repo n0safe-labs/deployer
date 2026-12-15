@@ -530,9 +530,13 @@ export class NodeEvacuationService extends Context.Service<
                             started += 1
                             action.action = 'force-update'
                             action.forceUpdate = forceUpdate.value
+                            const trimmedServiceName = action.serviceName.trim()
                             yield* recordServiceOperationBestEffort({
                                 serviceId,
-                                serviceName: action.serviceName?.trim() || null,
+                                serviceName:
+                                    trimmedServiceName === ''
+                                        ? null
+                                        : trimmedServiceName,
                                 nodeId: action.nodeId,
                                 action: 'force-update',
                                 source: 'fleet.node-evacuation',

@@ -7,7 +7,6 @@ import {
     combineSignals,
     timeoutSignal,
 } from '@deployer/orpc-utils/client/fetch-with-timeout'
-import { isTimeoutError } from '@deployer/orpc-utils/client/normalize-error'
 import { redactSecret } from '@deployer/orpc-utils/client/redact'
 import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
@@ -208,10 +207,8 @@ function streamQueryOf(
     if (input === undefined) return {}
     if (
         typeof input === 'object' &&
-        input !== null &&
         'query' in input &&
-        typeof input.query === 'object' &&
-        input.query !== null
+        typeof input.query === 'object'
     ) {
         return input.query
     }
@@ -371,19 +368,25 @@ export class RuntimeClient {
         }
         this.discovery = {
             resolve: (input, options) =>
-                this.callProcedure('discovery', options, (friendly) =>
-                    this.api.discovery.resolve(input, friendly as never)
-                ) as Promise<RuntimeDiscoveryResolveOutput>,
+                this.callProcedure<RuntimeDiscoveryResolveOutput>(
+                    'discovery',
+                    options,
+                    (friendly) => this.api.discovery.resolve(input, friendly)
+                ),
             list: (input, options) =>
-                this.callProcedure('discovery', options, (friendly) =>
-                    this.api.discovery.list(input, friendly as never)
-                ) as Promise<RuntimeDiscoveryListOutput>,
+                this.callProcedure<RuntimeDiscoveryListOutput>(
+                    'discovery',
+                    options,
+                    (friendly) => this.api.discovery.list(input, friendly)
+                ),
         }
         this.logs = {
             query: (input, options) =>
-                this.callProcedure('logs', options, (friendly) =>
-                    this.api.logs.query(input, friendly as never)
-                ) as Promise<RuntimeLogsQueryOutput>,
+                this.callProcedure<RuntimeLogsQueryOutput>(
+                    'logs',
+                    options,
+                    (friendly) => this.api.logs.query(input, friendly)
+                ),
             stream: (input, streamOptions) =>
                 this.createLogStream(input, streamOptions),
         }
@@ -391,9 +394,11 @@ export class RuntimeClient {
 
     /** Who the runtime is serving; the only call that returns scopes. */
     whoami(options?: RuntimeCallOptions): Promise<RuntimeWhoami> {
-        return this.callProcedure('identity', options, (friendly) =>
-            this.api.meta.whoami({}, friendly as never)
-        ) as Promise<RuntimeWhoami>
+        return this.callProcedure<RuntimeWhoami>(
+            'identity',
+            options,
+            (friendly) => this.api.meta.whoami({}, friendly)
+        )
     }
 
     /** The protocol range and features this runtime supports. */
@@ -463,10 +468,7 @@ export class RuntimeClient {
     private invokeRawInfo(
         callOptions: RuntimeCallOptions
     ): Promise<RuntimeInfo> {
-        return this.api.meta.info(
-            {},
-            friendlyOptions(callOptions)
-        )
+        return this.api.meta.info({}, friendlyOptions(callOptions))
     }
 
     private negotiate(callOptions: RuntimeCallOptions): Promise<RuntimeInfo> {
@@ -483,7 +485,7 @@ export class RuntimeClient {
     }
 
     private validateNegotiation(info: RuntimeInfo): void {
-        const sdkVersion = RUNTIME_PROTOCOL_VERSION
+        const sdkVersion: number = RUNTIME_PROTOCOL_VERSION
         if (
             sdkVersion < info.minProtocolVersion ||
             sdkVersion > info.maxProtocolVersion
@@ -678,11 +680,9 @@ export class RuntimeClient {
         input: RuntimeLogStreamInput | undefined,
         streamOptions: RuntimeStreamOptions | undefined
     ): AsyncIterable<RuntimeLogLine> {
-        const self = this
         return {
-            [Symbol.asyncIterator](): AsyncIterableIterator<RuntimeLogLine> {
-                return self.openLogStream(input, streamOptions)
-            },
+            [Symbol.asyncIterator]: (): AsyncIterableIterator<RuntimeLogLine> =>
+                this.openLogStream(input, streamOptions),
         }
     }
 
@@ -695,6 +695,8 @@ export class RuntimeClient {
         let cursor = options.lastEventId ?? query.after
         let stopped = false
         let done = false
+        const isStopped = (): boolean => stopped
+        const isDone = (): boolean => done
         let terminalError: RuntimeError | undefined
         const queue: RuntimeLogLine[] = []
         let queueBytes = 0
@@ -805,7 +807,7 @@ export class RuntimeClient {
                 let reconnectCount = 0
                 while (!stopped && !done) {
                     try {
-                        const outcome = await this.consumeLogStreamOnce({
+                        await this.consumeLogStreamOnce({
                             query,
                             cursor,
                             options,
@@ -815,13 +817,11 @@ export class RuntimeClient {
                             },
                             deliver,
                         })
-                        if (stopped) return
-                        if (outcome === 'closed' || outcome === 'end') {
-                            finishDone()
-                            return
-                        }
+                        if (isStopped()) return
+                        finishDone()
+                        return
                     } catch (error) {
-                        if (stopped || done) return
+                        if (isStopped() || isDone()) return
                         const normalized = isRuntimeError(error)
                             ? error
                             : normalizeRuntimeError(error, {
@@ -915,8 +915,8 @@ export class RuntimeClient {
 
         const iterator: AsyncIterableIterator<RuntimeLogLine> = {
             next: () => {
-                if (queue.length > 0) {
-                    const line = queue.shift()!
+                const line = queue.shift()
+                if (line !== undefined) {
                     queueBytes -= Buffer.byteLength(
                         JSON.stringify(line),
                         'utf8'
@@ -944,10 +944,18 @@ export class RuntimeClient {
             },
             throw: (error?: unknown) => {
                 stop()
-                return Promise.reject(
+                const reason =
                     error === undefined
                         ? new Error('The log stream was cancelled.')
                         : error
+                return Promise.reject(
+                    reason instanceof Error
+                        ? reason
+                        : new Error(
+                              typeof reason === 'string'
+                                  ? reason
+                                  : 'The log stream was cancelled.'
+                          )
                 )
             },
             [Symbol.asyncIterator]() {
@@ -1001,7 +1009,12 @@ export class RuntimeClient {
             attempt.signal.addEventListener(
                 'abort',
                 () => {
-                    reject(attempt.signal.reason)
+                    const reason: unknown = attempt.signal.reason
+                    reject(
+                        reason instanceof Error
+                            ? reason
+                            : new Error('The log stream was aborted.')
+                    )
                 },
                 { once: true }
             )

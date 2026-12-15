@@ -3,6 +3,7 @@ import { of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DatabasesClientsPort } from '../databases.clients.port'
@@ -488,7 +489,7 @@ describe('the managed-database forwarding surface', () => {
             cron: '0 3 * * *',
             retentionDays: 14,
             pausedAt: null,
-            destination: 'secondary',
+            destination: 's3' as const,
         }
         const events = { data: [] }
         const destination = {
@@ -511,7 +512,7 @@ describe('the managed-database forwarding surface', () => {
             body: {
                 cron: '0 3 * * *',
                 retentionDays: 14,
-                destination: 'secondary',
+                destination: 's3' as const,
             },
         }
         await expect(

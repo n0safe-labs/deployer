@@ -34,6 +34,14 @@ function json(
     })
 }
 
+function requestUrl(input: string | URL | Request): string {
+    return typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url
+}
+
 function nonceResponse(nonce: string, status = 200): Response {
     return new Response(null, {
         status,
@@ -89,13 +97,8 @@ describe('AcmeClient', () => {
         const nonces: string[] = []
         const urls: string[] = []
         const fetchImpl = vi.fn(
-            async (input: string | URL | Request, init?: RequestInit) => {
-                const url =
-                    typeof input === 'string'
-                        ? input
-                        : input instanceof URL
-                          ? input.toString()
-                          : input.url
+            (input: string | URL | Request, init?: RequestInit) => {
+                const url = requestUrl(input)
                 urls.push(`${init?.method ?? 'GET'} ${url}`)
                 if (url === DIRECTORY_URL) {
                     expect(init?.method).toBe('GET')
@@ -122,11 +125,9 @@ describe('AcmeClient', () => {
                         key: protectedHeader.jwk as never,
                         format: 'jwk',
                     })
-                    expect(
-                        jwkKey
-                            .export({ type: 'spki', format: 'pem' })
-                            .toString()
-                    ).toBe(publicKeyPem)
+                    expect(jwkKey.export({ type: 'spki', format: 'pem' })).toBe(
+                        publicKeyPem
+                    )
                     return json({ status: 'valid' }, 201, {
                         location: ACCOUNT_URL,
                         'replay-nonce': 'nonce-2',
@@ -281,8 +282,8 @@ describe('AcmeClient', () => {
         const { privateKeyPem } = generateAcmeAccountKey()
         const orderNonces: string[] = []
         const fetchImpl = vi.fn(
-            async (input: string | URL | Request, init?: RequestInit) => {
-                const url = String(input)
+            (input: string | URL | Request, init?: RequestInit) => {
+                const url = requestUrl(input)
                 if (url === DIRECTORY_URL) return json(DIRECTORY)
                 if (url === DIRECTORY.newNonce) return nonceResponse('nonce-1')
                 if (url === DIRECTORY.newAccount) {
@@ -333,8 +334,8 @@ describe('AcmeClient', () => {
 
     it('maps CA problem+json errors to AcmeProtocolError', async () => {
         const { privateKeyPem } = generateAcmeAccountKey()
-        const fetchImpl = vi.fn(async (input: string | URL | Request) => {
-            const url = String(input)
+        const fetchImpl = vi.fn((input: string | URL | Request) => {
+            const url = requestUrl(input)
             if (url === DIRECTORY_URL) return json(DIRECTORY)
             if (url === DIRECTORY.newNonce) return nonceResponse('nonce-1')
             if (url === DIRECTORY.newAccount) {
@@ -369,8 +370,8 @@ describe('AcmeClient', () => {
     })
 
     it('refuses a directory missing RFC 8555 endpoints', async () => {
-        const fetchImpl = vi.fn(async () =>
-            json({ newNonce: 'https://ca.test/nonce' })
+        const fetchImpl = vi.fn(() =>
+            Promise.resolve(json({ newNonce: 'https://ca.test/nonce' }))
         )
         await expect(
             probeAcmeDirectory(

@@ -178,16 +178,11 @@ describe('toChannel', () => {
         name: 'Ops',
         maskedTarget: 'https://hooks.slack.com/…',
         config: {},
-        eventRules: [] as {
-            type: string
-            enabled: boolean
-            minSeverity?: 'critical' | 'warning' | 'info' | 'resolved'
-        }[],
-        severityThreshold: null as
-            'critical' | 'warning' | 'info' | 'resolved' | null,
+        eventRules: [],
+        severityThreshold: null,
         configured: true,
         notConfiguredReason: null,
-        eventTypes: [] as string[],
+        eventTypes: [],
         enabled: true,
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-03T00:00:00.000Z',

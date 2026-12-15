@@ -700,8 +700,8 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'environment_variables',
         writer: 'project',
-        readers: ['runtime', 'identity'],
-        reason: 'runtime injects the declared environment and build variables into a deployment; it reads the rows to build the container spec. project owns the declaration and the edit path.',
+        readers: ['runtime', 'identity', 'fleet'],
+        reason: 'runtime injects the declared environment and build variables into a deployment; identity reads them for its member exports; fleet validates preview-secret bindings reference existing environment variables. project owns the declaration and the edit path.',
     },
     {
         table: 'secret_references',

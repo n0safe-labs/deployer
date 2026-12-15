@@ -49,9 +49,7 @@ describe('recordOperatorAction', () => {
                     try: () =>
                         run({
                             insert: () => ({
-                                values: async (
-                                    values: Record<string, unknown>
-                                ) => {
+                                values: (values: Record<string, unknown>) => {
                                     captured = values
                                 },
                             }),

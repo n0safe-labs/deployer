@@ -490,12 +490,11 @@ describe('FakeRuntimeAgent', () => {
         }))
         const agent = await startAgent({ logLines: lines })
         const client = makeClient(agent)
-        const iterator = client.logs
-            .stream(
-                { follow: false },
-                { maxBufferEvents: 2, maxBufferBytes: 1024 }
-            )
-            [Symbol.asyncIterator]()
+        const stream = client.logs.stream(
+            { follow: false },
+            { maxBufferEvents: 2, maxBufferBytes: 1024 }
+        )
+        const iterator = stream[Symbol.asyncIterator]()
         // Let the background pump overrun the bounded buffer without pulling.
         await new Promise((resolve) => setTimeout(resolve, 100))
         const terminal = await iterator.next().then(
@@ -513,9 +512,11 @@ describe('FakeRuntimeAgent', () => {
         const agent = await startAgent()
         const client = makeClient(agent)
         const controller = new AbortController()
-        const iterator = client.logs
-            .stream({}, { signal: controller.signal, heartbeatTimeoutMs: 0 })
-            [Symbol.asyncIterator]()
+        const stream = client.logs.stream(
+            {},
+            { signal: controller.signal, heartbeatTimeoutMs: 0 }
+        )
+        const iterator = stream[Symbol.asyncIterator]()
         for (let index = 0; index < 4; index++) {
             const item = await iterator.next()
             expect(item.done).toBe(false)
@@ -524,11 +525,8 @@ describe('FakeRuntimeAgent', () => {
         controller.abort()
         await expect(pending).rejects.toMatchObject({ kind: 'aborted' })
 
-        const closeController = new AbortController()
-        closeController
-        const secondIterator = client.logs
-            .stream({}, { heartbeatTimeoutMs: 0 })
-            [Symbol.asyncIterator]()
+        const secondStream = client.logs.stream({}, { heartbeatTimeoutMs: 0 })
+        const secondIterator = secondStream[Symbol.asyncIterator]()
         for (let index = 0; index < 4; index++) {
             await secondIterator.next()
         }

@@ -407,11 +407,11 @@ export class AlertEvaluationService extends Context.Service<
                 const platformNotChecked =
                     row === null
                         ? [...this.lastSnapshot.notChecked]
-                        : [...(row.lastPlatformNotChecked ?? [])]
+                        : [...row.lastPlatformNotChecked]
                 const platformDenied =
                     row === null
                         ? [...this.lastSnapshot.denied]
-                        : [...(row.lastPlatformDenied ?? [])]
+                        : [...row.lastPlatformDenied]
                 return {
                     running,
                     leaseHeld: running,
@@ -739,9 +739,8 @@ export class AlertEvaluationService extends Context.Service<
                     AlertHealthProbeReading
                 > = healthReadings
 
-                let summary: PlatformOperationalSummary | null = null
                 let snapshotError: string | null = null
-                summary = yield* metrics.snapshot(at.getTime()).pipe(
+                const summary = yield* metrics.snapshot(at.getTime()).pipe(
                     Effect.catchCause((cause) =>
                         Effect.gen(function* () {
                             snapshotError = errorText(cause)
@@ -1104,7 +1103,7 @@ export class AlertEvaluationService extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* AlertRuleRepository
                 const dispatcher = yield* NotificationDispatcher
-                for (const [ruleId, group] of results) {
+                for (const group of results.values()) {
                     for (const result of group.results) {
                         if (result.evaluation.held) continue
                         if (result.evaluation.missing.length > 0) continue
@@ -1175,9 +1174,9 @@ export class AlertEvaluationService extends Context.Service<
                         `alert evaluator platform pass failed: ${snapshotError ?? 'snapshot unavailable'}`
                     )
                     return {
-                        matches: [] as readonly AlertRuleMatch[],
-                        history: [] as readonly AlertRuleMatchHistoryInsert[],
-                        notChecked: [] as readonly AlertEvaluatorNotChecked[],
+                        matches: [],
+                        history: [],
+                        notChecked: [],
                     }
                 }
                 const repository = yield* AlertRuleRepository
@@ -1245,11 +1244,9 @@ export class AlertEvaluationService extends Context.Service<
                             )}`
                         )
                         return {
-                            matches: [] as readonly AlertRuleMatch[],
-                            history:
-                                [] as readonly AlertRuleMatchHistoryInsert[],
-                            notChecked:
-                                [] as readonly AlertEvaluatorNotChecked[],
+                            matches: [],
+                            history: [],
+                            notChecked: [],
                         }
                     })
                 )

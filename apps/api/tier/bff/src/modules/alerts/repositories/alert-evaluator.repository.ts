@@ -12,7 +12,6 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { healthChecks } from '@deployer/schema/global/health/health'
 import {
     alertEvaluatorState,
     alertRuleConditionStates,

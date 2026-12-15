@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- vitest asymmetric matchers are typed `any` */
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -803,8 +804,7 @@ describe('AlertEvaluationService multi-scope and adapter coverage', () => {
         }
         const fired = await runOnce({
             rules: [rule],
-            snapshot: () =>
-                Effect.succeed(summary({ slo: sloSummary })),
+            snapshot: () => Effect.succeed(summary({ slo: sloSummary })),
         })
         expect(fired.outcome[0]?.fired).toBe(true)
         expect(fired.outcome[0]?.signal.value).toBe(14.4)

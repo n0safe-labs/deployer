@@ -186,7 +186,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
                         resolverName: TRAEFIK_ACME_RESOLVER,
                         storagePath: TRAEFIK_ACME_STORAGE_PATH,
                         dnsProviderType:
-                            process.env.DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER?.trim().toLowerCase() ||
+                            process.env.DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER?.trim().toLowerCase() ??
                             null,
                     })
                     if (!built.ok) {

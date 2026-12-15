@@ -1243,7 +1243,7 @@ const create: AccessReviewServiceShape['create'] = (actor, input) =>
         if (organization === null) {
             return yield* Effect.fail(new AccessReviewNoOrganizationError({}))
         }
-        const requestedReviewers = [...new Set(input.reviewerUserIds ?? [])]
+        const requestedReviewers = [...new Set(input.reviewerUserIds)]
         if (requestedReviewers.length === 0) {
             return yield* Effect.fail(new AccessReviewReviewerRequiredError({}))
         }

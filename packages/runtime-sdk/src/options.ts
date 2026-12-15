@@ -282,10 +282,7 @@ export function resolveCallOptions(
             'RuntimeClient: call timeoutMs must be a non-negative number.'
         )
     }
-    if (
-        options.idempotencyKey !== undefined &&
-        options.idempotencyKey.trim() === ''
-    ) {
+    if (options.idempotencyKey?.trim() === '') {
         throw new TypeError('RuntimeClient: idempotencyKey must not be empty.')
     }
     return options

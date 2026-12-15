@@ -66,10 +66,10 @@ function nodeAgentRuntimeOptions(): {
     const runtimeEnabled = ['true', '1'].includes(
         (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
     )
-    const runtimeSocketPath =
-        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() || undefined
-    const runtimeVolume =
-        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() || undefined
+    const socket = process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? ''
+    const volume = process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? ''
+    const runtimeSocketPath = socket === '' ? undefined : socket
+    const runtimeVolume = volume === '' ? undefined : volume
     return {
         runtimeEnabled,
         ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),

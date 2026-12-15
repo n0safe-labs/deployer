@@ -6,7 +6,6 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { route } from '@deployer/orpc-utils/builder'
 import {
     secretLeaseSchema,
-    secretLeaseStatusSchema,
     secretRotationHealthSchema,
     secretRotationPolicyCreateSchema,
     secretRotationPolicySchema,
@@ -14,9 +13,7 @@ import {
     secretRotationPolicyUpdateSchema,
     secretRotationRevealSchema,
     secretRotationRunSchema,
-    secretRotationRunStatusSchema,
     secretRotationTargetKindSchema,
-    secretRotationTargetRefSchema,
 } from '@deployer/runtime-contracts/modules/secret-rotation'
 
 export {

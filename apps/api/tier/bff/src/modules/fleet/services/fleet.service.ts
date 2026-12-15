@@ -14,7 +14,6 @@ import type {
     FleetForceUpdateSwarmServiceResult,
     FleetImageScanHistory,
     FleetImageScanPolicy,
-    FleetImageScanRollup,
     FleetImages,
     FleetMembership,
     FleetNetworks,

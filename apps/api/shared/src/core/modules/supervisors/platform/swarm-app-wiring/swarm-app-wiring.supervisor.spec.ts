@@ -123,7 +123,7 @@ function makeEnv(overrides: Partial<Record<string, unknown>> = {}): EnvService {
         DEPLOYER_WEB_TARGET: 'web-dev',
         ...overrides,
     }
-    return { get: vi.fn((key: string) => values[key]) }
+    return { get: vi.fn((key: string) => values[key]) } as unknown as EnvService
 }
 
 /** The API container itself, as compose creates it (aliases include api-dev). */

@@ -99,7 +99,7 @@ function makeService(
             // inactive snapshot keeps them deterministic.
             swarmBootstrap: {
                 converge: vi.fn(() => Effect.void),
-            },
+            } as unknown as SwarmBootstrapShape,
             // "active" is REQUIRED for the local path: the swarm step correctly throws when the cluster
             // never comes up, because a locally-managed Postgres is a swarm service.
             swarmCluster: {
@@ -113,11 +113,11 @@ function makeService(
                             master: { nodeId: 'self' },
                         }) as never
                 ),
-            },
+            } as unknown as SwarmClusterShape,
             // On-demand convergence of the app-wiring supervisor, called right before the DSN is used.
             supervisors: {
                 convergeNow: vi.fn(() => Effect.succeed(null)),
-            },
+            } as unknown as SupervisorOrchestratorShape,
         },
         // Short-circuit the DB-heavy steps. The provision step sets the URL; the migrate/seed steps must be no-ops for a
         // deterministic run.
@@ -365,15 +365,15 @@ function makeMatrixService(options: {
         {
             postgresProvisioner: {
                 ensure: vi.fn(() => Effect.succeed({ name: 'pg' })),
-            },
+            } as unknown as PostgresProvisionerShape,
             dockerEngine: {
                 swarmServices: { logs: vi.fn(() => Effect.succeed('')) },
-            },
+            } as unknown as DockerEngineShape,
             env,
             nodeConfigRepository: repo,
             swarmBootstrap: {
                 converge: () => (timeline.push('swarm:converge'), Effect.void),
-            },
+            } as unknown as SwarmBootstrapShape,
             swarmCluster: {
                 getLocalClusterSnapshot: () =>
                     Effect.succeed({
@@ -383,10 +383,10 @@ function makeMatrixService(options: {
                         localNode: { swarmRole: 'manager' },
                         master: { nodeId: 'self' },
                     }) as never,
-            },
+            } as unknown as SwarmClusterShape,
             supervisors: {
                 convergeNow: () => Effect.succeed(null),
-            },
+            } as unknown as SupervisorOrchestratorShape,
         },
         // The DB-heavy steps are the factory's overridable ports: each records its place on the timeline.
         {

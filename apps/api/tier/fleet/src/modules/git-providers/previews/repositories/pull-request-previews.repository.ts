@@ -408,7 +408,7 @@ export class PullRequestPreviewsStoreImpl {
                     .where(
                         conditions.length > 0 ? and(...conditions) : undefined
                     )
-                return Number(rows[0]?.count ?? 0)
+                return rows[0]?.count ?? 0
             })
         })
     }

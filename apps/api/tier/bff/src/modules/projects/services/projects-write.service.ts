@@ -140,10 +140,10 @@ class ProjectsWriteServiceImpl {
                     unset: input.unset,
                 })
                 .pipe(
-                    Effect.map((answer) => ({
-                        items: answer.items,
-                        notice: null as string | null,
-                    })),
+                    Effect.map((answer) => {
+                        const notice: string | null = null
+                        return { items: answer.items, notice }
+                    }),
                     Effect.catch((error) =>
                         Effect.succeed({
                             items: report.items,
@@ -716,16 +716,16 @@ class ProjectsWriteServiceImpl {
                 ProjectClient['effect']['service']['crud']['update']
             >[0]
             // The merged object is the stored config plus the patch; the owner validates it.
-            const merged = <K extends 'providerConfig' | 'builderConfig'>(
+            const merged = (
                 stored: unknown,
                 patch: Record<string, unknown> | undefined
-            ): UpdateBody[K] | undefined =>
+            ): Record<string, unknown> | undefined =>
                 patch === undefined
                     ? undefined
-                    : ({
+                    : {
                           ...(isRecord(stored) ? stored : {}),
                           ...patch,
-                      })
+                      }
             // A rollout strategy is saved as service configuration (the resolver
             // applies the environment's override at deploy time, so one row can
             // still behave differently per environment).
@@ -867,10 +867,10 @@ class ProjectsWriteServiceImpl {
                 input.builder === 'dockerfile'
                     ? { ...builderFieldPatch, ...(input.providerConfig ?? {}) }
                     : input.providerConfig
-            const providerConfig = merged<'providerConfig'>(
+            const providerConfig = merged(
                 current?.providerConfig,
                 providerPatch
-            )
+            ) as UpdateBody['providerConfig']
             const builderSwitch = input.builder !== undefined
             // Switching builders starts from a fresh config for the target
             // runner: a manual key left behind (buildArgs, composeFile, …) is
@@ -919,10 +919,10 @@ class ProjectsWriteServiceImpl {
             // A PATCH that touches none of the builder config leaves it absent,
             // so the owner keeps the stored object instead of replacing it with {}.
             const builderConfig = hasBuilderPatch
-                ? merged<'builderConfig'>(
+                ? (merged(
                       builderSwitch ? builderDefaults : current?.builderConfig,
                       builderPatch
-                  )
+                  ) as UpdateBody['builderConfig'])
                 : undefined
             // A `null` clears a field; a shallow JSON merge cannot delete a key,
             // so remove it from the merged object explicitly.
@@ -943,7 +943,7 @@ class ProjectsWriteServiceImpl {
                         Reflect.deleteProperty(builderConfig, key)
                 }
                 if (input.composeProfiles === null) {
-                    delete (builderConfig).profiles
+                    Reflect.deleteProperty(builderConfig, 'profiles')
                 }
             }
             yield* projects.effect.service.crud.update({

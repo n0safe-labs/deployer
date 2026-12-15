@@ -275,8 +275,15 @@ export function runCertificateReachabilityCheck(
             checks.push(caCheck)
         }
 
+        const explicitProviderId = input.dnsProviderId?.trim()
+        const configuredProviderId = acme.dnsProviderId?.trim()
         const providerId =
-            input.dnsProviderId?.trim() || acme.dnsProviderId?.trim() || null
+            explicitProviderId !== undefined && explicitProviderId !== ''
+                ? explicitProviderId
+                : configuredProviderId !== undefined &&
+                    configuredProviderId !== ''
+                  ? configuredProviderId
+                  : null
         if (acme.challenge !== 'dns-01') {
             checks.push({
                 key: 'dnsProvider',

@@ -126,7 +126,7 @@ async function schedule(
             ...IMAGES,
             ...env,
         }),
-        docker,
+        docker as unknown as DockerEngineShape,
         doorWith(status)
     )
     // The first provision asks the agent for its address, once.

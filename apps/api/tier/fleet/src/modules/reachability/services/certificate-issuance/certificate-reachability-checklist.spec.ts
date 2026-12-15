@@ -17,8 +17,8 @@ import {
 const NOW = new Date('2026-12-15T10:00:00.000Z')
 
 function directoryFetch() {
-    return vi.fn(
-        async () =>
+    return vi.fn(() =>
+        Promise.resolve(
             new Response(
                 JSON.stringify({
                     newNonce: 'https://ca.test/new-nonce',
@@ -27,6 +27,7 @@ function directoryFetch() {
                 }),
                 { status: 200, headers: { 'content-type': 'application/json' } }
             )
+        )
     )
 }
 
@@ -320,9 +321,9 @@ describe('certificate reachability checklist', () => {
     })
 
     it('fails the CA check when the directory probe fails', async () => {
-        const failingFetch = vi.fn(async () => {
-            throw new Error('network unreachable')
-        })
+        const failingFetch = vi.fn(() =>
+            Promise.reject(new Error('network unreachable'))
+        )
         const { checklist } = await runCheck({
             fetch: failingFetch as unknown as typeof fetch,
         })

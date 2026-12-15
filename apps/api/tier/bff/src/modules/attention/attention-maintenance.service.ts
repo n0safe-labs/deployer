@@ -290,6 +290,7 @@ export class AttentionMaintenanceService extends Context.Service<
                         invalid('a maintenance window must end after it starts')
                     )
 
+                const days: readonly number[] = []
                 const candidate = {
                     id: 'pending',
                     name,
@@ -300,7 +301,7 @@ export class AttentionMaintenanceService extends Context.Service<
                     scheduleKind: 'one_off' as const,
                     startsAt,
                     endsAt,
-                    days: [] as readonly number[],
+                    days,
                     from: '00:00',
                     to: '00:00',
                     timezone: 'UTC',

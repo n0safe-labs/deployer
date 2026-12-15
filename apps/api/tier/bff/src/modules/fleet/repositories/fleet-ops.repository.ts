@@ -127,7 +127,11 @@ export function isMissingRelationError(
             return true
         }
         const message =
-            current instanceof Error ? current.message : String(current)
+            current instanceof Error
+                ? current.message
+                : typeof current === 'string'
+                  ? current
+                  : ''
         const lowered = message.toLowerCase()
         if (lowered.includes('42p01')) return true
         if (
@@ -139,7 +143,7 @@ export function isMissingRelationError(
         ) {
             return true
         }
-        if (typeof current === 'object' && current !== null) {
+        if (typeof current === 'object') {
             for (const key of ERROR_CHAIN_KEYS) {
                 const next = (current as Record<string, unknown>)[key]
                 if (next !== undefined) queue.push(next)
@@ -293,7 +297,7 @@ class FleetOpsRepositoryImpl implements FleetOpsRepositoryShape {
                 ])
                 return {
                     items,
-                    total: Number(totals[0]?.value ?? 0),
+                    total: totals[0]?.value ?? 0,
                 }
             })
         })

@@ -113,7 +113,11 @@ export class RegionLabelService extends Context.Service<
                                 nodeId: patch.nodeId,
                                 region: patch.region,
                                 currentRegion,
-                                reason: `Node ${node.Description.Hostname || patch.nodeId} now has region '${currentRegion}'; it was left untouched.`,
+                                reason: `Node ${
+                                    node.Description.Hostname.length > 0
+                                        ? node.Description.Hostname
+                                        : patch.nodeId
+                                } now has region '${currentRegion}'; it was left untouched.`,
                             })
                             return
                         }

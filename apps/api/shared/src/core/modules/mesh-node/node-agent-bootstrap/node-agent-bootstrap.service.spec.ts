@@ -119,8 +119,11 @@ describe('declared public address (NET-057)', () => {
             docker,
             {
                 find: () =>
-                    Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
-            },
+                    Effect.succeed({
+                        setupState: 'setup_done',
+                        nodeId: 'n1',
+                    } as never),
+            } as unknown as NodeConfigRepositoryShape,
             {
                 findByNodeId: () => Effect.succeed(options.row),
             } as unknown as NodeNetworkConfigRepositoryShape,
@@ -133,7 +136,7 @@ describe('declared public address (NET-057)', () => {
                         interfaceUp: true,
                         ...options.status,
                     }),
-            },
+            } as unknown as NodeDoorClient,
             {
                 read: () => Effect.succeed('agent:v2'),
             } as unknown as ClusterSettingsShape,
@@ -224,14 +227,17 @@ describe('agent supervision restart budget', () => {
             docker,
             {
                 find: () =>
-                    Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
-            },
+                    Effect.succeed({
+                        setupState: 'setup_done',
+                        nodeId: 'n1',
+                    } as never),
+            } as unknown as NodeConfigRepositoryShape,
             null,
             {
                 labels: () => Promise.resolve({}),
                 view: () => Promise.resolve(null),
                 status: () => Promise.resolve(null),
-            },
+            } as unknown as NodeDoorClient,
             {
                 read: () => Effect.succeed('agent:v2'),
             } as unknown as ClusterSettingsShape,

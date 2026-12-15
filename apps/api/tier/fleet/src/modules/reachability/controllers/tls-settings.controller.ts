@@ -63,10 +63,15 @@ export class TlsSettingsController {
                 const lanes = yield* TlsLaneConfigService
                 const actor = actorFromContext(context)
                 const user = context.auth.user
+                const userName = user.name.trim()
                 const saved = yield* settings
                     .update(input, {
                         userId: actor.userId,
-                        label: user.name?.trim() || user.email || user.id,
+                        label: userName
+                            ? userName
+                            : user.email
+                              ? user.email
+                              : user.id,
                     })
                     .pipe(
                         Effect.catchTag('TlsSettingsConflict', (error) =>

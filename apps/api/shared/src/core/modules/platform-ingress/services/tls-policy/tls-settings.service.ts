@@ -107,6 +107,7 @@ export function validateAcmeSettings(
         return 'ACME auto-renew must be true or false.'
     }
     if (
+        typeof acme.renewBeforeDays !== 'number' ||
         !Number.isInteger(acme.renewBeforeDays) ||
         acme.renewBeforeDays < 1 ||
         acme.renewBeforeDays > 90

@@ -13,7 +13,10 @@ import type {
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import {
+    PlatformAuditService,
+    type PlatformAuditEventInput,
+} from '../../platform-audit/services/platform-audit.service'
 import { SecretRotationClientsPort } from '../secret-rotation.clients.port'
 import {
     SecretRotationStepUpRequired,
@@ -156,9 +159,9 @@ function makeHarness(
             options.stepUp ?? (() => Effect.succeed({ critical: true }))
         ),
     }
-    const recorded: unknown[] = []
+    const recorded: PlatformAuditEventInput[] = []
     const audit = {
-        recordQuietly: vi.fn((input: unknown) =>
+        recordQuietly: vi.fn((input: PlatformAuditEventInput) =>
             Effect.sync(() => {
                 recorded.push(input)
             })
@@ -304,11 +307,8 @@ describe('the secret rotation forwarding surface', () => {
         })
         expect(runtime.policies.rotateNow).toHaveBeenCalledWith({
             params: { policyId: POLICY_ID },
-            body: {},
         })
-        expect(
-            recorded.map((event) => (event as { action: string }).action)
-        ).toEqual([
+        expect(recorded.map((event) => event.action)).toEqual([
             'secret_rotation.policy.updated',
             'secret_rotation.policy.deleted',
             'secret_rotation.policy.rotated',
@@ -350,8 +350,8 @@ describe('the secret rotation forwarding surface', () => {
         )
         expect(recorded[0]).toMatchObject({
             action: 'secret_rotation.policy.rotated',
-            summary: expect.stringContaining('unsupported'),
         })
+        expect(recorded[0]?.summary).toContain('unsupported')
     })
 
     it('propagates a runtime mutation failure without auditing it', async () => {
@@ -428,7 +428,6 @@ describe('the one-time reveal gate', () => {
         expect(revealed).toBe(REVEALED)
         expect(runtime.leases.reveal).toHaveBeenCalledWith({
             params: { leaseId: LEASE_ID },
-            body: {},
         })
         expect(recorded).toHaveLength(1)
         expect(recorded[0]).toMatchObject({

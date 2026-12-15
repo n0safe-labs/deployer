@@ -286,9 +286,12 @@ async function* mergeLiveStreams(input: {
     const queue: RuntimeLogLine[] = []
     let notify: (() => void) | undefined
     let active = input.selected.length
-    let failure: unknown
-    let aborted = false
+    const control: { aborted: boolean; failure: Error | undefined } = {
+        aborted: false,
+        failure: undefined,
+    }
     const iterators: AsyncIterator<LogFrame>[] = []
+    const isAborted = (): boolean => control.aborted
 
     const wake = (): void => {
         const callback = notify
@@ -320,9 +323,9 @@ async function* mergeLiveStreams(input: {
             iterators.push(iterator)
             let index = 0
             try {
-                while (!aborted) {
+                while (!isAborted()) {
                     const step = await iterator.next()
-                    if (step.done === true || aborted) break
+                    if (step.done === true || isAborted()) break
                     const line = streamLineForFrame({
                         container,
                         frame: step.value,
@@ -334,7 +337,12 @@ async function* mergeLiveStreams(input: {
                     if (line !== undefined) emit(line)
                 }
             } catch (error) {
-                if (!aborted) failure = error
+                if (!isAborted()) {
+                    control.failure =
+                        error instanceof Error
+                            ? error
+                            : new Error(String(error))
+                }
             } finally {
                 done()
             }
@@ -348,14 +356,14 @@ async function* mergeLiveStreams(input: {
                 if (next !== undefined) yield next
                 continue
             }
-            if (failure !== undefined) throw failure
+            if (control.failure !== undefined) throw control.failure
             if (active === 0) return
             await new Promise<void>((resolve) => {
                 notify = resolve
             })
         }
     } finally {
-        aborted = true
+        control.aborted = true
         for (const iterator of iterators) {
             try {
                 void iterator.return?.()
@@ -591,9 +599,15 @@ export class RuntimeService extends Context.Service<
                         container.labels[DEPLOYMENT_LABEL] === deploymentId
                 )
                 if (selected.length === 0) {
-                    return (async function* (): AsyncGenerator<RuntimeLogLine> {
-                        await Promise.resolve()
-                    })()
+                    return {
+                        [Symbol.asyncIterator]: () => ({
+                            next: () =>
+                                Promise.resolve({
+                                    done: true as const,
+                                    value: undefined,
+                                }),
+                        }),
+                    }
                 }
                 const since =
                     after === undefined
@@ -637,9 +651,12 @@ export class RuntimeService extends Context.Service<
                                           : String(error),
                               }),
                 })
-                return (async function* (): AsyncGenerator<RuntimeLogLine> {
-                    for (const line of lines) yield line
-                })()
+                return {
+                    async *[Symbol.asyncIterator](): AsyncGenerator<RuntimeLogLine> {
+                        await Promise.resolve()
+                        for (const line of lines) yield line
+                    },
+                }
             })
         }
     }

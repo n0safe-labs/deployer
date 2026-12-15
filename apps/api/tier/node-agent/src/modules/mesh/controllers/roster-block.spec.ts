@@ -1,5 +1,3 @@
-import { nodeAgentLog } from '@/observability/log'
-
 import '@orpc/effect/extensions/effect'
 
 import { Effect } from 'effect'
@@ -8,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectContext } from '@deployer/nest-effect/testing'
 import type { MeshRosterView } from '@deployer/node-agent-contracts'
 import { callProcedure } from '@deployer/orpc-utils/testing'
+
+import { nodeAgentLog } from '@/observability/log'
 
 import { AgentStore } from '../../../local/agent-store/agent-store'
 import { MeshDirectory } from '../services/directory/directory.service'

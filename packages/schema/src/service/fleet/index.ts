@@ -58,6 +58,10 @@ export { nodeNetworkConfig } from '../../global/fleet/node-network-config'
 export { regionFailoverDecisions } from '../../global/fleet/region-failover-decision'
 export { registries } from '../../global/fleet/registries'
 export { trafficPolicyReports } from '../../global/fleet/traffic-policy'
+export {
+    dockerServiceOperations,
+    dockerTaskHistory,
+} from '../../global/runtime/docker-runtime-activity'
 export { gitProviderConnections } from '../../global/platform/git-provider-connection'
 export { pullRequestPreviews } from '../../global/platform/preview-environment'
 export { previewStatusChecks } from '../../global/platform/preview-status-check'

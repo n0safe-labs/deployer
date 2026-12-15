@@ -747,10 +747,7 @@ export function alertRuleConditionText(
     }
     return enabled
         .map((condition) => {
-            const compared =
-                condition.comparator !== null && condition.threshold !== null
-                    ? ` ${words[condition.comparator] ?? condition.comparator} ${String(condition.threshold)}`
-                    : ''
+            const compared = ` ${words[condition.comparator] ?? condition.comparator} ${String(condition.threshold)}`
             const held =
                 condition.durationSeconds > 0
                     ? ` for ${String(condition.durationSeconds)}s`

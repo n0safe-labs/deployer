@@ -244,7 +244,7 @@ describe('runbooks service forwarding', () => {
         await provide(service.update(ACTOR, RUNBOOK_ID, updateBody))
         await provide(service.remove(ACTOR, RUNBOOK_ID))
 
-        expect(client.create).toHaveBeenCalledWith({ body: createBody })
+        expect(client.create).toHaveBeenCalledWith(createBody)
         expect(client.update).toHaveBeenCalledWith({
             params: { id: RUNBOOK_ID },
             body: updateBody,
@@ -318,7 +318,6 @@ describe('runbooks service forwarding', () => {
         })
         expect(client.cancel).toHaveBeenCalledWith({
             params: { id: RUNBOOK_ID, runId: RUN_ID },
-            body: {},
         })
         expect(recorded.map((event) => event.action)).toEqual([
             'runbook.actions-replaced',

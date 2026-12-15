@@ -64,7 +64,7 @@ const EMAIL_MISSING_SMTP_REASON =
 const envSource = (env: {
     readonly get: (key: keyof ApiEnv) => unknown
 }): { readonly get: (key: string) => unknown } => ({
-    get: (key: string) => env.get(key),
+    get: (key: string) => env.get(key as keyof ApiEnv),
 })
 
 /**

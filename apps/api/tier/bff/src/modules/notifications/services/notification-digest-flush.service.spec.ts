@@ -241,8 +241,7 @@ function makeRouteRepository() {
         releaseDigestClaim: (id, owner) =>
             Effect.sync(() => {
                 const existing = digests.get(id)
-                if (existing === undefined || existing.claimOwner !== owner)
-                    return
+                if (existing?.claimOwner !== owner) return
                 digests.set(id, {
                     ...existing,
                     claimOwner: null,

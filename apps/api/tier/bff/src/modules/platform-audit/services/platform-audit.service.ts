@@ -425,7 +425,7 @@ function toEnforcementRun(
         blockedByHold: row.blockedByHold,
         checkpointId: row.checkpointId,
         error: row.error,
-        notChecked: [...(row.notChecked ?? [])],
+        notChecked: [...row.notChecked],
         startedAt: row.startedAt.toISOString(),
         finishedAt: isoOrNull(row.finishedAt),
     }

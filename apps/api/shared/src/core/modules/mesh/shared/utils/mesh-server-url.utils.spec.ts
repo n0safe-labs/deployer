@@ -7,7 +7,7 @@ import type { EnvService } from '../../../../../config/env/env.module'
 const envWith = (appUrl: string | undefined): EnvService =>
     ({
         get: (key: string) => (key === 'APP_URL' ? appUrl : undefined),
-    })
+    }) as unknown as EnvService
 
 describe('resolveLocalServerUrl', () => {
     const originalAppUrl = process.env.APP_URL

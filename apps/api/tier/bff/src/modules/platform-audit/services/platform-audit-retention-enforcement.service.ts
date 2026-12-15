@@ -27,7 +27,6 @@ import {
     isMissingRelationFailure,
     resolveDayRetentionScope,
     RETENTION_SCOPE_TARGET_TABLE,
-    type DayRetentionScope,
     type PrunableRetentionScope,
 } from '../retention-scopes'
 
@@ -144,7 +143,7 @@ function toRun(row: RetentionEnforcementRunRow): RetentionEnforcementRun {
         blockedByHold: row.blockedByHold,
         checkpointId: row.checkpointId,
         error: row.error,
-        notChecked: [...(row.notChecked ?? [])],
+        notChecked: [...row.notChecked],
         startedAt: row.startedAt.toISOString(),
         finishedAt:
             row.finishedAt === null ? null : row.finishedAt.toISOString(),
@@ -521,9 +520,9 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 }
                 const policy = loaded.success
 
-                let enabled = true
+                let enabled: boolean
                 let cutoff: Date | null = null
-                let configurationError: string | null = null
+                let configurationError: string | null
 
                 if (scope === METRIC_SAMPLES_RETENTION_SCOPE) {
                     const resolved = resolveMetricSamplesRetention({

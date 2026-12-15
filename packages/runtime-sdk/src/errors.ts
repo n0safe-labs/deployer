@@ -466,17 +466,6 @@ function booleanField(
     return undefined
 }
 
-function objectField(
-    records: readonly Record<string, unknown>[],
-    key: string
-): Record<string, unknown> | undefined {
-    for (const record of records) {
-        const value = record[key]
-        if (isRecord(value)) return value
-    }
-    return undefined
-}
-
 function canonicalCode(code: string | undefined): string | undefined {
     if (code === undefined) return undefined
     switch (code) {

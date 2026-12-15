@@ -234,7 +234,7 @@ export function groupChainNextId(
           }
         | undefined
 ): string | null {
-    if (row === undefined || row.projectId !== null) return null
+    if (row?.projectId !== null) return null
     return row.parentId
 }
 

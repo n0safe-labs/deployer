@@ -82,7 +82,7 @@ const invalid = (reason: string): NotificationRouteInvalidError =>
 const envSource = (env: {
     readonly get: (key: keyof ApiEnv) => unknown
 }): { readonly get: (key: string) => unknown } => ({
-    get: (key: string) => env.get(key),
+    get: (key: string) => env.get(key as keyof ApiEnv),
 })
 
 const isSmtpConfigured = (env: {

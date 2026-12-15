@@ -26,11 +26,11 @@ type TaskForFingerprint = Pick<
 export function taskHistoryFingerprint(task: TaskForFingerprint): string {
     const payload = [
         task.id,
-        task.state ?? '',
-        task.desiredState ?? '',
+        task.state,
+        task.desiredState,
         task.error ?? '',
         task.containerId ?? '',
-        task.updatedAt ?? '',
+        task.updatedAt,
     ].join('|')
     return createHash('sha1').update(payload).digest('hex')
 }
@@ -40,7 +40,7 @@ const sameObservation = (
     task: SwarmTaskRuntime
 ): boolean =>
     previous.state === task.state &&
-    (previous.desiredState ?? null) === (task.desiredState ?? null) &&
+    (previous.desiredState ?? null) === task.desiredState &&
     (previous.error ?? null) === (task.error ?? null) &&
     (previous.containerId ?? null) === (task.containerId ?? null)
 
@@ -66,12 +66,12 @@ export function buildTaskHistoryRows(
         const snapshot: TaskHistorySnapshot = {
             fingerprint,
             state: task.state,
-            desiredState: task.desiredState ?? null,
+            desiredState: task.desiredState,
             error: task.error ?? null,
             containerId: task.containerId ?? null,
         }
 
-        if (previous !== undefined && previous.fingerprint === fingerprint) {
+        if (previous?.fingerprint === fingerprint) {
             nextPrevious.set(task.id, previous)
             continue
         }
@@ -92,7 +92,7 @@ export function buildTaskHistoryRows(
             nodeId,
             slot: task.slot,
             state: task.state,
-            desiredState: task.desiredState ?? null,
+            desiredState: task.desiredState,
             previousState: previous?.state ?? null,
             eventKind:
                 previous !== undefined && changed ? 'state-change' : 'observed',

@@ -40,19 +40,21 @@ function runWithReads(
     const clients = {
         effectFor: vi.fn(() => ({ explore })),
     } as unknown as never
+    const listServices = vi.fn(() =>
+        Effect.succeed({
+            data: services,
+            meta: { limit: 200, hasMore: false },
+        })
+    )
+    const listProjectServices = vi.fn(() =>
+        Effect.succeed({
+            data: projectServices,
+            meta: { limit: 200, hasMore: false },
+        })
+    )
     const reads = {
-        listServices: vi.fn(() =>
-            Effect.succeed({
-                data: services,
-                meta: { limit: 200, hasMore: false },
-            })
-        ),
-        listProjectServices: vi.fn(() =>
-            Effect.succeed({
-                data: projectServices,
-                meta: { limit: 200, hasMore: false },
-            })
-        ),
+        listServices,
+        listProjectServices,
         listDeployments: vi.fn(() =>
             Effect.succeed({ data: [], meta: { limit: 100, hasMore: false } })
         ),
@@ -68,7 +70,7 @@ function runWithReads(
                 Effect.provideService(RuntimeReadsPort, {} as never)
             )
     )
-    return { promise, reads, findService }
+    return { promise, reads, listServices, listProjectServices, findService }
 }
 
 function run(
@@ -203,15 +205,18 @@ describe('the log explorer screen read', () => {
             })
         )
 
-        const { promise, reads } = runWithReads(explore, {
-            services: [inProject, elsewhere],
-            projectServices: [inProject],
-            query: { projectId },
-        })
+        const { promise, listProjectServices, listServices } = runWithReads(
+            explore,
+            {
+                services: [inProject, elsewhere],
+                projectServices: [inProject],
+                query: { projectId },
+            }
+        )
         const page = await promise
 
-        expect(reads.listProjectServices).toHaveBeenCalledWith(projectId)
-        expect(reads.listServices).not.toHaveBeenCalled()
+        expect(listProjectServices).toHaveBeenCalledWith(projectId)
+        expect(listServices).not.toHaveBeenCalled()
         expect(page.services).toEqual([{ id: VISIBLE, name: 'api', projectId }])
         expect(page.services.some((service) => service.id === OTHER)).toBe(
             false

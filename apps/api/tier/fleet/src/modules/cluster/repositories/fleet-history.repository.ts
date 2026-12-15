@@ -1,13 +1,15 @@
 import { and, count, desc, eq, gte, ilike, or, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type {
+    DockerServiceOperationRow,
+    DockerTaskHistoryRow,
+    NewDockerTaskHistoryRow,
+} from '@deployer/schema/global/runtime/docker-runtime-activity'
 import {
     dockerServiceOperations,
     dockerTaskHistory,
-    type DockerServiceOperationRow,
-    type DockerTaskHistoryRow,
-    type NewDockerTaskHistoryRow,
-} from '@deployer/schema/global/runtime/docker-runtime-activity'
+} from '@deployer/schema/service/fleet/index'
 import {
     DatabasePort,
     StorageFailure,
@@ -178,7 +180,7 @@ export class FleetHistoryRepository extends Context.Service<
                     ])
                     return {
                         items,
-                        total: Number(totals[0]?.value ?? 0),
+                        total: totals[0]?.value ?? 0,
                         limit,
                         offset,
                     }
@@ -252,7 +254,7 @@ export class FleetHistoryRepository extends Context.Service<
                     ])
                     return {
                         items,
-                        total: Number(totals[0]?.value ?? 0),
+                        total: totals[0]?.value ?? 0,
                         limit,
                         offset,
                     }

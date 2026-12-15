@@ -409,12 +409,18 @@ export class PreviewBindingService extends Context.Service<
                         : { secretRef: input.secretRef }),
                     existingLiteralValue,
                 })
-                if (problems.length > 0) {
-                    return yield* new FleetInvalid({ reason: problems[0]! })
+                const [firstProblem] = problems
+                if (firstProblem !== undefined) {
+                    return yield* new FleetInvalid({ reason: firstProblem })
                 }
 
                 if (input.source === 'environment-variable') {
-                    const secretRef = input.secretRef!
+                    const secretRef = input.secretRef
+                    if (secretRef === undefined) {
+                        return yield* new FleetInvalid({
+                            reason: 'environment-variable secret binding requires a secretRef naming an environment variable',
+                        })
+                    }
                     const found = yield* database.use(async (db) => {
                         const [row] = await db
                             .select({ id: environmentVariables.id })
@@ -452,7 +458,7 @@ export class PreviewBindingService extends Context.Service<
                         : null
                 const storedSecretRef =
                     input.source === 'environment-variable'
-                        ? input.secretRef!
+                        ? (input.secretRef ?? null)
                         : null
                 const updateValues = {
                     source: input.source,
@@ -579,22 +585,24 @@ export class PreviewBindingService extends Context.Service<
                     input,
                     resolved.policy
                 )
-                if (problems.length > 0) {
-                    return yield* new FleetInvalid({ reason: problems[0]! })
+                const [firstProblem] = problems
+                if (firstProblem !== undefined) {
+                    return yield* new FleetInvalid({ reason: firstProblem })
                 }
 
-                if (input.dependencyServiceId !== undefined) {
+                const dependencyServiceId = input.dependencyServiceId
+                if (dependencyServiceId !== undefined) {
                     const dependency = yield* database.use(async (db) => {
                         const [row] = await db
                             .select({ id: services.id })
                             .from(services)
-                            .where(eq(services.id, input.dependencyServiceId!))
+                            .where(eq(services.id, dependencyServiceId))
                             .limit(1)
                         return row ?? null
                     })
                     if (dependency === null) {
                         return yield* new FleetNotFound({
-                            reason: `dependency service '${input.dependencyServiceId}' was not found`,
+                            reason: `dependency service '${dependencyServiceId}' was not found`,
                         })
                     }
                 }

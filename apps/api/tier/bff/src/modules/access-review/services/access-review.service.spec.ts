@@ -289,15 +289,13 @@ function makeRepository(initial: {
                 state.events.push(event)
             })
         ),
-        listProjectCollaborators: vi.fn((projectId: string) =>
+        listProjectCollaborators: vi.fn((_projectId: string) =>
             Effect.sync(() => {
-                projectId
                 return [...(initial.collaborators ?? [])]
             })
         ),
-        listProjectGroupGrants: vi.fn((projectId: string) =>
+        listProjectGroupGrants: vi.fn((_projectId: string) =>
             Effect.sync(() => {
-                projectId
                 return [...(initial.groupGrants ?? [])]
             })
         ),

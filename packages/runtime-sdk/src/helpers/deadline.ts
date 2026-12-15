@@ -40,7 +40,7 @@ export async function withTimeout<T>(
     }
 
     const controller = new AbortController()
-    let timedOut = false
+    const timeoutState = { fired: false }
     let timer: ReturnType<typeof setTimeout> | undefined
     let onCallerAbort: (() => void) | undefined
     let settled = false
@@ -57,7 +57,7 @@ export async function withTimeout<T>(
     }
 
     const abortPromise = new Promise<never>((_resolve, reject) => {
-        const fail = (error: unknown): void => {
+        const fail = (error: Error): void => {
             if (settled) return
             settled = true
             cleanup()
@@ -70,7 +70,7 @@ export async function withTimeout<T>(
         caller?.addEventListener('abort', onCallerAbort, { once: true })
         if (timeoutMs > 0) {
             timer = setTimeout(() => {
-                timedOut = true
+                timeoutState.fired = true
                 controller.abort()
                 fail(
                     new RuntimeTimeoutError(
@@ -110,7 +110,7 @@ export async function withTimeout<T>(
     } catch (error) {
         settled = true
         cleanup()
-        if (timedOut || isTimeoutLike(error)) {
+        if (timeoutState.fired || isTimeoutLike(error)) {
             throw new RuntimeTimeoutError(
                 `The operation did not complete within ${String(timeoutMs)}ms.`,
                 timeoutMs,

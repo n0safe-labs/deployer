@@ -44,7 +44,7 @@ function serviceWith(
                 return exit.value
             },
         } as never,
-        nodeDoor: () => ({ joinWithToken }),
+        nodeDoor: () => ({ joinWithToken }) as unknown as NodeDoorClient,
         agentLink: () => agent,
     })
 

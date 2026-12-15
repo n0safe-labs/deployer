@@ -37,8 +37,8 @@ const NOW = new Date('2026-12-15T10:00:00.000Z')
 const PEM = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
 
 function directoryFetch() {
-    return vi.fn(
-        async () =>
+    return vi.fn(() =>
+        Promise.resolve(
             new Response(
                 JSON.stringify({
                     newNonce: 'https://ca.test/new-nonce',
@@ -47,6 +47,7 @@ function directoryFetch() {
                 }),
                 { status: 200, headers: { 'content-type': 'application/json' } }
             )
+        )
     )
 }
 
@@ -273,28 +274,34 @@ function setup(
 
     const authzCalls = new Map<string, number>()
     const client: AcmeClientLike = {
-        directory: vi.fn(async () => ({
-            newNonce: 'https://ca.test/new-nonce',
-            newAccount: 'https://ca.test/new-account',
-            newOrder: 'https://ca.test/new-order',
-        })),
-        ensureAccount: vi.fn(async () => ({
-            accountUrl: 'https://ca.test/acct/1',
-        })),
-        newOrder: vi.fn(async (identifiers: readonly string[]) => ({
-            orderUrl: 'https://ca.test/order/1',
-            status: 'pending',
-            authorizations: identifiers.map(
-                (_, index) => `https://ca.test/authz/${String(index + 1)}`
-            ),
-            finalize: 'https://ca.test/finalize/1',
-        })),
-        fetchAuthorization: vi.fn(async (url: string) => {
+        directory: vi.fn(() =>
+            Promise.resolve({
+                newNonce: 'https://ca.test/new-nonce',
+                newAccount: 'https://ca.test/new-account',
+                newOrder: 'https://ca.test/new-order',
+            })
+        ),
+        ensureAccount: vi.fn(() =>
+            Promise.resolve({
+                accountUrl: 'https://ca.test/acct/1',
+            })
+        ),
+        newOrder: vi.fn((identifiers: readonly string[]) =>
+            Promise.resolve({
+                orderUrl: 'https://ca.test/order/1',
+                status: 'pending',
+                authorizations: identifiers.map(
+                    (_, index) => `https://ca.test/authz/${String(index + 1)}`
+                ),
+                finalize: 'https://ca.test/finalize/1',
+            })
+        ),
+        fetchAuthorization: vi.fn((url: string) => {
             const count = authzCalls.get(url) ?? 0
             authzCalls.set(url, count + 1)
             const suffix = url.split('/').pop() ?? '1'
             const status = count === 0 ? 'pending' : 'valid'
-            return {
+            return Promise.resolve({
                 identifier: { type: 'dns', value: 'example.com' },
                 status,
                 challenges: [
@@ -305,20 +312,22 @@ function setup(
                         status,
                     },
                 ],
-            }
+            })
         }),
-        respondChallenge: vi.fn(async () => {
+        respondChallenge: vi.fn(() => {
             if (options.failRespond === true) {
-                throw new Error('challenge refused')
+                return Promise.reject(new Error('challenge refused'))
             }
-            return { status: 'processing' }
+            return Promise.resolve({ status: 'processing' })
         }),
-        fetchOrder: vi.fn(async () => ({
-            status: 'valid',
-            certificate: 'https://ca.test/cert/1',
-        })),
-        finalizeOrder: vi.fn(async () => ({ status: 'processing' })),
-        downloadCertificate: vi.fn(async () => PEM),
+        fetchOrder: vi.fn(() =>
+            Promise.resolve({
+                status: 'valid',
+                certificate: 'https://ca.test/cert/1',
+            })
+        ),
+        finalizeOrder: vi.fn(() => Promise.resolve({ status: 'processing' })),
+        downloadCertificate: vi.fn(() => Promise.resolve(PEM)),
     }
 
     let txtLookups = 0
@@ -328,19 +337,21 @@ function setup(
         generateAccountKey: generateAcmeAccountKey,
         generateCertificateKey,
         buildCsr: buildCsrDer,
-        resolveTxt: async (name: string) => {
+        resolveTxt: (name: string) => {
             txtLookups += 1
             if (options.failResolveTxtFirst === true && txtLookups === 1) {
-                throw new Error('ENODATA')
+                return Promise.reject(new Error('ENODATA'))
             }
             const target = name.toLowerCase()
-            return records
-                .filter(
-                    (record) =>
-                        record.type === 'TXT' &&
-                        record.name.toLowerCase() === target
-                )
-                .map((record) => [record.content])
+            return Promise.resolve(
+                records
+                    .filter(
+                        (record) =>
+                            record.type === 'TXT' &&
+                            record.name.toLowerCase() === target
+                    )
+                    .map((record) => [record.content])
+            )
         },
         sleep: () => Effect.void,
         now: () => NOW,

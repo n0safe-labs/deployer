@@ -9,6 +9,8 @@ import {
     sign,
 } from 'node:crypto'
 
+import { FleetInvalid } from '@/core/fleet.errors'
+
 export type AcmeAccountKeyPair = {
     readonly privateKeyPem: string
     readonly publicKeyPem: string
@@ -38,18 +40,14 @@ export function generateAcmeAccountKey(): AcmeAccountKeyPair {
         namedCurve: 'P-256',
     })
     return {
-        privateKeyPem: privateKey
-            .export({ type: 'pkcs8', format: 'pem' })
-            .toString(),
-        publicKeyPem: publicKey
-            .export({ type: 'spki', format: 'pem' })
-            .toString(),
+        privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+        publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }),
     }
 }
 
 export function generateCertificateKey(): string {
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-    return privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+    return privateKey.export({ type: 'pkcs8', format: 'pem' })
 }
 
 export function jwkFromPrivateKey(privateKeyPem: string): AcmeJwk {
@@ -60,7 +58,9 @@ export function jwkFromPrivateKey(privateKeyPem: string): AcmeJwk {
         typeof exported.x !== 'string' ||
         typeof exported.y !== 'string'
     ) {
-        throw new Error('ACME account key must be a P-256 EC private key')
+        throw new FleetInvalid({
+            reason: 'ACME account key must be a P-256 EC private key',
+        })
     }
     return {
         crv: exported.crv,
@@ -95,7 +95,8 @@ export function dns01TxtValue(token: string, thumbprint: string): string {
 
 /** Minimal DER encoder: definite-length TLV only. */
 function derLength(length: number): Buffer {
-    if (length < 0) throw new Error('DER length cannot be negative')
+    if (length < 0)
+        throw new FleetInvalid({ reason: 'DER length cannot be negative' })
     if (length < 0x80) return Buffer.from([length])
     const bytes: number[] = []
     let remaining = length
@@ -124,7 +125,9 @@ function derSet(items: readonly Buffer[]): Buffer {
 
 function derInteger(value: number): Buffer {
     if (!Number.isInteger(value) || value < 0) {
-        throw new Error('DER integer must be a non-negative whole number')
+        throw new FleetInvalid({
+            reason: 'DER integer must be a non-negative whole number',
+        })
     }
     if (value === 0) return derTlv(0x02, Buffer.from([0x00]))
     const bytes: number[] = []
@@ -145,9 +148,10 @@ function derOid(oid: string): Buffer {
         (parts[0] ?? 0) > 2 ||
         (parts[1] ?? 0) > 39
     ) {
-        throw new Error(`Invalid OID '${oid}'`)
+        throw new FleetInvalid({ reason: `Invalid OID '${oid}'` })
     }
-    const bytes: number[] = [parts[0]! * 40 + parts[1]!]
+    const [first = 0, second = 0] = parts
+    const bytes: number[] = [first * 40 + second]
     for (const part of parts.slice(2)) {
         if (part === 0) {
             bytes.push(0)
@@ -159,8 +163,8 @@ function derOid(oid: string): Buffer {
             encoded.unshift(remaining & 0x7f)
             remaining = Math.floor(remaining / 128)
         }
-        for (let i = 0; i < encoded.length; i++) {
-            bytes.push(encoded[i]! | (i < encoded.length - 1 ? 0x80 : 0))
+        for (const [i, byte] of encoded.entries()) {
+            bytes.push(byte | (i < encoded.length - 1 ? 0x80 : 0))
         }
     }
     return derTlv(0x06, Buffer.from(bytes))
@@ -192,12 +196,16 @@ export function buildCsrDer(input: {
     readonly privateKeyPem: string
 }): Buffer {
     const domains = input.domains.map((domain) => domain.trim()).filter(Boolean)
-    if (domains.length === 0) throw new Error('CSR needs at least one DNS name')
+    if (domains.length === 0)
+        throw new FleetInvalid({ reason: 'CSR needs at least one DNS name' })
     if (domains.some((domain) => !/^[\x21-\x7e]+$/.test(domain))) {
-        throw new Error('CSR DNS names must be printable ASCII')
+        throw new FleetInvalid({
+            reason: 'CSR DNS names must be printable ASCII',
+        })
     }
     const [commonName] = domains
-    if (commonName === undefined) throw new Error('CSR needs a common name')
+    if (commonName === undefined)
+        throw new FleetInvalid({ reason: 'CSR needs a common name' })
 
     const subject = derSequence([
         derSet([derSequence([derOid('2.5.4.3'), derUtf8String(commonName)])]),
@@ -251,14 +259,17 @@ function readDerLength(
     offset: number
 ): { readonly length: number; readonly next: number } {
     const first = bytes[offset]
-    if (first === undefined) throw new Error('Truncated DER length')
+    if (first === undefined)
+        throw new FleetInvalid({ reason: 'Truncated DER length' })
     if ((first & 0x80) === 0) return { length: first, next: offset + 1 }
     const count = first & 0x7f
-    if (count === 0 || count > 4) throw new Error('Unsupported DER length')
+    if (count === 0 || count > 4)
+        throw new FleetInvalid({ reason: 'Unsupported DER length' })
     let length = 0
     for (let i = 0; i < count; i++) {
         const byte = bytes[offset + 1 + i]
-        if (byte === undefined) throw new Error('Truncated DER length')
+        if (byte === undefined)
+            throw new FleetInvalid({ reason: 'Truncated DER length' })
         length = length * 256 + byte
     }
     return { length, next: offset + 1 + count }
@@ -266,23 +277,29 @@ function readDerLength(
 
 function readDerElement(bytes: Buffer, offset: number): DerElement {
     const tag = bytes[offset]
-    if (tag === undefined) throw new Error('Truncated DER element')
+    if (tag === undefined)
+        throw new FleetInvalid({ reason: 'Truncated DER element' })
     const { length, next } = readDerLength(bytes, offset + 1)
     const contentStart = next
     const contentEnd = contentStart + length
-    if (contentEnd > bytes.length) throw new Error('Truncated DER content')
+    if (contentEnd > bytes.length)
+        throw new FleetInvalid({ reason: 'Truncated DER content' })
     return { tag, contentStart, contentEnd, end: contentEnd }
 }
 
 function positiveIntegerBytes(bytes: Buffer, element: DerElement): Buffer {
-    if (element.tag !== 0x02) throw new Error('Expected DER INTEGER')
+    if (element.tag !== 0x02)
+        throw new FleetInvalid({ reason: 'Expected DER INTEGER' })
     const value = bytes.subarray(element.contentStart, element.contentEnd)
-    if (value.length === 0) throw new Error('Empty DER INTEGER')
+    if (value.length === 0)
+        throw new FleetInvalid({ reason: 'Empty DER INTEGER' })
     let start = 0
     while (start < value.length - 1 && value[start] === 0) start++
     const normalized = value.subarray(start)
     if (normalized.length > 32) {
-        throw new Error('ECDSA component is too long for P-256')
+        throw new FleetInvalid({
+            reason: 'ECDSA component is too long for P-256',
+        })
     }
     return normalized
 }
@@ -291,12 +308,12 @@ function positiveIntegerBytes(bytes: Buffer, element: DerElement): Buffer {
 export function derToJoseSignature(signatureDer: Buffer): Buffer {
     const outer = readDerElement(signatureDer, 0)
     if (outer.tag !== 0x30 || outer.end !== signatureDer.length) {
-        throw new Error('Invalid DER ECDSA signature')
+        throw new FleetInvalid({ reason: 'Invalid DER ECDSA signature' })
     }
     const rElement = readDerElement(signatureDer, outer.contentStart)
     const sElement = readDerElement(signatureDer, rElement.end)
     if (sElement.end !== outer.contentEnd) {
-        throw new Error('Invalid DER ECDSA signature')
+        throw new FleetInvalid({ reason: 'Invalid DER ECDSA signature' })
     }
     const r = positiveIntegerBytes(signatureDer, rElement)
     const s = positiveIntegerBytes(signatureDer, sElement)

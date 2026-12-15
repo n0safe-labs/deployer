@@ -5,7 +5,7 @@
 import { and, desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { certificateRenewalAttempts } from '@deployer/schema/global/project/domain'
+import { certificateRenewalAttempts } from '@deployer/schema/service/fleet/index'
 import {
     DatabasePort,
     StorageFailure,

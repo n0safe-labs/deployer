@@ -177,9 +177,7 @@ export class RunbooksService extends Context.Service<
             return Effect.gen(function* () {
                 const runbooks = yield* runtimeRunbooks()
                 const audit = yield* PlatformAuditService
-                const row = (yield* runbooks.create({
-                    body: input,
-                })) as Runbook
+                const row = (yield* runbooks.create(input)) as Runbook
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
                     actorLabel: actor.label,

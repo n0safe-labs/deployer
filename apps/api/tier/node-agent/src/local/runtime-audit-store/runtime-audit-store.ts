@@ -366,7 +366,7 @@ export function runtimeGovernanceStoreOver(
                         .get() as { readonly id: number } | null | undefined
                     handle.exec('COMMIT')
                     return {
-                        id: Number(idRow?.id ?? 0),
+                        id: idRow?.id ?? 0,
                         headSeq,
                         headHash,
                         digest,
@@ -414,7 +414,7 @@ export function runtimeGovernanceStoreOver(
                             )
                             .get(input.workloadKey, windowStart) as
                             { readonly count: number } | null | undefined
-                        const count = Number(row?.count ?? 0)
+                        const count = row?.count ?? 0
                         if (count >= input.mutationMax) {
                             rollbackQuietly(handle)
                             return {
@@ -440,7 +440,7 @@ export function runtimeGovernanceStoreOver(
                         )
                         .get(input.workloadKey, input.leaseKind) as
                         { readonly count: number } | null | undefined
-                    const active = Number(activeRow?.count ?? 0)
+                    const active = activeRow?.count ?? 0
                     if (active >= input.leaseMax) {
                         rollbackQuietly(handle)
                         return {

@@ -25,7 +25,7 @@ function harness(setupState: string | null) {
                 Effect.succeed(
                     setupState === null ? null : ({ setupState } as never)
                 ),
-        },
+        } as unknown as LocalNodeConfig['Service'],
         phases as never
     )
 

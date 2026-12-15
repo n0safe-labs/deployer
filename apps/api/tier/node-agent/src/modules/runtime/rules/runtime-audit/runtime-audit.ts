@@ -247,7 +247,7 @@ export function verifyRuntimeAudit(
                 continue
             }
             const event = bySeq.get(checkpoint.headSeq)
-            if (event === undefined || event.hash !== checkpoint.headHash) {
+            if (event?.hash !== checkpoint.headHash) {
                 firstBroken = {
                     seq: checkpoint.headSeq,
                     reason: 'checkpoint-head',

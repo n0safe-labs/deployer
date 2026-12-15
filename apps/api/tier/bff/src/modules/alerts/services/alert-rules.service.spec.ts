@@ -973,17 +973,18 @@ describe('AlertRulesService legacy single-condition migration to adapters', () =
             threshold: 1,
             durationSeconds: 0,
         })
+        const parkedCondition = conditionRow({
+            id: 'parked-condition',
+            ruleId: existing.id,
+            position: 0,
+            kind: 'metric',
+            metric: 'old.metric',
+            comparator: 'gt',
+            threshold: 1,
+            enabled: false,
+        })
         const savedRows = [
-            conditionRow({
-                id: 'parked-condition',
-                ruleId: existing.id,
-                position: 0,
-                kind: 'metric',
-                metric: 'old.metric',
-                comparator: 'gt',
-                threshold: 1,
-                enabled: false,
-            }),
+            parkedCondition,
             conditionRow({
                 id: 'enabled-condition',
                 ruleId: existing.id,
@@ -1001,7 +1002,7 @@ describe('AlertRulesService legacy single-condition migration to adapters', () =
             current: [
                 {
                     rule: existing,
-                    conditions: [savedRows[0]!],
+                    conditions: [parkedCondition],
                     escalationPolicyId: null,
                 },
             ],

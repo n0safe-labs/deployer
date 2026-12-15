@@ -8,9 +8,9 @@
  * preview-scoped secret/dependency bindings and the action ledger — are
  * projections over real stored rows and typed refusals.
  */
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
-
 import z from 'zod/v4'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     gitProviderSchema,
@@ -105,7 +105,7 @@ export const upsertPreviewDependencyBindingInputSchema = z.object({
     dependencyServiceId: z.uuid().optional(),
     mode: previewDependencyBindingModeSchema,
     seed: previewDependencyBindingSeedSchema.default('none'),
-    externalUrl: z.string().url().optional(),
+    externalUrl: z.url().optional(),
     linkConfig: z
         .record(z.string().regex(ENV_NAME_PATTERN), z.string().min(1).max(4000))
         .optional(),

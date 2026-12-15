@@ -6,7 +6,6 @@ import type {
 } from '@deployer/bff-contracts/modules/notifications'
 import type { ApiEnv } from '@deployer/env'
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import type { NotificationDispatcherShape } from '@deployer/shared/core/modules/notifications/dispatcher/dispatcher'
 import {
     NotificationChannelNotFound,
     NotificationDispatchFailed,
@@ -33,7 +32,7 @@ export type NotificationRouteDigestDeliveryRequirements =
 const envSource = (env: {
     readonly get: (key: keyof ApiEnv) => unknown
 }): { readonly get: (key: string) => unknown } => ({
-    get: (key: string) => env.get(key),
+    get: (key: string) => env.get(key as keyof ApiEnv),
 })
 
 const isSmtpConfigured = (env: {

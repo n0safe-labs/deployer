@@ -471,15 +471,20 @@ export async function runVector(
     agent: FakeRuntimeAgent,
     options: { readonly timeoutMs?: number } = {}
 ): Promise<VectorRunResult> {
-    const requiresList =
+    const requiresList: readonly unknown[] =
         vector.requires === undefined
             ? []
             : Array.isArray(vector.requires)
               ? vector.requires
               : [vector.requires]
-    const knownRequires = new Set(['live-socket', 'fake-agent', 'none'])
+    const knownRequires: ReadonlySet<string> = new Set([
+        'live-socket',
+        'fake-agent',
+        'none',
+    ])
     const unknownRequires = requiresList.filter(
-        (item: unknown) => !knownRequires.has(item)
+        (item: unknown): boolean =>
+            typeof item !== 'string' || !knownRequires.has(item)
     )
     if (unknownRequires.length > 0) {
         return {

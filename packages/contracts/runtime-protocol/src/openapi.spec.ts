@@ -182,10 +182,10 @@ describe('runtime OpenAPI document', () => {
         const names = (
             operation.parameters as
                 { $ref?: string; in?: string; name?: string }[] | undefined
-        )?.map((parameter) =>
-            parameter.$ref !== undefined
-                ? parameter.$ref
-                : `${parameter.in ?? ''}:${parameter.name ?? ''}`
+        )?.map(
+            (parameter) =>
+                parameter.$ref ??
+                `${parameter.in ?? ''}:${parameter.name ?? ''}`
         )
         expect(names).toEqual(
             expect.arrayContaining([
@@ -205,7 +205,14 @@ describe('runtime OpenAPI document', () => {
         for (const [name, response] of Object.entries(
             doc.components.responses as Record<
                 string,
-                { headers?: Record<string, unknown> }
+                {
+                    headers?: Record<string, unknown>
+                    content: {
+                        'application/json': {
+                            schema: { $ref: string }
+                        }
+                    }
+                }
             >
         )) {
             expect(response.headers, name).toHaveProperty('X-Request-Id')

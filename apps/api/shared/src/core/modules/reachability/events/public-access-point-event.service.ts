@@ -10,8 +10,6 @@
  * The contract output is a ZOD DISCRIMINATED UNION on `kind` — one perfectly
  * structured schema for the whole flow.
  */
-import type { Stream } from 'effect'
-
 import { BasePooledEventService } from '../../events/base/index'
 import { type CoreEventStreamPoolServiceShape } from '../../events/base/index'
 
@@ -20,6 +18,8 @@ import {
     type PublicAccessPointEventContracts,
     type PublicAccessPointEvent,
 } from './public-access-point-event.contracts'
+
+import type { Stream } from 'effect'
 
 export const ACCESS_POINT_EVENT_SCOPE = 'node'
 

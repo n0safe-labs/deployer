@@ -67,7 +67,7 @@ function makeProvisioner(
     const provisioner = new ApiServiceProvisioner.live(
         testEnvService(envOverrides),
         // Partial double: the provisioner uses only a handful of the engine's methods.
-        service,
+        service as unknown as DockerEngineShape,
         tier as unknown as ConstructorParameters<
             typeof ApiServiceProvisioner.live
         >[2]

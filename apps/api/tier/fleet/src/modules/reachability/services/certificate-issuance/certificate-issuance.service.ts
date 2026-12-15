@@ -506,10 +506,16 @@ export class CertificateIssuanceService extends Context.Service<
                     )
                 }
 
+                const explicitProviderId = input.dnsProviderId?.trim()
+                const configuredProviderId = settings.acme.dnsProviderId?.trim()
                 const providerId =
-                    input.dnsProviderId?.trim() ||
-                    settings.acme.dnsProviderId?.trim() ||
-                    null
+                    explicitProviderId !== undefined &&
+                    explicitProviderId !== ''
+                        ? explicitProviderId
+                        : configuredProviderId !== undefined &&
+                            configuredProviderId !== ''
+                          ? configuredProviderId
+                          : null
                 const dnsProviderDependency = providerId
                     ? `DNS provider ${providerId}`
                     : 'DNS provider account'
@@ -572,10 +578,7 @@ export class CertificateIssuanceService extends Context.Service<
                         catch: (error) =>
                             acmeFailure(error, 'account', caDirectoryUrl),
                     })
-                    if (
-                        storedAccount === null ||
-                        storedAccount.accountUrl !== account.accountUrl
-                    ) {
+                    if (storedAccount?.accountUrl !== account.accountUrl) {
                         yield* settingsService
                             .saveAcmeAccount({
                                 accountUrl: account.accountUrl,

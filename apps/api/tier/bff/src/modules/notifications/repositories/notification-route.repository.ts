@@ -759,8 +759,8 @@ export class NotificationRouteRepository extends Context.Service<
                         ])
                     )
                 return {
-                    pendingCount: Number(row?.pendingCount ?? 0),
-                    dueCount: Number(row?.dueCount ?? 0),
+                    pendingCount: row?.pendingCount ?? 0,
+                    dueCount: row?.dueCount ?? 0,
                 }
             })
         }

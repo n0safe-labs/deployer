@@ -493,7 +493,7 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
         })
     }
 
-    pruneScope(input: {
+    pruneScope(_input: {
         readonly scope:
             | 'metric_samples'
             | 'metric_rollups'
@@ -502,7 +502,6 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
             | 'log_drain_deliveries'
         readonly cutoff: Date
     }): ReturnType<PlatformAuditRetentionRepositoryShape['pruneScope']> {
-        input
         return Effect.succeed({ deleted: 0 })
     }
 

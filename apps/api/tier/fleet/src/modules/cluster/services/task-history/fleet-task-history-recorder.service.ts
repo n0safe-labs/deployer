@@ -12,7 +12,6 @@ import {
 
 import type { FleetHistoryRepositoryShape } from '../../repositories/fleet-history.repository'
 
-
 export const TASK_HISTORY_REFRESH_INTERVAL_MS = 30_000
 
 export type FleetTaskHistoryRecorderDeps = {
@@ -55,10 +54,9 @@ export class FleetTaskHistoryRecorder extends Context.Service<
         }
 
         observeNow(): ReturnType<FleetTaskHistoryRecorderShape['observeNow']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const tasksExit = yield* Effect.exit(
-                    self.deps.fleet.listTasks()
+                    this.deps.fleet.listTasks()
                 )
                 if (Exit.isFailure(tasksExit)) {
                     // Expected on a non-manager/inactive engine; do not spam warnings.
@@ -69,7 +67,7 @@ export class FleetTaskHistoryRecorder extends Context.Service<
                 }
 
                 const servicesExit = yield* Effect.exit(
-                    self.deps.fleet.listServices()
+                    this.deps.fleet.listServices()
                 )
                 if (Exit.isFailure(servicesExit)) {
                     yield* Effect.logWarning(
@@ -86,13 +84,13 @@ export class FleetTaskHistoryRecorder extends Context.Service<
                 const { rows, nextPrevious } = buildTaskHistoryRows(
                     tasksExit.value,
                     servicesById,
-                    self.previous,
-                    self.now()
+                    this.previous,
+                    this.now()
                 )
 
                 if (rows.length > 0) {
                     const insertExit = yield* Effect.exit(
-                        self.deps.repo.recordTaskObservations(rows)
+                        this.deps.repo.recordTaskObservations(rows)
                     )
                     if (Exit.isFailure(insertExit)) {
                         // Keep the previous map so the same transition is retried
@@ -104,7 +102,7 @@ export class FleetTaskHistoryRecorder extends Context.Service<
                     }
                 }
 
-                self.previous = nextPrevious
+                this.previous = nextPrevious
             }).pipe(
                 Effect.catchCause((cause) =>
                     Cause.hasInterrupts(cause)
@@ -123,11 +121,10 @@ export class FleetTaskHistoryRecorder extends Context.Service<
         }
 
         run(): ReturnType<NonNullable<FleetTaskHistoryRecorderShape['run']>> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 for (;;) {
-                    yield* Effect.sleep(self.intervalMs)
-                    yield* self.observeNow()
+                    yield* Effect.sleep(this.intervalMs)
+                    yield* this.observeNow()
                 }
             })
         }

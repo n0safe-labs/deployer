@@ -211,10 +211,20 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
                 platform,
                 startedAt
             ).pipe(
-                Effect.map((rows) => ({ rows, error: null as string | null })),
+                Effect.map(
+                    (
+                        rows
+                    ): {
+                        rows: MetricSampleWrite[]
+                        error: string | null
+                    } => ({ rows, error: null })
+                ),
                 Effect.catchCause((cause) =>
-                    Effect.succeed({
-                        rows: [] as MetricSampleWrite[],
+                    Effect.succeed<{
+                        rows: MetricSampleWrite[]
+                        error: string
+                    }>({
+                        rows: [],
                         error: `platform samples unavailable: ${causeText(cause)}`,
                     })
                 )
@@ -232,13 +242,25 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
             const containers = yield* this.collectContainerSamples(
                 clients
             ).pipe(
-                Effect.map((result) => ({
-                    ...result,
-                    error: null as string | null,
-                })),
+                Effect.map(
+                    (
+                        result
+                    ): {
+                        rows: MetricSampleWrite[]
+                        containers: number
+                        error: string | null
+                    } => ({
+                        ...result,
+                        error: null,
+                    })
+                ),
                 Effect.catchCause((cause) =>
-                    Effect.succeed({
-                        rows: [] as MetricSampleWrite[],
+                    Effect.succeed<{
+                        rows: MetricSampleWrite[]
+                        containers: number
+                        error: string
+                    }>({
+                        rows: [],
                         containers: 0,
                         error: `container metrics unavailable: ${causeText(cause)}`,
                     })

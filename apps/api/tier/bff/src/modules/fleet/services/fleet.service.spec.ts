@@ -545,7 +545,7 @@ describe('the fleet volumes read', () => {
             driver: 'local',
             mountpoint: '/var/lib/docker/volumes/data/_data',
             sizeBytes: 1024,
-            usedByContainerIds: [] as string[],
+            usedByContainerIds: [],
             labels: {},
             createdAt: CREATED_AT,
             updatedAt: CREATED_AT,

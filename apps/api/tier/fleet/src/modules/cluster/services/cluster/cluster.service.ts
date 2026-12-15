@@ -96,6 +96,11 @@ type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
  */
 const NODE_RESOURCES_INTERVAL_MS = 10_000
 
+const trimmedServiceName = (name: string | undefined): string | null => {
+    const trimmed = name?.trim()
+    return trimmed === undefined || trimmed === '' ? null : trimmed
+}
+
 /**
  * Apply a label PATCH to the labels the engine already carries: a value writes,
  * `null` removes, an omitted key is untouched. Separate from `withPlatformRole`
@@ -935,7 +940,7 @@ export class ClusterService extends Context.Service<
                 const confirmed = after.Spec.Mode?.Replicated?.Replicas ?? 0
                 yield* recordServiceOperationBestEffort({
                     serviceId,
-                    serviceName: after.Spec.Name?.trim() || null,
+                    serviceName: trimmedServiceName(after.Spec.Name),
                     action: 'scale',
                     source: 'fleet.cluster',
                     reason: null,
@@ -959,7 +964,7 @@ export class ClusterService extends Context.Service<
                 yield* cluster.removeSwarmService(serviceId)
                 yield* recordServiceOperationBestEffort({
                     serviceId,
-                    serviceName: before?.Spec.Name?.trim() || null,
+                    serviceName: trimmedServiceName(before?.Spec.Name),
                     action: 'remove',
                     source: 'fleet.cluster',
                     reason: null,
@@ -982,7 +987,7 @@ export class ClusterService extends Context.Service<
                 const rolledBack = after.Version.Index > before.Version.Index
                 yield* recordServiceOperationBestEffort({
                     serviceId,
-                    serviceName: after.Spec.Name?.trim() || null,
+                    serviceName: trimmedServiceName(after.Spec.Name),
                     action: 'rollback',
                     source: 'fleet.cluster',
                     reason: null,

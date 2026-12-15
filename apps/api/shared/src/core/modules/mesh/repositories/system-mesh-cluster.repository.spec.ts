@@ -1,8 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { NodeConfigRepositoryShape } from '@deployer/node-state'
-
 import { SystemMeshClusterRepository } from './system-mesh-cluster.repository'
 
 const GRANT_ID = '9f1b7a2e-0b4e-4f6a-9c1d-1f2e3d4c5b6a'
@@ -31,7 +29,7 @@ function repository(
         } as never,
         {
             find: () => Effect.succeed(null),
-        },
+        } as never,
         door
     )
 }
