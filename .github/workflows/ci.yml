@@ -63,11 +63,6 @@ jobs:
                 check:design-tokens:test
                 check:a11y-audit
                 check:a11y-audit:test
-                check:protocol-drift
-                test:runtime-protocol
-                test:runtime-conformance
-                check:runtime-raw-protocol
-                docs:api:check:runtime
             timeout-minutes: 30
         secrets:
             PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
@@ -103,6 +98,13 @@ jobs:
               env:
                   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
                   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+            - name: Runtime protocol conformance, raw-protocol and SDK docs gate
+              run: |
+                  bun run check:protocol-drift
+                  bun run test:runtime-protocol
+                  bun run test:runtime-conformance
+                  bun run check:runtime-raw-protocol
+                  bun run docs:api:check:runtime
             # The docs app is excluded from the Turbo build: its fumadocs
             # loader needs Node's module.registerHooks, and Turbo's Bun script
             # runner substitutes Bun. Run it with the Node 24 above.
