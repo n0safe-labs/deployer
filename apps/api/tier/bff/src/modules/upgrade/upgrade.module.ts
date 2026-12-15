@@ -5,9 +5,6 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
 import { UpgradeController } from './controllers/upgrade.controller'
-import { UpgradeRunRepository } from './repositories/upgrade-run.repository'
-import { UpgradePreflightService } from './services/upgrade.preflight'
-import { UpgradeService } from './services/upgrade.service'
 import {
     UpgradeBackupClientsPort,
     UpgradeClientsPort,
@@ -15,6 +12,9 @@ import {
     UpgradeReleaseSourcePort,
 } from './domain/upgrade.ports'
 import { makeUpgradeReleaseSource } from './domain/upgrade.source'
+import { UpgradeRunRepository } from './repositories/upgrade-run.repository'
+import { UpgradePreflightService } from './services/upgrade.preflight'
+import { UpgradeService } from './services/upgrade.service'
 
 /**
  * Platform upgrade — `/upgrade`.

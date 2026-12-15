@@ -50,12 +50,32 @@ describe('deriveScanStatus', () => {
         ).toBe('completed')
     })
 
-    it('completes when every scanner was skipped (no scan targets)', () => {
+    it('errors when every vulnerability scanner was skipped (no scan targets)', () => {
         expect(
             deriveScanStatus([
                 result('trivy', 'skipped', 'No scan targets available'),
                 result('grype', 'skipped', 'No scan targets available'),
                 result('dive', 'skipped', 'No scan targets available'),
+            ])
+        ).toBe('error')
+    })
+
+    it('errors when only Dive completed and the vulnerability scanners did not', () => {
+        expect(
+            deriveScanStatus([
+                result('trivy', 'skipped', 'No scan targets available'),
+                result('grype', 'unavailable', 'Docker unavailable: socket'),
+                result('dive', 'completed'),
+            ])
+        ).toBe('error')
+    })
+
+    it('completes when one vulnerability scanner completed and the other was skipped', () => {
+        expect(
+            deriveScanStatus([
+                result('trivy', 'completed'),
+                result('grype', 'skipped', 'No scan targets available'),
+                result('dive', 'failed'),
             ])
         ).toBe('completed')
     })

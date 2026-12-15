@@ -15,11 +15,13 @@ import type {
 
 export type LogDrainRecord = {
     readonly id: string
-    readonly deploymentId: string
+    /** Null for a service/container log line whose deployment is not labelled. */
+    readonly deploymentId: string | null
     readonly serviceId: string | null
     readonly projectId: string | null
     readonly serviceName: string | null
-    readonly environment: string
+    /** Null for a service/container log line whose environment is not labelled. */
+    readonly environment: string | null
     readonly level: LogDrainLevel
     readonly message: string
     readonly phase: string | null

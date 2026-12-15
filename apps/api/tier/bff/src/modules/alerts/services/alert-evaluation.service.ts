@@ -1,24 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 
-import { Context, Effect, Schedule } from 'effect'
+import { Cause, Context, Effect, Schedule } from 'effect'
 
 import type {
+    AlertEvaluatorNotChecked as AlertEvaluatorNotCheckedView,
     AlertEvaluatorStatus,
     PlatformAlert,
     PlatformOperationalSummary,
 } from '@deployer/bff-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type { AlertEvaluatorNotChecked } from '@deployer/schema/global/platform/alert-evaluator'
 import type {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import {
-    evaluateMetricConditions,
-    type MetricCondition,
-    type MetricConditionReading,
-    type MetricConditionState,
-    type MetricRuleEvaluation,
+import type {
+    MetricCondition,
+    MetricRuleEvaluation,
 } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import type {
     AlertRuleMatch,
@@ -38,6 +37,7 @@ import {
 import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
 import {
     PLATFORM_ALERT_RESOURCE_PREFIX,
+    conditionWords,
     platformAlertCodeOfResourceKey,
     platformAlertEventId,
     platformAlertEventType,
@@ -49,22 +49,39 @@ import {
 } from '../alerts.model'
 import {
     AlertEvaluatorRepository,
-    type AlertEvaluatorRunResult,
+    type AlertEvaluatorRepositoryShape,
+    type AlertHealthProbeReading,
+    type AlertMetricReading,
+    type AlertRuleConditionObservation,
+    type AlertRuleConditionRetain,
     type AlertRuleConditionRow,
+    type AlertRuleConditionStateRow,
+    type AlertRuleMatchHistoryInsert,
     type AlertRuleWithConditions,
+    type AlertSignalTarget,
 } from '../repositories/alert-evaluator.repository'
+
+import {
+    METRIC_RULE_RESOURCE_PREFIX,
+    alertRuleConditionText,
+    alertRuleHistorySource,
+    evaluateRuleSubjects,
+    notCheckedEntries,
+    resolveAlertRuleSubjects,
+    type AlertRuleSignalData,
+    type AlertRuleSubject,
+} from './alert-rule-signals'
 
 import type { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
 import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
+
+export { METRIC_RULE_RESOURCE_PREFIX }
 
 /** The default tick: every minute is fast enough to page and cheap for the DB. */
 export const ALERT_EVALUATOR_INTERVAL_MS = 60_000
 
 /** A reading older than this is "no data", not a measured value. */
 export const ALERT_METRIC_STALE_AFTER_MS = 5 * 60 * 1000
-
-/** The resource key a metric-condition rule opens and recovers. */
-export const METRIC_RULE_RESOURCE_PREFIX = 'metric-rule:'
 
 /** The last fired matches a tick keeps for the screen; a snapshot, not history. */
 const MAX_LAST_MATCHES = 100
@@ -93,6 +110,13 @@ type AlertEvaluationRequirements =
     | PlatformMetricsRepository
     | DatabasePort
 
+type AlertPreviewRequirements =
+    | PlatformMetricsService
+    | AlertEvaluatorRepository
+    | PlatformMetricsClientsPort
+    | PlatformMetricsRepository
+    | DatabasePort
+
 /** One derived platform alert and the rule-engine view of it. */
 type DerivedAlert = {
     readonly alert: PlatformAlert
@@ -103,19 +127,34 @@ type DerivedAlert = {
 type EvaluationRun = {
     readonly matches: readonly AlertRuleMatch[]
     readonly evaluatedRules: number
+    readonly notChecked: readonly AlertEvaluatorNotChecked[]
+    readonly platformNotChecked: readonly string[]
+    readonly platformDenied: readonly string[]
 }
 
-const EMPTY_RUN: EvaluationRun = { matches: [], evaluatedRules: 0 }
+const EMPTY_RUN: EvaluationRun = {
+    matches: [],
+    evaluatedRules: 0,
+    notChecked: [],
+    platformNotChecked: [],
+    platformDenied: [],
+}
 
 const emptySnapshot = (): {
     readonly notChecked: readonly string[]
     readonly denied: readonly string[]
 } => ({ notChecked: [], denied: [] })
 
-const metricResourceKey = (ruleId: string): string =>
-    `${METRIC_RULE_RESOURCE_PREFIX}${ruleId}`
-
 function errorText(cause: unknown): string {
+    if (Cause.isCause(cause)) {
+        const squashed = Cause.squash(cause)
+        if (squashed !== cause) return errorText(squashed)
+    }
+    if (cause !== null && typeof cause === 'object') {
+        const nested = (cause as { readonly cause?: unknown }).cause
+        if (nested !== undefined && nested !== null && nested !== cause)
+            return errorText(nested)
+    }
     if (cause instanceof Error) return cause.message
     return String(cause)
 }
@@ -139,29 +178,79 @@ function enabledConditions(
     return conditions.filter((condition) => condition.enabled)
 }
 
+/** One resolved rule subject evaluation used by both the tick and dry-run. */
+export type AlertRulePreviewSubject = {
+    readonly subject: AlertRuleSubject
+    readonly evaluation: MetricRuleEvaluation
+}
+
+/** Read-only preview result returned by `AlertEvaluationService.preview`. */
+export type AlertRulePreviewResult = {
+    readonly subjects: readonly AlertRulePreviewSubject[]
+    readonly notChecked: readonly AlertEvaluatorNotChecked[]
+    readonly held: boolean
+    readonly firing: boolean
+    readonly conditionSince: Date | null
+    readonly missing: readonly string[]
+}
+
+type RuleEntry = {
+    readonly rule: AlertRuleRow
+    readonly conditions: readonly AlertRuleConditionRow[]
+}
+
+type LoadedTargets = {
+    readonly services: readonly AlertSignalTarget[]
+    readonly projects: readonly string[]
+    readonly servicesError: string | null
+    readonly projectsError: string | null
+    readonly servicesAvailable: boolean
+    readonly projectsAvailable: boolean
+}
+
+const emptyTargets: LoadedTargets = {
+    services: [],
+    projects: [],
+    servicesError: null,
+    projectsError: null,
+    servicesAvailable: true,
+    projectsAvailable: true,
+}
+
+type LoadedSignals = {
+    readonly data: AlertRuleSignalData
+    readonly subjectsByRule: ReadonlyMap<string, readonly AlertRuleSubject[]>
+}
+
 /**
  * Evaluate the stored alert rules and deliver what fired.
  *
  * ── WHY THIS IS A WORKER NOW ────────────────────────────────────────────────
- * Platform alerts are DERIVED from several services; a metric-condition rule
- * reads `metric_samples`, which the sampler writes. Neither is an outbox row,
- * so a leased background tick is the producer. The alerts page only reads the
- * persisted snapshot, which is what makes the screen honest: opening it never
- * writes, never pages and never restarts a duration clock.
+ * Platform alerts are DERIVED from several services; a multi-condition rule
+ * reads real signal adapters (metric samples, health checks, SLO/budget and
+ * engine from the platform snapshot). Neither is an outbox row, so a leased
+ * background tick is the producer. The alerts page only reads the persisted
+ * snapshot, which is what makes the screen honest: opening it never writes,
+ * never pages and never restarts a duration clock.
  *
- * ── WHY METRIC RULES RUN FIRST ──────────────────────────────────────────────
+ * ── WHY MULTI-CONDITION RULES RUN FIRST ─────────────────────────────────────
  * A background tick has no request identity: `PlatformMetricsService.snapshot`
  * reports the fleet/runtime/identity legs as `notChecked`/`denied`. That must
- * not hide the DB-backed metric rules, so they are evaluated before (and
- * independently of) the platform pass. The platform pass is wrapped in a
- * `catchAllCause` and records the sources it could not read on the heartbeat.
+ * not hide the DB-backed rules, so each adapter catches its own read failure
+ * into a typed `notChecked` instead of failing the tick. The platform pass is
+ * wrapped in a `catchAllCause` and records the sources it could not read on the
+ * heartbeat.
  *
  * ── DURATION AND DEDUPE ─────────────────────────────────────────────────────
- * Per-condition state (`alert_rule_condition_states`) is what makes a condition
- * duration real across ticks; the rule-level clock is the earliest condition
- * start for display only. Delivery still goes through the dispatcher's
- * maintenance/silence/incident/cooldown path, so a still-firing rule pages once
- * per cooldown instead of once per tick.
+ * Per-condition state (`alert_rule_condition_states`, now keyed by
+ * rule+condition+subject) is what makes a condition duration real across ticks;
+ * the rule-level clock is the earliest condition start for display only.
+ * Unreadable (`notChecked`) sources keep their previous state untouched; an
+ * absent/stale reading clears it. Recovery is skipped whenever any enabled
+ * condition is missing or notChecked, so an outage never closes an incident.
+ * Delivery still goes through the dispatcher's maintenance/silence/incident/
+ * cooldown path, so a still-firing rule pages once per cooldown instead of once
+ * per tick.
  */
 export type AlertEvaluationServiceShape =
     ServiceLifecycleShape<AlertEvaluationRequirements> & {
@@ -170,6 +259,17 @@ export type AlertEvaluationServiceShape =
             readonly AlertRuleMatch[],
             StorageFailure,
             AlertEvaluationRequirements
+        >
+        /** Read-only preview of one rule/condition list; never writes or dispatches. */
+        readonly preview: (input: {
+            readonly rule: AlertRuleRow
+            readonly conditions: readonly AlertRuleConditionRow[]
+            readonly saved: boolean
+            readonly at?: Date
+        }) => Effect.Effect<
+            AlertRulePreviewResult,
+            StorageFailure,
+            AlertPreviewRequirements
         >
         readonly status: () => Effect.Effect<
             AlertEvaluatorStatus,
@@ -185,10 +285,9 @@ export class AlertEvaluationService extends Context.Service<
     static readonly live = class AlertEvaluationServiceImpl implements AlertEvaluationServiceShape {
         /**
          * The source lists of the most recent platform snapshot. Process-local
-         * on purpose: the heartbeat table has no column for them, and after a
-         * restart "no snapshot yet" is the honest answer. A constructor
-         * argument with a default, so a spec can seed it and the module wires
-         * nothing.
+         * on purpose as a fallback for a row written before 0260; the persisted
+         * `last_platform_not_checked`/`last_platform_denied` columns are the
+         * source of truth once the evaluator has completed a tick.
          */
         constructor(
             private readonly options: AlertEvaluationServiceOptions = {},
@@ -303,6 +402,16 @@ export class AlertEvaluationService extends Context.Service<
                 const running =
                     leaseExpiresAt !== null &&
                     leaseExpiresAt.getTime() > at.getTime()
+                const persistedNotChecked: readonly AlertEvaluatorNotCheckedView[] =
+                    row?.lastNotChecked ?? []
+                const platformNotChecked =
+                    row === null
+                        ? [...this.lastSnapshot.notChecked]
+                        : [...row.lastPlatformNotChecked]
+                const platformDenied =
+                    row === null
+                        ? [...this.lastSnapshot.denied]
+                        : [...row.lastPlatformDenied]
                 return {
                     running,
                     leaseHeld: running,
@@ -316,18 +425,358 @@ export class AlertEvaluationService extends Context.Service<
                     lastError: row?.lastError ?? null,
                     evaluatedRules: row?.evaluatedRules ?? 0,
                     activeMatches: row?.activeMatches ?? 0,
-                    platformNotChecked: [...this.lastSnapshot.notChecked],
-                    platformDenied: [...this.lastSnapshot.denied],
+                    platformNotChecked,
+                    platformDenied,
+                    notChecked: persistedNotChecked.map((entry) => ({
+                        source: entry.source,
+                        reason: entry.reason,
+                        ruleId: entry.ruleId,
+                        conditionId: entry.conditionId,
+                        subjectKey: entry.subjectKey,
+                        kind: entry.kind,
+                    })),
                     generatedAt: at.toISOString(),
                 }
             })
         }
 
+        /*
+         * ── READ-ONLY PREVIEW (dry-run) ────────────────────────────────────
+         * Loads the same real signal data as a tick and evaluates the rule's
+         * conditions per subject, reading persisted condition states only if
+         * the rule is saved. It never reconciles state, writes history,
+         * dispatches or resolves anything; AlertRulesService persists the test
+         * run row separately.
+         */
+        preview(input: {
+            readonly rule: AlertRuleRow
+            readonly conditions: readonly AlertRuleConditionRow[]
+            readonly saved: boolean
+            readonly at?: Date
+        }): ReturnType<AlertEvaluationServiceShape['preview']> {
+            return Effect.gen({ self: this }, function* () {
+                const at = input.at ?? this.now()
+                const evaluator = yield* AlertEvaluatorRepository
+                const loaded = yield* this.loadSignalData(
+                    evaluator,
+                    [{ rule: input.rule, conditions: input.conditions }],
+                    at
+                )
+                const subjects = loaded.subjectsByRule.get(input.rule.id) ?? []
+                const states =
+                    input.saved && input.conditions.length > 0
+                        ? yield* evaluator.listConditionStatesFor([
+                              input.rule.id,
+                          ])
+                        : []
+                const results = evaluateRuleSubjects({
+                    rule: input.rule,
+                    conditions: input.conditions,
+                    subjects,
+                    states,
+                    data: loaded.data,
+                })
+                const notChecked: AlertEvaluatorNotChecked[] = []
+                const seen = new Set<string>()
+                const missing = new Set<string>()
+                for (const result of results) {
+                    for (const entry of notCheckedEntries({
+                        ruleId: input.saved ? input.rule.id : null,
+                        subjectKey: result.subject.subjectKey,
+                        evaluation: result.evaluation,
+                    })) {
+                        const key = `${entry.ruleId ?? ''}:${entry.conditionId ?? ''}:${entry.subjectKey ?? ''}:${entry.source}:${entry.reason}`
+                        if (seen.has(key)) continue
+                        seen.add(key)
+                        notChecked.push(entry)
+                    }
+                    for (const metric of result.evaluation.missing)
+                        missing.add(metric)
+                }
+                const held = results.some((result) => result.evaluation.held)
+                const firing = results.some(
+                    (result) => result.evaluation.firing
+                )
+                const sinceValues = results
+                    .map((result) => result.evaluation.conditionSince)
+                    .filter((value): value is Date => value !== null)
+                const conditionSince =
+                    sinceValues.length === 0
+                        ? null
+                        : sinceValues.reduce((earliest, entry) =>
+                              entry.getTime() < earliest.getTime()
+                                  ? entry
+                                  : earliest
+                          )
+                return {
+                    subjects: results.map((result) => ({
+                        subject: result.subject,
+                        evaluation: result.evaluation,
+                    })),
+                    notChecked,
+                    held,
+                    firing,
+                    conditionSince,
+                    missing: [...missing],
+                }
+            })
+        }
+
         /**
-         * Metric rules first (DB + samples only), then the platform/legacy pass.
-         *
-         * The platform pass cannot fail the tick: a snapshot source that is
-         * unavailable is recorded on `lastSnapshot`, not turned into "no alert".
+         * Load the real signal data once for one tick/dry-run: targets, metric
+         * samples per service + platform, latest health probes and the platform
+         * operational snapshot. Each adapter read is isolated; a failed read
+         * becomes a typed error string consumed by that condition kind only.
+         */
+        private loadSignalData(
+            evaluator: AlertEvaluatorRepositoryShape,
+            entries: readonly RuleEntry[],
+            at: Date
+        ): Effect.Effect<
+            LoadedSignals,
+            StorageFailure,
+            AlertPreviewRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const metrics = yield* PlatformMetricsService
+                const targets: LoadedTargets = entries.some(
+                    (entry) => entry.rule.scope !== 'service'
+                )
+                    ? yield* evaluator.listSignalTargets().pipe(
+                          Effect.map((loaded): LoadedTargets => ({
+                              services: loaded.services,
+                              projects: loaded.projects,
+                              servicesError: null,
+                              projectsError: null,
+                              servicesAvailable: true,
+                              projectsAvailable: true,
+                          })),
+                          Effect.catchCause((cause) =>
+                              Effect.sync((): LoadedTargets => {
+                                  const reason = errorText(cause)
+                                  return {
+                                      services: [],
+                                      projects: [],
+                                      servicesError: reason,
+                                      projectsError: reason,
+                                      servicesAvailable: false,
+                                      projectsAvailable: false,
+                                  }
+                              })
+                          )
+                      )
+                    : emptyTargets
+
+                const subjectsByRule = new Map<
+                    string,
+                    readonly AlertRuleSubject[]
+                >()
+                for (const entry of entries) {
+                    subjectsByRule.set(
+                        entry.rule.id,
+                        resolveAlertRuleSubjects({
+                            rule: entry.rule,
+                            conditions: entry.conditions,
+                            services: targets.services,
+                            projects: targets.projects,
+                            servicesAvailable: targets.servicesAvailable,
+                            projectsAvailable: targets.projectsAvailable,
+                        })
+                    )
+                }
+
+                const metricConditionEntries = entries.filter((entry) =>
+                    enabledConditions(entry.conditions).some(
+                        (condition) => condition.kind === 'metric'
+                    )
+                )
+                const metricNames = [
+                    ...new Set(
+                        metricConditionEntries.flatMap((entry) =>
+                            enabledConditions(entry.conditions)
+                                .filter(
+                                    (condition) => condition.kind === 'metric'
+                                )
+                                .map((condition) => condition.metric)
+                        )
+                    ),
+                ]
+                const metricServiceIds = [
+                    ...new Set(
+                        metricConditionEntries.flatMap((entry) =>
+                            (subjectsByRule.get(entry.rule.id) ?? [])
+                                .filter(
+                                    (subject) =>
+                                        subject.type === 'service' &&
+                                        subject.serviceId !== null
+                                )
+                                .map((subject) => subject.serviceId ?? '')
+                        )
+                    ),
+                ].filter((id) => id !== '')
+                const needsPlatformMetrics = metricConditionEntries.some(
+                    (entry) =>
+                        (subjectsByRule.get(entry.rule.id) ?? []).some(
+                            (subject) => subject.type === 'platform'
+                        )
+                )
+
+                const metricsByService = new Map<
+                    string,
+                    ReadonlyMap<string, AlertMetricReading>
+                >()
+                const metricsErrors = new Map<string, string>()
+                if (metricNames.length > 0) {
+                    for (const serviceId of metricServiceIds) {
+                        const values = yield* evaluator
+                            .latestMetricValues({
+                                serviceId,
+                                metrics: metricNames,
+                                at,
+                                maxAgeMs: this.staleAfterMs(),
+                            })
+                            .pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.sync(() => {
+                                        metricsErrors.set(
+                                            serviceId,
+                                            errorText(cause)
+                                        )
+                                        return null
+                                    })
+                                )
+                            )
+                        if (values !== null)
+                            metricsByService.set(serviceId, values)
+                    }
+                }
+                let platformMetrics: ReadonlyMap<string, AlertMetricReading> =
+                    new Map()
+                if (metricNames.length > 0 && needsPlatformMetrics) {
+                    const values = yield* evaluator
+                        .latestPlatformMetricValues({
+                            metrics: metricNames,
+                            at,
+                            maxAgeMs: this.staleAfterMs(),
+                        })
+                        .pipe(
+                            Effect.catchCause((cause) =>
+                                Effect.sync(() => {
+                                    metricsErrors.set(
+                                        'platform',
+                                        errorText(cause)
+                                    )
+                                    return null
+                                })
+                            )
+                        )
+                    if (values !== null) platformMetrics = values
+                }
+
+                const healthGroups = new Map<
+                    string,
+                    {
+                        readonly environmentId: string | null
+                        readonly serviceIds: Set<string>
+                    }
+                >()
+                for (const entry of entries) {
+                    const wantsHealth = enabledConditions(
+                        entry.conditions
+                    ).some((condition) => condition.kind === 'health')
+                    if (!wantsHealth) continue
+                    const environmentId = entry.rule.environmentId ?? null
+                    const envKey = environmentId ?? ''
+                    let group = healthGroups.get(envKey)
+                    if (group === undefined) {
+                        group = {
+                            environmentId,
+                            serviceIds: new Set<string>(),
+                        }
+                        healthGroups.set(envKey, group)
+                    }
+                    for (const subject of subjectsByRule.get(entry.rule.id) ??
+                        []) {
+                        if (
+                            subject.type === 'service' &&
+                            subject.serviceId !== null
+                        )
+                            group.serviceIds.add(subject.serviceId)
+                    }
+                }
+                const healthReadings = new Map<
+                    string,
+                    AlertHealthProbeReading
+                >()
+                let healthError: string | null = null
+                for (const group of healthGroups.values()) {
+                    const serviceIds = [...group.serviceIds].sort()
+                    if (serviceIds.length === 0) continue
+                    const values = yield* evaluator
+                        .latestHealthChecks({
+                            serviceIds,
+                            environmentId: group.environmentId,
+                            at,
+                            maxAgeMs: this.staleAfterMs(),
+                        })
+                        .pipe(
+                            Effect.catchCause((cause) =>
+                                Effect.sync(() => {
+                                    healthError = errorText(cause)
+                                    return null
+                                })
+                            )
+                        )
+                    if (values === null) continue
+                    for (const [serviceId, probe] of values)
+                        healthReadings.set(
+                            `${serviceId}:${group.environmentId ?? ''}`,
+                            probe
+                        )
+                }
+                const healthByService: ReadonlyMap<
+                    string,
+                    AlertHealthProbeReading
+                > = healthReadings
+
+                let snapshotError: string | null = null
+                const summary = yield* metrics.snapshot(at.getTime()).pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.gen(function* () {
+                            snapshotError = errorText(cause)
+                            yield* Effect.logWarning(
+                                `alert evaluator platform snapshot failed: ${snapshotError}`
+                            )
+                            return null
+                        })
+                    )
+                )
+
+                return {
+                    data: {
+                        at,
+                        staleAfterMs: this.staleAfterMs(),
+                        summary,
+                        snapshotError,
+                        services: targets.services,
+                        projects: targets.projects,
+                        servicesError: targets.servicesError,
+                        projectsError: targets.projectsError,
+                        metricsByService,
+                        platformMetrics,
+                        metricsErrors,
+                        healthByService,
+                        healthError,
+                    },
+                    subjectsByRule,
+                }
+            })
+        }
+
+        /**
+         * Multi-condition rules first (real adapters), then the platform/legacy
+         * pass over single-condition rules. Adapter failures never fail the
+         * tick; they become typed notChecked facts persisted on the heartbeat.
          */
         private evaluatePipeline(
             at: Date
@@ -339,165 +788,245 @@ export class AlertEvaluationService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const evaluator = yield* AlertEvaluatorRepository
                 const rules = yield* evaluator.listRulesWithConditions()
-
-                const metricRules = rules.filter(
-                    (entry) =>
-                        entry.rule.enabled &&
-                        entry.rule.scope === 'service' &&
-                        entry.rule.serviceId !== null &&
-                        enabledConditions(entry.conditions).length > 0
+                const conditionRules = rules.filter(
+                    (entry) => enabledConditions(entry.conditions).length > 0
                 )
-                const metricStateRows = yield* evaluator.listConditionStatesFor(
-                    metricRules.map((entry) => entry.rule.id)
+                const activeConditionRules = conditionRules.filter(
+                    (entry) => entry.rule.enabled
                 )
-                const statesByCondition = new Map<string, MetricConditionState>(
-                    metricStateRows.map((row) => [
-                        row.conditionId,
-                        {
-                            conditionSince: row.conditionSince,
-                            lastValue: row.lastValue,
-                        },
-                    ])
+                const disabledConditionRuleIds = conditionRules
+                    .filter((entry) => !entry.rule.enabled)
+                    .map((entry) => entry.rule.id)
+                const legacyRules = rules.filter(
+                    (entry) => enabledConditions(entry.conditions).length === 0
                 )
 
-                const metricMatches: AlertRuleMatch[] = []
+                const conditionStates =
+                    activeConditionRules.length > 0
+                        ? yield* evaluator.listConditionStatesFor(
+                              activeConditionRules.map((entry) => entry.rule.id)
+                          )
+                        : []
+                const conditionStatesByRule = new Map<
+                    string,
+                    AlertRuleConditionStateRow[]
+                >()
+                for (const state of conditionStates) {
+                    const list = conditionStatesByRule.get(state.ruleId)
+                    if (list === undefined)
+                        conditionStatesByRule.set(state.ruleId, [state])
+                    else list.push(state)
+                }
+
+                const loaded = yield* this.loadSignalData(
+                    evaluator,
+                    activeConditionRules,
+                    at
+                )
+
+                const matches: AlertRuleMatch[] = []
+                const historyRows: AlertRuleMatchHistoryInsert[] = []
+                const allNotChecked: AlertEvaluatorNotChecked[] = []
                 const metricResults = new Map<
                     string,
                     {
                         readonly entry: AlertRuleWithConditions
-                        readonly evaluation: MetricRuleEvaluation
+                        readonly results: readonly {
+                            readonly subject: AlertRuleSubject
+                            readonly evaluation: MetricRuleEvaluation
+                        }[]
                     }
                 >()
 
-                for (const entry of metricRules) {
-                    const serviceId = entry.rule.serviceId
-                    if (serviceId === null) continue
-                    const conditions =
-                        entry.conditions.map(metricConditionOfRow)
-                    const metrics = conditions
-                        .filter((condition) => condition.enabled)
-                        .map((condition) => condition.metric)
-                    const readings = yield* evaluator.latestMetricValues({
-                        serviceId,
-                        metrics,
-                        at,
-                        maxAgeMs: this.staleAfterMs(),
+                for (const entry of activeConditionRules) {
+                    const subjects =
+                        loaded.subjectsByRule.get(entry.rule.id) ?? []
+                    const results = evaluateRuleSubjects({
+                        rule: entry.rule,
+                        conditions: entry.conditions,
+                        subjects,
+                        states: conditionStatesByRule.get(entry.rule.id) ?? [],
+                        data: loaded.data,
                     })
-                    // The engine keys readings by condition id; the store
-                    // returns them by metric (one metric may appear in several
-                    // rules, and a rule may use it once).
-                    const readingsByCondition = new Map<
-                        string,
-                        MetricConditionReading
-                    >()
-                    for (const condition of conditions) {
-                        const reading = readings.get(condition.metric)
-                        if (reading !== undefined)
-                            readingsByCondition.set(condition.id, reading)
-                    }
-                    const evaluation = evaluateMetricConditions({
-                        conditions,
-                        readings: readingsByCondition,
-                        states: statesByCondition,
-                        at,
-                        staleAfterMs: this.staleAfterMs(),
-                    })
-                    metricResults.set(entry.rule.id, { entry, evaluation })
+                    metricResults.set(entry.rule.id, { entry, results })
 
-                    // Persist what was seen before delivering: a delivery
-                    // failure must not restart the duration clock.
-                    const active = evaluation.evaluations
-                        .filter(
-                            (condition) =>
-                                condition.condition.enabled &&
+                    const active: AlertRuleConditionObservation[] = []
+                    const retain: AlertRuleConditionRetain[] = []
+                    for (const result of results) {
+                        for (const condition of result.evaluation.evaluations) {
+                            if (!condition.condition.enabled) continue
+                            if (condition.notChecked !== null) {
+                                retain.push({
+                                    ruleId: entry.rule.id,
+                                    conditionId: condition.condition.id,
+                                    subjectKey: result.subject.subjectKey,
+                                })
+                                continue
+                            }
+                            if (
                                 condition.held &&
                                 condition.conditionSince !== null
+                            ) {
+                                active.push({
+                                    ruleId: entry.rule.id,
+                                    conditionId: condition.condition.id,
+                                    subjectKey: result.subject.subjectKey,
+                                    conditionSince: condition.conditionSince,
+                                    lastValue: condition.lastValue,
+                                    lastSeenAt: at,
+                                })
+                            }
+                        }
+                        allNotChecked.push(
+                            ...notCheckedEntries({
+                                ruleId: entry.rule.id,
+                                subjectKey: result.subject.subjectKey,
+                                evaluation: result.evaluation,
+                            })
                         )
-                        .map((condition) => ({
-                            ruleId: entry.rule.id,
-                            conditionId: condition.condition.id,
-                            conditionSince: condition.conditionSince ?? at,
-                            lastValue: condition.lastValue,
-                            lastSeenAt: at,
-                        }))
+                    }
+
+                    // Persist what was seen before delivering: a delivery
+                    // failure must not restart the duration clock, and an
+                    // unreadable source retains its previous state.
                     yield* evaluator.reconcileConditionStates({
                         ruleIds: [entry.rule.id],
                         active,
+                        ...(retain.length > 0 ? { retain } : {}),
                     })
 
-                    const match = this.metricMatch(entry, evaluation, at)
-                    metricMatches.push(match)
-                    if (match.fired) yield* this.deliverMetric(match, at)
+                    const conditionText = alertRuleConditionText(
+                        entry.conditions.map((condition) =>
+                            metricConditionOfRow(condition)
+                        ),
+                        conditionWords(
+                            alertRuleDefinitionOfRow(entry.rule).condition
+                        )
+                    )
+                    for (const result of results) {
+                        const match = this.multiConditionMatch(
+                            entry,
+                            result,
+                            at
+                        )
+                        matches.push(match)
+                        const definitelyHeld =
+                            result.evaluation.held &&
+                            result.evaluation.missing.length === 0 &&
+                            result.evaluation.notChecked.length === 0
+                        if (definitelyHeld) {
+                            const primary = result.evaluation.evaluations.find(
+                                (condition) => condition.condition.enabled
+                            )?.condition
+                            historyRows.push({
+                                ruleId: entry.rule.id,
+                                ruleName: entry.rule.name,
+                                ruleScope: entry.rule.scope,
+                                severity: entry.rule.severity,
+                                source: alertRuleHistorySource(
+                                    primary?.kind ?? 'metric'
+                                ),
+                                condition: conditionText,
+                                subjectKey: result.subject.subjectKey,
+                                resourceKey: result.subject.resourceKey,
+                                title: match.signal.title,
+                                message: match.signal.message,
+                                since: match.conditionSince,
+                                fired: result.evaluation.firing,
+                                evaluatedAt: at,
+                            })
+                        }
+                        if (
+                            definitelyHeld &&
+                            result.evaluation.firing &&
+                            match.fired
+                        )
+                            yield* this.deliverMetric(match, at)
+                    }
                 }
 
-                // Recovery after delivery: only a group that is genuinely not
-                // held (all readings present, at least one condition false).
                 yield* this.recoverMetricCleared(metricResults, at)
 
-                // A disabled rule is not evaluated, but its old duration state
-                // must not survive: re-enabling would otherwise fire on a hold
-                // observed before the operator switched it off.
-                const disabledMetricRuleIds = rules
-                    .filter(
-                        (entry) =>
-                            !entry.rule.enabled &&
-                            entry.rule.scope === 'service' &&
-                            entry.rule.serviceId !== null &&
-                            enabledConditions(entry.conditions).length > 0
-                    )
-                    .map((entry) => entry.rule.id)
-                if (disabledMetricRuleIds.length > 0)
+                // Disabled rules clear their duration clocks, but their open
+                // incidents are intentionally not auto-resolved: disabling a
+                // rule is not evidence the signal cleared (never false recovery).
+                if (disabledConditionRuleIds.length > 0)
                     yield* evaluator.reconcileConditionStates({
-                        ruleIds: disabledMetricRuleIds,
+                        ruleIds: disabledConditionRuleIds,
                         active: [],
                     })
-                const legacyRules = rules.filter(
-                    (entry) => enabledConditions(entry.conditions).length === 0
-                )
-                const platformMatches = yield* this.platformPass(
+
+                const platform = yield* this.platformPass(
                     legacyRules.map((entry) => entry.rule),
+                    loaded.data.summary,
+                    loaded.data.snapshotError,
                     at
                 )
+                matches.push(...platform.matches)
+                historyRows.push(...platform.history)
+                allNotChecked.push(...platform.notChecked)
+
+                if (historyRows.length > 0)
+                    yield* evaluator.recordMatchHistory(historyRows)
 
                 return {
-                    matches: [...metricMatches, ...platformMatches],
+                    matches,
                     evaluatedRules: rules.length,
+                    notChecked: allNotChecked,
+                    platformNotChecked: this.lastSnapshot.notChecked,
+                    platformDenied: this.lastSnapshot.denied,
                 }
             })
         }
 
-        /** The synthesized signal one metric rule becomes; one match per rule. */
-        private metricMatch(
+        /** The synthesized signal one multi-condition subject evaluation becomes. */
+        private multiConditionMatch(
             entry: AlertRuleWithConditions,
-            evaluation: MetricRuleEvaluation,
+            result: {
+                readonly subject: AlertRuleSubject
+                readonly evaluation: MetricRuleEvaluation
+            },
             at: Date
         ): AlertRuleMatch {
             const rule = alertRuleDefinitionOfRow(entry.rule)
-            const enabled = evaluation.evaluations.filter(
+            const enabled = result.evaluation.evaluations.filter(
                 (condition) => condition.condition.enabled
             )
             const primary = enabled[0]?.condition ?? null
             const primaryEvaluation = enabled[0] ?? null
             const value = primaryEvaluation?.lastValue ?? null
+            const parts = enabled.map((condition) => {
+                if (condition.notChecked !== null)
+                    return `${condition.condition.metric} not checked (${condition.notChecked.source})`
+                if (condition.missing)
+                    return `${condition.condition.metric} has no data`
+                return `${condition.condition.metric} is ${
+                    condition.lastValue === null
+                        ? 'unknown'
+                        : String(condition.lastValue)
+                } (${condition.condition.comparator} ${String(
+                    condition.condition.threshold
+                )})`
+            })
             const message =
-                primary === null
+                parts.length === 0
                     ? `${rule.name}: no enabled condition.`
-                    : `${rule.name}: ${String(enabled.length)} condition${
-                          enabled.length === 1 ? '' : 's'
-                      } held; ${primary.metric} is ${
-                          value === null ? 'unknown' : String(value)
-                      } (${primary.comparator} ${String(primary.threshold)}).`
+                    : `${rule.name}: ${parts.join('; ')}.`
             const signal: AlertSignal = {
-                kind: 'metric',
+                kind: primary?.kind ?? 'metric',
                 name: primary?.metric ?? 'metric.rule',
-                subjectKey: metricResourceKey(rule.id),
+                subjectKey: result.subject.resourceKey,
                 projectId: rule.projectId,
-                serviceId: rule.serviceId,
+                serviceId: result.subject.serviceId ?? rule.serviceId,
                 environmentId: rule.environmentId,
                 severity: rule.severity,
                 value,
-                since: evaluation.conditionSince,
-                labels: { ...rule.labels, 'metric.rule': rule.id },
+                since: result.evaluation.conditionSince,
+                labels: {
+                    ...rule.labels,
+                    'metric.rule': rule.id,
+                    subject: result.subject.subjectKey,
+                },
                 title: rule.name,
                 message,
                 occurredAt: at.toISOString(),
@@ -505,12 +1034,12 @@ export class AlertEvaluationService extends Context.Service<
             return {
                 rule,
                 signal,
-                conditionSince: evaluation.conditionSince ?? at,
-                fired: evaluation.firing,
+                conditionSince: result.evaluation.conditionSince ?? at,
+                fired: result.evaluation.firing,
             }
         }
 
-        /** Deliver one fired metric match; a failed channel is swallowed. */
+        /** Deliver one fired match; a failed channel is swallowed. */
         private deliverMetric(
             match: AlertRuleMatch,
             at: Date
@@ -529,7 +1058,7 @@ export class AlertEvaluationService extends Context.Service<
                             severity: match.rule.severity,
                             title: match.rule.name,
                             body: match.signal.message,
-                            resourceKey: metricResourceKey(match.rule.id),
+                            resourceKey: match.signal.subjectKey,
                             projectId: match.rule.projectId,
                             occurredAt: at.toISOString(),
                             link: '/dashboard/operations',
@@ -539,7 +1068,7 @@ export class AlertEvaluationService extends Context.Service<
                         cooldownMs: match.rule.cooldownSeconds * 1000,
                         severity: match.rule.severity,
                         projectId: match.rule.projectId,
-                        serviceId: match.rule.serviceId,
+                        serviceId: match.signal.serviceId,
                         labels: match.signal.labels,
                     })
                     .pipe(Effect.catch(() => Effect.void))
@@ -547,18 +1076,22 @@ export class AlertEvaluationService extends Context.Service<
         }
 
         /**
-         * Resolve open metric-rule incidents whose conjunction no longer holds.
+         * Resolve open rule incidents whose subject is definitely false.
          *
-         * A missing reading is NOT a recovery: "could not read" and "is false"
-         * are different facts, so a rule with any missing metric keeps its
-         * incident open. Resolution follows a delivered message only.
+         * A missing reading or unavailable (`notChecked`) source is NOT a
+         * recovery: "could not read" and "is false" are different facts, so a
+         * subject with any missing/notChecked enabled condition keeps its
+         * incident open. Resolution follows a delivered recovery only.
          */
         private recoverMetricCleared(
             results: ReadonlyMap<
                 string,
                 {
                     readonly entry: AlertRuleWithConditions
-                    readonly evaluation: MetricRuleEvaluation
+                    readonly results: readonly {
+                        readonly subject: AlertRuleSubject
+                        readonly evaluation: MetricRuleEvaluation
+                    }[]
                 }
             >,
             at: Date
@@ -570,35 +1103,40 @@ export class AlertEvaluationService extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* AlertRuleRepository
                 const dispatcher = yield* NotificationDispatcher
-                for (const [ruleId, result] of results) {
-                    if (result.evaluation.held) continue
-                    if (result.evaluation.missing.length > 0) continue
-                    const open =
-                        yield* repository.listOpenIncidentsByResourcePrefix(
-                            metricResourceKey(ruleId)
-                        )
-                    for (const incident of open) {
-                        const eventId = randomUUID()
-                        const outcome = yield* dispatcher
-                            .deliverToChannel({
-                                channelId: incident.channelId,
-                                eventId,
-                                incidentId: incident.id,
-                                message: {
+                for (const group of results.values()) {
+                    for (const result of group.results) {
+                        if (result.evaluation.held) continue
+                        if (result.evaluation.missing.length > 0) continue
+                        if (result.evaluation.notChecked.length > 0) continue
+                        const resourceKey = result.subject.resourceKey
+                        const open =
+                            yield* repository.listOpenIncidentsByResourcePrefix(
+                                resourceKey
+                            )
+                        for (const incident of open) {
+                            if (incident.resourceKey !== resourceKey) continue
+                            const eventId = randomUUID()
+                            const outcome = yield* dispatcher
+                                .deliverToChannel({
+                                    channelId: incident.channelId,
                                     eventId,
-                                    eventType: METRIC_RULE_RECOVERY_TYPE,
-                                    severity: 'resolved',
-                                    title: `Alert recovered — ${result.entry.rule.name}`,
-                                    body: `The metric condition behind ${incident.resourceKey} no longer holds.`,
-                                    resourceKey: incident.resourceKey,
-                                    projectId: result.entry.rule.projectId,
-                                    occurredAt: at.toISOString(),
-                                    link: '/dashboard/operations',
-                                },
-                            })
-                            .pipe(Effect.catch(() => Effect.void))
-                        if (outcome?.delivered === true)
-                            yield* repository.resolveIncident(incident.id)
+                                    incidentId: incident.id,
+                                    message: {
+                                        eventId,
+                                        eventType: METRIC_RULE_RECOVERY_TYPE,
+                                        severity: 'resolved',
+                                        title: `Alert recovered — ${group.entry.rule.name}`,
+                                        body: `The condition behind ${incident.resourceKey} no longer holds.`,
+                                        resourceKey: incident.resourceKey,
+                                        projectId: group.entry.rule.projectId,
+                                        occurredAt: at.toISOString(),
+                                        link: '/dashboard/operations',
+                                    },
+                                })
+                                .pipe(Effect.catch(() => Effect.void))
+                            if (outcome?.delivered === true)
+                                yield* repository.resolveIncident(incident.id)
+                        }
                     }
                 }
             })
@@ -607,23 +1145,41 @@ export class AlertEvaluationService extends Context.Service<
         /**
          * The platform/derived pass over the legacy single-condition rules.
          *
-         * `snapshot()` already turns a dead source into `notChecked`/`denied`;
-         * this records both lists for the screen. A throw from the pass (a DB
-         * read, a delivery) is logged and reported as `platform` not checked —
-         * it never undoes the metric pass that already ran.
+         * Uses the snapshot already loaded by `loadSignalData`; a snapshot
+         * failure is reported as `platform` not checked and never resolves
+         * platform incidents. A failure later in the pass is caught the same
+         * way and never undoes the multi-condition pass that already ran.
          */
         private platformPass(
             legacyRules: readonly AlertRuleRow[],
+            summary: PlatformOperationalSummary | null,
+            snapshotError: string | null,
             at: Date
         ): Effect.Effect<
-            readonly AlertRuleMatch[],
+            {
+                readonly matches: readonly AlertRuleMatch[]
+                readonly history: readonly AlertRuleMatchHistoryInsert[]
+                readonly notChecked: readonly AlertEvaluatorNotChecked[]
+            },
             never,
             AlertEvaluationRequirements
         > {
             return Effect.gen({ self: this }, function* () {
-                const metrics = yield* PlatformMetricsService
+                if (summary === null) {
+                    this.lastSnapshot = {
+                        notChecked: ['platform'],
+                        denied: [],
+                    }
+                    yield* Effect.logWarning(
+                        `alert evaluator platform pass failed: ${snapshotError ?? 'snapshot unavailable'}`
+                    )
+                    return {
+                        matches: [],
+                        history: [],
+                        notChecked: [],
+                    }
+                }
                 const repository = yield* AlertRuleRepository
-                const summary = yield* metrics.snapshot(at.getTime())
                 this.lastSnapshot = {
                     notChecked: [...summary.notChecked],
                     denied: [...summary.denied],
@@ -651,11 +1207,30 @@ export class AlertEvaluationService extends Context.Service<
                         subjectKey: match.signal.subjectKey,
                         conditionSince: match.conditionSince,
                         lastValue: match.signal.value,
+                        lastSeenAt: at,
                     })),
                 })
                 yield* this.deliverSignals(derived, matches, at)
                 yield* this.recoverCleared(signals, summary, at)
-                return matches
+                return {
+                    matches,
+                    history: matches.map((match) => ({
+                        ruleId: match.rule.id,
+                        ruleName: match.rule.name,
+                        ruleScope: match.rule.scope,
+                        severity: match.rule.severity,
+                        source: alertRuleHistorySource(match.signal.kind),
+                        condition: conditionWords(match.rule.condition),
+                        subjectKey: match.signal.subjectKey,
+                        resourceKey: match.signal.subjectKey,
+                        title: match.signal.title,
+                        message: match.signal.message,
+                        since: match.conditionSince,
+                        fired: match.fired,
+                        evaluatedAt: at,
+                    })),
+                    notChecked: [],
+                }
             }).pipe(
                 Effect.catchCause((cause) =>
                     Effect.gen({ self: this }, function* () {
@@ -668,7 +1243,11 @@ export class AlertEvaluationService extends Context.Service<
                                 cause
                             )}`
                         )
-                        return [] as readonly AlertRuleMatch[]
+                        return {
+                            matches: [],
+                            history: [],
+                            notChecked: [],
+                        }
                     })
                 )
             )
@@ -691,7 +1270,7 @@ export class AlertEvaluationService extends Context.Service<
                 const lastMatches = fired
                     .slice(0, this.options.maxMatches ?? MAX_LAST_MATCHES)
                     .map(toAlertRuleMatchView)
-                const result: AlertEvaluatorRunResult = {
+                yield* repository.finishEvaluatorRun({
                     owner,
                     startedAt,
                     finishedAt: this.now(),
@@ -699,8 +1278,10 @@ export class AlertEvaluationService extends Context.Service<
                     evaluatedRules: run.evaluatedRules,
                     activeMatches: fired.length,
                     lastMatches,
-                }
-                yield* repository.finishEvaluatorRun(result)
+                    notChecked: run.notChecked,
+                    platformNotChecked: run.platformNotChecked,
+                    platformDenied: run.platformDenied,
+                })
             })
         }
 

@@ -8,6 +8,10 @@ import {
     dnsProviderAppContract,
     reachabilityContract,
 } from '@deployer/fleet-contracts'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 
 import { NetworkClientsPort } from './network.clients.port'
 import { NetworkReadService } from './services/network-read.service'
@@ -31,7 +35,12 @@ function writeService(clients: FakeClients) {
         effect.pipe(
             Effect.provideService(NetworkClientsPort, { effectFor } as never),
             // `setReachabilityConfig` yields the read service; the methods under test do not.
-            Effect.provideService(NetworkReadService, {} as never)
+            Effect.provideService(NetworkReadService, {} as never),
+            Effect.provideService(DatabasePort, {} as never),
+            Effect.provideService(PlatformAuditService, {
+                recordQuietly: vi.fn(() => Effect.void),
+            } as never),
+            Effect.provideService(PlatformAuditRepository, {} as never)
         )
     )
 }

@@ -7,7 +7,6 @@ import {
 } from '@deployer/schema/global/fleet/cluster'
 
 import { FleetInvalid, FleetNotFound } from '../../../../core/fleet.errors'
-
 import { bucketNodeSamples } from '../node-metrics-history/node-metrics-history'
 
 import type { FleetRepositoryShape } from '../../repositories/fleet.repository'

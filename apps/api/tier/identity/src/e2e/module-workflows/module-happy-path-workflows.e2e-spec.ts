@@ -25,6 +25,10 @@ import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import {
     getSharedApiRuntimeContext,
@@ -42,10 +46,6 @@ import {
 } from '@/modules/user/services/user.service'
 import type { UserFailure } from '@/modules/user/services/user.service'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@deployer/shared/core/modules/database/storage'
 import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'

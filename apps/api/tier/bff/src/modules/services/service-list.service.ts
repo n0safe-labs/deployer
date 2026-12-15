@@ -3,9 +3,9 @@ import { Context, Effect } from 'effect'
 import type { ServiceList } from '@deployer/bff-contracts'
 import type { ServiceListInput } from '@deployer/project-contracts'
 
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 import { latestPerService } from '../projects/projects.mappers'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
-import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 /** One page of releases wide enough to find each service's newest on the same page. */
 const RELEASE_WINDOW = 100

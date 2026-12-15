@@ -8,8 +8,8 @@ import type {
     ReleaseInsights,
 } from '@deployer/bff-contracts'
 
-import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 import { ReleasesClientsPort } from '@/modules/releases/releases.clients.port'
+import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { ReleaseInsightsService } from './release-insights.service'
 

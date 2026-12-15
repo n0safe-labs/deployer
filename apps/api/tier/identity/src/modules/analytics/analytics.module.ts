@@ -1,6 +1,5 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AnalyticsController } from './controllers/analytics.controller'

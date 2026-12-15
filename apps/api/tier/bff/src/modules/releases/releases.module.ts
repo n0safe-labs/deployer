@@ -3,10 +3,10 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
-import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { ReleaseSetController } from './controllers/release-set.controller'
 import { ReleasesController } from './controllers/releases.controller'

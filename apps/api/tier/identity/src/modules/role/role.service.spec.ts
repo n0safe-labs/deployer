@@ -11,8 +11,8 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { SYSTEM_ROLES_TABLE, capabilitiesOfRole } from '@deployer/auth/authz'
 import { clearRoleSnapshot } from '@deployer/shared/core/authz/role-catalog/role-catalog'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
@@ -123,6 +123,9 @@ describe('RoleService', () => {
         findAssignmentById: vi.fn(),
         assign: vi.fn(),
         unassign: vi.fn(),
+        revokeExternalGrant: vi.fn(),
+        groupChain: vi.fn(),
+        projectRootGroupId: vi.fn(),
         userRole: vi.fn(),
         listTemplates: vi.fn(),
         findTemplateBySlug: vi.fn(),
@@ -132,6 +135,18 @@ describe('RoleService', () => {
         appendDecisions: vi.fn(),
         recentDecisions: vi.fn(),
     }
+
+    const auditRecord = vi.fn((_event: unknown) => Effect.void)
+
+    const groupGrantRecord = (overrides: Record<string, unknown> = {}) => ({
+        grantId: 'gg-1',
+        groupId: 'root-group',
+        groupName: 'Platform',
+        role: 'owner',
+        subjectType: 'user' as const,
+        subjectId: 'u-target',
+        ...overrides,
+    })
 
     const projectAccess = {
         projectPermissions: vi.fn(),
@@ -168,6 +183,9 @@ describe('RoleService', () => {
         )
         repo.assign.mockImplementation(() => Effect.succeed(assignmentRow()))
         repo.unassign.mockImplementation(() => Effect.succeed('revoked'))
+        repo.revokeExternalGrant.mockImplementation(() => Effect.succeed(null))
+        repo.groupChain.mockImplementation(() => Effect.succeed([]))
+        repo.projectRootGroupId.mockImplementation(() => Effect.succeed(null))
         repo.userRole.mockImplementation(() => Effect.succeed('user'))
         repo.listTemplates.mockImplementation(() =>
             Effect.succeed([templateRow()])
@@ -242,7 +260,7 @@ describe('RoleService', () => {
                         projectAccess as unknown as ProjectAccessService['Service']
                     ),
                     Layer.succeed(AuditService, {
-                        record: () => Effect.void,
+                        record: (event: unknown) => auditRecord(event),
                     } as unknown as AuditService['Service']),
                     Layer.succeed(StepUpService, {
                         assertCritical: () =>
@@ -670,6 +688,96 @@ describe('RoleService', () => {
             )
 
             expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+            expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+        })
+
+        it('revokes an external project collaborator and audits it', async () => {
+            repo.findAssignmentById.mockImplementation(() =>
+                Effect.succeed(null)
+            )
+            repo.revokeExternalGrant.mockImplementation(() =>
+                Effect.succeed({
+                    grantKind: 'project_collaborator' as const,
+                    subjectId: 'u-collab',
+                    role: 'deployer',
+                    projectId: 'project-1',
+                    scopeId: 'project-1',
+                })
+            )
+
+            await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) => r.unassign('collab-1'))
+            )
+
+            expect(repo.unassign).not.toHaveBeenCalled()
+            expect(repo.revokeExternalGrant).toHaveBeenCalledWith('collab-1')
+            expect(repo.loadCatalogue).not.toHaveBeenCalled()
+            expect(auditRecord).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'role-unassigned',
+                    actorId: 'a1',
+                    targetId: 'u-collab',
+                    detail: expect.objectContaining({
+                        grantKind: 'project_collaborator',
+                        role: 'deployer',
+                        scopeId: 'project-1',
+                        projectId: 'project-1',
+                    }),
+                })
+            )
+        })
+
+        it('revokes an external group grant and audits it', async () => {
+            repo.findAssignmentById.mockImplementation(() =>
+                Effect.succeed(null)
+            )
+            repo.revokeExternalGrant.mockImplementation(() =>
+                Effect.succeed({
+                    grantKind: 'group_grant' as const,
+                    subjectId: 'u-collab',
+                    role: 'maintainer',
+                    projectId: 'project-1',
+                    scopeId: 'root-group',
+                })
+            )
+
+            await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) => r.unassign('gg-1'))
+            )
+
+            expect(repo.unassign).not.toHaveBeenCalled()
+            expect(repo.revokeExternalGrant).toHaveBeenCalledWith('gg-1')
+            expect(auditRecord).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'role-unassigned',
+                    actorId: 'a1',
+                    targetId: 'u-collab',
+                    detail: expect.objectContaining({
+                        grantKind: 'group_grant',
+                        role: 'maintainer',
+                        scopeId: 'root-group',
+                        projectId: 'project-1',
+                    }),
+                })
+            )
+        })
+
+        it('answers NotFound when an external grant id matches neither table', async () => {
+            repo.findAssignmentById.mockImplementation(() =>
+                Effect.succeed(null)
+            )
+            repo.revokeExternalGrant.mockImplementation(() =>
+                Effect.succeed(null)
+            )
+
+            const outcome = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (r) => r.unassign('missing'))
+                )
+            )
+
+            expect(outcome).toBeInstanceOf(RoleNotFound)
+            expect(auditRecord).not.toHaveBeenCalled()
         })
     })
 
@@ -1011,6 +1119,307 @@ describe('RoleService', () => {
             ])
             expect(explain.permissions).not.toContain('owner')
         })
+
+        it('allows an ip condition only with an explicit matching requestIp', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        condition: {
+                            kind: 'ip',
+                            params: { ip: '10.0.0.1' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+
+            const refused = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+            const refusedDecision = refused.decisions.find(
+                (decision) => decision.permission === 'service:deploy'
+            )
+            expect(refused.allowed).toBe(false)
+            expect(refusedDecision?.conditionRefusal).toBe(
+                'missing-request-fact'
+            )
+            expect(refusedDecision?.reason).toContain(
+                'condition requires request facts (ip)'
+            )
+
+            const allowed = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                        requestIp: '10.0.0.1',
+                    })
+                )
+            )
+            expect(allowed.allowed).toBe(true)
+            expect(
+                allowed.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.conditionRefusal
+            ).toBeNull()
+
+            const mismatch = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                        requestIp: '10.0.0.2',
+                    })
+                )
+            )
+            expect(mismatch.allowed).toBe(false)
+            expect(
+                mismatch.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.conditionRefusal
+            ).toBe('condition-not-met')
+        })
+
+        it('allows an environment condition only with explicit matching requestEnvironmentKind', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        condition: {
+                            kind: 'environment',
+                            params: { kind: 'production' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+
+            const refused = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+            expect(refused.allowed).toBe(false)
+            expect(
+                refused.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.reason
+            ).toContain('condition requires request facts (environment)')
+
+            const allowed = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                        requestEnvironmentKind: 'production',
+                    })
+                )
+            )
+            expect(allowed.allowed).toBe(true)
+        })
+
+        it('fails closed on an unknown condition kind', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        condition: {
+                            kind: 'unknown',
+                            params: { rawKind: 'geo' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+            const decision = explain.decisions.find(
+                (row) => row.permission === 'service:deploy'
+            )
+            expect(explain.allowed).toBe(false)
+            expect(decision?.reason).toContain('unknown condition kind "geo"')
+            expect(decision?.conditionRefusal).toBe('unknown-condition')
+        })
+
+        it('folds group grants at group scope and keeps out-of-chain grants unattributed', async () => {
+            repo.listSubjectGroupGrants.mockImplementation(() =>
+                Effect.succeed([
+                    groupGrantRecord({
+                        grantId: 'gg-root',
+                        groupId: 'root-group',
+                        role: 'developer',
+                    }),
+                    groupGrantRecord({
+                        grantId: 'gg-other',
+                        groupId: 'other-group',
+                        groupName: 'Other',
+                        role: 'owner',
+                    }),
+                ])
+            )
+            repo.groupChain.mockImplementation(() =>
+                Effect.succeed(['child-group', 'root-group'])
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'group',
+                        scopeId: 'child-group',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            expect(repo.groupChain).toHaveBeenCalledWith('child-group', 8)
+            expect(
+                explain.grants.find((grant) => grant.id === 'group:gg-root')
+            ).toEqual(
+                expect.objectContaining({
+                    source: 'group',
+                    role: 'Platform (developer)',
+                    scope: 'group',
+                    scopeId: 'child-group',
+                    inherited: true,
+                })
+            )
+            expect(explain.allowed).toBe(true)
+            expect(
+                explain.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.grantId
+            ).toBe('group:gg-root')
+            expect(explain.unattributed).toEqual([
+                expect.objectContaining({
+                    source: 'group',
+                    detail: expect.stringContaining('group "Other"'),
+                    permissions: [],
+                }),
+            ])
+        })
+
+        it('folds only project-root group grants at project scope', async () => {
+            repo.listSubjectGroupGrants.mockImplementation(() =>
+                Effect.succeed([
+                    groupGrantRecord({
+                        grantId: 'gg-root',
+                        groupId: 'root-group',
+                        role: 'maintainer',
+                    }),
+                    groupGrantRecord({
+                        grantId: 'gg-sub',
+                        groupId: 'sub-group',
+                        groupName: 'Apps',
+                        role: 'owner',
+                    }),
+                ])
+            )
+            repo.projectRootGroupId.mockImplementation(() =>
+                Effect.succeed('root-group')
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            expect(repo.projectRootGroupId).toHaveBeenCalledWith('project-1')
+            expect(explain.grants.map((grant) => grant.id)).toEqual([
+                'group:gg-root',
+            ])
+            expect(
+                explain.grants.find((grant) => grant.id === 'group:gg-root')
+            ).toEqual(
+                expect.objectContaining({
+                    scope: 'project',
+                    scopeId: 'project-1',
+                    inherited: false,
+                })
+            )
+            expect(explain.allowed).toBe(true)
+            expect(explain.unattributed).toEqual([
+                expect.objectContaining({
+                    source: 'group',
+                    detail: expect.stringContaining(
+                        'outside the requested project scope'
+                    ),
+                }),
+            ])
+        })
+
+        it('folds project-root group grants at environment scope', async () => {
+            repo.listSubjectGroupGrants.mockImplementation(() =>
+                Effect.succeed([
+                    groupGrantRecord({
+                        grantId: 'gg-root',
+                        groupId: 'root-group',
+                        role: 'maintainer',
+                    }),
+                ])
+            )
+            repo.projectRootGroupId.mockImplementation(() =>
+                Effect.succeed('root-group')
+            )
+
+            const explain = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'environment',
+                        scopeId: 'env-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+
+            expect(projectAccess.environmentProjectId).toHaveBeenCalledWith(
+                'env-1'
+            )
+            expect(repo.projectRootGroupId).toHaveBeenCalledWith('project-1')
+            expect(
+                explain.grants.find((grant) => grant.id === 'group:gg-root')
+            ).toEqual(
+                expect.objectContaining({
+                    scope: 'environment',
+                    scopeId: 'env-1',
+                    inherited: true,
+                })
+            )
+            expect(explain.allowed).toBe(true)
+            expect(explain.unattributed).toEqual([])
+        })
     })
 
     describe('simulate', () => {
@@ -1227,6 +1636,114 @@ describe('RoleService', () => {
             expect(repo.unassign).not.toHaveBeenCalled()
             expect(repo.appendDecisions).not.toHaveBeenCalled()
             expect(repo.loadCatalogue).not.toHaveBeenCalled()
+        })
+
+        it('evaluates a simulated condition against explicit request facts', async () => {
+            const change = {
+                kind: 'grant' as const,
+                roleId: null,
+                permissions: ['service:deploy'],
+                effect: 'allow' as const,
+                expiresAt: null,
+                condition: { kind: 'ip' as const, params: { ip: '10.0.0.9' } },
+            }
+
+            const refused = await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) =>
+                    r.simulate({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        change,
+                    })
+                )
+            )
+            expect(refused.applied).toBe(false)
+            expect(refused.after).not.toContain('service:deploy')
+            expect(
+                refused.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.conditionRefusal
+            ).toBe('missing-request-fact')
+
+            const allowed = await Effect.runPromise(
+                run(Actor.user('a1', 'admin'), (r) =>
+                    r.simulate({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        change,
+                        requestIp: '10.0.0.9',
+                    })
+                )
+            )
+            expect(allowed.after).toContain('service:deploy')
+            expect(allowed.added).toContain('service:deploy')
+            expect(
+                allowed.decisions.find(
+                    (decision) => decision.permission === 'service:deploy'
+                )?.conditionRefusal
+            ).toBeNull()
+            expect(repo.appendDecisions).not.toHaveBeenCalled()
+            expect(repo.loadCatalogue).not.toHaveBeenCalled()
+        })
+
+        it('folds group grants and carries residual group unattributed', async () => {
+            repo.projectRootGroupId.mockImplementation(() =>
+                Effect.succeed('root-group')
+            )
+            repo.listSubjectGroupGrants.mockImplementation(() =>
+                Effect.succeed([
+                    groupGrantRecord({
+                        grantId: 'gg-root',
+                        groupId: 'root-group',
+                        role: 'developer',
+                    }),
+                    groupGrantRecord({
+                        grantId: 'gg-sub',
+                        groupId: 'sub-group',
+                        groupName: 'Apps',
+                        role: 'owner',
+                    }),
+                ])
+            )
+
+            const simulation = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.simulate({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        change: {
+                            kind: 'grant',
+                            roleId: null,
+                            permissions: ['service:deploy'],
+                            effect: 'deny',
+                            expiresAt: null,
+                            condition: null,
+                        },
+                    })
+                )
+            )
+
+            expect(simulation.before).toContain('service:deploy')
+            expect(simulation.after).not.toContain('service:deploy')
+            expect(simulation.after).not.toContain('group:gg-root')
+            expect(simulation.unattributed).toEqual([
+                expect.objectContaining({
+                    source: 'group',
+                    detail: expect.stringContaining(
+                        'outside the requested project scope'
+                    ),
+                    permissions: [],
+                }),
+            ])
+            expect(simulation.applied).toBe(false)
+            expect(repo.assign).not.toHaveBeenCalled()
+            expect(repo.unassign).not.toHaveBeenCalled()
+            expect(repo.appendDecisions).not.toHaveBeenCalled()
+            expect(repo.loadCatalogue).not.toHaveBeenCalled()
+            expect(repo.create).not.toHaveBeenCalled()
         })
     })
 

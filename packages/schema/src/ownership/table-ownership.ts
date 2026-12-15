@@ -249,6 +249,14 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     docker_image_security_lifecycle: 'runtime',
     docker_image_sboms: 'runtime',
     docker_runtime_activities: 'runtime',
+    workload_credentials: 'runtime',
+    // F04: fleet task state history and service operation provenance. The fleet
+    // tier is the single writer; the BFF reads through the fleet contract.
+    docker_task_history: 'fleet',
+    docker_service_operations: 'fleet',
+    // F04: single-row policies. The BFF owns the operator write path; runtime reads.
+    docker_event_log_policies: 'bff',
+    docker_image_scan_policies: 'bff',
     deployment_queue_jobs: 'runtime',
     deployment_manifests: 'runtime',
     deployment_jobs: 'runtime',
@@ -286,6 +294,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     database_branches: 'runtime',
     database_backup_schedules: 'runtime',
     database_backup_executions: 'runtime',
+    database_backup_schedule_events: 'runtime',
     // PITR (design 44 phases 1–2): archive config, physical bases, WAL segments and
     // verified restore points. Separate from the logical backup tables above.
     database_pitr_config: 'runtime',
@@ -374,6 +383,17 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     git_provider_connections: 'fleet',
     pull_request_previews: 'fleet',
     preview_status_checks: 'fleet',
+    // F05: preview approval queue, protection/access state and operator action ledger.
+    // Fleet is sole writer; the BFF reads through the fleet contract.
+    preview_approvals: 'fleet',
+    preview_access_states: 'fleet',
+    preview_operator_actions: 'fleet',
+    // F03: TLS certificate lifecycle — versions/assignments, singleton TLS settings,
+    // ACME renewal-attempt ledger. Fleet is sole writer; BFF reads via contract.
+    tls_certificate_versions: 'fleet',
+    tls_certificate_assignments: 'fleet',
+    tls_settings: 'fleet',
+    certificate_renewal_attempts: 'fleet',
     // Service health probes and their history. The probe writer lives in fleet — the
     // health app has no schema/drizzle dependency, and fleet already hosts the
     // lease/scheduler/egress stack the probe runner needs.
@@ -414,6 +434,8 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     alert_rule_conditions: 'bff',
     alert_rule_escalation_bindings: 'bff',
     alert_rule_condition_states: 'bff',
+    alert_rule_matches: 'bff',
+    alert_rule_test_runs: 'bff',
     alert_evaluator_state: 'bff',
     // Access recertification campaigns, their snapshot items and decision log.
     access_review_campaign: 'bff',
@@ -467,6 +489,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     notification_route_acks: 'bff',
     notification_route_alert_rules: 'bff',
     notification_route_digests: 'bff',
+    notification_route_digest_worker_state: 'bff',
     notification_routes: 'bff',
     // B10: per-user console locale.
     user_locale_preferences: 'bff',
@@ -677,8 +700,8 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'environment_variables',
         writer: 'project',
-        readers: ['runtime', 'identity'],
-        reason: 'runtime injects the declared environment and build variables into a deployment; it reads the rows to build the container spec. project owns the declaration and the edit path.',
+        readers: ['runtime', 'identity', 'fleet'],
+        reason: 'runtime injects the declared environment and build variables into a deployment; identity reads them for its member exports; fleet validates preview-secret bindings reference existing environment variables. project owns the declaration and the edit path.',
     },
     {
         table: 'secret_references',
@@ -787,6 +810,48 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'runtime',
         readers: ['project'],
         reason: 'FEAT-089 exports a service schedule with its project. The project service reads the runtime-owned rows for the document and copies them inside the import transaction; a schedule is meaningless without the service row the same transaction creates, so the copy must commit or roll back with it. Normal schedule writes stay with runtime.',
+    },
+    {
+        table: 'preview_secret_bindings',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'F05: fleet owns preview-scoped secret bindings (sealed values / env-var references); runtime reads them when injecting preview environment values and refuses missing required secret config.',
+    },
+    {
+        table: 'preview_dependency_bindings',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'F05: fleet owns preview dependency bindings; runtime applies stored mode/seed/external-url/link-config overrides to a preview run plan and enforces previews.dependencies.',
+    },
+    {
+        table: 'docker_runtime_activities',
+        writer: 'runtime',
+        readers: ['bff'],
+        reason: 'F04: runtime persists every node-tagged engine/network activity; the BFF fleet events read model queries this table directly for SQL filtering, node tagging and true paged totals.',
+    },
+    {
+        table: 'docker_event_log_policies',
+        writer: 'bff',
+        readers: ['runtime'],
+        reason: 'F04: the BFF writes the single fleet event-log retention policy row; the runtime retention scheduler reads it each tick and falls back to the 7-day default when absent.',
+    },
+    {
+        table: 'docker_image_scan_policies',
+        writer: 'bff',
+        readers: ['runtime'],
+        reason: 'F04: the BFF writes the single fleet image-scan lifecycle policy row; the runtime scan-policy scheduler reads it to prune history and schedule age-based rescans.',
+    },
+    {
+        table: 'docker_image_security_scans',
+        writer: 'runtime',
+        readers: ['bff'],
+        reason: 'F04: runtime writes current image scans; the BFF fleet scan rollup reads them read-only to aggregate fleet vulnerability counts and never writes them.',
+    },
+    {
+        table: 'docker_image_security_lifecycle',
+        writer: 'runtime',
+        readers: ['bff'],
+        reason: 'F04: runtime maintains image lifecycle generations; the BFF fleet scan rollup reads alive lifecycle rows read-only to know which images are tracked and which generation is current.',
     },
 ]
 

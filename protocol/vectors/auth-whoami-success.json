@@ -1,0 +1,29 @@
+{
+    "name": "auth-whoami-success",
+    "category": "auth",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta/whoami",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "workloadId": "wl_conformance",
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "projectId": "prj_conformance",
+            "environment": "test",
+            "node": "node_conformance",
+            "scopes": ["identity", "discovery", "logs.read"],
+            "protocolVersion": 1
+        }
+    },
+    "requires": "fake-agent"
+}

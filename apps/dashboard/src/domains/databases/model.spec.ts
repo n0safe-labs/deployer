@@ -9,6 +9,7 @@ import {
     databaseOperationErrorSentence,
     databaseStatus,
     engineLabel,
+    formatOperationPayload,
     haFailoverUnavailableReason,
     haMemberStatus,
     haStatus,
@@ -226,6 +227,48 @@ describe('the managed database screen model', () => {
         expect(databaseOperationErrorSentence('engine_unsupported')).toMatch(
             /does not support/
         )
+    })
+
+    it('pretty-prints operation payloads bounded and never echoes a secret', () => {
+        expect(formatOperationPayload(null)).toBeNull()
+        expect(
+            formatOperationPayload({ cpuMillicores: 500, memoryMb: 512 })
+        ).toEqual({
+            text: '{\n  "cpuMillicores": 500,\n  "memoryMb": 512\n}',
+            truncated: false,
+        })
+        expect(
+            formatOperationPayload({
+                password: 'hunter2',
+                nested: {
+                    secretToken: 'abc',
+                    keep: true,
+                    list: [{ apiKey: 'xyz' }, 'plain'],
+                },
+                connectionString: 'postgres://user:hunter2@db/app',
+            })
+        ).toEqual({
+            text: [
+                '{',
+                '  "password": "[redacted]",',
+                '  "nested": {',
+                '    "secretToken": "[redacted]",',
+                '    "keep": true,',
+                '    "list": [',
+                '      {',
+                '        "apiKey": "[redacted]"',
+                '      },',
+                '      "plain"',
+                '    ]',
+                '  },',
+                '  "connectionString": "[redacted]"',
+                '}',
+            ].join('\n'),
+            truncated: false,
+        })
+        const bounded = formatOperationPayload({ detail: 'x'.repeat(100) }, 20)
+        expect(bounded?.truncated).toBe(true)
+        expect(bounded?.text.length).toBe(20)
     })
 
     it('labels a probed health status without echoing the recorded one', () => {

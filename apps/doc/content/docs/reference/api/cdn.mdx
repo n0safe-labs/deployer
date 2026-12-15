@@ -1,6 +1,6 @@
 ---
 title: cdn API
-description: "Operations in the cdn namespace of the Deployer BFF API."
+description: 'Operations in the cdn namespace of the Deployer BFF API.'
 order: 13
 ---
 
@@ -31,14 +31,14 @@ Create a new cdnConfiguration in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | no | string |
-| body | `host` | yes | pipe |
-| body | `provider` | no | enum (none \| http) |
-| body | `defaultTtlSeconds` | no | number |
-| body | `cacheRules` | no | array |
-| body | `enabled` | no | boolean |
+| Location | Name                | Required | Type                |
+| -------- | ------------------- | -------- | ------------------- |
+| body     | `projectId`         | no       | string              |
+| body     | `host`              | yes      | pipe                |
+| body     | `provider`          | no       | enum (none \| http) |
+| body     | `defaultTtlSeconds` | no       | number              |
+| body     | `cacheRules`        | no       | array               |
+| body     | `enabled`           | no       | boolean             |
 
 ### Response
 
@@ -56,7 +56,14 @@ curl -X POST 'https://api.example.test/cdn/configurations' \
 ### TypeScript
 
 ```ts
-const result = await deployer.cdn.create({ projectId: '<projectId>', host: '<host>', provider: 'none', defaultTtlSeconds: 0, cacheRules: [], enabled: true })
+const result = await deployer.cdn.create({
+    projectId: '<projectId>',
+    host: '<host>',
+    provider: 'none',
+    defaultTtlSeconds: 0,
+    cacheRules: [],
+    enabled: true,
+})
 ```
 
 ## `cdn.delete`
@@ -69,9 +76,9 @@ Delete a cdnConfiguration by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -100,9 +107,9 @@ Retrieve a specific cdnConfiguration by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -131,10 +138,10 @@ Retrieve a list of cdnConfigurations
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `limit` | no | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | no       | string |
+| query    | `limit`     | no       | number |
 
 ### Response
 
@@ -150,7 +157,9 @@ curl -X GET 'https://api.example.test/cdn/configurations?projectId=<projectId>&l
 ### TypeScript
 
 ```ts
-const result = await deployer.cdn.list({ query: { projectId: '<projectId>', limit: 0 } })
+const result = await deployer.cdn.list({
+    query: { projectId: '<projectId>', limit: 0 },
+})
 ```
 
 ## `cdn.purge`
@@ -163,11 +172,11 @@ Create a new cdnConfiguration in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `kind` | yes | enum (all \| path \| tag) |
-| body | `targets` | no | array |
+| Location | Name      | Required | Type                      |
+| -------- | --------- | -------- | ------------------------- |
+| params   | `id`      | yes      | string                    |
+| body     | `kind`    | yes      | enum (all \| path \| tag) |
+| body     | `targets` | no       | array                     |
 
 ### Response
 
@@ -185,7 +194,10 @@ curl -X POST 'https://api.example.test/cdn/configurations/<id>/purge' \
 ### TypeScript
 
 ```ts
-const result = await deployer.cdn.purge({ params: { id: '<id>' }, body: { kind: 'all', targets: [] } })
+const result = await deployer.cdn.purge({
+    params: { id: '<id>' },
+    body: { kind: 'all', targets: [] },
+})
 ```
 
 ## `cdn.purges`
@@ -198,10 +210,10 @@ Retrieve a list of cdnConfigurations
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `id`    | yes      | string |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -217,7 +229,10 @@ curl -X GET 'https://api.example.test/cdn/configurations/<id>/purges?limit=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.cdn.purges({ params: { id: '<id>' }, query: { limit: 0 } })
+const result = await deployer.cdn.purges({
+    params: { id: '<id>' },
+    query: { limit: 0 },
+})
 ```
 
 ## `cdn.status`
@@ -259,14 +274,14 @@ Update specific fields of cdnConfiguration
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `provider` | no | enum (none \| http) |
-| body | `defaultTtlSeconds` | no | number |
-| body | `cacheRules` | no | array |
-| body | `enabled` | no | boolean |
-| body | `expectedRowVersion` | yes | number |
+| Location | Name                 | Required | Type                |
+| -------- | -------------------- | -------- | ------------------- |
+| params   | `id`                 | yes      | string              |
+| body     | `provider`           | no       | enum (none \| http) |
+| body     | `defaultTtlSeconds`  | no       | number              |
+| body     | `cacheRules`         | no       | array               |
+| body     | `enabled`            | no       | boolean             |
+| body     | `expectedRowVersion` | yes      | number              |
 
 ### Response
 
@@ -284,5 +299,14 @@ curl -X PATCH 'https://api.example.test/cdn/configurations/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.cdn.update({ params: { id: '<id>' }, body: { provider: 'none', defaultTtlSeconds: 0, cacheRules: [], enabled: true, expectedRowVersion: 0 } })
+const result = await deployer.cdn.update({
+    params: { id: '<id>' },
+    body: {
+        provider: 'none',
+        defaultTtlSeconds: 0,
+        cacheRules: [],
+        enabled: true,
+        expectedRowVersion: 0,
+    },
+})
 ```

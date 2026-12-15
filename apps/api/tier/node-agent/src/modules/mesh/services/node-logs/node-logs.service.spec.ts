@@ -10,7 +10,6 @@ import {
     type DockerEngineShape,
 } from '../../../../network/doors/docker-engine/docker-engine'
 import { MeshNoNode } from '../../mesh.errors'
-
 import {
     AgentLinkFactory,
     agentLinkFactoryOver,
@@ -20,13 +19,14 @@ import {
     type NodeAgentsShape,
 } from '../node-agents/node-agents.service'
 import { NodeIdentity } from '../node-identity.service'
+import { RelaySettings } from '../relay-settings.service'
+
 import {
     containerMatchesName,
     containerMatchesService,
     NodeLogs,
     selectContainer,
 } from './node-logs.service'
-import { RelaySettings } from '../relay-settings.service'
 
 import type { LogFrame } from '../../../../network/doors/log-frames/log-frames'
 import type { ClientContext, ClientLink } from '@orpc/client'

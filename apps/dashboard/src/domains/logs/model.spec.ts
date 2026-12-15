@@ -1,72 +1,110 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    DEFAULT_LOG_VIEW_STATE,
     explorerQuery,
+    fromLogViewFilters,
+    logHighlightTerm,
     logRangeSince,
     logRetentionLabel,
-    parseSavedLogViews,
-    upsertLogView,
+    toLogViewFilters,
 } from './model'
 
 const SINCE = new Date('2026-12-09T11:00:00.000Z')
 
 describe('log explorer saved views', () => {
-    it('parses what localStorage holds and drops malformed entries', () => {
-        const views = parseSavedLogViews(
-            JSON.stringify([
-                {
-                    name: 'Errors in production',
-                    serviceIds: ['svc-1'],
-                    environment: 'production',
-                    levels: 'error',
-                    range: '6h',
-                },
-                { name: '', range: '1h' },
-                { nope: true },
-            ])
-        )
-
-        expect(views).toHaveLength(1)
-        expect(views[0]).toMatchObject({
-            name: 'Errors in production',
-            serviceIds: ['svc-1'],
+    it('serialises every allowed URL filter including project', () => {
+        const state = {
+            ...DEFAULT_LOG_VIEW_STATE,
+            project: 'proj-1',
+            service: 'svc-1',
             environment: 'production',
-            levels: 'error',
-            range: '6h',
+            deployment: 'dep-1',
+            level: 'error' as const,
+            stream: 'stderr' as const,
+            q: 'level:error -timeout',
+            range: '1h' as const,
+        }
+        expect(toLogViewFilters(state)).toEqual({
+            project: 'proj-1',
+            service: 'svc-1',
+            environment: 'production',
+            deployment: 'dep-1',
+            level: 'error',
+            stream: 'stderr',
+            q: 'level:error -timeout',
+            range: '1h',
         })
     })
 
-    it('replaces a view with the same name case-insensitively', () => {
-        const views = upsertLogView([], {
-            name: 'Mine',
-            projectId: '',
-            serviceIds: [],
-            environment: '',
-            deploymentId: '',
-            levels: '',
-            streams: '',
-            search: '',
-            range: '24h',
+    it('maps stored filters back to URL state with defaults for missing keys', () => {
+        expect(fromLogViewFilters({ project: 'proj-1', q: 'boom' })).toEqual({
+            state: {
+                ...DEFAULT_LOG_VIEW_STATE,
+                project: 'proj-1',
+                q: 'boom',
+            },
+            ignoredKeys: [],
         })
-        const next = upsertLogView(views, {
-            name: 'mine',
-            projectId: '',
-            serviceIds: [],
-            environment: 'production',
-            deploymentId: '',
-            levels: 'error',
-            streams: 'stderr',
-            search: 'boom',
-            range: '1h',
-        })
+    })
 
-        expect(next).toHaveLength(1)
-        expect(next[0]).toMatchObject({
-            name: 'mine',
-            environment: 'production',
-            levels: 'error',
-            streams: 'stderr',
+    it('applies only recognised keys and reports stale or malformed ones', () => {
+        expect(
+            fromLogViewFilters({
+                project: 'proj-1',
+                level: 'error',
+                stream: 'stderr',
+                range: '6h',
+                service: 'svc-1',
+                under: 'grp-1',
+                from: '2026-12-01',
+            })
+        ).toEqual({
+            state: {
+                ...DEFAULT_LOG_VIEW_STATE,
+                project: 'proj-1',
+                level: 'error',
+                stream: 'stderr',
+                range: '6h',
+                service: 'svc-1',
+            },
+            ignoredKeys: ['from', 'under'],
         })
+        expect(
+            fromLogViewFilters({
+                level: 'debug',
+                stream: 2,
+                range: 'forever',
+                q: 7,
+            })
+        ).toEqual({
+            state: DEFAULT_LOG_VIEW_STATE,
+            ignoredKeys: ['level', 'q', 'range', 'stream'],
+        })
+    })
+})
+
+describe('log highlight term', () => {
+    it('picks the first positive bare or quoted term', () => {
+        expect(logHighlightTerm('timeout "bad host"')).toBe('timeout')
+        expect(logHighlightTerm('"bad host" timeout')).toBe('bad host')
+        expect(logHighlightTerm('  level:error   -timeout   "disk full"')).toBe(
+            'disk full'
+        )
+    })
+
+    it('skips filters, negations and empty queries', () => {
+        expect(logHighlightTerm('level:error stream:stderr')).toBe('')
+        expect(logHighlightTerm('-timeout -"disk full"')).toBe('')
+        expect(logHighlightTerm('')).toBe('')
+        expect(logHighlightTerm('""')).toBe('')
+        expect(logHighlightTerm('foo:bar')).toBe('')
+    })
+
+    it('handles an unclosed quote as one phrase', () => {
+        expect(logHighlightTerm('level:error "connection reset')).toBe(
+            'connection reset'
+        )
     })
 })
 
@@ -90,6 +128,28 @@ describe('log explorer query', () => {
         expect(query).not.toHaveProperty('serviceIds')
         expect(query).not.toHaveProperty('environment')
         expect(query).not.toHaveProperty('search')
+    })
+
+    it('forwards the project filter and service when present', () => {
+        const query = explorerQuery({
+            projectId: 'proj-1',
+            serviceIds: ['svc-1'],
+            environment: 'production',
+            deploymentId: '',
+            levels: ['error'],
+            streams: ['stderr'],
+            search: 'level:error timeout',
+            since: SINCE,
+        })
+
+        expect(query).toMatchObject({
+            projectId: 'proj-1',
+            serviceIds: ['svc-1'],
+            environment: 'production',
+            levels: ['error'],
+            streams: ['stderr'],
+            search: 'level:error timeout',
+        })
     })
 
     it('does not apply a window start to an older page', () => {

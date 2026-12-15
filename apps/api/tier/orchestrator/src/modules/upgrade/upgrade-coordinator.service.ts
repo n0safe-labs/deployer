@@ -70,6 +70,25 @@ type Verdict =
 
 type ScheduledServiceName = Exclude<PlatformServiceName, 'orchestrator'>
 
+function nodeAgentRuntimeOptions(): {
+    runtimeEnabled: boolean
+    runtimeSocketPath?: string
+    runtimeVolume?: string
+} {
+    const runtimeEnabled = ['true', '1'].includes(
+        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
+    )
+    const runtimeSocketPath =
+        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? undefined
+    const runtimeVolume =
+        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? undefined
+    return {
+        runtimeEnabled,
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeVolume === undefined ? {} : { runtimeVolume }),
+    }
+}
+
 export type UpgradePlanInput = {
     readonly targetVersion?: string
     readonly imageSource?: 'registry' | 'local-build'
@@ -1231,11 +1250,15 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
             const outcome = yield* Effect.match(
                 Effect.tryPromise({
-                    try: () =>
-                        ensureNodeAgentContainer(
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const result = await ensureNodeAgentContainer(
                             new NodeAgentEngineAdapter(this.docker),
-                            { image }
-                        ),
+                            { image, ...nodeAgentRuntimeOptions() }
+                        )
+                        signal.throwIfAborted()
+                        return result
+                    },
                     catch: upgradeReason,
                 }),
                 {

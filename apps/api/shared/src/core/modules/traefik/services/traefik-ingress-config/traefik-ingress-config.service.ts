@@ -22,7 +22,7 @@
 
 import { readFile } from 'node:fs/promises'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import {
     enabledLanes,
@@ -50,8 +50,8 @@ import {
     isReservedLabel,
     reservedHosts,
 } from '../../../platform-ingress/services/reserved-hosts/reserved-hosts'
+import { TlsLaneConfigService } from '../../../platform-ingress/services/tls-lane-config/tls-lane-config.service'
 import { TraefikRepository } from '../../repositories/traefik.repository'
-
 import {
     mergePublishedIngress,
     selectLiveIngressDocuments,
@@ -597,7 +597,17 @@ class TraefikIngressConfigServiceImpl {
                 (warning) => Effect.logWarning(warning),
                 { discard: true }
             )
-            return merged.config
+            const tlsLane = yield* Effect.serviceOption(TlsLaneConfigService)
+            if (Option.isNone(tlsLane)) return merged.config
+            return yield* tlsLane.value
+                .applyToLaneConfig(merged.config)
+                .pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `TLS lane config unavailable; serving base ingress (${error.publicMessage()})`
+                        ).pipe(Effect.as(merged.config))
+                    )
+                )
         })
     }
 }

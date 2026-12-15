@@ -22,6 +22,7 @@ import {
 } from '../errors'
 import { NOTIFIABLE_EVENT_TYPES, type ChannelKind } from '../types'
 
+import type { StorageFailure } from '../../database/storage'
 import type { NotificationDispatcherShape } from '../dispatcher/dispatcher'
 import type {
     ChannelConfig,
@@ -31,7 +32,6 @@ import type {
     NotificationRepositoryShape,
 } from '../repository'
 import type { DeliveryOutcome } from '../types'
-import type { StorageFailure } from '../../database/storage'
 
 export type NotificationChannelView = {
     readonly id: string

@@ -73,9 +73,10 @@ function makeSupervisor(
                 }),
         },
     }
+    const dockerService = engine as unknown as DockerEngineShape
     const supervisor = harness(
         makeManagedWebRegistration({
-            engine: engine as unknown as DockerEngineShape,
+            engine: dockerService,
             hostnameService: hostnames,
             env,
             platformConfig,

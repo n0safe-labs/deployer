@@ -12,6 +12,16 @@ export const certificatesEndpoints = {
     groupDomains: orpc.groups.domains,
     certificates: orpc.network.certificates,
     refreshCertificates: orpc.network.refreshCertificates,
+    managedCertificates: orpc.network.managedCertificates,
+    uploadCertificate: orpc.network.uploadCertificate,
+    assignCertificate: orpc.network.assignCertificate,
+    revokeCertificate: orpc.network.revokeCertificate,
+    certificateAssignments: orpc.network.certificateAssignments,
+    tlsSettings: orpc.network.tlsSettings,
+    updateTlsSettings: orpc.network.updateTlsSettings,
+    checkCertificateReachability: orpc.network.checkCertificateReachability,
+    issueCertificate: orpc.network.issueCertificate,
+    certificateAttempts: orpc.network.certificateAttempts,
 } as const
 
 export type CertificatesEndpoints = typeof certificatesEndpoints

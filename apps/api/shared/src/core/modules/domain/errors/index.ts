@@ -31,3 +31,8 @@ export {
     ServiceDomainMappingDeletionError,
     SetPrimaryDomainError,
 } from './service-domain-mapping-errors'
+export {
+    TlsCertificateInvalid,
+    TlsCertificateNotFound,
+    TlsCertificateConflict,
+} from './tls-certificate-errors'

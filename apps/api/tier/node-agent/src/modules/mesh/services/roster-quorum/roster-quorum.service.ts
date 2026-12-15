@@ -6,8 +6,8 @@ import { NodeAgents } from '../node-agents/node-agents.service'
 import { RosterAuthority } from '../roster-authority.service'
 import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
-import type { AgentLinkFactory } from '../agent-link-factory.service'
 import type { AgentStore } from '../../../../local/agent-store/agent-store'
+import type { AgentLinkFactory } from '../agent-link-factory.service'
 
 const COSIGN_PATH = ['roster', 'cosign']
 /** A quorum is a handful of members; asking more than this would turn one revoke into a broadcast. */

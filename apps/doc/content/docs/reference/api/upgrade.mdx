@@ -1,6 +1,6 @@
 ---
 title: upgrade API
-description: "Operations in the upgrade namespace of the Deployer BFF API."
+description: 'Operations in the upgrade namespace of the Deployer BFF API.'
 order: 72
 ---
 
@@ -31,10 +31,10 @@ Create a new upgradeApply in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `confirm` | no | boolean |
-| body | `operationId` | yes | string |
+| Location | Name          | Required | Type    |
+| -------- | ------------- | -------- | ------- |
+| body     | `confirm`     | no       | boolean |
+| body     | `operationId` | yes      | string  |
 
 ### Response
 
@@ -52,7 +52,10 @@ curl -X POST 'https://api.example.test/upgrade/apply' \
 ### TypeScript
 
 ```ts
-const result = await deployer.upgrade.apply({ confirm: true, operationId: '<operationId>' })
+const result = await deployer.upgrade.apply({
+    confirm: true,
+    operationId: '<operationId>',
+})
 ```
 
 ## `upgrade.begin`
@@ -65,10 +68,10 @@ Create a new upgradeBegin in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `confirm` | no | boolean |
-| body | `planId` | yes | string |
+| Location | Name      | Required | Type    |
+| -------- | --------- | -------- | ------- |
+| body     | `confirm` | no       | boolean |
+| body     | `planId`  | yes      | string  |
 
 ### Response
 
@@ -86,7 +89,10 @@ curl -X POST 'https://api.example.test/upgrade/begin' \
 ### TypeScript
 
 ```ts
-const result = await deployer.upgrade.begin({ confirm: true, planId: '<planId>' })
+const result = await deployer.upgrade.begin({
+    confirm: true,
+    planId: '<planId>',
+})
 ```
 
 ## `upgrade.plan`
@@ -99,10 +105,10 @@ Create a new upgradePlan in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `confirm` | no | boolean |
-| body | `channel` | no | enum (stable \| canary) |
+| Location | Name      | Required | Type                    |
+| -------- | --------- | -------- | ----------------------- |
+| body     | `confirm` | no       | boolean                 |
+| body     | `channel` | no       | enum (stable \| canary) |
 
 ### Response
 
@@ -133,10 +139,10 @@ Create a new upgradePreflight in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `targetVersion` | no | string |
-| body | `channel` | no | enum (stable \| canary) |
+| Location | Name            | Required | Type                    |
+| -------- | --------------- | -------- | ----------------------- |
+| body     | `targetVersion` | no       | string                  |
+| body     | `channel`       | no       | enum (stable \| canary) |
 
 ### Response
 
@@ -154,7 +160,10 @@ curl -X POST 'https://api.example.test/upgrade/preflight' \
 ### TypeScript
 
 ```ts
-const result = await deployer.upgrade.preflight({ targetVersion: '<targetVersion>', channel: 'stable' })
+const result = await deployer.upgrade.preflight({
+    targetVersion: '<targetVersion>',
+    channel: 'stable',
+})
 ```
 
 ## `upgrade.rollback`
@@ -167,10 +176,10 @@ Create a new upgradeRollback in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `confirm` | no | boolean |
-| body | `operationId` | yes | string |
+| Location | Name          | Required | Type    |
+| -------- | ------------- | -------- | ------- |
+| body     | `confirm`     | no       | boolean |
+| body     | `operationId` | yes      | string  |
 
 ### Response
 
@@ -188,7 +197,10 @@ curl -X POST 'https://api.example.test/upgrade/rollback' \
 ### TypeScript
 
 ```ts
-const result = await deployer.upgrade.rollback({ confirm: true, operationId: '<operationId>' })
+const result = await deployer.upgrade.rollback({
+    confirm: true,
+    operationId: '<operationId>',
+})
 ```
 
 ## `upgrade.runs`
@@ -201,9 +213,9 @@ Retrieve a list of upgradeRunss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 

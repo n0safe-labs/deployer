@@ -19,12 +19,12 @@ import { testEnvService } from '@/test-support/env'
 
 import { HandoverOrchestratorService } from './services/handover-orchestrator/handover-orchestrator.service'
 
-import type { ApiReadinessWatcherService } from './services/api-readiness-watcher/api-readiness-watcher.service'
-import type { IngressHandoverService } from './services/ingress-handover/ingress-handover.service'
 import type {
     ClusterBootstrapResult,
     ClusterEntryMode,
 } from '../setup-cluster/cluster.types'
+import type { ApiReadinessWatcherService } from './services/api-readiness-watcher/api-readiness-watcher.service'
+import type { IngressHandoverService } from './services/ingress-handover/ingress-handover.service'
 
 /**
  * A joining node's SETUP half, wired for real: gate → cluster pipeline → handover pipeline.

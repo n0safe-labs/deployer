@@ -147,6 +147,20 @@ const NEVER_RUN =
  * started and failed is not progress, and a stale heartbeat is a DOWN sampler,
  * not a quiet platform.
  */
+/** How the effective metric retention window was chosen. */
+export function retentionSourceWords(
+    source: MetricStoreStatus['rawRetentionSource']
+): string {
+    switch (source) {
+        case 'policy':
+            return 'stored policy'
+        case 'environment':
+            return 'environment fallback'
+        case 'default':
+            return 'default'
+    }
+}
+
 export function storeStatusWords(status: MetricStoreStatus): string {
     if (status.lastSuccessAt === null) {
         return status.lastError === null

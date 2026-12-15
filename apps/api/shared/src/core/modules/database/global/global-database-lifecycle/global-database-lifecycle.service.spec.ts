@@ -1,12 +1,13 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle.service'
 import {
     BACKGROUND_POOL_SIZING,
     POOL_SIZING,
     resolveUrlPool,
 } from '../global-database.module'
+
+import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle.service'
 
 import type { Client, Pool } from 'pg'
 

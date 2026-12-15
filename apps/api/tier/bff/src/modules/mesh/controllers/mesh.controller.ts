@@ -4,9 +4,9 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { meshContract } from '@deployer/fleet-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
+import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ServiceClients } from '@/clients/service-clients'
-import { publicAccess } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 /**
  * `mesh.describe` — "what would this token admit?", answered without consuming it.

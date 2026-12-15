@@ -1,6 +1,6 @@
 ---
 title: logs API
-description: "Operations in the logs namespace of the Deployer BFF API."
+description: 'Operations in the logs namespace of the Deployer BFF API.'
 order: 41
 ---
 
@@ -31,19 +31,19 @@ Retrieve a list of logsExplorers
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `serviceIds` | no | array |
-| query | `deploymentId` | no | string |
-| query | `environment` | no | string |
-| query | `levels` | no | array |
-| query | `streams` | no | array |
-| query | `search` | no | string |
-| query | `since` | no | date |
-| query | `until` | no | date |
-| query | `before` | no | date |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| query    | `projectId`    | no       | string |
+| query    | `serviceIds`   | no       | array  |
+| query    | `deploymentId` | no       | string |
+| query    | `environment`  | no       | string |
+| query    | `levels`       | no       | array  |
+| query    | `streams`      | no       | array  |
+| query    | `search`       | no       | string |
+| query    | `since`        | no       | date   |
+| query    | `until`        | no       | date   |
+| query    | `before`       | no       | date   |
+| query    | `limit`        | no       | number |
 
 ### Response
 
@@ -59,5 +59,19 @@ curl -X GET 'https://api.example.test/logs/explore?projectId=<projectId>&service
 ### TypeScript
 
 ```ts
-const result = await deployer.logs.explore({ query: { projectId: '<projectId>', serviceIds: [], deploymentId: '<deploymentId>', environment: '<environment>', levels: [], streams: [], search: '<search>', since: '<since>', until: '<until>', before: '<before>', limit: 0 } })
+const result = await deployer.logs.explore({
+    query: {
+        projectId: '<projectId>',
+        serviceIds: [],
+        deploymentId: '<deploymentId>',
+        environment: '<environment>',
+        levels: [],
+        streams: [],
+        search: '<search>',
+        since: '<since>',
+        until: '<until>',
+        before: '<before>',
+        limit: 0,
+    },
+})
 ```

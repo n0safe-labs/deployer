@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ReleaseActionFacts } from './release-action-centre'
 import { buildReleaseActions } from './release-action-centre'
+
+import type { ReleaseActionFacts } from './release-action-centre'
 
 /**
  * The action centre's judgement: which of cancel, retry and rollback is

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "follow": {
+      "default": true,
+      "type": "boolean"
+    },
+    "level": {
+      "enum": [
+        "info",
+        "warn",
+        "error"
+      ],
+      "type": "string"
+    },
+    "stream": {
+      "enum": [
+        "stdout",
+        "stderr"
+      ],
+      "type": "string"
+    },
+    "tail": {
+      "default": 200,
+      "maximum": 5000,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}

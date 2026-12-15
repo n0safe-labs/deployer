@@ -10,7 +10,6 @@ import {
     allOf,
     relationPredicates,
 } from '@deployer/shared/core/modules/database/query/relation-predicates'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PushRepositoryFailure } from '../push.failures'

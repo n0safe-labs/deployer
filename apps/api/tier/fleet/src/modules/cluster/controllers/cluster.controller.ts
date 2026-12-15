@@ -13,6 +13,7 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { attemptSync } from '@deployer/shared/core/utils/effects'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 import {
     SwarmCluster,
@@ -20,7 +21,6 @@ import {
 } from '@deployer/swarm'
 
 import { Cluster, Node } from '../../../core/access/fleet.resources'
-import { attemptSync } from '@deployer/shared/core/utils/effects'
 import { SwarmParticipationPort } from '../cluster.ports'
 import { ClusterEvents } from '../events/cluster-events'
 import { ClusterService } from '../services/cluster/cluster.service'
@@ -363,6 +363,18 @@ export class ClusterController {
             })
     }
 
+    @Implement(clusterContract.forceUpdateService)
+    forceUpdateService() {
+        return procedure(clusterContract.forceUpdateService)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.forceUpdateService(input.serviceId)
+            })
+    }
+
     @Implement(clusterContract.pruneImages)
     pruneImages() {
         return procedure(clusterContract.pruneImages)
@@ -436,6 +448,28 @@ export class ClusterController {
                     serviceId: input.query?.serviceId,
                     nodeId: input.query?.nodeId,
                 })
+            })
+    }
+
+    @Implement(clusterContract.listTaskHistory)
+    listTaskHistory() {
+        return procedure(clusterContract.listTaskHistory)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.listTaskHistory(input.query ?? {})
+            })
+    }
+
+    @Implement(clusterContract.listServiceOperations)
+    listServiceOperations() {
+        return procedure(clusterContract.listServiceOperations)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.listServiceOperations(input.query ?? {})
             })
     }
 

@@ -38,7 +38,7 @@ export type RuntimeLogsPageRecord = {
  *
  * A tag, not the Drizzle class: specs provide an in-memory fake and the module
  * binds the real repository once. The collector uses `latestByContainer`,
- * `insertLogs` and `prune`; the read side only uses `page`.
+ * `insertLogsNew` and `prune`; the read side only uses `page`.
  */
 export type RuntimeLogsRepositoryShape = {
     readonly page: (
@@ -53,6 +53,10 @@ export type RuntimeLogsRepositoryShape = {
         containerIds: readonly string[]
     ) => Promise<ReadonlyMap<string, Date>>
     readonly insertLogs: (lines: readonly ParsedRuntimeLog[]) => Promise<number>
+    /** Insert with conflict-ignore and return only the lines actually persisted. */
+    readonly insertLogsNew: (
+        lines: readonly ParsedRuntimeLog[]
+    ) => Promise<readonly ParsedRuntimeLog[]>
     /** The stored policy row, or null when absent; a read failure rejects. */
     readonly readRetentionPolicy: () => Promise<StoredRuntimeLogPolicy | null>
     readonly prune: (

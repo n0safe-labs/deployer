@@ -350,6 +350,13 @@
         "check:test-ratchet": "bun --bun scripts/check-test-ratchet.ts",
         "check:test-ratchet:write": "bun --bun scripts/check-test-ratchet.ts --write",
         "docs:api:check": "bun run --cwd packages/sdk docs:api:check",
+        "protocol:generate": "bun --bun packages/contracts/runtime-protocol/scripts/generate.ts",
+        "check:protocol-drift": "bun --bun packages/contracts/runtime-protocol/scripts/check-drift.ts",
+        "test:runtime-protocol": "bun run --cwd packages/contracts/runtime-protocol test",
+        "test:runtime-conformance": "bun --bun packages/contracts/runtime-protocol/scripts/conformance.ts --fake-agent --json",
+        "check:runtime-raw-protocol": "bun --bun examples/runtime-raw-protocol/raw-protocol.check.ts",
+        "conformance:runtime": "bun --bun packages/contracts/runtime-protocol/scripts/conformance.ts",
+        "docs:api:check:runtime": "bun run --cwd packages/runtime-sdk docs:api:check",
         "sdk:check": "bun --bun packages/sdk/scripts/generate-sdk.ts --allow-refusals --check"
     },
     "devDependencies": {

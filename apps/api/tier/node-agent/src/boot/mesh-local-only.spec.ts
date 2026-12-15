@@ -332,7 +332,22 @@ describe('privileged roster procedures over the wrong door', () => {
                 () => service.roster.revoke({ token: 'x' }),
                 () => service.roster.block({ nodeId: 'node-b' }),
                 () => service.roster.unblock({ nodeId: 'node-b' }),
-                () => service.roster.exchange({} as never),
+                () =>
+                    service.roster.exchange({
+                        from: {
+                            nodeId: 'node-a',
+                            address: 'ws://node-a',
+                            overlay: null,
+                            labels: {},
+                            freshLinks: [],
+                        },
+                        replicas: [],
+                        agents: [],
+                        settings: [],
+                        blocks: [],
+                        credentialEpoch: 0,
+                        joinTokenRejections: [],
+                    }),
                 () => service.node.configure({}),
                 () => service.node.state({}),
                 () => service.node.settings({}),

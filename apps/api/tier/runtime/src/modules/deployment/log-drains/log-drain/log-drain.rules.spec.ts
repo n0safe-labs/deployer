@@ -6,6 +6,8 @@ import {
     encodeLogDrainDeliveryCursor,
     matchesLogDrainFilters,
     normalizeLogDrainFilter,
+    redactAndBoundLogDrainError,
+    redactLogDrainError,
     redactLogLine,
     sanitizeLogDrainHeaders,
     validateLogDrainUrl,
@@ -175,6 +177,52 @@ describe('filters', () => {
             textPattern: null,
         })
     })
+
+    it('handles nullable runtime log metadata safely', () => {
+        const runtime = record({
+            deploymentId: null,
+            environment: null,
+            serviceId: null,
+            projectId: null,
+            serviceName: null,
+            phase: null,
+            step: null,
+            stage: null,
+        })
+        expect(
+            matchesLogDrainFilters(runtime, normalizeLogDrainFilter(null))
+        ).toBe(true)
+        expect(
+            matchesLogDrainFilters(
+                runtime,
+                normalizeLogDrainFilter({ environment: 'production' })
+            )
+        ).toBe(false)
+        expect(
+            matchesLogDrainFilters(
+                runtime,
+                normalizeLogDrainFilter({ projectId: 'project-1' })
+            )
+        ).toBe(false)
+        expect(
+            matchesLogDrainFilters(
+                runtime,
+                normalizeLogDrainFilter({ serviceId: 'service-1' })
+            )
+        ).toBe(false)
+        expect(
+            matchesLogDrainFilters(
+                runtime,
+                normalizeLogDrainFilter({ textPattern: 'deployment' })
+            )
+        ).toBe(true)
+        expect(
+            matchesLogDrainFilters(
+                record({ environment: 'Prod' }),
+                normalizeLogDrainFilter({ environment: 'prod' })
+            )
+        ).toBe(true)
+    })
 })
 
 describe('redaction', () => {
@@ -205,6 +253,39 @@ describe('redaction', () => {
         expect(redactLogLine('value=opaque-thing', ['opaque-thing'])).toBe(
             'value=***'
         )
+    })
+
+    it('removes the target URL, host, path, query, token and header values from delivery errors', () => {
+        const target = {
+            url: 'https://logs.example.com:8443/tenant/ingest?api_key=query-secret-123#frag',
+            token: 'drain-token-456',
+            headers: {
+                'X-Scope-OrgID': 'header-value-789',
+                'X-Short': 'x',
+            },
+        }
+        const raw =
+            'failed https://logs.example.com:8443/tenant/ingest?api_key=query-secret-123 ' +
+            'host logs.example.com host:port logs.example.com:8443 path /tenant/ingest ' +
+            'query api_key=query-secret-123 token drain-token-456 header header-value-789 short x'
+        const redacted = redactLogDrainError(raw, target)
+        for (const secret of [
+            'logs.example.com',
+            ':8443',
+            '/tenant/ingest',
+            'query-secret-123',
+            'drain-token-456',
+            'header-value-789',
+        ]) {
+            expect(redacted).not.toContain(secret)
+        }
+        expect(redacted).not.toContain(' x')
+        const bounded = redactAndBoundLogDrainError(
+            `${raw}${'y'.repeat(500)}`,
+            target
+        )
+        expect(bounded.length).toBeLessThanOrEqual(301)
+        expect(bounded).not.toContain('logs.example.com')
     })
 })
 

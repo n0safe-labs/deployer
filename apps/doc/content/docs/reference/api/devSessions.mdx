@@ -1,6 +1,6 @@
 ---
 title: devSessions API
-description: "Operations in the devSessions namespace of the Deployer BFF API."
+description: 'Operations in the devSessions namespace of the Deployer BFF API.'
 order: 20
 ---
 
@@ -30,9 +30,9 @@ Retrieve a list of devSessionsCurrents
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `serviceId` | yes      | string |
 
 ### Response
 
@@ -48,7 +48,9 @@ curl -X GET 'https://api.example.test/dev-sessions/current?serviceId=<serviceId>
 ### TypeScript
 
 ```ts
-const result = await deployer.devSessions.current({ query: { serviceId: '<serviceId>' } })
+const result = await deployer.devSessions.current({
+    query: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `devSessions.heartbeat`
@@ -60,11 +62,11 @@ Create a new devSessionsHeartbeat in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | — | — | (none) |
-| body | `sessionId` | yes | string |
-| body | `token` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | —           | —        | (none) |
+| body     | `sessionId` | yes      | string |
+| body     | `token`     | yes      | string |
 
 ### Response
 
@@ -82,7 +84,9 @@ curl -X POST 'https://api.example.test/dev-sessions/heartbeat' \
 ### TypeScript
 
 ```ts
-const result = await deployer.devSessions.heartbeat({ body: { sessionId: '<sessionId>', token: '<token>' } })
+const result = await deployer.devSessions.heartbeat({
+    body: { sessionId: '<sessionId>', token: '<token>' },
+})
 ```
 
 ## `devSessions.setCapability`
@@ -94,16 +98,16 @@ Create a new devSessionsSetCapability in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | — | — | (none) |
-| body | `serviceId` | yes | string |
-| body | `environment` | yes | string |
-| body | `kind` | no | enum (production \| preview \| development \| custom) |
-| body | `enabled` | no | boolean |
-| body | `allowDeployment` | no | boolean |
-| body | `allowPreview` | no | boolean |
-| body | `allowDevSession` | no | boolean |
+| Location | Name              | Required | Type                                                  |
+| -------- | ----------------- | -------- | ----------------------------------------------------- |
+| query    | —                 | —        | (none)                                                |
+| body     | `serviceId`       | yes      | string                                                |
+| body     | `environment`     | yes      | string                                                |
+| body     | `kind`            | no       | enum (production \| preview \| development \| custom) |
+| body     | `enabled`         | no       | boolean                                               |
+| body     | `allowDeployment` | no       | boolean                                               |
+| body     | `allowPreview`    | no       | boolean                                               |
+| body     | `allowDevSession` | no       | boolean                                               |
 
 ### Response
 
@@ -121,7 +125,17 @@ curl -X POST 'https://api.example.test/dev-sessions/capability' \
 ### TypeScript
 
 ```ts
-const result = await deployer.devSessions.setCapability({ body: { serviceId: '<serviceId>', environment: '<environment>', kind: 'production', enabled: true, allowDeployment: true, allowPreview: true, allowDevSession: true } })
+const result = await deployer.devSessions.setCapability({
+    body: {
+        serviceId: '<serviceId>',
+        environment: '<environment>',
+        kind: 'production',
+        enabled: true,
+        allowDeployment: true,
+        allowPreview: true,
+        allowDevSession: true,
+    },
+})
 ```
 
 ## `devSessions.start`
@@ -133,12 +147,12 @@ Create a new devSessionsStart in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | — | — | (none) |
-| body | `serviceId` | yes | string |
-| body | `projectId` | no | string |
-| body | `imageTag` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | —           | —        | (none) |
+| body     | `serviceId` | yes      | string |
+| body     | `projectId` | no       | string |
+| body     | `imageTag`  | no       | string |
 
 ### Response
 
@@ -156,7 +170,13 @@ curl -X POST 'https://api.example.test/dev-sessions/start' \
 ### TypeScript
 
 ```ts
-const result = await deployer.devSessions.start({ body: { serviceId: '<serviceId>', projectId: '<projectId>', imageTag: '<imageTag>' } })
+const result = await deployer.devSessions.start({
+    body: {
+        serviceId: '<serviceId>',
+        projectId: '<projectId>',
+        imageTag: '<imageTag>',
+    },
+})
 ```
 
 ## `devSessions.stop`
@@ -168,11 +188,11 @@ Create a new devSessionsStop in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | — | — | (none) |
-| body | `serviceId` | yes | string |
-| body | `sessionId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | —           | —        | (none) |
+| body     | `serviceId` | yes      | string |
+| body     | `sessionId` | no       | string |
 
 ### Response
 
@@ -190,5 +210,7 @@ curl -X POST 'https://api.example.test/dev-sessions/stop' \
 ### TypeScript
 
 ```ts
-const result = await deployer.devSessions.stop({ body: { serviceId: '<serviceId>', sessionId: '<sessionId>' } })
+const result = await deployer.devSessions.stop({
+    body: { serviceId: '<serviceId>', sessionId: '<sessionId>' },
+})
 ```

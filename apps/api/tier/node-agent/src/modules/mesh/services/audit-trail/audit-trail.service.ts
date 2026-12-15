@@ -21,7 +21,6 @@ import {
     type AuditEntryBody,
     verifyAuditTrail,
 } from '../../rules/audit-event/audit-event'
-
 import { NodeIdentity } from '../node-identity.service'
 import { SettingSigner } from '../setting-signer.service'
 

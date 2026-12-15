@@ -1,6 +1,6 @@
 ---
 title: settings API
-description: "Operations in the settings namespace of the Deployer BFF API."
+description: 'Operations in the settings namespace of the Deployer BFF API.'
 order: 66
 ---
 
@@ -30,9 +30,9 @@ Create a new settingAccountDelete in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `acknowledgeOwnedResources` | no | boolean |
+| Location | Name                        | Required | Type    |
+| -------- | --------------------------- | -------- | ------- |
+| body     | `acknowledgeOwnedResources` | no       | boolean |
 
 ### Response
 
@@ -50,7 +50,9 @@ curl -X POST 'https://api.example.test/settings/account/delete' \
 ### TypeScript
 
 ```ts
-const result = await deployer.settings.accountDelete({ acknowledgeOwnedResources: true })
+const result = await deployer.settings.accountDelete({
+    acknowledgeOwnedResources: true,
+})
 ```
 
 ## `settings.accountExport`
@@ -118,9 +120,9 @@ Create a new settingAppInstance in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `instanceId` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `instanceId` | yes      | string |
 
 ### Response
 
@@ -138,7 +140,9 @@ curl -X POST 'https://api.example.test/settings/node/instances/revoke' \
 ### TypeScript
 
 ```ts
-const result = await deployer.settings.appInstanceRevoke({ instanceId: '<instanceId>' })
+const result = await deployer.settings.appInstanceRevoke({
+    instanceId: '<instanceId>',
+})
 ```
 
 ## `settings.databaseTest`
@@ -150,10 +154,10 @@ Create a new settingDatabaseTest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `databaseUrl` | yes | string |
-| body | `nodeId` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `databaseUrl` | yes      | string |
+| body     | `nodeId`      | yes      | string |
 
 ### Response
 
@@ -171,7 +175,10 @@ curl -X POST 'https://api.example.test/settings/node/database-test' \
 ### TypeScript
 
 ```ts
-const result = await deployer.settings.databaseTest({ databaseUrl: '<databaseUrl>', nodeId: '<nodeId>' })
+const result = await deployer.settings.databaseTest({
+    databaseUrl: '<databaseUrl>',
+    nodeId: '<nodeId>',
+})
 ```
 
 ## `settings.managedWebOrigin`
@@ -183,9 +190,9 @@ Create a new settingManagedWeb in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `origin` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| body     | `origin` | yes      | string |
 
 ### Response
 
@@ -299,9 +306,9 @@ Create a new settingManagedWeb in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `hostname` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `hostname` | yes      | string |
 
 ### Response
 
@@ -319,7 +326,9 @@ curl -X POST 'https://api.example.test/settings/node/web/tunnel/enable' \
 ### TypeScript
 
 ```ts
-const result = await deployer.settings.managedWebTunnelEnable({ hostname: '<hostname>' })
+const result = await deployer.settings.managedWebTunnelEnable({
+    hostname: '<hostname>',
+})
 ```
 
 ## `settings.nodeConfigUpdate`
@@ -331,18 +340,18 @@ Create a new settingNodeConfig in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `strategy` | no | enum (local \| remote) |
-| body | `meshUrls` | no | array |
-| body | `databaseUrl` | no | string |
-| body | `region` | no | string |
-| body | `zone` | no | string |
-| body | `version` | no | string |
-| body | `roles` | no | array |
-| body | `routingMode` | no | enum (latency \| balanced \| throughput \| resilience) |
-| body | `consistencyMode` | no | enum (ap \| cp \| hybrid) |
-| body | `nodeId` | yes | string |
+| Location | Name              | Required | Type                                                   |
+| -------- | ----------------- | -------- | ------------------------------------------------------ |
+| body     | `strategy`        | no       | enum (local \| remote)                                 |
+| body     | `meshUrls`        | no       | array                                                  |
+| body     | `databaseUrl`     | no       | string                                                 |
+| body     | `region`          | no       | string                                                 |
+| body     | `zone`            | no       | string                                                 |
+| body     | `version`         | no       | string                                                 |
+| body     | `roles`           | no       | array                                                  |
+| body     | `routingMode`     | no       | enum (latency \| balanced \| throughput \| resilience) |
+| body     | `consistencyMode` | no       | enum (ap \| cp \| hybrid)                              |
+| body     | `nodeId`          | yes      | string                                                 |
 
 ### Response
 
@@ -360,7 +369,18 @@ curl -X POST 'https://api.example.test/settings/node/config' \
 ### TypeScript
 
 ```ts
-const result = await deployer.settings.nodeConfigUpdate({ strategy: 'local', meshUrls: [], databaseUrl: '<databaseUrl>', region: '<region>', zone: '<zone>', version: '<version>', roles: [], routingMode: 'latency', consistencyMode: 'ap', nodeId: '<nodeId>' })
+const result = await deployer.settings.nodeConfigUpdate({
+    strategy: 'local',
+    meshUrls: [],
+    databaseUrl: '<databaseUrl>',
+    region: '<region>',
+    zone: '<zone>',
+    version: '<version>',
+    roles: [],
+    routingMode: 'latency',
+    consistencyMode: 'ap',
+    nodeId: '<nodeId>',
+})
 ```
 
 ## `settings.nodeGet`
@@ -428,9 +448,9 @@ Create a new settingRetire in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `generation` | yes | number |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `generation` | yes      | number |
 
 ### Response
 

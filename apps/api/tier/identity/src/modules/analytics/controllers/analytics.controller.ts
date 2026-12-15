@@ -10,9 +10,8 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
 
 import { Analytics } from '../access/analytics.resource'
 import { csvOfReportContent } from '../domain/analytics/analytics.csv'

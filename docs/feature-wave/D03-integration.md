@@ -70,26 +70,26 @@ edited by D03.
 
 ## Procedures and access (7 new, exactly one access middleware each)
 
-| Procedure | Tier | Access |
-|---|---|---|
-| `template.browseCatalogue` | project | `requireAuth()` + `accessSelf` |
-| `template.validateParameters` | project | `requireAuth()` + `accessSelf` |
-| `template.getVerification` | project | `requireAuth()` + `accessSelf` |
-| `template.runVerification` | project | `requireAuth()` + `accessRequired(Settings.can('manage'))` (+ in-service `assertOperator`) |
-| `template.browseCatalogue` | BFF | `requireAuth()` + `accessDelegated` |
-| `template.validateParameters` | BFF | `requireAuth()` + `accessDelegated` |
-| `template.runVerification` | BFF | `requireAuth()` + `accessDelegated` |
+| Procedure                     | Tier    | Access                                                                                     |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------ |
+| `template.browseCatalogue`    | project | `requireAuth()` + `accessSelf`                                                             |
+| `template.validateParameters` | project | `requireAuth()` + `accessSelf`                                                             |
+| `template.getVerification`    | project | `requireAuth()` + `accessSelf`                                                             |
+| `template.runVerification`    | project | `requireAuth()` + `accessRequired(Settings.can('manage'))` (+ in-service `assertOperator`) |
+| `template.browseCatalogue`    | BFF     | `requireAuth()` + `accessDelegated`                                                        |
+| `template.validateParameters` | BFF     | `requireAuth()` + `accessDelegated`                                                        |
+| `template.runVerification`    | BFF     | `requireAuth()` + `accessDelegated`                                                        |
 
 `check:access-requirements` after D03: exit 0, 47 missing (unchanged
 pre-existing legacy ledger), zero template findings.
 
 ## Tables and ownership
 
-| Table / column | Schema file | Migration | Owner |
-|---|---|---|---|
-| `template_verifications` (new) | `packages/schema/src/global/project/template-marketplace.ts` | `20261213140000_0185_template_marketplace_verifications` | `project` (snippet 2 below) |
-| `template_installations.parameter_overrides` (new column, jsonb, redacted: non-secret values, secret/generated → `null`) | `packages/schema/src/global/project/template.ts` (column only) | `20261213141000_0186_template_parameter_overrides` | existing `project` |
-| indexes: `deployment_templates(kind,status)`, `template_installations(template_id)` | — | `20261213142000_0187_template_marketplace_indexes` | — |
+| Table / column                                                                                                           | Schema file                                                    | Migration                                                | Owner                       |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------- | --------------------------- |
+| `template_verifications` (new)                                                                                           | `packages/schema/src/global/project/template-marketplace.ts`   | `20261213140000_0185_template_marketplace_verifications` | `project` (snippet 2 below) |
+| `template_installations.parameter_overrides` (new column, jsonb, redacted: non-secret values, secret/generated → `null`) | `packages/schema/src/global/project/template.ts` (column only) | `20261213141000_0186_template_parameter_overrides`       | existing `project`          |
+| indexes: `deployment_templates(kind,status)`, `template_installations(template_id)`                                      | —                                                              | `20261213142000_0187_template_marketplace_indexes`       | —                           |
 
 Schema barrel and ownership registration are NOT yet applied (shared
 files); apply snippets 1–2.

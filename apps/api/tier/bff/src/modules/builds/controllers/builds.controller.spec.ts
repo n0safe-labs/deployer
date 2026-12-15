@@ -2,11 +2,11 @@ import { call } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 import {
     AuthUtilsEmpty,
     type UserSession,
 } from '@deployer/shared/core/modules/auth/utils/auth-utils'
-import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { BuildsService } from '../services/builds.service'
 

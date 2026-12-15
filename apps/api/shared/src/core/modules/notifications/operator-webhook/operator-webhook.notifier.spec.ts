@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { signWebhookPayload } from '../channels/adapters/adapters'
+
 import {
     OPERATOR_WEBHOOK_TIMEOUT_MS,
     OperatorWebhookNotifier,

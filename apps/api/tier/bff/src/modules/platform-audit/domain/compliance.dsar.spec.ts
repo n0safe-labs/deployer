@@ -2,6 +2,14 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
+    fakeRepository,
+    runWith,
+    runWithErasure,
+    runWithRead,
+} from '../services/compliance.fake-repository'
+import { ComplianceService } from '../services/compliance.service'
+
+import {
     decideDsarErasure,
     DSAR_EXPORT_SOURCES,
     isDsarExportSource,
@@ -9,14 +17,6 @@ import {
     planErasureRedactions,
     type DsarErasureDecisionInput,
 } from './compliance.dsar'
-
-import {
-    fakeRepository,
-    runWith,
-    runWithErasure,
-    runWithRead,
-} from '../services/compliance.fake-repository'
-import { ComplianceService } from '../services/compliance.service'
 
 import type { ComplianceAuditRecord } from '../services/compliance.audit-recorder.port'
 

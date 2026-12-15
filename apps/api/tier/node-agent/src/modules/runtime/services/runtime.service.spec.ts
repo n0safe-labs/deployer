@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
+import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
 import {
     DockerEngine,
@@ -14,7 +15,6 @@ import {
     MeshDirectoryRepository,
     type MeshDirectoryRepositoryShape,
 } from '../../mesh/repositories/directory.repository'
-import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 import {
     MeshDirectory,
     type MeshDirectoryShape,
@@ -25,9 +25,15 @@ import {
 } from '../../mesh/services/mesh-clock.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 
-import { RuntimeService } from './runtime.service'
+import { RuntimeLogCursorInvalid } from './runtime-log-cursor'
+import {
+    resolveRuntimeFeatures,
+    RuntimeFeatureConfigError,
+    RuntimeService,
+} from './runtime.service'
 
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
+import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 
 const FIXED_NOW = 1_700_000_000_000
 const FAR_FUTURE = 4_102_444_800_000
@@ -202,6 +208,14 @@ const principal: WorkloadPrincipal = {
     expiresAt: FAR_FUTURE,
 }
 
+const collect = async (
+    iterable: AsyncIterable<RuntimeLogLine>
+): Promise<RuntimeLogLine[]> => {
+    const lines: RuntimeLogLine[] = []
+    for await (const line of iterable) lines.push(line)
+    return lines
+}
+
 describe('RuntimeService', () => {
     it('answers info with the protocol constants and features', async () => {
         await expect(
@@ -212,6 +226,45 @@ describe('RuntimeService', () => {
             maxProtocolVersion: 1,
             features: ['identity', 'discovery', 'logs'],
         })
+    })
+
+    it('advertises a configured feature subset', async () => {
+        await expect(
+            Effect.runPromise(
+                new RuntimeService.live({ features: ['identity'] }).info()
+            )
+        ).resolves.toMatchObject({ features: ['identity'] })
+    })
+
+    it('parses runtime feature env values and refuses unknown features', () => {
+        expect(resolveRuntimeFeatures(undefined)).toEqual([
+            'identity',
+            'discovery',
+            'logs',
+        ])
+        expect(resolveRuntimeFeatures('')).toEqual([
+            'identity',
+            'discovery',
+            'logs',
+        ])
+        expect(resolveRuntimeFeatures(' Logs , IDENTITY,logs ')).toEqual([
+            'logs',
+            'identity',
+        ])
+        expect(() => resolveRuntimeFeatures('identity,bogus')).toThrow(
+            RuntimeFeatureConfigError
+        )
+        try {
+            resolveRuntimeFeatures('bogus')
+        } catch (error) {
+            expect(error).toBeInstanceOf(RuntimeFeatureConfigError)
+            expect((error as RuntimeFeatureConfigError).message).toContain(
+                'NODE_AGENT_RUNTIME_FEATURES'
+            )
+            expect((error as RuntimeFeatureConfigError).message).toContain(
+                'bogus'
+            )
+        }
     })
 
     it('maps the principal to whoami and adds the protocol version', async () => {
@@ -454,6 +507,165 @@ describe('RuntimeService', () => {
         expect(page.lines.every((line) => line.containerName === 'c1')).toBe(
             true
         )
+    })
+
+    it('streams merged lines with sortable cursor ids, filters and cursor resume', async () => {
+        const logCalls: LogCall[] = []
+        const engine = engineOver({
+            containers: [
+                container({ id: 'c1', names: ['one'] }),
+                container({ id: 'c2', names: ['two'] }),
+            ],
+            framesById: {
+                c1: [
+                    frame('stdout', '2026-01-01T00:00:00.000Z first'),
+                    frame('stdout', '2026-01-01T00:00:02.000Z third'),
+                ],
+                c2: [
+                    frame('stdout', '2026-01-01T00:00:01.000Z error second'),
+                    frame('stderr', '2026-01-01T00:00:03.000Z warn fourth'),
+                ],
+            },
+            logCalls,
+        })
+        const service = new RuntimeService.live()
+
+        const lines = await run(
+            [],
+            Effect.flatMap(
+                service.stream('dep-1', {
+                    tail: 10,
+                    follow: false,
+                }),
+                (iterable) =>
+                    Effect.promise(async () => await collect(iterable))
+            ),
+            engine
+        )
+        expect(lines.map((line) => line.text)).toEqual([
+            'first',
+            'error second',
+            'third',
+            'warn fourth',
+        ])
+        expect(lines.map((line) => line.id)).toEqual([
+            '2026-01-01T00:00:00.000Z|c1|0',
+            '2026-01-01T00:00:01.000Z|c2|0',
+            '2026-01-01T00:00:02.000Z|c1|1',
+            '2026-01-01T00:00:03.000Z|c2|1',
+        ])
+        expect(logCalls.map((call) => call.id).sort()).toEqual(['c1', 'c2'])
+        expect(
+            logCalls.every(
+                (call) =>
+                    call.options.follow === false &&
+                    call.options.timestamps === true &&
+                    call.options.tail === 10
+            )
+        ).toBe(true)
+
+        const afterFirst = lines[0]?.id ?? ''
+        logCalls.length = 0
+        const resumed = await run(
+            [],
+            Effect.flatMap(
+                service.stream('dep-1', {
+                    tail: 10,
+                    follow: false,
+                    after: afterFirst,
+                }),
+                (iterable) =>
+                    Effect.promise(async () => await collect(iterable))
+            ),
+            engine
+        )
+        // Docker since is derived from the cursor timestamp (epoch seconds).
+        expect(
+            logCalls.every((call) => call.options.since === '1767225600')
+        ).toBe(true)
+        expect(resumed.map((line) => line.text)).toEqual([
+            'error second',
+            'third',
+            'warn fourth',
+        ])
+
+        const filtered = await run(
+            [],
+            Effect.flatMap(
+                service.stream('dep-1', {
+                    tail: 10,
+                    follow: false,
+                    level: 'error',
+                    stream: 'stdout',
+                }),
+                (iterable) =>
+                    Effect.promise(async () => await collect(iterable))
+            ),
+            engine
+        )
+        expect(filtered.map((line) => line.text)).toEqual(['error second'])
+    })
+
+    it('merges live follow streams from multiple containers and ends when they finish', async () => {
+        const engine = engineOver({
+            containers: [
+                container({ id: 'c1', names: ['one'] }),
+                container({ id: 'c2', names: ['two'] }),
+            ],
+            framesById: {
+                c1: [frame('stdout', '2026-01-01T00:00:00.000Z one')],
+                c2: [frame('stderr', '2026-01-01T00:00:01.000Z two')],
+            },
+        })
+        const lines = await run(
+            [],
+            Effect.flatMap(
+                new RuntimeService.live().stream('dep-1', {
+                    tail: 10,
+                    follow: true,
+                }),
+                (iterable) =>
+                    Effect.promise(async () => await collect(iterable))
+            ),
+            engine
+        )
+        expect(lines.map((line) => line.text).sort()).toEqual(['one', 'two'])
+    })
+
+    it('rejects a malformed stream cursor before touching the engine', async () => {
+        const logCalls: LogCall[] = []
+        const engine = engineOver({ containers: [container()], logCalls })
+        const error = await run(
+            [],
+            Effect.flip(
+                new RuntimeService.live().stream('dep-1', {
+                    tail: 10,
+                    follow: false,
+                    after: 'not-a-cursor',
+                })
+            ),
+            engine
+        )
+        expect(error).toBeInstanceOf(RuntimeLogCursorInvalid)
+        expect(logCalls).toHaveLength(0)
+    })
+
+    it('ends an empty stream cleanly when the deployment has no containers', async () => {
+        const logCalls: LogCall[] = []
+        const lines = await run(
+            [],
+            Effect.flatMap(
+                new RuntimeService.live().stream('dep-missing', {
+                    tail: 10,
+                    follow: false,
+                }),
+                (iterable) =>
+                    Effect.promise(async () => await collect(iterable))
+            ),
+            engineOver({ containers: [container({ id: 'other' })], logCalls })
+        )
+        expect(lines).toEqual([])
+        expect(logCalls).toHaveLength(0)
     })
 
     it('uses the engine timestamp when present and the read time otherwise', async () => {

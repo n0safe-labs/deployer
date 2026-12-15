@@ -10,7 +10,7 @@ The Deployer API is one BFF surface. This page is generated from the same
 `bffContract` the BFF mounts and the SDK types against, so it cannot list a
 route the process does not serve.
 
-**900 operations across 76 namespaces.**
+**966 operations across 78 namespaces.**
 
 Machine-readable document: `/openapi.json`
 
@@ -18,11 +18,11 @@ Machine-readable document: `/openapi.json`
 
 ## Namespace pages
 
-- [`access`](/docs/reference/api/access) — 43 operations
+- [`access`](/docs/reference/api/access) — 44 operations
 - [`activity`](/docs/reference/api/activity) — 4 operations
 - [`ai`](/docs/reference/api/ai) — 7 operations
-- [`alerts`](/docs/reference/api/alerts) — 11 operations
-- [`audit`](/docs/reference/api/audit) — 19 operations
+- [`alerts`](/docs/reference/api/alerts) — 13 operations
+- [`audit`](/docs/reference/api/audit) — 20 operations
 - [`auth`](/docs/reference/api/auth) — 1 operations
 - [`backups`](/docs/reference/api/backups) — 10 operations
 - [`billing`](/docs/reference/api/billing) — 48 operations
@@ -35,7 +35,7 @@ Machine-readable document: `/openapi.json`
 - [`comments`](/docs/reference/api/comments) — 5 operations
 - [`config`](/docs/reference/api/config) — 5 operations
 - [`containers`](/docs/reference/api/containers) — 12 operations
-- [`databases`](/docs/reference/api/databases) — 45 operations
+- [`databases`](/docs/reference/api/databases) — 50 operations
 - [`declarative`](/docs/reference/api/declarative) — 15 operations
 - [`devSessions`](/docs/reference/api/devSessions) — 5 operations
 - [`diagnostics`](/docs/reference/api/diagnostics) — 5 operations
@@ -47,7 +47,7 @@ Machine-readable document: `/openapi.json`
 - [`environmentsMatrix`](/docs/reference/api/environmentsMatrix) — 4 operations
 - [`environmentsPause`](/docs/reference/api/environmentsPause) — 3 operations
 - [`flags`](/docs/reference/api/flags) — 7 operations
-- [`fleet`](/docs/reference/api/fleet) — 41 operations
+- [`fleet`](/docs/reference/api/fleet) — 49 operations
 - [`groupAccess`](/docs/reference/api/groupAccess) — 5 operations
 - [`groups`](/docs/reference/api/groups) — 22 operations
 - [`health`](/docs/reference/api/health) — 1 operations
@@ -57,26 +57,28 @@ Machine-readable document: `/openapi.json`
 - [`ingress`](/docs/reference/api/ingress) — 25 operations
 - [`integrations`](/docs/reference/api/integrations) — 37 operations
 - [`kubernetes`](/docs/reference/api/kubernetes) — 5 operations
-- [`logDrains`](/docs/reference/api/logDrains) — 7 operations
+- [`logDrains`](/docs/reference/api/logDrains) — 8 operations
 - [`logs`](/docs/reference/api/logs) — 1 operations
 - [`maintenance`](/docs/reference/api/maintenance) — 2 operations
 - [`mesh`](/docs/reference/api/mesh) — 5 operations
 - [`metering`](/docs/reference/api/metering) — 2 operations
 - [`metrics`](/docs/reference/api/metrics) — 11 operations
-- [`network`](/docs/reference/api/network) — 38 operations
+- [`network`](/docs/reference/api/network) — 48 operations
 - [`notifications`](/docs/reference/api/notifications) — 10 operations
 - [`onboarding`](/docs/reference/api/onboarding) — 4 operations
 - [`onCall`](/docs/reference/api/onCall) — 9 operations
 - [`organizations`](/docs/reference/api/organizations) — 17 operations
 - [`platform`](/docs/reference/api/platform) — 2 operations
-- [`previews`](/docs/reference/api/previews) — 12 operations
+- [`previews`](/docs/reference/api/previews) — 27 operations
 - [`projects`](/docs/reference/api/projects) — 28 operations
 - [`provisioning`](/docs/reference/api/provisioning) — 9 operations
 - [`registries`](/docs/reference/api/registries) — 14 operations
 - [`releases`](/docs/reference/api/releases) — 42 operations
 - [`requests`](/docs/reference/api/requests) — 3 operations
+- [`runbooks`](/docs/reference/api/runbooks) — 13 operations
 - [`savedViews`](/docs/reference/api/savedViews) — 11 operations
 - [`search`](/docs/reference/api/search) — 1 operations
+- [`secretRotation`](/docs/reference/api/secretRotation) — 10 operations
 - [`secretsProviders`](/docs/reference/api/secretsProviders) — 8 operations
 - [`serviceBuild`](/docs/reference/api/serviceBuild) — 7 operations
 - [`serviceHealth`](/docs/reference/api/serviceHealth) — 2 operations
@@ -130,6 +132,7 @@ Machine-readable document: `/openapi.json`
 | `access.review.get` | `GET` | `/access/review/{id}` | Get accessReviewCampaign by id | Access review |
 | `access.review.list` | `GET` | `/access/review` | List accessReviewCampaigns | Access review |
 | `access.review.retry` | `POST` | `/access/review/{id}/retry` | Retry | Access review |
+| `access.review.reviewers` | `GET` | `/access/reviewers` | List accessReviewReviewerss | Access review |
 | `access.review.start` | `POST` | `/access/review/{id}/start` | Start | Access review |
 | `access.roles.assign` | `POST` | `/access/roles/assignments` | Create a new accessRoleAssignment |  |
 | `access.roles.assignments` | `GET` | `/access/roles/assignments` | List accessRoleAssignments |  |
@@ -182,7 +185,9 @@ Machine-readable document: `/openapi.json`
 | `alerts.deleteMaintenance` | `DELETE` | `/alerts/maintenance/{id}` | Delete alertMaintenanceDelete |  |
 | `alerts.deleteRule` | `DELETE` | `/alerts/rules/{id}` | Delete alertRuleDelete |  |
 | `alerts.deleteSilence` | `DELETE` | `/alerts/silences/{id}` | Delete alertSilenceDelete |  |
+| `alerts.dryRunRule` | `POST` | `/alerts/rules/dry-run` | Create a new alertRuleDryRun |  |
 | `alerts.maintenance` | `GET` | `/alerts/maintenance` | Get alertMaintenanceOverview by id |  |
+| `alerts.ruleHistory` | `GET` | `/alerts/rules/history` | List alertRuleHistorys |  |
 | `alerts.rules` | `GET` | `/alerts/rules` | Get alertRulesOverview by id |  |
 | `alerts.updateMaintenance` | `PATCH` | `/alerts/maintenance/{id}` | Partially update alertMaintenanceWindowUpdate |  |
 | `alerts.updateRule` | `PATCH` | `/alerts/rules/{id}` | Partially update alertRuleUpdate |  |
@@ -208,6 +213,7 @@ Machine-readable document: `/openapi.json`
 | `audit.prune` | `POST` | `/audit/prune` | Create a new platformAuditPrune |  |
 | `audit.retention` | `GET` | `/audit/retention` | List platformAuditRetentions |  |
 | `audit.retentionEnforce` | `POST` | `/audit/retention/enforce` | Create a new platformAuditRetentionRun |  |
+| `audit.retentionEnforceAll` | `POST` | `/audit/retention/enforce-all` | Run retention enforcement across every BFF-owned scope |  |
 | `audit.retentionPolicies` | `GET` | `/audit/retention/policies` | List platformAuditRetentions |  |
 | `audit.retentionUpdate` | `PUT` | `/audit/retention` | Write one scope retention policy |  |
 | `audit.verify` | `GET` | `/audit/verify` | List platformAuditVerifys |  |
@@ -392,12 +398,17 @@ Machine-readable document: `/openapi.json`
 
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
+| `databases.backupDestinationStatus` | `GET` | `/databases/{id}/backups/destination` | Get databaseBackupSchedule by id | Databases |
 | `databases.backupDrill` | `POST` | `/databases/{id}/backups/drill` | Create a new databaseBackupDrill | Databases |
 | `databases.backupExecutionList` | `GET` | `/databases/backups/executions` | List databaseBackupExecutions | Databases |
 | `databases.backupRun` | `POST` | `/databases/{id}/backups` | Create a new databaseBackupExecution | Databases |
 | `databases.backupScheduleCreate` | `POST` | `/databases/backups/schedules` | Create a new databaseBackupSchedule | Databases |
 | `databases.backupScheduleDelete` | `DELETE` | `/databases/backups/schedules/{id}` | Delete databaseBackupSchedule | Databases |
+| `databases.backupScheduleEvents` | `GET` | `/databases/{id}/backups/schedule-events` | List databaseBackupSchedules | Databases |
 | `databases.backupScheduleList` | `GET` | `/databases/backups/schedules` | List databaseBackupSchedules | Databases |
+| `databases.backupSchedulePause` | `POST` | `/databases/backups/schedules/{id}/pause` | Create a new databaseBackupSchedule | Databases |
+| `databases.backupScheduleResume` | `POST` | `/databases/backups/schedules/{id}/resume` | Create a new databaseBackupSchedule | Databases |
+| `databases.backupScheduleUpdate` | `PATCH` | `/databases/backups/schedules/{id}` | Update an existing databaseBackupSchedule | Databases |
 | `databases.branches.clone` | `POST` | `/databases/branches/{branchId}/clone` | Create a new databaseBranch | Databases |
 | `databases.branches.create` | `POST` | `/databases/{id}/branches` | Create a new databaseBranch | Databases |
 | `databases.branches.delete` | `DELETE` | `/databases/branches/{branchId}` | Delete databaseBranch | Databases |
@@ -565,9 +576,13 @@ Machine-readable document: `/openapi.json`
 | `fleet.containerLogs` | `GET` | `/fleet/containers/logs` | List fleetContainerLogss |  |
 | `fleet.containers` | `GET` | `/fleet/containers` | List fleetContainerss |  |
 | `fleet.deleteAllocation` | `POST` | `/fleet/nodes/allocation/delete` | Create a new fleetDeleteAllocation |  |
+| `fleet.eventRetention` | `GET` | `/fleet/events/retention` | List fleetEventRetentions |  |
+| `fleet.forceUpdateSwarmService` | `POST` | `/fleet/swarm/services/force-update` | Create a new fleetForceUpdateSwarmService |  |
 | `fleet.images` | `GET` | `/fleet/images` | List fleetImagess |  |
 | `fleet.imageScan` | `GET` | `/fleet/images/scan` | List fleetImageScanEvents |  |
 | `fleet.imageScanHistory` | `GET` | `/fleet/images/scan-history` | List fleetImageScanHistorys |  |
+| `fleet.imageScanPolicy` | `GET` | `/fleet/images/scan-policy` | List fleetImageScanPolicys |  |
+| `fleet.imageScanRollup` | `GET` | `/fleet/images/scan-rollup` | List fleetImageScanRollups |  |
 | `fleet.issueGuest` | `POST` | `/fleet/guests/issue` | Create a new fleetIssueGuest |  |
 | `fleet.issueJoinToken` | `POST` | `/fleet/join-tokens/issue` | Create a new fleetIssueJoinToken |  |
 | `fleet.membership` | `GET` | `/fleet/membership` | List fleetMemberships |  |
@@ -589,12 +604,16 @@ Machine-readable document: `/openapi.json`
 | `fleet.rollbackSwarmService` | `POST` | `/fleet/swarm/services/rollback` | Create a new fleetRollbackSwarmService |  |
 | `fleet.saveAllocation` | `POST` | `/fleet/nodes/allocation` | Create a new fleetSaveAllocation |  |
 | `fleet.scaleSwarmService` | `POST` | `/fleet/swarm/services/scale` | Create a new fleetScaleSwarmService |  |
+| `fleet.serviceProvenance` | `GET` | `/fleet/service-provenance` | List fleetServiceProvenances |  |
 | `fleet.setCapacity` | `POST` | `/fleet/nodes/capacity` | Create a new fleetSetCapacity |  |
 | `fleet.swarmEvents` | `GET` | `/fleet/swarm/events` | List fleetEngineEventss |  |
 | `fleet.swarmNetworks` | `GET` | `/fleet/swarm/networks` | List fleetNetworkss |  |
 | `fleet.swarmService` | `GET` | `/fleet/swarm/service` | List fleetSwarmServiceDetails |  |
 | `fleet.swarmServices` | `GET` | `/fleet/swarm/services` | List fleetSwarmServicess |  |
+| `fleet.tasks` | `GET` | `/fleet/tasks` | List fleetTaskss |  |
 | `fleet.triggerNodeEvacuation` | `POST` | `/fleet/nodes/evacuation/trigger` | Create a new fleetTriggerNodeEvacuation |  |
+| `fleet.updateEventRetention` | `POST` | `/fleet/events/retention` | Create a new fleetUpdateEventRetention |  |
+| `fleet.updateImageScanPolicy` | `POST` | `/fleet/images/scan-policy` | Create a new fleetUpdateImageScanPolicy |  |
 | `fleet.updateNode` | `POST` | `/fleet/nodes/update` | Create a new fleetUpdateNode |  |
 | `fleet.volumes` | `GET` | `/fleet/volumes` | List fleetVolumess |  |
 
@@ -783,6 +802,7 @@ Machine-readable document: `/openapi.json`
 | `logDrains.create` | `POST` | `/log-drains` | Create a new logDrainCreate | Log drains |
 | `logDrains.delete` | `DELETE` | `/log-drains/{id}` | Delete logDrainDelete | Log drains |
 | `logDrains.deliveries` | `GET` | `/log-drains/deliveries` | List logDrainDeliveriess | Log drains |
+| `logDrains.flush` | `POST` | `/log-drains/flush` | Create a new logDrainFlush | Log drains |
 | `logDrains.list` | `GET` | `/log-drains` | Get logDrainList by id | Log drains |
 | `logDrains.status` | `GET` | `/log-drains/status` | Get logDrainStatus by id | Log drains |
 | `logDrains.test` | `POST` | `/log-drains/{id}/test` | Create a new logDrainTest | Log drains |
@@ -838,7 +858,11 @@ Machine-readable document: `/openapi.json`
 
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
+| `network.assignCertificate` | `POST` | `/network/certificates/managed/assign` | Create a new networkTlsCertificateAssignResult |  |
+| `network.certificateAssignments` | `GET` | `/network/certificates/managed/assignments` | List networkTlsCertificateAssignmentss |  |
+| `network.certificateAttempts` | `GET` | `/network/certificates/attempts` | List networkCertificateRenewalAttemptss |  |
 | `network.certificates` | `GET` | `/network/certificates` | List networkCertificatess |  |
+| `network.checkCertificateReachability` | `POST` | `/network/certificates/check` | Create a new networkCertificateReachabilityCheck |  |
 | `network.checkHostname` | `POST` | `/network/checks/hostname` | Create a new networkHostnameCheck |  |
 | `network.checkLane` | `POST` | `/network/checks/lane` | Create a new networkLaneCheck |  |
 | `network.createDnsProvider` | `POST` | `/network/dns/providers/create` | Create a new networkDnsProvider |  |
@@ -850,6 +874,8 @@ Machine-readable document: `/openapi.json`
 | `network.dnsRecords` | `GET` | `/network/dns/records` | List networkDnsRecordss |  |
 | `network.dnsZones` | `GET` | `/network/dns/zones` | List networkDnsZoness |  |
 | `network.inspectDomain` | `GET` | `/network/domain` | List networkDomains |  |
+| `network.issueCertificate` | `POST` | `/network/certificates/issue` | Create a new networkIssueCertificateOutput |  |
+| `network.managedCertificates` | `GET` | `/network/certificates/managed` | List networkTlsCertificatess |  |
 | `network.mountSwarmData` | `POST` | `/network/swarm/data/mount` | Create a new networkSwarmDataMount |  |
 | `network.overview` | `GET` | `/network/overview` | List networkOverviews |  |
 | `network.pausePublicLane` | `POST` | `/network/lanes/public/pause` | Create a new networkOverview |  |
@@ -864,6 +890,7 @@ Machine-readable document: `/openapi.json`
 | `network.removeTunnel` | `POST` | `/network/tunnels/remove` | Create a new networkOk |  |
 | `network.replaceDnsToken` | `POST` | `/network/dns/providers/replace-token` | Create a new networkDnsProvider |  |
 | `network.resumePublicLane` | `POST` | `/network/lanes/public/resume` | Create a new networkOverview |  |
+| `network.revokeCertificate` | `POST` | `/network/certificates/managed/revoke` | Create a new networkTlsCertificateRevokeResult |  |
 | `network.rotateSwarmData` | `POST` | `/network/swarm/data/rotate` | Create a new networkSwarmDataRotate |  |
 | `network.servePublicLane` | `POST` | `/network/lanes/public/serve` | Create a new networkOverview |  |
 | `network.setConsoleVisibility` | `POST` | `/network/console` | Create a new networkOverview |  |
@@ -871,10 +898,13 @@ Machine-readable document: `/openapi.json`
 | `network.setReachabilityConfig` | `POST` | `/network/reachability/config` | Create a new networkReachability |  |
 | `network.swarmData` | `GET` | `/network/swarm/data` | List networkSwarmDataLists |  |
 | `network.teardownPublicLane` | `POST` | `/network/lanes/public/teardown` | Create a new networkOverview |  |
+| `network.tlsSettings` | `GET` | `/network/tls/settings` | List networkTlsSettingss |  |
 | `network.tunnels` | `GET` | `/network/tunnels` | List networkTunnelss |  |
 | `network.unmountSwarmData` | `POST` | `/network/swarm/data/unmount` | Create a new networkSwarmDataMount |  |
 | `network.updateDnsProvider` | `POST` | `/network/dns/providers/update` | Create a new networkDnsProvider |  |
 | `network.updateDnsRecord` | `POST` | `/network/dns/records/update` | Create a new networkDnsRecord |  |
+| `network.updateTlsSettings` | `POST` | `/network/tls/settings` | Create a new networkTlsSettingsUpdateResult |  |
+| `network.uploadCertificate` | `POST` | `/network/certificates/managed/upload` | Create a new networkTlsCertificateUploadResult |  |
 | `network.verifyDnsProvider` | `POST` | `/network/dns/providers/verify` | Create a new networkDnsProvider |  |
 
 ## notifications
@@ -948,6 +978,10 @@ Machine-readable document: `/openapi.json`
 
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
+| `previews.access` | `GET` | `/previews/{id}/access` | Get previewsAccess by id |  |
+| `previews.actions` | `GET` | `/previews/{id}/actions` | List previewsActionss |  |
+| `previews.approvals` | `GET` | `/previews/queue/approvals` | List previewsApprovalss |  |
+| `previews.approve` | `POST` | `/previews/queue/approvals/{approvalId}/approve` | Create a new previewsApprovalDecision |  |
 | `previews.connections.branches` | `GET` | `/previews/connections/{id}/branches/{owner}/{repository}` | List previewsBranchess |  |
 | `previews.connections.create` | `POST` | `/previews/connections` | Create a new previewsConnectionSaved |  |
 | `previews.connections.get` | `GET` | `/previews/connections/{id}` | Get previewsConnection by id |  |
@@ -957,9 +991,20 @@ Machine-readable document: `/openapi.json`
 | `previews.connections.remove` | `POST` | `/previews/connections/{id}/remove` | Create a new previewsConnectionRemoved |  |
 | `previews.connections.repositories` | `GET` | `/previews/connections/{id}/repositories` | List previewsRepositoriess |  |
 | `previews.connections.update` | `PATCH` | `/previews/connections/{id}` | Partially update previewsConnectionSaved |  |
+| `previews.dependencyBindings` | `GET` | `/previews/bindings/dependencies` | List previewsDependencyBindingss |  |
+| `previews.extend` | `POST` | `/previews/{id}/extend` | Create a new previewsExtend |  |
 | `previews.get` | `GET` | `/previews/{id}` | Get previewsPreview by id |  |
 | `previews.list` | `GET` | `/previews` | List previewsLists |  |
+| `previews.redeploy` | `POST` | `/previews/{id}/redeploy` | Create a new previewsOperatorOutcome |  |
+| `previews.reject` | `POST` | `/previews/queue/approvals/{approvalId}/reject` | Create a new previewsApprovalDecision |  |
 | `previews.remove` | `POST` | `/previews/{id}/remove` | Create a new previewsRemoved |  |
+| `previews.removeDependencyBinding` | `POST` | `/previews/bindings/dependencies/{id}/remove` | Create a new previewsRemoveBinding |  |
+| `previews.removeSecretBinding` | `POST` | `/previews/bindings/secrets/{id}/remove` | Create a new previewsRemoveBinding |  |
+| `previews.retry` | `POST` | `/previews/{id}/retry` | Create a new previewsOperatorOutcome |  |
+| `previews.secretBindings` | `GET` | `/previews/bindings/secrets` | List previewsSecretBindingss |  |
+| `previews.trigger` | `POST` | `/previews/trigger/manual` | Create a new previewsOperatorOutcome |  |
+| `previews.upsertDependencyBinding` | `POST` | `/previews/bindings/dependencies` | Create a new previewsDependencyBinding |  |
+| `previews.upsertSecretBinding` | `POST` | `/previews/bindings/secrets` | Create a new previewsSecretBinding |  |
 
 ## projects
 
@@ -1082,6 +1127,24 @@ Machine-readable document: `/openapi.json`
 | `requests.get` | `GET` | `/requests` | List requestss |  |
 | `requests.stream` | `GET` | `/requests/stream` | List requestsStreams |  |
 
+## runbooks
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `runbooks.approve` | `POST` | `/runbooks/{id}/runs/{runId}/approve` | Create a new runbookRun | Runbooks |
+| `runbooks.cancel` | `POST` | `/runbooks/{id}/runs/{runId}/cancel` | Create a new runbookRun | Runbooks |
+| `runbooks.create` | `POST` | `/runbooks` | Create a new runbook | Runbooks |
+| `runbooks.delete` | `DELETE` | `/runbooks/{id}` | Delete runbook | Runbooks |
+| `runbooks.get` | `GET` | `/runbooks/{id}` | Get runbook by id | Runbooks |
+| `runbooks.getRun` | `GET` | `/runbooks/{id}/runs/{runId}` | Get runbookRunDetail by runId | Runbooks |
+| `runbooks.list` | `GET` | `/runbooks` | List runbooks | Runbooks |
+| `runbooks.listActions` | `GET` | `/runbooks/{id}/actions` | List runbookActions | Runbooks |
+| `runbooks.listRuns` | `GET` | `/runbooks/{id}/runs` | List runbookRuns | Runbooks |
+| `runbooks.reject` | `POST` | `/runbooks/{id}/runs/{runId}/reject` | Create a new runbookRun | Runbooks |
+| `runbooks.replaceActions` | `PUT` | `/runbooks/{id}/actions` | Update an existing runbookAction | Runbooks |
+| `runbooks.trigger` | `POST` | `/runbooks/{id}/run` | Create a new runbookRun | Runbooks |
+| `runbooks.update` | `PATCH` | `/runbooks/{id}` | Partially update runbook | Runbooks |
+
 ## savedViews
 
 | Procedure | Method | Path | Summary | Tags |
@@ -1103,6 +1166,21 @@ Machine-readable document: `/openapi.json`
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
 | `search.get` | `GET` | `/search` | List searchs |  |
+
+## secretRotation
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `secretRotation.health` | `GET` | `/secret-rotation/health` | Read the scheduler lease and staleness | Secret rotation, Secret rotation |
+| `secretRotation.leases.reveal` | `POST` | `/secret-rotation/leases/{leaseId}/reveal` | Reveal the one-time credential of a lease (refused after the first reveal) | Secret rotation, Secret rotation |
+| `secretRotation.policies.create` | `POST` | `/secret-rotation/policies` | Create a scheduled rotation policy | Secret rotation, Secret rotation |
+| `secretRotation.policies.delete` | `DELETE` | `/secret-rotation/policies/{policyId}` | Delete a policy and revoke its live lease | Secret rotation, Secret rotation |
+| `secretRotation.policies.get` | `GET` | `/secret-rotation/policies/{policyId}` | Read one rotation policy | Secret rotation, Secret rotation |
+| `secretRotation.policies.leases` | `GET` | `/secret-rotation/policies/{policyId}/leases` | Read the leases issued for a policy | Secret rotation, Secret rotation |
+| `secretRotation.policies.list` | `GET` | `/secret-rotation/policies` | List rotation policies | Secret rotation, Secret rotation |
+| `secretRotation.policies.rotateNow` | `POST` | `/secret-rotation/policies/{policyId}/rotate-now` | Rotate once now, through the same engine the clock uses | Secret rotation, Secret rotation |
+| `secretRotation.policies.runs` | `GET` | `/secret-rotation/policies/{policyId}/runs` | Read the rotation run ledger | Secret rotation, Secret rotation |
+| `secretRotation.policies.update` | `PUT` | `/secret-rotation/policies/{policyId}` | Update a rotation policy (re-arms the next due time) | Secret rotation, Secret rotation |
 
 ## secretsProviders
 

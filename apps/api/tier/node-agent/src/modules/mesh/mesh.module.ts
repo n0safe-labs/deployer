@@ -34,12 +34,12 @@ import { DoorImage } from '../../network/doors/doors.setting'
 import { EgressExecutor } from '../../network/egress/egress-executor.service'
 import { HostCommands } from '../../network/host-commands.port'
 import { RelayForwarder } from '../../network/relay-forwarder/relay-forwarder'
+import { WireguardDriver } from '../../network/wireguard/wireguard.service'
 import { WireguardPaths } from '../../network/wireguard-paths.port'
 import {
     OverlaySettings,
     WireguardTick,
 } from '../../network/wireguard-tick/wireguard-tick.service'
-import { WireguardDriver } from '../../network/wireguard/wireguard.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
 import { NodeAgentObservabilityModule } from '../../observability/observability.module'
 import { NodeDoorController } from '../node/node-door.controller'
@@ -73,8 +73,8 @@ import { NodeLogs } from './services/node-logs/node-logs.service'
 import { PendingSeeds } from './services/pending-seeds.service'
 import { PlatformSecretOps } from './services/platform-secret-ops/platform-secret-ops.service'
 import { PlatformSecretSync } from './services/platform-secret-sync/platform-secret-sync.service'
-import { RelaySettings } from './services/relay-settings.service'
 import { MeshRelay } from './services/relay/relay.service'
+import { RelaySettings } from './services/relay-settings.service'
 import {
     ReplicaLinks,
     replicaLinksOver,

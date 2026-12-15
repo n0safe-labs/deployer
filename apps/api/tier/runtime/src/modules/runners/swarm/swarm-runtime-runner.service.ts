@@ -48,6 +48,10 @@ import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
+    resolveWorkloadRuntimeProvisioning,
+    workloadRuntimeEnvironment,
+} from '../base/workload-runtime.guard'
+import {
     canaryControlAction,
     canaryObservationProblem,
     canaryWindowForStep,
@@ -68,10 +72,7 @@ import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
-import {
-    NODE_AGENT_RUNTIME_DIR,
-    NODE_AGENT_RUNTIME_VOLUME,
-} from '../node-agent-runtime.consts'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -622,6 +623,15 @@ export class SwarmRuntimeRunner extends Context.Service<
                     },
                     catch: (cause) => cause,
                 })
+                const runtimeProvisioning = yield* Effect.try({
+                    try: () => resolveWorkloadRuntimeProvisioning(env),
+                    catch: (cause) =>
+                        cause instanceof RuntimeInvalid
+                            ? cause
+                            : new RuntimeInvalid({
+                                  reason: `Invalid workload runtime door configuration: ${String(cause)}`,
+                              }),
+                })
 
                 const {
                     deployment,
@@ -968,12 +978,21 @@ export class SwarmRuntimeRunner extends Context.Service<
                 // rejected before the service spec's mounts array is built or
                 // the swarm service is created. Platform mounts (storage + the
                 // runtime volume) are built by this runner, not by the user.
-                const mountViolation = mountSourceViolation(
-                    deployment.mounts ?? []
-                )
+                const mountViolation = mountSourceViolation([
+                    ...(deployment.mounts ?? []),
+                    ...(input.runtimeRunnerOptions?.mounts ?? []),
+                ])
                 if (mountViolation !== null) {
                     return yield* Effect.fail(mountViolation)
                 }
+                const workloadEnv = yield* Effect.try({
+                    try: () =>
+                        workloadRuntimeEnvironment(
+                            runtimeProvisioning,
+                            executorOptions?.environmentVariables
+                        ),
+                    catch: (cause) => cause,
+                })
 
                 const specInput: SwarmServiceSpecInput = {
                     name: serviceName,
@@ -984,7 +1003,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                     // procedure changes it in between.
                     replicas: Math.max(0, Math.trunc(deployment.replicas ?? 1)),
                     env: sanitizeEnvironmentVariables({
-                        ...executorOptions?.environmentVariables,
+                        ...workloadEnv,
                         ...storageEnvironment,
                     }),
                     command: [],
@@ -1011,16 +1030,21 @@ export class SwarmRuntimeRunner extends Context.Service<
                                 target: mount.target,
                                 readOnly: mount.readOnly === true,
                             })),
-                        // The node-agent runtime volume is ALWAYS mounted: the
-                        // workload's runtime door lives there. Appended last,
-                        // with any user/storage mount on the same target dropped
-                        // above, so the runtime mount wins (last-wins).
-                        {
-                            type: 'volume',
-                            source: NODE_AGENT_RUNTIME_VOLUME,
-                            target: NODE_AGENT_RUNTIME_DIR,
-                            readOnly: false,
-                        },
+                        // The dedicated runtime volume is mounted ONLY when the
+                        // deployment explicitly enabled the workload runtime
+                        // door. Appended last, with any user/storage mount on
+                        // the same target dropped above, so the platform runtime
+                        // mount wins (last-wins).
+                        ...(runtimeProvisioning.enabled
+                            ? [
+                                  {
+                                      type: 'volume' as const,
+                                      source: runtimeProvisioning.volumeName,
+                                      target: NODE_AGENT_RUNTIME_DIR,
+                                      readOnly: false,
+                                  },
+                              ]
+                            : []),
                     ],
                     ...(secrets.length > 0 ? { secrets } : {}),
                     ...(configs.length > 0 ? { configs } : {}),

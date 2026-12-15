@@ -23,7 +23,6 @@ import {
     MeshRelayLoop,
 } from '../../mesh.errors'
 import { leaseReason } from '../../rules/lease-policy/lease-policy'
-
 import { AgentLoad } from '../agent-load/agent-load.service'
 import { type CallOutcome, MeshBroker } from '../broker/broker.service'
 import { MeshDirectory } from '../directory/directory.service'
@@ -34,10 +33,10 @@ import { RelayMetrics } from '../relay-metrics.service'
 import { RelaySettings } from '../relay-settings.service'
 import { ReplicaLinks } from '../replica-links/replica-links.service'
 
+import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 import type { AgentLinkFactory } from '../agent-link-factory.service'
 import type { KeyHints } from '../key-hints/key-hints.service'
 import type { MeshClock } from '../mesh-clock.service'
-import type { MeshDirectoryRepository } from '../../repositories/directory.repository'
 
 /** What a relayed call came to. A stream stays a stream: the agent forwards it element by element, never buffers it. */
 export type RelayOutcome =

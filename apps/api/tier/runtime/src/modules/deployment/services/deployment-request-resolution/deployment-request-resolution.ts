@@ -29,6 +29,7 @@ import {
     serviceConfigFilesSchema,
     servicePatchesSchema,
     servicePodIssues,
+    serviceVolumeSourceViolation,
     servicePortMappingsSchema,
     serviceProcessesSchema,
     serviceSidecarsSchema,
@@ -1314,7 +1315,8 @@ export function parseVolumeMounts(
             typeof source !== 'string' ||
             source.trim() === '' ||
             typeof target !== 'string' ||
-            target.trim() === ''
+            target.trim() === '' ||
+            serviceVolumeSourceViolation({ type: kind, source }) !== null
         ) {
             return []
         }

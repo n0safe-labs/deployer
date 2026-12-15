@@ -4,6 +4,8 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import type {
+    DatabaseBackupScheduleCreateInput,
+    DatabaseBackupScheduleUpdateInput,
     DatabaseHaEnableInput,
     DatabaseImportExecution,
     DatabaseListInput,
@@ -11,7 +13,6 @@ import type {
 } from '@deployer/bff-contracts'
 import { MANAGED_DATABASE_DEFAULTS } from '@deployer/contracts-entities'
 import type {
-    DatabaseBackupScheduleCreateInput,
     ManagedDatabase,
     ManagedDatabaseEngine,
 } from '@deployer/contracts-entities'
@@ -665,6 +666,28 @@ export function useDatabaseBackupExecutions(databaseId: string) {
     })
 }
 
+/** The safe offsite status: whether S3 is configured and healthy, never a credential. */
+export function useDatabaseBackupDestinationStatus(databaseId: string) {
+    return useQuery({
+        ...databasesEndpoints.backupDestinationStatus.queryOptions({
+            input: { params: { id: databaseId } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: databaseId !== '',
+    })
+}
+
+/** Schedule audit history, newest first. No polling: a write invalidates it. */
+export function useDatabaseBackupScheduleEvents(databaseId: string) {
+    return useQuery({
+        ...databasesEndpoints.backupScheduleEvents.queryOptions({
+            input: { params: { id: databaseId }, query: { limit: 50 } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: databaseId !== '',
+    })
+}
+
 export function useCreateDatabaseBackupSchedule() {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
@@ -678,6 +701,80 @@ export function useCreateDatabaseBackupSchedule() {
         mutationFn: (input: DatabaseBackupScheduleCreateInput) =>
             databasesEndpoints.backupScheduleCreate.call(input),
         onSuccess: enhanced.backupScheduleCreate.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
+        ),
+    })
+}
+
+export function useUpdateDatabaseBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Update backup schedule',
+        success: 'Backup schedule updated',
+        mutationFn: (input: {
+            scheduleId: string
+            input: DatabaseBackupScheduleUpdateInput
+        }) =>
+            databasesEndpoints.backupScheduleUpdate.call({
+                params: { id: input.scheduleId },
+                body: input.input,
+            }),
+        onSuccess: enhanced.backupScheduleUpdate.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
+        ),
+    })
+}
+
+export function usePauseDatabaseBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Pause backup schedule',
+        success: 'Backup schedule paused',
+        mutationFn: (input: { scheduleId: string; reason?: string }) =>
+            databasesEndpoints.backupSchedulePause.call({
+                params: { id: input.scheduleId },
+                body:
+                    input.reason === undefined || input.reason.trim() === ''
+                        ? {}
+                        : { reason: input.reason.trim() },
+            }),
+        onSuccess: enhanced.backupSchedulePause.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
+        ),
+    })
+}
+
+export function useResumeDatabaseBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Resume backup schedule',
+        success: 'Backup schedule resumed',
+        mutationFn: (input: { scheduleId: string }) =>
+            databasesEndpoints.backupScheduleResume.call({
+                params: { id: input.scheduleId },
+            }),
+        onSuccess: enhanced.backupScheduleResume.withInvalidationOnSuccess(
             () => {
                 /* noop */
             }

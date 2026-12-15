@@ -3,3 +3,5 @@ next-env.d.ts
 .next
 turbo
 node_modules
+# Generated from protocol/openapi.json by scripts/generate-api-reference.ts.
+API.md

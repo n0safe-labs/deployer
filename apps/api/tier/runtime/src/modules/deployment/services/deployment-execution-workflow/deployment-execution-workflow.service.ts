@@ -13,7 +13,6 @@ import type {
 import { runtimeRunnerOptionsSchema } from '@deployer/contracts-entities'
 import { imageDigestFromReference } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type {
     DomainRoutingService,
     RouteSyncResult,
@@ -62,7 +61,10 @@ import {
     resolveSecurityScanPolicy,
     skippedSecurityScan,
 } from '../deployment-security-scan/deployment-security-scan.policy'
-import { mintWorkloadToken } from '../workload-token/workload-token'
+import {
+    createDeploymentWorkloadTokenService,
+    type WorkloadTokenServiceShape,
+} from '../workload-token/workload-token.service'
 
 import type {
     DeploymentImageScanPortShape,
@@ -161,8 +163,20 @@ export class DeploymentExecutionWorkflowImpl {
             typeof DeploymentCommand
         >,
         private readonly imageScan: DeploymentImageScanPortShape,
-        private readonly operatorNotifier: OperatorWebhookNotifierShape | null = null
-    ) {}
+        private readonly operatorNotifier: OperatorWebhookNotifierShape | null = null,
+        workloadTokenService?: WorkloadTokenServiceShape
+    ) {
+        this.workloadTokenService =
+            workloadTokenService ??
+            createDeploymentWorkloadTokenService(this.host)
+    }
+
+    /**
+     * F01: workload credential lifecycle port. Production default mints,
+     * persists transactionally in Postgres and syncs the hash-only projection
+     * to the local node agent over its admin socket; specs inject a fake.
+     */
+    private readonly workloadTokenService: WorkloadTokenServiceShape
     /**
      * Best-effort operator chat notice for a TERMINAL transition.
      *
@@ -3180,26 +3194,22 @@ export class DeploymentExecutionWorkflowImpl {
             customRunCommand ?? runtimeRunnerOptions?.startupCommand
         const hasSecretRefs = secretRefs !== null && secretRefs.length > 0
 
-        // The workload's runtime-door identity is minted and injected HERE, on
-        // the executorOptions copy only — the runner-only path. The secret is
-        // read through the host (`PlatformSecret`, provided by the node's own
-        // state module): no constructor/DI change, the workflow already runs
-        // Effect work this way (the pre-deploy snapshot above). A missing
-        // secret throws out of the mint (fail-closed, see `workload-token.ts`):
-        // this attempt is inside the lifecycle try, so it fails loudly instead
-        // of launching a workload with no scoped runtime identity.
-        const platformSecret = await this.host.run(
-            Effect.gen(function* () {
-                const secrets = yield* PlatformSecret
-                return yield* secrets.get()
-            })
-        )
-        const token = mintWorkloadToken(platformSecret, {
+        // The workload's runtime-door identity is issued HERE, on the
+        // executorOptions copy only — the runner-only path. Issuance mints the
+        // workload token, rotates any prior active credential for this workload
+        // (retiring overlap <= 72h), persists the hash + claims projection
+        // transactionally in Postgres and syncs it to the local node agent over
+        // its ADMIN socket. Missing secret, unavailable DB or unavailable sync
+        // all throw typed errors here: this attempt is inside the lifecycle try,
+        // so it fails loudly instead of launching a workload with no scoped
+        // runtime identity.
+        const issued = await this.workloadTokenService.issueForDeployment({
             serviceId: identity.serviceId,
             deploymentId: identity.deploymentId,
             projectId: identity.projectId,
             environment: identity.environment ?? '',
         })
+        const token = issued.token
 
         // ALWAYS mint, even when the workload configured no env/command/secret
         // refs of its own: the node-agent door is disabled by default, so an

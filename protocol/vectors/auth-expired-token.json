@@ -1,0 +1,21 @@
+{
+    "name": "auth-expired-token",
+    "category": "auth",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta/whoami",
+        "headers": {
+            "x-deployer-runtime-version": "1",
+            "authorization": "Bearer tok_expired"
+        }
+    },
+    "expect": {
+        "status": 401,
+        "errorCode": "UNAUTHENTICATED",
+        "json": {
+            "code": "UNAUTHENTICATED",
+            "reason": "WORKLOAD_TOKEN_EXPIRED"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DbService } from '@deployer/env'
-import type { NodeConfigRow } from '@deployer/node-state'
+import { LocalDatabaseError, type NodeConfigRow } from '@deployer/node-state'
 import type { DeployedReleaseRow } from '@deployer/schema/local'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
@@ -36,8 +36,28 @@ const existingRelease = {
     updatedAt: '2026-01-01T00:00:00.000Z',
 }
 
-const nodeRow = (setupState: NodeConfigRow['setupState']): NodeConfigRow =>
-    ({ setupState }) as unknown as NodeConfigRow
+const nodeRow = (setupState: NodeConfigRow['setupState']): NodeConfigRow => ({
+    id: 1,
+    nodeId: 'n1',
+    strategy: 'local',
+    setupState,
+    deployerVersion: null,
+    upgradedAtVersion: null,
+    meshUrlsSnapshot: null,
+    databaseUrl: null,
+    databaseProvisioning: null,
+    configuredAt: null,
+    peerServiceToken: null,
+    peerServiceTokenExpiresAt: null,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    platformSecret: null,
+    platformSecretUpdatedAt: null,
+    platformSecretGeneration: 1,
+    platformSecretPrevious: null,
+    scanConfig: null,
+    postSetupFlags: null,
+    swarmConfig: null,
+})
 
 type FakeInput = {
     readonly selected: readonly DbService[]
@@ -85,7 +105,12 @@ const fakeNodeConfig = (input: FakeInput): LocalNodeConfig['Service'] =>
     ({
         find: () =>
             input.findFails === true
-                ? Effect.fail(new Error('node_config is unreadable'))
+                ? Effect.fail(
+                      new LocalDatabaseError({
+                          operation: 'find node_config',
+                          reason: 'node_config is unreadable',
+                      })
+                  )
                 : Effect.succeed(input.row),
     }) as unknown as LocalNodeConfig['Service']
 

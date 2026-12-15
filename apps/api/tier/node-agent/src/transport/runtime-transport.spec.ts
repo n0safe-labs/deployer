@@ -1,21 +1,21 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- the spec sets the runtime-door env vars before compiling the app; they are runtime inputs, not build inputs */
 import { createHash, createHmac } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import type { UnixTransportShape } from '@deployer/effect-unix'
+import { unixFetch } from '@deployer/effect-unix/testing'
+import type { EffectHostShape } from '@deployer/nest-effect'
 import { RuntimeClient, RuntimeHttpError } from '@deployer/runtime-sdk'
 
-import type { UnixTransportShape } from '@deployer/effect-unix'
-import type { EffectHostShape } from '@deployer/nest-effect'
-
 import type { AgentStore } from '../local/agent-store/agent-store'
+import type { RuntimeGovernanceStoreShape } from '../local/runtime-audit-store/runtime-audit-store'
 import type { MeshDirectoryShape } from '../modules/mesh/services/directory/directory.service'
 import type { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import type { NodeState } from '../modules/node/services/node-state/node-state.service'
-
 import type { INestApplication } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
 
@@ -32,23 +32,30 @@ const encode = (value: unknown): string =>
     Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
 
 /**
- * A token in `mintWorkloadToken`'s format (`apps/api/tier/runtime`), copied
- * rather than imported across apps: HS256 over the two encoded parts, keyed
- * by the platform secret's raw UTF-8 bytes.
+ * A token in the frozen F01 workload credential format: HS256 over the two
+ * encoded parts with the exact header `{alg: HS256, typ: DEPLOYER-WORKLOAD}`
+ * and the frozen claim set, keyed by the platform secret's raw UTF-8 bytes.
  */
 const mint = (claims: {
-    readonly serviceId: string
-    readonly deploymentId: string
-    readonly projectId: string | null
-    readonly environment: string
+    readonly jti: string
+    readonly service: string
+    readonly workload: string
+    readonly deployment: string
     readonly scopes: readonly string[]
 }): string => {
     const payload = {
         aud: 'deployer-runtime',
-        sub: claims.serviceId,
-        deployment: claims.deploymentId,
-        project: claims.projectId,
-        environment: claims.environment,
+        v: 1,
+        jti: claims.jti,
+        gen: 1,
+        org: 'org-1',
+        project: 'proj-1',
+        environment: 'production',
+        service: claims.service,
+        sub: claims.service,
+        workload: claims.workload,
+        deployment: claims.deployment,
+        node: 'node-a',
         scopes: claims.scopes,
         iat: NOW_SECONDS,
         exp: NOW_SECONDS + TTL_SECONDS,
@@ -61,20 +68,64 @@ const mint = (claims: {
 }
 
 const fullToken = mint({
-    serviceId: 'api',
-    deploymentId: 'dep-api-1',
-    projectId: 'proj-1',
-    environment: 'production',
+    jti: 'credential-full',
+    service: 'api',
+    workload: 'api:production',
+    deployment: 'dep-api-1',
     scopes: ['identity', 'discovery'],
 })
 
 const limitedToken = mint({
-    serviceId: 'limited',
-    deploymentId: 'dep-limited-1',
-    projectId: 'proj-1',
-    environment: 'production',
+    jti: 'credential-limited',
+    service: 'limited',
+    workload: 'limited:production',
+    deployment: 'dep-limited-1',
     scopes: ['identity'],
 })
+
+const sha256 = (value: string): string =>
+    createHash('sha256').update(value, 'utf8').digest('hex')
+
+const storedCredentials = [
+    {
+        credentialId: 'credential-full',
+        tokenHash: sha256(fullToken),
+        organizationId: 'org-1',
+        projectId: 'proj-1',
+        workloadId: 'api:production',
+        serviceId: 'api',
+        deploymentId: 'dep-api-1',
+        environment: 'production',
+        nodeId: 'node-a',
+        scopes: ['identity', 'discovery'],
+        status: 'active' as const,
+        generation: 1,
+        issuedAt: NOW_SECONDS * 1000,
+        expiresAt: (NOW_SECONDS + TTL_SECONDS) * 1000,
+        rotatedFrom: null,
+        overlapExpiresAt: null,
+        revokedAt: null,
+    },
+    {
+        credentialId: 'credential-limited',
+        tokenHash: sha256(limitedToken),
+        organizationId: 'org-1',
+        projectId: 'proj-1',
+        workloadId: 'limited:production',
+        serviceId: 'limited',
+        deploymentId: 'dep-limited-1',
+        environment: 'production',
+        nodeId: 'node-a',
+        scopes: ['identity'],
+        status: 'active' as const,
+        generation: 1,
+        issuedAt: NOW_SECONDS * 1000,
+        expiresAt: (NOW_SECONDS + TTL_SECONDS) * 1000,
+        rotatedFrom: null,
+        overlapExpiresAt: null,
+        revokedAt: null,
+    },
+]
 
 /**
  * Every env key this spec touches, saved before the first boot and restored
@@ -88,7 +139,6 @@ const limitedToken = mint({
 const ENV_KEYS = [
     'NODE_AGENT_RUNTIME_ENABLED',
     'NODE_AGENT_RUNTIME_SOCKET',
-    'NODE_AGENT_RUNTIME_TOKENS_FILE',
     'NODE_AGENT_DATA_DIR',
     'MESH_NODE_ID',
     'NODE_AGENT_SOCKET_UID',
@@ -143,6 +193,7 @@ type BootedRuntime = {
     readonly app: INestApplication
     readonly transport: UnixTransportShape
     readonly directory: MeshDirectoryShape
+    readonly governance: RuntimeGovernanceStoreShape
     readonly host: EffectHostShape
     readonly moduleRef: TestingModule
 }
@@ -184,6 +235,8 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
     const { UnixTransport } = await import('@deployer/effect-unix')
     const { MeshDirectory } =
         await import('../modules/mesh/services/directory/directory.service')
+    const { RuntimeGovernanceStore } =
+        await import('../local/runtime-audit-store/runtime-audit-store')
     const { RuntimeTransportModule } =
         await import('./runtime-transport.module')
 
@@ -212,6 +265,10 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
         directory: moduleRef.get<MeshDirectoryShape>(MeshDirectory, {
             strict: false,
         }),
+        governance: moduleRef.get<RuntimeGovernanceStoreShape>(
+            RuntimeGovernanceStore,
+            { strict: false }
+        ),
         host: moduleRef.get<EffectHostShape>(EffectHost, { strict: false }),
         moduleRef,
     }
@@ -221,8 +278,9 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
  * Configures the booted node the way setup does: `NodeState.configure` writes
  * the platform secret through the app's own store and identity, and the
  * verifier reads it back from `NodeState` on every request. Dynamic imports
- * keep this helper on the graph's module generation — no token file exists any
- * more, so this is the whole seeding the door needs.
+ * keep this helper on the graph's module generation. The synced credential
+ * projection is seeded the way the admin sync does, through
+ * `AgentStore.replaceWorkloadCredentials`.
  */
 async function seedPlatformSecret(moduleRef: TestingModule): Promise<void> {
     const { Effect } = await import('effect')
@@ -253,6 +311,9 @@ async function seedPlatformSecret(moduleRef: TestingModule): Promise<void> {
                 Effect.provideService(AgentStoreTag, store),
                 Effect.provideService(NodeIdentityTag, identity)
             )
+    )
+    await Effect.runPromise(
+        store.replaceWorkloadCredentials(storedCredentials, Date.now())
     )
 }
 
@@ -293,6 +354,7 @@ describe('runtime transport', () => {
         let wrongTokenClient: RuntimeClient
         let limitedClient: RuntimeClient
         let booted = false
+        let bootedRuntime: BootedRuntime
 
         beforeAll(async () => {
             setEnv('NODE_AGENT_RUNTIME_ENABLED', 'true')
@@ -301,42 +363,7 @@ describe('runtime transport', () => {
                 dataDir,
             })
 
-            // The runtime door verifies workload tokens against the agent's
-            // token registry file (digests only, never plaintext). Write the
-            // two tokens this spec uses, then boot.
-            const tokensFile = join(rootDir, 'workload-tokens.json')
-            writeFileSync(
-                tokensFile,
-                JSON.stringify([
-                    {
-                        workloadId: 'api:dep-api-1',
-                        tokenHash: createHash('sha256')
-                            .update(fullToken)
-                            .digest('hex'),
-                        serviceId: 'api',
-                        deploymentId: 'dep-api-1',
-                        projectId: 'proj-1',
-                        environment: 'production',
-                        scopes: ['identity', 'discovery'],
-                        expiresAt: Date.now() + TTL_SECONDS * 1000,
-                    },
-                    {
-                        workloadId: 'limited:dep-limited-1',
-                        tokenHash: createHash('sha256')
-                            .update(limitedToken)
-                            .digest('hex'),
-                        serviceId: 'limited',
-                        deploymentId: 'dep-limited-1',
-                        projectId: 'proj-1',
-                        environment: 'production',
-                        scopes: ['identity'],
-                        expiresAt: Date.now() + TTL_SECONDS * 1000,
-                    },
-                ])
-            )
-            setEnv('NODE_AGENT_RUNTIME_TOKENS_FILE', tokensFile)
-
-            const bootedRuntime = await bootRuntimeTransport()
+            bootedRuntime = await bootRuntimeTransport()
             app = bootedRuntime.app
             transport = bootedRuntime.transport
 
@@ -402,7 +429,7 @@ describe('runtime transport', () => {
 
         it('returns whoami for the verified api principal', async () => {
             await expect(client.whoami()).resolves.toEqual({
-                workloadId: 'api:dep-api-1',
+                workloadId: 'api:production',
                 serviceId: 'api',
                 deploymentId: 'dep-api-1',
                 projectId: 'proj-1',
@@ -445,7 +472,7 @@ describe('runtime transport', () => {
 
         it('still answers whoami for the identity-only token', async () => {
             await expect(limitedClient.whoami()).resolves.toEqual({
-                workloadId: 'limited:dep-limited-1',
+                workloadId: 'limited:production',
                 serviceId: 'limited',
                 deploymentId: 'dep-limited-1',
                 projectId: 'proj-1',
@@ -465,10 +492,155 @@ describe('runtime transport', () => {
         // The successful read is covered at the service level: this boot has
         // no Docker daemon, so the scope gate must refuse before any engine
         // call is attempted. `fullToken` deliberately lacks `logs.read`.
-        it('rejects logs for the full token with 403 RuntimeHttpError before any Docker call', async () => {
+        it('rejects logs for the full token with 403 PERMISSION_DENIED before any Docker call', async () => {
+            const response = await unixFetch(
+                enabledSocketPath,
+                '/api/v1/logs?limit=10',
+                {
+                    headers: {
+                        authorization: `Bearer ${fullToken}`,
+                        'x-deployer-runtime-version': '1',
+                    },
+                }
+            )
+            expect(response.status).toBe(403)
+            expect(response.json()).toMatchObject({
+                code: 'PERMISSION_DENIED',
+                requestId: response.headers['x-request-id'],
+            })
+        })
+
+        it('answers 426 with the canonical version envelope before bearer auth', async () => {
+            const missing = await unixFetch(enabledSocketPath, '/api/v1/meta')
+            expect(missing.status).toBe(426)
+            expect(missing.json()).toMatchObject({
+                code: 'FAILED_PRECONDITION',
+                requestId: missing.headers['x-request-id'],
+                minVersion: 1,
+                maxVersion: 1,
+            })
+            expect(missing.headers['x-deployer-runtime-version-min']).toBe('1')
+            expect(missing.headers['x-deployer-runtime-version-max']).toBe('1')
+
+            const old = await unixFetch(enabledSocketPath, '/api/v1/meta', {
+                headers: { 'x-deployer-runtime-version': '0' },
+            })
+            expect(old.status).toBe(426)
+            expect(old.json()).toMatchObject({
+                code: 'FAILED_PRECONDITION',
+                actualVersion: '0',
+            })
+        })
+
+        it('serves the canonical OpenAPI document at /openapi.json without auth', async () => {
+            const response = await unixFetch(enabledSocketPath, '/openapi.json')
+            expect(response.status).toBe(200)
+            const doc = response.json<Record<string, any>>()
+            expect(doc.openapi).toBe('3.1.0')
+            expect(doc.info).toMatchObject({
+                title: 'Deployer Runtime API',
+                version: '1.0.0',
+                'x-deployer-runtime-protocol': 1,
+            })
+            expect(doc['x-deployer-runtime-protocol']).toBe(1)
+            const paths = Object.keys(doc.paths ?? {})
+            expect(paths.length).toBeGreaterThan(0)
+            expect(paths.every((path) => path.startsWith('/api/v1/'))).toBe(
+                true
+            )
+            expect(paths).toEqual(
+                expect.arrayContaining(['/api/v1/meta', '/api/v1/logs/stream'])
+            )
+            expect(doc.components.parameters.RuntimeVersion).toMatchObject({
+                name: 'X-Deployer-Runtime-Version',
+                in: 'header',
+                required: true,
+            })
+            for (const path of paths) {
+                const operation = doc.paths[path].get
+                expect(operation.parameters).toEqual(
+                    expect.arrayContaining([
+                        { $ref: '#/components/parameters/RuntimeVersion' },
+                    ])
+                )
+                expect(operation.responses['403']).toEqual({
+                    $ref: '#/components/responses/PermissionDenied',
+                })
+                expect(operation.responses['426']).toEqual({
+                    $ref: '#/components/responses/VersionMismatch',
+                })
+            }
+            expect(doc.components.schemas.RuntimeErrorBody).toBeDefined()
+            expect(doc.components.responses.VersionMismatch).toBeDefined()
             expect(
-                await httpStatusOf(client.logs.query({ query: { limit: 10 } }))
-            ).toBe(403)
+                doc.paths['/api/v1/logs/stream'].get.responses['200'].content[
+                    'text/event-stream'
+                ]
+            ).toEqual({
+                schema: { $ref: '#/components/schemas/RuntimeLogStream' },
+            })
+
+            const checkedIn = fileURLToPath(
+                new URL(
+                    '../../../../../../protocol/openapi.json',
+                    import.meta.url
+                )
+            )
+            if (existsSync(checkedIn)) {
+                expect(doc).toEqual(JSON.parse(readFileSync(checkedIn, 'utf8')))
+            }
+        })
+
+        it('enforces the wired runtime quota with 429 and retryAfterMs', async () => {
+            let refused: RuntimeHttpError | undefined
+            for (let attempt = 0; attempt < 140; attempt += 1) {
+                const outcome = await client
+                    .whoami()
+                    .catch((error: unknown) => error)
+                if (outcome instanceof RuntimeHttpError) {
+                    refused = outcome
+                    break
+                }
+            }
+            expect(refused?.status).toBe(429)
+            expect(refused?.code).toBe('RESOURCE_EXHAUSTED')
+            const details = refused?.details as { reason?: unknown } | undefined
+            expect(
+                ['TOO_MANY_REQUESTS', 'QUOTA_EXCEEDED'].includes(
+                    typeof details?.reason === 'string' ? details.reason : ''
+                )
+            ).toBe(true)
+            expect(refused?.retryable).toBe(true)
+            expect(
+                refused?.retryAfterMs ??
+                    (refused?.body as { retryAfterMs?: unknown } | undefined)
+                        ?.retryAfterMs
+            ).toEqual(expect.any(Number))
+        })
+
+        it('records app-door calls in the hash-chained runtime governance store', async () => {
+            const { Effect } = await import('effect')
+            const events = await Effect.runPromise(
+                bootedRuntime.governance.auditEvents()
+            )
+            expect(events.length).toBeGreaterThan(0)
+            expect(events.every((event) => event.nodeId === 'node-a')).toBe(
+                true
+            )
+            expect(events.map((event) => event.decision)).toContain('allowed')
+            expect(events.map((event) => event.decision)).toContain('denied')
+            expect(
+                events.some(
+                    (event) =>
+                        event.procedure === '/v1/meta/whoami' &&
+                        event.action === 'meta.whoami' &&
+                        event.status === 200
+                )
+            ).toBe(true)
+            const verification = await Effect.runPromise(
+                bootedRuntime.governance.verifyAudit()
+            )
+            expect(verification.ok).toBe(true)
         })
     })
 

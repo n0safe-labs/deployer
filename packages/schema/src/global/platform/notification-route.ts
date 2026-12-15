@@ -266,6 +266,10 @@ export const notificationRouteDigests = pgTable(
         lastError: text('last_error'),
         deliveredAt: timestamp('delivered_at', { withTimezone: true }),
         createdAt: timestamp('created_at').notNull().defaultNow(),
+        /** Owner of the in-flight claim; null when unclaimed. */
+        claimOwner: text('claim_owner'),
+        /** Claim lease expiry; once <= now another worker may take over. */
+        claimExpiresAt: timestamp('claim_expires_at', { withTimezone: true }),
     },
     (table) => [
         uniqueIndex('notification_route_digests_route_event_key').on(
@@ -277,6 +281,54 @@ export const notificationRouteDigests = pgTable(
             table.status,
             table.dueAt
         ),
+        // The due-claim query scans retryable due rows and filters by lease expiry.
+        index('notification_route_digests_status_due_claim_idx').on(
+            table.status,
+            table.dueAt,
+            table.claimExpiresAt
+        ),
         index('notification_route_digests_route_idx').on(table.routeId),
     ]
+)
+
+/**
+ * The route-digest flusher's heartbeat — exactly one row, id `default`.
+ *
+ * ── WHY THE COUNTS ARE A SNAPSHOT ──────────────────────────────────────────
+ * Like `alert_evaluator_state`, this table distinguishes "the worker ran" from
+ * "the worker succeeded". `last_finished_at` records every completed tick
+ * whatever its outcome; `last_success_at` is updated only by a tick that
+ * finished without a storage or claim error, and is the only freshness proof.
+ * `last_error` stays until a later success clears it. The counts describe the
+ * last successful tick's work so a failed tick never overwrites them with a
+ * misleading all-zero snapshot.
+ *
+ * `lease_owner`/`lease_expires_at` cover the latest tick's heartbeat window: a
+ * stale lease means no tick is currently running, never success. Digest rows
+ * have their own per-row claims for `FOR UPDATE SKIP LOCKED`; this heartbeat
+ * does not serialize replicas.
+ */
+export const notificationRouteDigestWorkerState = pgTable(
+    'notification_route_digest_worker_state',
+    {
+        /** The singleton key; the CHECK in the migration keeps it `default`. */
+        id: text('id').primaryKey().default('default'),
+        lastStartedAt: timestamp('last_started_at', { withTimezone: true }),
+        lastFinishedAt: timestamp('last_finished_at', { withTimezone: true }),
+        /** Last tick that completed without an error; the only freshness proof. */
+        lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+        lastError: text('last_error'),
+        /** Counts from the last successful tick. */
+        claimed: integer('claimed').notNull().default(0),
+        flushed: integer('flushed').notNull().default(0),
+        failed: integer('failed').notNull().default(0),
+        notConfigured: integer('not_configured').notNull().default(0),
+        suppressed: integer('suppressed').notNull().default(0),
+        /** The worker tick that currently (or last) held the heartbeat lease. */
+        leaseOwner: text('lease_owner'),
+        leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    }
 )

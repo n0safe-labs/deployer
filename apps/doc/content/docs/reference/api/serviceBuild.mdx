@@ -1,6 +1,6 @@
 ---
 title: serviceBuild API
-description: "Operations in the serviceBuild namespace of the Deployer BFF API."
+description: 'Operations in the serviceBuild namespace of the Deployer BFF API.'
 order: 61
 ---
 
@@ -30,22 +30,22 @@ Create a new serviceBuildTrigger in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `event` | yes | enum (push \| pull_request \| tag \| release \| schedule \| manual) |
-| body | `action` | yes | enum (deploy \| preview \| skip) |
-| body | `enabled` | no | boolean |
-| body | `priority` | no | number |
-| body | `branchPattern` | no | string |
-| body | `tagPattern` | no | string |
-| body | `watchPaths` | no | array |
-| body | `excludePaths` | no | array |
-| body | `requireAllPaths` | no | boolean |
-| body | `customCondition` | no | string |
-| body | `bypassCache` | no | boolean |
+| Location | Name              | Required | Type                                                                |
+| -------- | ----------------- | -------- | ------------------------------------------------------------------- |
+| params   | `serviceId`       | yes      | string                                                              |
+| body     | `name`            | yes      | string                                                              |
+| body     | `description`     | no       | string                                                              |
+| body     | `event`           | yes      | enum (push \| pull_request \| tag \| release \| schedule \| manual) |
+| body     | `action`          | yes      | enum (deploy \| preview \| skip)                                    |
+| body     | `enabled`         | no       | boolean                                                             |
+| body     | `priority`        | no       | number                                                              |
+| body     | `branchPattern`   | no       | string                                                              |
+| body     | `tagPattern`      | no       | string                                                              |
+| body     | `watchPaths`      | no       | array                                                               |
+| body     | `excludePaths`    | no       | array                                                               |
+| body     | `requireAllPaths` | no       | boolean                                                             |
+| body     | `customCondition` | no       | string                                                              |
+| body     | `bypassCache`     | no       | boolean                                                             |
 
 ### Response
 
@@ -63,7 +63,24 @@ curl -X POST 'https://api.example.test/services/<serviceId>/build/triggers' \
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.createTrigger({ params: { serviceId: '<serviceId>' }, body: { name: '<name>', description: '<description>', event: 'push', action: 'deploy', enabled: true, priority: 0, branchPattern: '<branchPattern>', tagPattern: '<tagPattern>', watchPaths: [], excludePaths: [], requireAllPaths: true, customCondition: '<customCondition>', bypassCache: true } })
+const result = await deployer.serviceBuild.createTrigger({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        event: 'push',
+        action: 'deploy',
+        enabled: true,
+        priority: 0,
+        branchPattern: '<branchPattern>',
+        tagPattern: '<tagPattern>',
+        watchPaths: [],
+        excludePaths: [],
+        requireAllPaths: true,
+        customCondition: '<customCondition>',
+        bypassCache: true,
+    },
+})
 ```
 
 ## `serviceBuild.deleteTrigger`
@@ -75,10 +92,10 @@ Delete a serviceBuildTrigger by triggerId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `triggerId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `triggerId` | yes      | string |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -94,7 +111,9 @@ curl -X DELETE 'https://api.example.test/services/<serviceId>/build/triggers/<tr
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.deleteTrigger({ params: { triggerId: '<triggerId>', serviceId: '<serviceId>' } })
+const result = await deployer.serviceBuild.deleteTrigger({
+    params: { triggerId: '<triggerId>', serviceId: '<serviceId>' },
+})
 ```
 
 ## `serviceBuild.overview`
@@ -106,9 +125,9 @@ Retrieve a specific serviceBuildOverview by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -124,7 +143,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/build' \
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.overview({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.serviceBuild.overview({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `serviceBuild.runs`
@@ -136,11 +157,11 @@ Retrieve a list of serviceBuildRunss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `limit` | no | number |
-| query | `cursor` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
+| query    | `limit`     | no       | number |
+| query    | `cursor`    | no       | string |
 
 ### Response
 
@@ -156,7 +177,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/build/runs?limit=0&cu
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.runs({ params: { serviceId: '<serviceId>' }, query: { limit: 0, cursor: '<cursor>' } })
+const result = await deployer.serviceBuild.runs({
+    params: { serviceId: '<serviceId>' },
+    query: { limit: 0, cursor: '<cursor>' },
+})
 ```
 
 ## `serviceBuild.save`
@@ -168,14 +192,14 @@ Update specific fields of serviceBuildSave
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `rootDirectory` | no | string |
-| body | `dockerfilePath` | no | string |
-| body | `watchPaths` | no | array |
-| body | `autoDeploy` | no | boolean |
-| body | `buildArgs` | no | record |
+| Location | Name             | Required | Type    |
+| -------- | ---------------- | -------- | ------- |
+| params   | `serviceId`      | yes      | string  |
+| body     | `rootDirectory`  | no       | string  |
+| body     | `dockerfilePath` | no       | string  |
+| body     | `watchPaths`     | no       | array   |
+| body     | `autoDeploy`     | no       | boolean |
+| body     | `buildArgs`      | no       | record  |
 
 ### Response
 
@@ -193,7 +217,16 @@ curl -X PATCH 'https://api.example.test/services/<serviceId>/build' \
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.save({ params: { serviceId: '<serviceId>' }, body: { rootDirectory: '<rootDirectory>', dockerfilePath: '<dockerfilePath>', watchPaths: [], autoDeploy: true, buildArgs: {} } })
+const result = await deployer.serviceBuild.save({
+    params: { serviceId: '<serviceId>' },
+    body: {
+        rootDirectory: '<rootDirectory>',
+        dockerfilePath: '<dockerfilePath>',
+        watchPaths: [],
+        autoDeploy: true,
+        buildArgs: {},
+    },
+})
 ```
 
 ## `serviceBuild.triggers`
@@ -205,9 +238,9 @@ Retrieve a list of serviceBuildTriggers
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -223,7 +256,9 @@ curl -X GET 'https://api.example.test/services/<serviceId>/build/triggers' \
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.triggers({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.serviceBuild.triggers({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `serviceBuild.updateTrigger`
@@ -235,23 +270,23 @@ Update an existing serviceBuildTrigger in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `triggerId` | yes | string |
-| params | `serviceId` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `event` | no | enum (push \| pull_request \| tag \| release \| schedule \| manual) |
-| body | `action` | no | enum (deploy \| preview \| skip) |
-| body | `enabled` | no | boolean |
-| body | `priority` | no | number |
-| body | `branchPattern` | no | string |
-| body | `tagPattern` | no | string |
-| body | `watchPaths` | no | array |
-| body | `excludePaths` | no | array |
-| body | `requireAllPaths` | no | boolean |
-| body | `customCondition` | no | string |
-| body | `bypassCache` | no | boolean |
+| Location | Name              | Required | Type                                                                |
+| -------- | ----------------- | -------- | ------------------------------------------------------------------- |
+| params   | `triggerId`       | yes      | string                                                              |
+| params   | `serviceId`       | yes      | string                                                              |
+| body     | `name`            | no       | string                                                              |
+| body     | `description`     | no       | string                                                              |
+| body     | `event`           | no       | enum (push \| pull_request \| tag \| release \| schedule \| manual) |
+| body     | `action`          | no       | enum (deploy \| preview \| skip)                                    |
+| body     | `enabled`         | no       | boolean                                                             |
+| body     | `priority`        | no       | number                                                              |
+| body     | `branchPattern`   | no       | string                                                              |
+| body     | `tagPattern`      | no       | string                                                              |
+| body     | `watchPaths`      | no       | array                                                               |
+| body     | `excludePaths`    | no       | array                                                               |
+| body     | `requireAllPaths` | no       | boolean                                                             |
+| body     | `customCondition` | no       | string                                                              |
+| body     | `bypassCache`     | no       | boolean                                                             |
 
 ### Response
 
@@ -269,5 +304,22 @@ curl -X PUT 'https://api.example.test/services/<serviceId>/build/triggers/<trigg
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceBuild.updateTrigger({ params: { triggerId: '<triggerId>', serviceId: '<serviceId>' }, body: { name: '<name>', description: '<description>', event: 'push', action: 'deploy', enabled: true, priority: 0, branchPattern: '<branchPattern>', tagPattern: '<tagPattern>', watchPaths: [], excludePaths: [], requireAllPaths: true, customCondition: '<customCondition>', bypassCache: true } })
+const result = await deployer.serviceBuild.updateTrigger({
+    params: { triggerId: '<triggerId>', serviceId: '<serviceId>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        event: 'push',
+        action: 'deploy',
+        enabled: true,
+        priority: 0,
+        branchPattern: '<branchPattern>',
+        tagPattern: '<tagPattern>',
+        watchPaths: [],
+        excludePaths: [],
+        requireAllPaths: true,
+        customCondition: '<customCondition>',
+        bypassCache: true,
+    },
+})
 ```

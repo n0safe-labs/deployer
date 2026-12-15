@@ -1,16 +1,34 @@
 import { mkdir, open, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
-import { Context, Effect, Result } from 'effect'
+import { Cause, Context, Effect, Result } from 'effect'
 
-import type {
-    DatabaseBackupExecution,
-    DatabaseBackupScheduleCreateInput,
-} from '@deployer/contracts-entities'
+import type { DatabaseBackupExecution } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
+import {
+    backupRemoteCopyPresent,
+    notConfiguredRemote,
+    type BackupDestinationStatus,
+    type BackupRemoteState,
+    type DatabaseBackupDestinationStatus,
+    type DatabaseBackupScheduleDestination,
+    type DatabaseBackupScheduleEventList,
+    type DatabaseBackupScheduleUpdateInput,
+} from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
-import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
+import { BackupDestinationNotConfigured } from '../../../core/backup/backup-destination/backup-destination.errors'
+import { safeBackupRemoteError } from '../../../core/backup/backup-destination/backup-destination.rules'
+import {
+    BackupDestination,
+    type BackupDestinationKind,
+    type BackupDestinationShape,
+} from '../../../core/backup/backup-destination/backup-destination.service'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
 import {
     backupChecksum,
     nextCronRun,
@@ -25,6 +43,23 @@ import { ManagedDatabaseService } from './managed-database/managed-database.serv
 export type DatabaseBackupServiceShape = DatabaseBackupServiceImpl
 
 const DEFAULT_RETENTION = { count: 7, days: 0, maxStorageBytes: 0 }
+const AUDIT_SUMMARY_LIMIT = 400
+const PAUSE_REASON_LIMIT = 200
+const DEFAULT_S3_REASON =
+    'The S3-compatible backup destination is not configured (BACKUP_S3_* are unset). Local backups continue.'
+const DEFAULT_S3_SECONDARY_REASON =
+    'The secondary S3-compatible backup destination is not configured (BACKUP_S3_SECONDARY_* are unset). Local backups continue.'
+
+type CreateScheduleInput = {
+    readonly databaseId: string
+    readonly cron: string
+    readonly enabled?: boolean
+    readonly retentionCount?: number
+    readonly retentionDays?: number
+    readonly maxStorageBytes?: number
+    readonly destination?: DatabaseBackupScheduleDestination
+    readonly createdBy: string
+}
 
 /**
  * The directory the encrypted artifacts are written under. Exported because a
@@ -45,7 +80,77 @@ function reasonOf(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause)
 }
 
-/** Encrypted, retention-enforced backups (FEAT-012). */
+function bounded(value: string, limit = AUDIT_SUMMARY_LIMIT): string {
+    const clean = value.replaceAll(/\s+/g, ' ').trim()
+    return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean
+}
+
+function safeDestinationReason(
+    primary: BackupDestinationStatus,
+    secondary: BackupDestinationStatus
+): string {
+    const reasons = [primary.reason, secondary.reason].filter(
+        (reason): reason is string => reason !== null && reason.trim() !== ''
+    )
+    return bounded(reasons.length > 0 ? reasons.join('; ') : DEFAULT_S3_REASON)
+}
+
+/** Validate a cron expression and resolve its next minute, typed on failure. */
+function nextRunAtFor(cron: string, after: Date) {
+    return Effect.suspend(() => {
+        try {
+            const next = nextCronRun(after, cron)
+            if (next === null) {
+                return Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `The cron expression "${cron}" never fires`,
+                    })
+                )
+            }
+            return Effect.succeed(next)
+        } catch (cause) {
+            return Effect.fail(
+                new RuntimeInvalid({
+                    reason: `The cron expression "${cron}" is invalid: ${reasonOf(cause)}`,
+                })
+            )
+        }
+    })
+}
+
+function failedRemoteState(reason: string): BackupRemoteState {
+    return {
+        status: 'failed',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: bounded(reason),
+    }
+}
+
+function remoteStateOfStatus(
+    kind: BackupDestinationKind,
+    status: BackupDestinationStatus
+): BackupRemoteState {
+    if (status.configured) return notConfiguredRemote()
+    if (status.misconfigured && status.reason !== null) {
+        return {
+            ...notConfiguredRemote(),
+            error: bounded(status.reason),
+        }
+    }
+    return {
+        ...notConfiguredRemote(),
+        error:
+            kind === 'primary'
+                ? DEFAULT_S3_REASON
+                : DEFAULT_S3_SECONDARY_REASON,
+    }
+}
+
+/** Encrypted, retention-enforced backups (FEAT-012) plus F09 controls. */
 export class DatabaseBackupServiceImpl {
     listSchedules(databaseId?: string) {
         return Effect.gen(function* () {
@@ -54,10 +159,8 @@ export class DatabaseBackupServiceImpl {
         })
     }
 
-    createSchedule(
-        input: DatabaseBackupScheduleCreateInput & { createdBy: string }
-    ) {
-        return Effect.gen(function* () {
+    createSchedule(input: CreateScheduleInput) {
+        return Effect.gen({ self: this }, function* () {
             const store = yield* ManagedDatabaseStore
             const database = yield* store.findById(input.databaseId)
             if (database === null)
@@ -66,22 +169,314 @@ export class DatabaseBackupServiceImpl {
                         reason: `Managed database "${input.databaseId}" was not found`,
                     })
                 )
-            const nextRunAt = nextCronRun(new Date(), input.cron)
-            if (nextRunAt === null) {
-                return yield* Effect.fail(
-                    new RuntimeInvalid({
-                        reason: `The cron expression "${input.cron}" never fires`,
-                    })
-                )
+            const destination = input.destination ?? 'local'
+            if (destination === 's3') {
+                yield* this.assertDestinationAvailable()
             }
-            return yield* store.createSchedule({ ...input, nextRunAt })
+            const nextRunAt = yield* nextRunAtFor(input.cron, new Date())
+            const created = yield* store.createSchedule({
+                databaseId: input.databaseId,
+                cron: input.cron,
+                enabled: input.enabled ?? true,
+                retentionCount: input.retentionCount ?? 7,
+                retentionDays: input.retentionDays ?? 0,
+                maxStorageBytes: input.maxStorageBytes ?? 0,
+                destination,
+                createdBy: input.createdBy,
+                nextRunAt,
+            })
+            yield* store.insertScheduleEvent({
+                scheduleId: created.id,
+                databaseId: created.databaseId,
+                cron: created.cron,
+                kind: 'created',
+                actor: input.createdBy,
+                summary: bounded(
+                    `Backup schedule created for cron "${created.cron}" on the ${created.destination} destination`
+                ),
+                changes: {
+                    cron: created.cron,
+                    enabled: created.enabled,
+                    retentionCount: created.retentionCount,
+                    retentionDays: created.retentionDays,
+                    maxStorageBytes: created.maxStorageBytes,
+                    destination: created.destination,
+                },
+            })
+            return created
         })
     }
 
-    deleteSchedule(id: string) {
+    updateSchedule(
+        id: string,
+        input: DatabaseBackupScheduleUpdateInput,
+        actor: string
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* ManagedDatabaseStore
+            const schedule = yield* store.findScheduleById(id)
+            if (schedule === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Backup schedule "${id}" was not found`,
+                    })
+                )
+            }
+            if (
+                input.cron === undefined &&
+                input.enabled === undefined &&
+                input.retentionCount === undefined &&
+                input.retentionDays === undefined &&
+                input.maxStorageBytes === undefined &&
+                input.destination === undefined
+            ) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: 'No backup schedule fields were provided to update',
+                    })
+                )
+            }
+
+            if (input.destination === 's3') {
+                yield* this.assertDestinationAvailable()
+            }
+
+            const now = new Date()
+            if (input.cron !== undefined) {
+                // Validate even when the schedule is disabled or paused: a
+                // stored expression must stay schedulable.
+                yield* nextRunAtFor(input.cron, now)
+            }
+            const resultingCron = input.cron ?? schedule.cron
+            const resultingEnabled = input.enabled ?? schedule.enabled
+            let nextRunAt: Date | null = null
+            if (schedule.pausedAt !== null) {
+                nextRunAt = null
+            } else if (resultingEnabled) {
+                nextRunAt = yield* nextRunAtFor(resultingCron, now)
+            }
+
+            const changes: Record<string, unknown> = {}
+            const record = (
+                field: string,
+                from: string | number | boolean,
+                to: string | number | boolean
+            ) => {
+                if (from !== to) changes[field] = { from, to }
+            }
+            record('cron', schedule.cron, resultingCron)
+            record('enabled', schedule.enabled, resultingEnabled)
+            const retentionCount =
+                input.retentionCount ?? schedule.retentionCount
+            record('retentionCount', schedule.retentionCount, retentionCount)
+            const retentionDays = input.retentionDays ?? schedule.retentionDays
+            record('retentionDays', schedule.retentionDays, retentionDays)
+            const maxStorageBytes =
+                input.maxStorageBytes ?? schedule.maxStorageBytes
+            record('maxStorageBytes', schedule.maxStorageBytes, maxStorageBytes)
+            const destination = input.destination ?? schedule.destination
+            record('destination', schedule.destination, destination)
+
+            const updated = yield* store.updateSchedule(id, {
+                ...(input.cron === undefined ? {} : { cron: input.cron }),
+                ...(input.enabled === undefined
+                    ? {}
+                    : { enabled: input.enabled }),
+                ...(input.retentionCount === undefined
+                    ? {}
+                    : { retentionCount: input.retentionCount }),
+                ...(input.retentionDays === undefined
+                    ? {}
+                    : { retentionDays: input.retentionDays }),
+                ...(input.maxStorageBytes === undefined
+                    ? {}
+                    : { maxStorageBytes: input.maxStorageBytes }),
+                ...(input.destination === undefined
+                    ? {}
+                    : { destination: input.destination }),
+                nextRunAt,
+            })
+            const changedFields = Object.keys(changes)
+            yield* store.insertScheduleEvent({
+                scheduleId: id,
+                databaseId: schedule.databaseId,
+                cron: updated.cron,
+                kind: 'updated',
+                actor,
+                summary: bounded(
+                    changedFields.length === 0
+                        ? 'Backup schedule updated (no field changed)'
+                        : `Backup schedule updated: ${changedFields.join(', ')}`
+                ),
+                changes: changedFields.length === 0 ? null : changes,
+            })
+            return updated
+        })
+    }
+
+    pauseSchedule(id: string, actor: string, reason?: string) {
         return Effect.gen(function* () {
             const store = yield* ManagedDatabaseStore
+            const schedule = yield* store.findScheduleById(id)
+            if (schedule === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Backup schedule "${id}" was not found`,
+                    })
+                )
+            }
+            if (schedule.pausedAt !== null) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Backup schedule "${id}" is already paused`,
+                    })
+                )
+            }
+            const pausedAt = new Date()
+            const updated = yield* store.updateSchedule(id, {
+                pausedAt,
+                pausedBy: actor,
+                nextRunAt: null,
+            })
+            const boundedReason =
+                reason === undefined
+                    ? null
+                    : bounded(reason, PAUSE_REASON_LIMIT)
+            yield* store.insertScheduleEvent({
+                scheduleId: id,
+                databaseId: schedule.databaseId,
+                cron: schedule.cron,
+                kind: 'paused',
+                actor,
+                summary: bounded(
+                    `Backup schedule paused${boundedReason === null || boundedReason === '' ? '' : `: ${boundedReason}`}`
+                ),
+                changes: {
+                    pausedAt: { from: null, to: pausedAt.toISOString() },
+                    pausedBy: actor,
+                    ...(boundedReason === null || boundedReason === ''
+                        ? {}
+                        : { reason: boundedReason }),
+                },
+            })
+            return updated
+        })
+    }
+
+    resumeSchedule(id: string, actor: string) {
+        return Effect.gen(function* () {
+            const store = yield* ManagedDatabaseStore
+            const schedule = yield* store.findScheduleById(id)
+            if (schedule === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Backup schedule "${id}" was not found`,
+                    })
+                )
+            }
+            const pausedAt = schedule.pausedAt
+            if (pausedAt === null) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Backup schedule "${id}" is not paused`,
+                    })
+                )
+            }
+            const now = new Date()
+            const nextRunAt = schedule.enabled
+                ? yield* nextRunAtFor(schedule.cron, now)
+                : null
+            const updated = yield* store.updateSchedule(id, {
+                pausedAt: null,
+                pausedBy: null,
+                nextRunAt,
+            })
+            yield* store.insertScheduleEvent({
+                scheduleId: id,
+                databaseId: schedule.databaseId,
+                cron: schedule.cron,
+                kind: 'resumed',
+                actor,
+                summary: bounded('Backup schedule resumed'),
+                changes: {
+                    pausedAt: { from: pausedAt.toISOString(), to: null },
+                    pausedBy: { from: schedule.pausedBy, to: null },
+                    nextRunAt: {
+                        from: null,
+                        to: nextRunAt === null ? null : nextRunAt.toISOString(),
+                    },
+                },
+            })
+            return updated
+        })
+    }
+
+    deleteSchedule(id: string, actor?: string) {
+        return Effect.gen(function* () {
+            const store = yield* ManagedDatabaseStore
+            const schedule = yield* store.findScheduleById(id)
+            if (schedule === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Backup schedule "${id}" was not found`,
+                    })
+                )
+            }
+            // Recorded BEFORE the delete: the FK then nulls `schedule_id` and
+            // the snapshot columns keep the history readable.
+            yield* store.insertScheduleEvent({
+                scheduleId: schedule.id,
+                databaseId: schedule.databaseId,
+                cron: schedule.cron,
+                kind: 'deleted',
+                actor: actor ?? null,
+                summary: bounded(
+                    `Backup schedule deleted for cron "${schedule.cron}" on the ${schedule.destination} destination`
+                ),
+                changes: {
+                    cron: schedule.cron,
+                    enabled: schedule.enabled,
+                    retentionCount: schedule.retentionCount,
+                    retentionDays: schedule.retentionDays,
+                    maxStorageBytes: schedule.maxStorageBytes,
+                    destination: schedule.destination,
+                    pausedAt:
+                        schedule.pausedAt === null
+                            ? null
+                            : schedule.pausedAt.toISOString(),
+                },
+            })
             return yield* store.deleteSchedule(id)
+        })
+    }
+
+    scheduleEvents(databaseId: string, limit: number) {
+        return Effect.gen(function* () {
+            const store = yield* ManagedDatabaseStore
+            return {
+                data: yield* store.listScheduleEvents(databaseId, limit),
+            } satisfies DatabaseBackupScheduleEventList
+        })
+    }
+
+    destinationStatus(databaseId: string) {
+        return Effect.gen(function* () {
+            const destination = yield* BackupDestination
+            const primary = yield* destination.status()
+            const secondary = yield* destination.secondaryStatus()
+            const configured = primary.configured || secondary.configured
+            const misconfigured =
+                primary.misconfigured || secondary.misconfigured
+            return {
+                databaseId,
+                configured,
+                misconfigured,
+                primary,
+                secondary,
+                reason: configured
+                    ? null
+                    : safeDestinationReason(primary, secondary),
+            } satisfies DatabaseBackupDestinationStatus
         })
     }
 
@@ -98,11 +493,31 @@ export class DatabaseBackupServiceImpl {
      * SAME handler, so no failure path leaves a row "running" and none reports
      * success. The failed execution is returned, not thrown: the history is the
      * place an operator looks.
+     *
+     * An S3 upload failure never fails the successful local backup: the
+     * execution finishes `succeeded` with `remote`/`secondary` recording the
+     * exact copy state (`ok` only after HEAD verification).
      */
-    runBackup(input: { databaseId: string; scheduleId?: string }) {
+    runBackup(input: {
+        databaseId: string
+        scheduleId?: string
+        destination?: DatabaseBackupScheduleDestination
+    }) {
         return Effect.gen({ self: this }, function* () {
             const store = yield* ManagedDatabaseStore
-            const execution = yield* store.startExecution(input)
+            let destination = input.destination
+            if (destination === undefined && input.scheduleId !== undefined) {
+                const schedule = yield* store.findScheduleById(input.scheduleId)
+                destination = schedule?.destination ?? 'local'
+            }
+            const target = destination ?? 'local'
+            const execution = yield* store.startExecution({
+                databaseId: input.databaseId,
+                ...(input.scheduleId === undefined
+                    ? {}
+                    : { scheduleId: input.scheduleId }),
+                destination: target,
+            })
 
             const produced = yield* this.produce(
                 input.databaseId,
@@ -115,24 +530,55 @@ export class DatabaseBackupServiceImpl {
                 })
             }
 
+            const copied =
+                target === 's3'
+                    ? yield* this.copyOffsite({
+                          databaseId: input.databaseId,
+                          executionId: execution.id,
+                          checksum: produced.success.checksum,
+                          sealed: produced.success.sealed,
+                      }).pipe(
+                          Effect.catchCause((cause) => {
+                              const reason = safeBackupRemoteError(
+                                  Cause.squash(cause)
+                              )
+                              return Effect.succeed({
+                                  remote: failedRemoteState(reason),
+                                  secondary: failedRemoteState(reason),
+                              })
+                          })
+                      )
+                    : {
+                          remote: notConfiguredRemote(),
+                          secondary: notConfiguredRemote(),
+                      }
+
             // The new artifact is part of the retention decision: the list this
             // reads holds the PREVIOUS successes only, so a count policy would
             // keep one too many. The run that produced it is never pruned.
             const prunedCount = yield* this.prune(
                 input.databaseId,
                 input.scheduleId,
-                { id: execution.id, ...produced.success }
+                {
+                    id: execution.id,
+                    storageKey: produced.success.storageKey,
+                    sizeBytes: produced.success.sizeBytes,
+                }
             ).pipe(Effect.catch(() => Effect.succeed(0)))
 
             return yield* store.finishExecution(execution.id, {
                 status: 'succeeded',
-                ...produced.success,
+                sizeBytes: produced.success.sizeBytes,
+                storageKey: produced.success.storageKey,
+                checksum: produced.success.checksum,
+                remote: copied.remote,
+                secondary: copied.secondary,
                 prunedCount,
             })
         })
     }
 
-    /** Dump, seal and write the artifact; what changed since the row was opened. */
+    /** Dump, seal and write the artifact; sealed bytes stay internal for the copy. */
     private produce(databaseId: string, executionId: string) {
         return Effect.gen(function* () {
             const docker = yield* DockerEngine
@@ -204,8 +650,97 @@ export class DatabaseBackupServiceImpl {
                 sizeBytes: sealed.length,
                 storageKey,
                 checksum: backupChecksum(sealed),
+                // Internal only: never part of the execution DTO.
+                sealed,
             }
         })
+    }
+
+    /**
+     * Copy the sealed artifact to the configured S3-compatible destinations.
+     * The local backup already exists, so every outcome here is DATA: a
+     * disabled/misconfigured destination is `not-configured` with a safe
+     * reason, a failed upload is `failed`, and only a HEAD-verified upload is
+     * `ok`. No state is ever fabricated.
+     */
+    private copyOffsite(input: {
+        readonly databaseId: string
+        readonly executionId: string
+        readonly checksum: string
+        readonly sealed: Buffer
+    }) {
+        return Effect.gen({ self: this }, function* () {
+            const destination = yield* BackupDestination
+            const primary = yield* destination.status()
+            const secondary = yield* destination.secondaryStatus()
+            const remote = yield* this.copyToKind(
+                destination,
+                'primary',
+                primary,
+                input
+            )
+            const secondaryState = yield* this.copyToKind(
+                destination,
+                'secondary',
+                secondary,
+                input
+            )
+            return { remote, secondary: secondaryState }
+        })
+    }
+
+    private copyToKind(
+        destination: BackupDestinationShape,
+        kind: BackupDestinationKind,
+        status: BackupDestinationStatus,
+        input: {
+            readonly databaseId: string
+            readonly executionId: string
+            readonly checksum: string
+            readonly sealed: Buffer
+        }
+    ): Effect.Effect<BackupRemoteState> {
+        if (!status.configured) {
+            return Effect.succeed(remoteStateOfStatus(kind, status))
+        }
+        const key = `managed-databases/${input.databaseId}/${input.executionId}.dbk`
+        return destination
+            .upload(
+                {
+                    key,
+                    body: input.sealed,
+                    sha256: input.checksum,
+                    contentType: 'application/octet-stream',
+                    metadata: {
+                        sha256: input.checksum,
+                        databaseId: input.databaseId,
+                        executionId: input.executionId,
+                    },
+                },
+                kind
+            )
+            .pipe(
+                Effect.map((result): BackupRemoteState => ({
+                    status: result.verification.status,
+                    destination: result.destination,
+                    objectKey: result.objectKey,
+                    uploadedAt: result.uploadedAt,
+                    sizeBytes: result.sizeBytes,
+                    etag: result.etag,
+                    error:
+                        result.verification.status === 'ok'
+                            ? null
+                            : (result.verification.reason ??
+                              'The destination did not confirm the uploaded archive checksum'),
+                })),
+                Effect.catchCause((cause) =>
+                    Effect.succeed(
+                        failedRemoteState(
+                            safeBackupRemoteError(Cause.squash(cause))
+                        )
+                    )
+                )
+            )
     }
 
     /** Retention across count, age and total size; artifacts and rows go together. */
@@ -242,6 +777,47 @@ export class DatabaseBackupServiceImpl {
                 new Date()
             ).filter((artifact) => artifact.id !== current.id)
             if (doomed.length === 0) return 0
+
+            const doomedIds = new Set(doomed.map((artifact) => artifact.id))
+            const doomedArtifacts = artifacts.filter((artifact) =>
+                doomedIds.has(artifact.id)
+            )
+            const remoteCopies = doomedArtifacts.flatMap((artifact) => [
+                ...(backupRemoteCopyPresent(artifact.remote) &&
+                artifact.remote.objectKey !== null
+                    ? [
+                          {
+                              id: artifact.id,
+                              kind: 'primary' as const,
+                              key: artifact.remote.objectKey,
+                          },
+                      ]
+                    : []),
+                ...(backupRemoteCopyPresent(artifact.secondary) &&
+                artifact.secondary.objectKey !== null
+                    ? [
+                          {
+                              id: artifact.id,
+                              kind: 'secondary' as const,
+                              key: artifact.secondary.objectKey,
+                          },
+                      ]
+                    : []),
+            ])
+            if (remoteCopies.length > 0) {
+                const destination = yield* BackupDestination
+                for (const copy of remoteCopies) {
+                    yield* destination
+                        .delete(copy.key, copy.kind)
+                        .pipe(
+                            Effect.catchCause((cause) =>
+                                Effect.logWarning(
+                                    `The ${copy.kind} copy of pruned backup artifact "${copy.id}" could not be deleted: ${safeBackupRemoteError(Cause.squash(cause))}`
+                                )
+                            )
+                        )
+                }
+            }
 
             for (const artifact of doomed) {
                 const key = artifact.storageKey
@@ -291,6 +867,26 @@ export class DatabaseBackupServiceImpl {
                     )
             }
             return due.length
+        })
+    }
+
+    /**
+     * Refuse a schedule that asks for `s3` while NEITHER destination is
+     * configured. The absence is a typed `dependency_missing`, not a silent
+     * local-only fallback; a local schedule continues to be created.
+     */
+    private assertDestinationAvailable() {
+        return Effect.gen(function* () {
+            const destination = yield* BackupDestination
+            const primary = yield* destination.status()
+            const secondary = yield* destination.secondaryStatus()
+            if (primary.configured || secondary.configured) return
+            return yield* Effect.fail(
+                new BackupDestinationNotConfigured({
+                    code: 'not_configured',
+                    reason: safeDestinationReason(primary, secondary),
+                })
+            )
         })
     }
 }

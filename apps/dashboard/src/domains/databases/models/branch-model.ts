@@ -1,12 +1,13 @@
 import type {
     DatabaseBranch,
+    DatabaseBranchConnection,
     DatabaseBranchMode,
     DatabaseBranchStatus,
 } from '@deployer/bff-contracts'
 import type { ManagedDatabaseEngine } from '@deployer/contracts-entities'
 import type { Tone } from '@deployer/ui/dashboard'
 
-import type { StateMark } from '../model'
+import { engineLabel, type StateMark } from '../model'
 
 /**
  * The branch panel's vocabulary.
@@ -149,6 +150,110 @@ export function branchSourceLabel(
     return typeof parent === 'string'
         ? 'Clone of a branch'
         : branchModeLabel(branch.mode)
+}
+
+/** How the branch was created: the clone parent, restored artifact or PITR target. */
+export function branchSourceDetail(
+    branch: Pick<
+        DatabaseBranch,
+        'mode' | 'metadata' | 'sourceBackupExecutionId' | 'pitrTargetAt'
+    >
+): string {
+    const parent = branch.metadata?.cloneOfBranchId
+    if (typeof parent === 'string') {
+        return `Cloned from branch ${parent}`
+    }
+    if (branch.mode === 'backup') {
+        return branch.sourceBackupExecutionId === null
+            ? branchMode('backup').description
+            : `Restored from backup execution ${branch.sourceBackupExecutionId}`
+    }
+    if (branch.mode === 'pitr') {
+        return branch.pitrTargetAt === null
+            ? branchMode('pitr').description
+            : `Point-in-time target ${branch.pitrTargetAt.toISOString()}`
+    }
+    return branchMode('live').description
+}
+
+/**
+ * Whether applications can use this branch, from the contract's own `usable`
+ * flag. A stale `ready` row whose TTL has passed is never shown as usable.
+ */
+export function branchUsableMark(
+    branch: Pick<DatabaseBranch, 'usable' | 'status'>
+): StateMark {
+    if (branch.usable) return { tone: 'live', word: 'Usable' }
+    if (branch.status === 'ready') {
+        return { tone: 'fault', word: 'Not usable · expiry passed' }
+    }
+    return { tone: 'idle', word: 'Not usable' }
+}
+
+export function branchUsableSentence(
+    branch: Pick<DatabaseBranch, 'usable' | 'status'>
+): string {
+    if (branch.usable) {
+        return 'Applications can connect: the restore finished, the database was verified, and its TTL has not elapsed.'
+    }
+    if (branch.status === 'ready') {
+        return 'Not usable: the row still reads ready, but its expiry has passed and the sweeper has not dropped it yet.'
+    }
+    return `Not usable: the branch status is ${branchStatus(branch.status).word.toLowerCase()}.`
+}
+
+export interface BranchDetailRow {
+    readonly label: string
+    readonly value: string
+    readonly mono?: boolean
+}
+
+/**
+ * The branch's connection ref, row by row. `DatabaseBranchConnection` has no
+ * password field; nothing here reads or invents one.
+ */
+export function branchConnectionRows(
+    connection: DatabaseBranchConnection | null
+): readonly BranchDetailRow[] {
+    if (connection === null) return []
+    return [
+        { label: 'Engine', value: engineLabel(connection.engine) },
+        { label: 'Host', value: connection.host, mono: true },
+        { label: 'Port', value: String(connection.port) },
+        { label: 'Database', value: connection.database, mono: true },
+        { label: 'Username', value: connection.username, mono: true },
+    ]
+}
+
+const BRANCH_METADATA_LABELS: Readonly<Record<string, string>> = {
+    owner: 'Owner',
+    preview: 'Preview',
+    cloneOfBranchId: 'Clone of branch',
+}
+
+const SENSITIVE_METADATA_KEY =
+    /pass(?:word|phrase)?|secret|token|private[_-]?key|credential/i
+
+function metadataValueLabel(value: string | number | boolean | null): string {
+    if (value === null) return '—'
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+    return String(value)
+}
+
+/** Metadata entries as safe, sorted detail rows; secrets redacted defensively. */
+export function branchMetadataRows(
+    metadata: DatabaseBranch['metadata']
+): readonly BranchDetailRow[] {
+    if (metadata === null) return []
+    return Object.entries(metadata)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([key, value]) => ({
+            label: BRANCH_METADATA_LABELS[key] ?? key,
+            value: SENSITIVE_METADATA_KEY.test(key)
+                ? '[redacted]'
+                : metadataValueLabel(value),
+            mono: key === 'cloneOfBranchId' && typeof value === 'string',
+        }))
 }
 
 /**

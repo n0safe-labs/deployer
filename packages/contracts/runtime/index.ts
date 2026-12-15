@@ -31,34 +31,34 @@ export * from './modules/cdn'
 
 import { oc } from '@orpc/contract'
 
+import { runbookContract } from './modules/automation'
 import { platformDbBackupContract } from './modules/backups'
 import { buildServerContract } from './modules/build-servers'
 import { buildsContract } from './modules/builds'
+import { cdnContract } from './modules/cdn'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
     serviceVolumeContract,
 } from './modules/deployment'
-import { dockerContract } from './modules/docker'
 import { devSessionsContract } from './modules/dev-sessions'
-import { kubernetesClusterContract } from './modules/kubernetes-clusters'
-import { runbookContract } from './modules/automation'
-import { secretRotationContract } from './modules/secret-rotation'
+import { dockerContract } from './modules/docker'
 import { edgeFunctionContract } from './modules/edge'
-import { cdnContract } from './modules/cdn'
+import { kubernetesClusterContract } from './modules/kubernetes-clusters'
 import { logDrainContract } from './modules/log-drains'
-import { meteringContract } from './modules/metering'
 import { logsContract } from './modules/logs'
+import { meteringContract } from './modules/metering'
 import { observabilityContract } from './modules/observability'
 import {
     embeddedRegistryContract,
     projectRegistryContract,
 } from './modules/registry'
 import { requestsContract } from './modules/requests'
-import { webhookContract } from './modules/webhooks'
-import { secretsProviderContract } from './modules/secrets-providers'
 import { scheduleContract } from './modules/schedule'
+import { secretRotationContract } from './modules/secret-rotation'
+import { secretsProviderContract } from './modules/secrets-providers'
 import { storageProductContract } from './modules/storage'
+import { webhookContract } from './modules/webhooks'
 
 /**
  * The WHOLE runtime service, as one contract.

@@ -1,6 +1,6 @@
 ---
 title: alerts API
-description: "Operations in the alerts namespace of the Deployer BFF API."
+description: 'Operations in the alerts namespace of the Deployer BFF API.'
 order: 4
 ---
 
@@ -30,24 +30,24 @@ Create a new alertMaintenanceWindowCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `scope` | yes | enum (platform \| project \| service \| node) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `nodeId` | no | string |
-| body | `scheduleKind` | no | enum (one_off \| recurring) |
-| body | `startsAt` | no | string |
-| body | `endsAt` | no | string |
-| body | `days` | no | array |
-| body | `from` | no | string |
-| body | `to` | no | string |
-| body | `timezone` | no | string |
-| body | `suppressNotifications` | no | boolean |
-| body | `deploymentAction` | no | enum (allow \| block \| queue) |
-| body | `enabled` | no | boolean |
-| body | `reason` | no | string |
+| Location | Name                    | Required | Type                                          |
+| -------- | ----------------------- | -------- | --------------------------------------------- |
+| body     | `name`                  | yes      | string                                        |
+| body     | `scope`                 | yes      | enum (platform \| project \| service \| node) |
+| body     | `projectId`             | no       | string                                        |
+| body     | `serviceId`             | no       | string                                        |
+| body     | `nodeId`                | no       | string                                        |
+| body     | `scheduleKind`          | no       | enum (one_off \| recurring)                   |
+| body     | `startsAt`              | no       | string                                        |
+| body     | `endsAt`                | no       | string                                        |
+| body     | `days`                  | no       | array                                         |
+| body     | `from`                  | no       | string                                        |
+| body     | `to`                    | no       | string                                        |
+| body     | `timezone`              | no       | string                                        |
+| body     | `suppressNotifications` | no       | boolean                                       |
+| body     | `deploymentAction`      | no       | enum (allow \| block \| queue)                |
+| body     | `enabled`               | no       | boolean                                       |
+| body     | `reason`                | no       | string                                        |
 
 ### Response
 
@@ -65,7 +65,24 @@ curl -X POST 'https://api.example.test/alerts/maintenance' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.createMaintenance({ name: '<name>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', nodeId: '<nodeId>', scheduleKind: 'one_off', startsAt: '<startsAt>', endsAt: '<endsAt>', days: [], from: '<from>', to: '<to>', timezone: '<timezone>', suppressNotifications: true, deploymentAction: 'allow', enabled: true, reason: '<reason>' })
+const result = await deployer.alerts.createMaintenance({
+    name: '<name>',
+    scope: 'platform',
+    projectId: '<projectId>',
+    serviceId: '<serviceId>',
+    nodeId: '<nodeId>',
+    scheduleKind: 'one_off',
+    startsAt: '<startsAt>',
+    endsAt: '<endsAt>',
+    days: [],
+    from: '<from>',
+    to: '<to>',
+    timezone: '<timezone>',
+    suppressNotifications: true,
+    deploymentAction: 'allow',
+    enabled: true,
+    reason: '<reason>',
+})
 ```
 
 ## `alerts.createRule`
@@ -77,22 +94,22 @@ Create a new alertRuleCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `scope` | yes | enum (platform \| project \| service) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `environmentId` | no | string |
-| body | `condition` | no | object |
-| body | `conditions` | no | array |
-| body | `escalationPolicyId` | no | string |
-| body | `severity` | yes | enum (critical \| warning \| info) |
-| body | `routing` | yes | object |
-| body | `labels` | no | record |
-| body | `cooldownSeconds` | no | number |
-| body | `enabled` | no | boolean |
+| Location | Name                 | Required | Type                                  |
+| -------- | -------------------- | -------- | ------------------------------------- |
+| body     | `name`               | yes      | string                                |
+| body     | `description`        | no       | string                                |
+| body     | `scope`              | yes      | enum (platform \| project \| service) |
+| body     | `projectId`          | no       | string                                |
+| body     | `serviceId`          | no       | string                                |
+| body     | `environmentId`      | no       | string                                |
+| body     | `condition`          | no       | object                                |
+| body     | `conditions`         | no       | array                                 |
+| body     | `escalationPolicyId` | no       | string                                |
+| body     | `severity`           | yes      | enum (critical \| warning \| info)    |
+| body     | `routing`            | yes      | object                                |
+| body     | `labels`             | no       | record                                |
+| body     | `cooldownSeconds`    | no       | number                                |
+| body     | `enabled`            | no       | boolean                               |
 
 ### Response
 
@@ -110,7 +127,22 @@ curl -X POST 'https://api.example.test/alerts/rules' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.createRule({ name: '<name>', description: '<description>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', environmentId: '<environmentId>', condition: {}, conditions: [], escalationPolicyId: '<escalationPolicyId>', severity: 'critical', routing: {}, labels: {}, cooldownSeconds: 0, enabled: true })
+const result = await deployer.alerts.createRule({
+    name: '<name>',
+    description: '<description>',
+    scope: 'platform',
+    projectId: '<projectId>',
+    serviceId: '<serviceId>',
+    environmentId: '<environmentId>',
+    condition: {},
+    conditions: [],
+    escalationPolicyId: '<escalationPolicyId>',
+    severity: 'critical',
+    routing: {},
+    labels: {},
+    cooldownSeconds: 0,
+    enabled: true,
+})
 ```
 
 ## `alerts.createSilence`
@@ -122,18 +154,18 @@ Create a new alertSilenceCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `scope` | yes | enum (platform \| project \| service \| rule \| label) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `ruleId` | no | string |
-| body | `labelKey` | no | string |
-| body | `labelValue` | no | string |
-| body | `startsAt` | yes | string |
-| body | `endsAt` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name         | Required | Type                                                   |
+| -------- | ------------ | -------- | ------------------------------------------------------ |
+| body     | `name`       | yes      | string                                                 |
+| body     | `scope`      | yes      | enum (platform \| project \| service \| rule \| label) |
+| body     | `projectId`  | no       | string                                                 |
+| body     | `serviceId`  | no       | string                                                 |
+| body     | `ruleId`     | no       | string                                                 |
+| body     | `labelKey`   | no       | string                                                 |
+| body     | `labelValue` | no       | string                                                 |
+| body     | `startsAt`   | yes      | string                                                 |
+| body     | `endsAt`     | yes      | string                                                 |
+| body     | `reason`     | yes      | string                                                 |
 
 ### Response
 
@@ -151,7 +183,18 @@ curl -X POST 'https://api.example.test/alerts/silences' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.createSilence({ name: '<name>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', ruleId: '<ruleId>', labelKey: '<labelKey>', labelValue: '<labelValue>', startsAt: '<startsAt>', endsAt: '<endsAt>', reason: '<reason>' })
+const result = await deployer.alerts.createSilence({
+    name: '<name>',
+    scope: 'platform',
+    projectId: '<projectId>',
+    serviceId: '<serviceId>',
+    ruleId: '<ruleId>',
+    labelKey: '<labelKey>',
+    labelValue: '<labelValue>',
+    startsAt: '<startsAt>',
+    endsAt: '<endsAt>',
+    reason: '<reason>',
+})
 ```
 
 ## `alerts.deleteMaintenance`
@@ -163,9 +206,9 @@ Delete a alertMaintenanceDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -181,7 +224,9 @@ curl -X DELETE 'https://api.example.test/alerts/maintenance/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.deleteMaintenance({ params: { id: '<id>' } })
+const result = await deployer.alerts.deleteMaintenance({
+    params: { id: '<id>' },
+})
 ```
 
 ## `alerts.deleteRule`
@@ -193,9 +238,9 @@ Delete a alertRuleDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -223,9 +268,9 @@ Delete a alertSilenceDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -309,25 +354,25 @@ Update specific fields of alertMaintenanceWindowUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `scope` | no | enum (platform \| project \| service \| node) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `nodeId` | no | string |
-| body | `scheduleKind` | no | enum (one_off \| recurring) |
-| body | `startsAt` | no | string |
-| body | `endsAt` | no | string |
-| body | `days` | no | array |
-| body | `from` | no | string |
-| body | `to` | no | string |
-| body | `timezone` | no | string |
-| body | `suppressNotifications` | no | boolean |
-| body | `deploymentAction` | no | enum (allow \| block \| queue) |
-| body | `enabled` | no | boolean |
-| body | `reason` | no | string |
+| Location | Name                    | Required | Type                                          |
+| -------- | ----------------------- | -------- | --------------------------------------------- |
+| params   | `id`                    | yes      | string                                        |
+| body     | `name`                  | no       | string                                        |
+| body     | `scope`                 | no       | enum (platform \| project \| service \| node) |
+| body     | `projectId`             | no       | string                                        |
+| body     | `serviceId`             | no       | string                                        |
+| body     | `nodeId`                | no       | string                                        |
+| body     | `scheduleKind`          | no       | enum (one_off \| recurring)                   |
+| body     | `startsAt`              | no       | string                                        |
+| body     | `endsAt`                | no       | string                                        |
+| body     | `days`                  | no       | array                                         |
+| body     | `from`                  | no       | string                                        |
+| body     | `to`                    | no       | string                                        |
+| body     | `timezone`              | no       | string                                        |
+| body     | `suppressNotifications` | no       | boolean                                       |
+| body     | `deploymentAction`      | no       | enum (allow \| block \| queue)                |
+| body     | `enabled`               | no       | boolean                                       |
+| body     | `reason`                | no       | string                                        |
 
 ### Response
 
@@ -345,7 +390,27 @@ curl -X PATCH 'https://api.example.test/alerts/maintenance/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.updateMaintenance({ params: { id: '<id>' }, body: { name: '<name>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', nodeId: '<nodeId>', scheduleKind: 'one_off', startsAt: '<startsAt>', endsAt: '<endsAt>', days: [], from: '<from>', to: '<to>', timezone: '<timezone>', suppressNotifications: true, deploymentAction: 'allow', enabled: true, reason: '<reason>' } })
+const result = await deployer.alerts.updateMaintenance({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        scope: 'platform',
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        nodeId: '<nodeId>',
+        scheduleKind: 'one_off',
+        startsAt: '<startsAt>',
+        endsAt: '<endsAt>',
+        days: [],
+        from: '<from>',
+        to: '<to>',
+        timezone: '<timezone>',
+        suppressNotifications: true,
+        deploymentAction: 'allow',
+        enabled: true,
+        reason: '<reason>',
+    },
+})
 ```
 
 ## `alerts.updateRule`
@@ -357,23 +422,23 @@ Update specific fields of alertRuleUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `scope` | no | enum (platform \| project \| service) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `environmentId` | no | string |
-| body | `condition` | no | object |
-| body | `conditions` | no | array |
-| body | `escalationPolicyId` | no | string |
-| body | `severity` | no | enum (critical \| warning \| info) |
-| body | `routing` | no | object |
-| body | `labels` | no | record |
-| body | `cooldownSeconds` | no | number |
-| body | `enabled` | no | boolean |
+| Location | Name                 | Required | Type                                  |
+| -------- | -------------------- | -------- | ------------------------------------- |
+| params   | `id`                 | yes      | string                                |
+| body     | `name`               | no       | string                                |
+| body     | `description`        | no       | string                                |
+| body     | `scope`              | no       | enum (platform \| project \| service) |
+| body     | `projectId`          | no       | string                                |
+| body     | `serviceId`          | no       | string                                |
+| body     | `environmentId`      | no       | string                                |
+| body     | `condition`          | no       | object                                |
+| body     | `conditions`         | no       | array                                 |
+| body     | `escalationPolicyId` | no       | string                                |
+| body     | `severity`           | no       | enum (critical \| warning \| info)    |
+| body     | `routing`            | no       | object                                |
+| body     | `labels`             | no       | record                                |
+| body     | `cooldownSeconds`    | no       | number                                |
+| body     | `enabled`            | no       | boolean                               |
 
 ### Response
 
@@ -391,7 +456,25 @@ curl -X PATCH 'https://api.example.test/alerts/rules/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.updateRule({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', environmentId: '<environmentId>', condition: {}, conditions: [], escalationPolicyId: '<escalationPolicyId>', severity: 'critical', routing: {}, labels: {}, cooldownSeconds: 0, enabled: true } })
+const result = await deployer.alerts.updateRule({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        scope: 'platform',
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        environmentId: '<environmentId>',
+        condition: {},
+        conditions: [],
+        escalationPolicyId: '<escalationPolicyId>',
+        severity: 'critical',
+        routing: {},
+        labels: {},
+        cooldownSeconds: 0,
+        enabled: true,
+    },
+})
 ```
 
 ## `alerts.updateSilence`
@@ -403,19 +486,19 @@ Update specific fields of alertSilenceUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `scope` | no | enum (platform \| project \| service \| rule \| label) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `ruleId` | no | string |
-| body | `labelKey` | no | string |
-| body | `labelValue` | no | string |
-| body | `startsAt` | no | string |
-| body | `endsAt` | no | string |
-| body | `reason` | no | string |
+| Location | Name         | Required | Type                                                   |
+| -------- | ------------ | -------- | ------------------------------------------------------ |
+| params   | `id`         | yes      | string                                                 |
+| body     | `name`       | no       | string                                                 |
+| body     | `scope`      | no       | enum (platform \| project \| service \| rule \| label) |
+| body     | `projectId`  | no       | string                                                 |
+| body     | `serviceId`  | no       | string                                                 |
+| body     | `ruleId`     | no       | string                                                 |
+| body     | `labelKey`   | no       | string                                                 |
+| body     | `labelValue` | no       | string                                                 |
+| body     | `startsAt`   | no       | string                                                 |
+| body     | `endsAt`     | no       | string                                                 |
+| body     | `reason`     | no       | string                                                 |
 
 ### Response
 
@@ -433,5 +516,19 @@ curl -X PATCH 'https://api.example.test/alerts/silences/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.alerts.updateSilence({ params: { id: '<id>' }, body: { name: '<name>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', ruleId: '<ruleId>', labelKey: '<labelKey>', labelValue: '<labelValue>', startsAt: '<startsAt>', endsAt: '<endsAt>', reason: '<reason>' } })
+const result = await deployer.alerts.updateSilence({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        scope: 'platform',
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        ruleId: '<ruleId>',
+        labelKey: '<labelKey>',
+        labelValue: '<labelValue>',
+        startsAt: '<startsAt>',
+        endsAt: '<endsAt>',
+        reason: '<reason>',
+    },
+})
 ```

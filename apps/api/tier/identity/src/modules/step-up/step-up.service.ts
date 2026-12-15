@@ -8,7 +8,6 @@ import {
     isCriticalStepUp,
     type StepUpMethod,
 } from '@deployer/auth/authz'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { StepUpRepository } from './step-up.repository'

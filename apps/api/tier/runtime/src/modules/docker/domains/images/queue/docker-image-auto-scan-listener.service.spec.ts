@@ -109,6 +109,7 @@ function createServiceHarness(options?: {
         service,
         runtimeEvents$,
         dockerImagesApplicationService,
+        dockerImageSecurityRepository,
     }
 }
 
@@ -608,6 +609,152 @@ describe('DockerImageAutoScanListenerService', () => {
             { waitForCompletion: true }
         )
 
+        await Effect.runPromise(service.onModuleDestroy())
+    })
+
+    it('runs the age-based rescan pass for stale images only and isolates candidate failures', async () => {
+        const {
+            service,
+            dockerImagesApplicationService,
+            dockerImageSecurityRepository,
+        } = createServiceHarness({
+            listImagesImpl: () =>
+                Promise.resolve({
+                    data: [
+                        { id: 'sha256:stale' },
+                        { id: 'sha256:fresh' },
+                        { id: 'sha256:broken' },
+                    ],
+                    meta: {
+                        total: 3,
+                        limit: 500,
+                        offset: 0,
+                        hasMore: false,
+                    },
+                }),
+        })
+
+        const eligibility = vi.fn(
+            (imageId: string, _options?: { maxAgeMs?: number }) => {
+                if (imageId === 'sha256:fresh') {
+                    return Promise.resolve({ shouldScan: false })
+                }
+                if (imageId === 'sha256:broken') {
+                    return Promise.reject(new Error('inspect exploded'))
+                }
+                return Promise.resolve({ shouldScan: true })
+            }
+        )
+        ;(
+            dockerImageSecurityRepository as {
+                ensureImageAutoScanEligibility: unknown
+            }
+        ).ensureImageAutoScanEligibility = eligibility
+
+        const result = await service.runRescanPolicyPass({
+            rescanMaxAgeHours: 24,
+        })
+        await flushAsyncWork()
+
+        expect(result).toEqual({ checked: 3, queued: 1 })
+        expect(eligibility).toHaveBeenCalledWith('sha256:stale', {
+            maxAgeMs: 86_400_000,
+        })
+        expect(eligibility).toHaveBeenCalledWith('sha256:fresh', {
+            maxAgeMs: 86_400_000,
+        })
+        expect(eligibility).toHaveBeenCalledWith('sha256:broken', {
+            maxAgeMs: 86_400_000,
+        })
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledTimes(1)
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledWith(
+            {
+                imageId: 'sha256:stale',
+                forceScan: false,
+                maxCacheAgeMs: 86_400_000,
+            },
+            { waitForCompletion: true }
+        )
+
+        await Effect.runPromise(service.onModuleDestroy())
+    })
+
+    it('does not re-enqueue an in-flight image during a policy pass', async () => {
+        const deferred: { resolveScan: (() => void) | null } = {
+            resolveScan: null,
+        }
+        const {
+            service,
+            dockerImagesApplicationService,
+            dockerImageSecurityRepository,
+        } = createServiceHarness({
+            listImagesImpl: () =>
+                Promise.resolve({
+                    data: [{ id: 'sha256:busy' }],
+                    meta: {
+                        total: 1,
+                        limit: 500,
+                        offset: 0,
+                        hasMore: false,
+                    },
+                }),
+        })
+        const eligibility = vi.fn(() =>
+            Promise.resolve({
+                shouldScan: true,
+                imageIdentifierNormalized: 'sha256:busy',
+                imageGeneration: 1,
+            })
+        )
+        ;(
+            dockerImageSecurityRepository as {
+                ensureImageAutoScanEligibility: unknown
+            }
+        ).ensureImageAutoScanEligibility = eligibility
+        ;(
+            dockerImagesApplicationService as {
+                ensureImageSecurityScan: ReturnType<typeof vi.fn>
+            }
+        ).ensureImageSecurityScan = vi.fn().mockImplementationOnce(
+            () =>
+                new Promise<{
+                    started: boolean
+                    reason: string
+                    imageId: string
+                }>((resolve) => {
+                    deferred.resolveScan = () => {
+                        resolve({
+                            started: true,
+                            reason: 'started' as const,
+                            imageId: 'sha256:busy',
+                        })
+                    }
+                })
+        ) as ReturnType<typeof vi.fn>
+
+        const first = await service.runRescanPolicyPass({
+            rescanMaxAgeHours: 24,
+        })
+        await flushAsyncWork()
+        const second = await service.runRescanPolicyPass({
+            rescanMaxAgeHours: 24,
+        })
+
+        expect(first).toEqual({ checked: 1, queued: 1 })
+        expect(second).toEqual({ checked: 1, queued: 0 })
+        // First pass eligibility + the job's own eligibility check; the second pass
+        // saw the image in flight and did not check or enqueue it again.
+        expect(eligibility).toHaveBeenCalledTimes(2)
+        expect(
+            dockerImagesApplicationService.ensureImageSecurityScan
+        ).toHaveBeenCalledTimes(1)
+
+        deferred.resolveScan?.()
+        await flushAsyncWork()
         await Effect.runPromise(service.onModuleDestroy())
     })
 })

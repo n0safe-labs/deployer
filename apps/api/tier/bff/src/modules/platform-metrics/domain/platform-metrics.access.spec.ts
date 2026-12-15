@@ -6,12 +6,12 @@ import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
 import { AccessPolicy } from '@deployer/nest-effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { AuthzOptions } from '@deployer/nest-effect/authz'
-
 import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { PlatformMetricsController } from '../controllers/platform-metrics.controller'
-import { authorizePlatformMetrics } from './platform-metrics.access-check'
 import { PlatformMetricsService } from '../services/platform-metrics/platform-metrics.service'
+
+import { authorizePlatformMetrics } from './platform-metrics.access-check'
 
 import type { Response } from 'express'
 

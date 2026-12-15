@@ -215,6 +215,16 @@ export type AlertRuleConditionKind = z.output<
     typeof alertRuleConditionKindSchema
 >
 
+/** Signal namespaces an AND condition can read (events are not ANDed). */
+export const alertRuleSignalKindSchema = z.enum([
+    'metric',
+    'health',
+    'slo',
+    'budget',
+    'engine',
+])
+export type AlertRuleSignalKind = z.output<typeof alertRuleSignalKindSchema>
+
 export const alertRuleComparatorSchema = z.enum([
     'gt',
     'gte',
@@ -265,7 +275,7 @@ export const alertRuleConditionEntrySchema = z.object({
     id: z.uuid(),
     /** 0-based AND order. */
     position: z.number().int().min(0),
-    kind: z.enum(['metric', 'health', 'slo']),
+    kind: alertRuleSignalKindSchema,
     metric: z.string().trim().min(1).max(200),
     comparator: alertRuleComparatorSchema,
     threshold: z.number(),
@@ -282,7 +292,7 @@ export type AlertRuleConditionEntry = z.output<
 
 /** What a screen submits for one condition; ids/positions are the store's. */
 export const alertRuleConditionInputSchema = z.object({
-    kind: z.enum(['metric', 'health', 'slo']).default('metric'),
+    kind: alertRuleSignalKindSchema.default('metric'),
     metric: z.string().trim().min(1).max(200),
     comparator: alertRuleComparatorSchema,
     threshold: z.number(),
@@ -320,6 +330,19 @@ export type AlertRuleEscalationPolicyOption = z.output<
  * screen can say "platform-derived alerts are incomplete" instead of silently
  * dropping them. Metric-condition rules do not depend on those sources.
  */
+export const alertEvaluatorNotCheckedSchema = z.object({
+    /** Source adapter or platform snapshot source that could not be read. */
+    source: z.string(),
+    reason: z.string(),
+    ruleId: z.string().nullable(),
+    conditionId: z.string().nullable(),
+    subjectKey: z.string().nullable(),
+    kind: alertRuleSignalKindSchema.nullable(),
+})
+export type AlertEvaluatorNotChecked = z.output<
+    typeof alertEvaluatorNotCheckedSchema
+>
+
 export const alertEvaluatorStatusSchema = z.object({
     running: z.boolean(),
     leaseHeld: z.boolean(),
@@ -332,6 +355,8 @@ export const alertEvaluatorStatusSchema = z.object({
     activeMatches: z.number().int().nonnegative(),
     platformNotChecked: z.array(z.string()),
     platformDenied: z.array(z.string()),
+    /** Per-condition source-unavailable facts from the last successful tick. */
+    notChecked: z.array(alertEvaluatorNotCheckedSchema),
     generatedAt: z.string(),
 })
 export type AlertEvaluatorStatus = z.output<typeof alertEvaluatorStatusSchema>
@@ -657,6 +682,142 @@ export type AlertSilenceDeleteResult = z.output<
     typeof alertSilenceDeleteResultSchema
 >
 
+// ─── Rule dry-run / test preview and match history ──────────────────────────
+
+export const alertRuleDryRunInputSchema = z
+    .object({
+        /** Evaluate a saved rule by id. */
+        ruleId: z.string().min(1).optional(),
+        /** Or evaluate a draft rule payload without saving it. */
+        rule: alertRuleCreateSchema.optional(),
+    })
+    .refine(
+        (value) =>
+            (value.ruleId === undefined ? 0 : 1) +
+                (value.rule === undefined ? 0 : 1) ===
+            1,
+        { message: 'provide either ruleId or rule, not both' }
+    )
+export type AlertRuleDryRunInput = z.output<typeof alertRuleDryRunInputSchema>
+
+export const alertRuleDryRunConditionSchema = z.object({
+    conditionId: z.string(),
+    position: z.number().int().min(0),
+    kind: alertRuleSignalKindSchema,
+    metric: z.string(),
+    comparator: alertRuleComparatorSchema,
+    threshold: z.number(),
+    durationSeconds: z.number().int().nonnegative(),
+    enabled: z.boolean(),
+    /** Reading value when the source produced one. */
+    lastValue: z.number().nullable(),
+    /** Whether this condition holds for the current readings. */
+    held: z.boolean(),
+    /** Whether this condition has held for its duration. */
+    firing: z.boolean(),
+    /** The source was readable but had no fresh value. */
+    missing: z.boolean(),
+    /** The source was unavailable/denied/unsupported. */
+    notChecked: z.object({ source: z.string(), reason: z.string() }).nullable(),
+    conditionSince: z.string().nullable(),
+})
+export type AlertRuleDryRunCondition = z.output<
+    typeof alertRuleDryRunConditionSchema
+>
+
+export const alertRuleDryRunSubjectSchema = z.object({
+    subjectKey: z.string(),
+    serviceId: z.string().nullable(),
+    projectId: z.string().nullable(),
+    held: z.boolean(),
+    firing: z.boolean(),
+    conditionSince: z.string().nullable(),
+    missing: z.array(z.string()),
+    notChecked: z.array(alertEvaluatorNotCheckedSchema),
+    conditions: z.array(alertRuleDryRunConditionSchema),
+})
+export type AlertRuleDryRunSubject = z.output<
+    typeof alertRuleDryRunSubjectSchema
+>
+
+export const alertRuleDryRunEvaluationSchema = z.object({
+    mode: z.enum(['saved', 'draft']),
+    ruleId: z.string().nullable(),
+    ruleName: z.string(),
+    ruleScope: alertRuleScopeSchema,
+    projectId: z.string().nullable(),
+    serviceId: z.string().nullable(),
+    ruleEnabled: z.boolean(),
+    evaluatedAt: z.string(),
+    subjects: z.array(alertRuleDryRunSubjectSchema),
+    /** Any subject holds all enabled conditions. */
+    held: z.boolean(),
+    /** Any subject has held for every condition duration. */
+    firing: z.boolean(),
+    conditionSince: z.string().nullable(),
+    /** Firing AND the rule is enabled; a dry-run never dispatches. */
+    wouldFire: z.boolean(),
+    missing: z.array(z.string()),
+    notChecked: z.array(alertEvaluatorNotCheckedSchema),
+})
+export type AlertRuleDryRunEvaluation = z.output<
+    typeof alertRuleDryRunEvaluationSchema
+>
+
+export const alertRuleDryRunResultSchema =
+    alertRuleDryRunEvaluationSchema.extend({
+        /** Persisted `alert_rule_test_runs.id` for this preview. */
+        testRunId: z.string(),
+    })
+export type AlertRuleDryRunResult = z.output<typeof alertRuleDryRunResultSchema>
+
+export const alertRuleMatchHistorySchema = z.object({
+    id: z.string(),
+    ruleId: z.string().nullable(),
+    ruleName: z.string(),
+    ruleScope: alertRuleScopeSchema,
+    severity: alertRuleSeveritySchema,
+    source: alertRuleSignalKindSchema,
+    condition: z.string(),
+    subjectKey: z.string(),
+    resourceKey: z.string(),
+    title: z.string(),
+    message: z.string(),
+    since: z.string().nullable(),
+    fired: z.boolean(),
+    evaluatedAt: z.string(),
+})
+export type AlertRuleMatchHistory = z.output<typeof alertRuleMatchHistorySchema>
+
+export const alertRuleTestRunSchema = z.object({
+    id: z.string(),
+    ruleId: z.string().nullable(),
+    ruleName: z.string(),
+    mode: z.enum(['saved', 'draft']),
+    actorUserId: z.string().nullable(),
+    actorLabel: z.string().nullable(),
+    input: z.unknown(),
+    result: alertRuleDryRunEvaluationSchema,
+    notChecked: z.array(alertEvaluatorNotCheckedSchema),
+    evaluatedAt: z.string(),
+})
+export type AlertRuleTestRun = z.output<typeof alertRuleTestRunSchema>
+
+export const alertRuleHistoryQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    ruleId: z.string().min(1).optional(),
+    source: alertRuleSignalKindSchema.optional(),
+})
+export type AlertRuleHistoryQuery = z.output<typeof alertRuleHistoryQuerySchema>
+
+export const alertRuleHistorySchema = z.object({
+    matches: z.array(alertRuleMatchHistorySchema),
+    testRuns: z.array(alertRuleTestRunSchema),
+    evaluator: alertEvaluatorStatusSchema,
+    generatedAt: z.string(),
+})
+export type AlertRuleHistory = z.output<typeof alertRuleHistorySchema>
+
 /** The alerts screen's one rule/silence read, including what is firing now. */
 export const alertRuleEventOptionSchema = z.object({
     type: z.string(),
@@ -828,6 +989,28 @@ export const alertMaintenanceDeleteContract = deleteOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const ruleDryRunOps = standard.zod(
+    alertRuleDryRunResultSchema,
+    'alertRuleDryRun'
+)
+const ruleHistoryOps = standard.zod(alertRuleHistorySchema, 'alertRuleHistory')
+
+export const alertRuleDryRunContract = ruleDryRunOps
+    .create()
+    .path('/alerts/rules/dry-run')
+    .input((b) => b.body(alertRuleDryRunInputSchema))
+    .output(alertRuleDryRunResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const alertRuleHistoryContract = ruleHistoryOps
+    .list()
+    .path('/alerts/rules/history')
+    .input((b) => b.query(alertRuleHistoryQuerySchema))
+    .output(alertRuleHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const alertsContract = oc.router({
     maintenance: alertMaintenanceOverviewContract,
     createMaintenance: alertMaintenanceCreateContract,
@@ -837,6 +1020,8 @@ export const alertsContract = oc.router({
     createRule: alertRuleCreateContract,
     updateRule: alertRuleUpdateContract,
     deleteRule: alertRuleDeleteContract,
+    dryRunRule: alertRuleDryRunContract,
+    ruleHistory: alertRuleHistoryContract,
     createSilence: alertSilenceCreateContract,
     updateSilence: alertSilenceUpdateContract,
     deleteSilence: alertSilenceDeleteContract,

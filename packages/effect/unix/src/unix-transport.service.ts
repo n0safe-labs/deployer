@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import {
     createServer,
     type IncomingMessage,
@@ -6,12 +7,22 @@ import {
 } from 'node:http'
 
 import { OpenAPIHandler } from '@orpc/openapi/node'
-import { COMMON_ERROR_STATUS_MAP, ORPCError } from '@orpc/server'
+import { ORPCError } from '@orpc/server'
 import { BodyLimitPlugin } from '@orpc/server/node'
 import { Cause, Clock, Context, Deferred, Effect, Exit, Layer } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
+import {
+    AUDIT_UNAVAILABLE_MESSAGE,
+    AuditUnavailableError,
+} from './audit/audit.errors'
+import {
+    unixAuditTargetHash,
+    type UnixAuditDecision,
+    type UnixAuditEntry,
+    type UnixAuditSinkShape,
+} from './audit/unix-audit'
 import { UnixAuthError } from './auth/auth.errors'
 import {
     UnixAuthProvider,
@@ -23,17 +34,40 @@ import {
 } from './context/unix-context-builder'
 import { readBearerToken } from './http/bearer-token'
 import { exceedsBodyLimit } from './http/body-limit'
-import { toErrorResponse, unixErrorBody } from './http/error-response'
+import {
+    buildUnixOrpcErrorResponse,
+    toErrorResponse,
+    unixErrorBody,
+} from './http/error-response'
 import { healthSnapshot } from './http/health-response'
 import { writeJson, writeJsonText } from './http/json-response'
 import { REQUEST_ID_HEADER, resolveRequestId } from './http/request-id'
 import { requestSignal } from './http/request-signal'
+import { resolveRequestTimeoutMs } from './http/request-timeout'
 import { SocketFiles, type SocketFilesShape } from './lifecycle/socket-files'
 import { assertSocketPath } from './lifecycle/socket-path'
 import { SocketProbe, type SocketProbeShape } from './lifecycle/socket-probe'
+import {
+    RATE_LIMIT_UNAVAILABLE_MESSAGE,
+    RateLimitUnavailableError,
+} from './rate-limit/rate-limit.errors'
+import {
+    UNIX_MAX_VERSION_HEADER,
+    UNIX_MIN_VERSION_HEADER,
+    UNIX_SSE_HEARTBEAT_MS,
+    UNIX_TRANSPORT_PROTOCOL_VERSION,
+    UNIX_VERSION_HEADER,
+    unixOrpcErrorStatusMap,
+} from './unix-protocol'
 import { UnixTransportError } from './unix-transport.errors'
 import { resolveUnixTransportOptions } from './unix-transport.options'
 
+import type { UnixPolicyShape } from './policy/unix-policy'
+import type {
+    UnixRateLimitInput,
+    UnixRateLimitReleaseInput,
+    UnixRateLimiterShape,
+} from './rate-limit/unix-rate-limiter'
 import type {
     ResolvedUnixTransportOptions,
     UnixContext,
@@ -42,15 +76,12 @@ import type {
 } from './unix-transport.options'
 
 export { UnixTransportError }
+export { UNIX_TRANSPORT_PROTOCOL_VERSION }
 
 /** The path the liveness probe answers on; auth-free and never a procedure. */
 const HEALTH_PATH = '/health'
 
-/**
- * The protocol major this transport advertises in
- * `x-deployer-runtime-version`; the contract owns the rest.
- */
-export const UNIX_TRANSPORT_PROTOCOL_VERSION = 1
+const requestIdContext = new AsyncLocalStorage<{ readonly requestId: string }>()
 
 /**
  * The `node:http` callback bridge: run one Effect from a plain callback and
@@ -83,6 +114,15 @@ export type UnixTransportDeps = {
         readonly contextBuilder: UnixContextBuilderShape
         readonly probe: SocketProbeShape
         readonly files: SocketFilesShape
+        /**
+         * Optional governance ports. Existing hosts may omit all three:
+         * policy omitted leaves behavior unchanged; rate limiter omitted leaves
+         * requests unlimited; audit sink omitted allows reads but fails
+         * mutating requests closed with 503 `AUDIT_UNAVAILABLE`.
+         */
+        readonly auditSink?: UnixAuditSinkShape
+        readonly rateLimiter?: UnixRateLimiterShape
+        readonly policy?: UnixPolicyShape
     }
 }
 
@@ -173,10 +213,33 @@ export class UnixTransportImpl implements UnixTransportShape {
         this.options = resolveUnixTransportOptions(deps.options)
         this.ports = deps.ports
         this.socketPath = this.options.path
+        const handlerOptions = this.options.openapi.handlerOptions
+        const handlerEventStream =
+            handlerOptions?.sendStandardResponse?.eventStream
         this.handler = new OpenAPIHandler<UnixContext>(
             this.options.openapi.router,
             {
-                ...this.options.openapi.handlerOptions,
+                ...handlerOptions,
+                errorStatusMap: {
+                    ...unixOrpcErrorStatusMap(),
+                    ...handlerOptions?.errorStatusMap,
+                },
+                customErrorResponseBodyEncoder: (error) =>
+                    buildUnixOrpcErrorResponse(
+                        error,
+                        requestIdContext.getStore()?.requestId
+                    ).body,
+                sendStandardResponse: {
+                    ...handlerOptions?.sendStandardResponse,
+                    eventStream: {
+                        ...handlerEventStream,
+                        keepAlive: {
+                            enabled: true,
+                            interval: UNIX_SSE_HEARTBEAT_MS,
+                            ...handlerEventStream?.keepAlive,
+                        },
+                    },
+                },
                 plugins: [
                     new BodyLimitPlugin<UnixContext>({
                         maxBodySize: this.options.bodyLimitBytes,
@@ -488,8 +551,8 @@ export class UnixTransportImpl implements UnixTransportShape {
                 this.inFlightRequests += 1
                 response.setHeader(REQUEST_ID_HEADER, requestId)
                 response.setHeader(
-                    'x-deployer-runtime-version',
-                    String(UNIX_TRANSPORT_PROTOCOL_VERSION)
+                    UNIX_VERSION_HEADER,
+                    String(this.options.protocol.version)
                 )
             })
             const path = pathnameOf(request)
@@ -544,11 +607,72 @@ export class UnixTransportImpl implements UnixTransportShape {
                         unixErrorBody(
                             'RESOURCE_EXHAUSTED',
                             `The request body must be at most ${String(this.options.bodyLimitBytes)} bytes`,
-                            requestId
+                            requestId,
+                            { reason: 'body_too_large', retryable: false }
                         )
                     )
                 })
                 return
+            }
+
+            // Version negotiation runs after body-limit and before bearer/auth
+            // so an old or new client gets the version refusal (426), never a
+            // misleading 401/404.
+            if (this.options.protocol.enforce) {
+                const protocol = this.options.protocol
+                const rawHeader = request.headers[UNIX_VERSION_HEADER]
+                const header = Array.isArray(rawHeader)
+                    ? rawHeader[0]
+                    : rawHeader
+                const trimmed = header?.trim()
+                const actual =
+                    trimmed === undefined || trimmed === ''
+                        ? undefined
+                        : trimmed
+                const parsed =
+                    actual !== undefined && /^\d+$/.test(actual)
+                        ? Number(actual)
+                        : undefined
+                const accepted =
+                    parsed !== undefined &&
+                    Number.isSafeInteger(parsed) &&
+                    parsed >= protocol.minVersion &&
+                    parsed <= protocol.maxVersion
+                if (!accepted) {
+                    const message =
+                        actual === undefined
+                            ? `Missing required ${UNIX_VERSION_HEADER} header`
+                            : parsed === undefined
+                              ? `Invalid ${UNIX_VERSION_HEADER} header`
+                              : `Unsupported runtime protocol version ${String(parsed)}; supported versions are ${String(protocol.minVersion)}..${String(protocol.maxVersion)}`
+                    yield* Effect.sync(() => {
+                        response.setHeader(
+                            UNIX_MIN_VERSION_HEADER,
+                            String(protocol.minVersion)
+                        )
+                        response.setHeader(
+                            UNIX_MAX_VERSION_HEADER,
+                            String(protocol.maxVersion)
+                        )
+                        writeJson(
+                            response,
+                            426,
+                            unixErrorBody(
+                                'FAILED_PRECONDITION',
+                                message,
+                                requestId,
+                                {
+                                    minVersion: protocol.minVersion,
+                                    maxVersion: protocol.maxVersion,
+                                    ...(actual === undefined
+                                        ? {}
+                                        : { actualVersion: actual }),
+                                }
+                            )
+                        )
+                    })
+                    return
+                }
             }
 
             const token = readBearerToken(request.headers)
@@ -604,49 +728,545 @@ export class UnixTransportImpl implements UnixTransportShape {
                 return
             }
             const context = contextExit.value
+            const method = (request.method ?? 'GET').toUpperCase()
+            const mutation = isMutatingMethod(method)
+            const procedure = procedureOf(path, prefix)
+            const targetHash = unixAuditTargetHash(method, path)
 
-            const handlerExit = yield* Effect.exit(
-                fromAbortable(
-                    async (signal) => {
-                        signal.throwIfAborted()
-                        const handled = await this.handler.handle(
-                            request,
+            let action = procedure
+            let scope: string | null = null
+            let stream = false
+
+            const auditBase = {
+                workloadId: workload.workloadId,
+                serviceId: workload.serviceId,
+                deploymentId: workload.deploymentId,
+                projectId: workload.projectId,
+                environment: workload.environment,
+                nodeId: workload.node,
+                action,
+                procedure,
+                method,
+                pathname: path,
+                scope,
+                targetHash,
+                requestId,
+            }
+
+            // Policy runs after context and before rate limiting, audit and the
+            // handler. A denial is audited and answered 403 FORBIDDEN; shadow
+            // denials are logged and let the request continue.
+            const policy = this.ports.policy
+            if (policy !== undefined) {
+                const policyExit = yield* Effect.exit(
+                    policy.authorize({
+                        workload,
+                        method,
+                        pathname: path,
+                        procedure,
+                        mutation,
+                        requestId,
+                    })
+                )
+                if (Exit.isFailure(policyExit)) {
+                    const error = Cause.squash(policyExit.cause)
+                    const outcome = errorOutcome(error)
+                    const passedAudit = yield* this.auditGate(
+                        {
+                            ...auditBase,
+                            decision: outcome.decision,
+                            status: outcome.status,
+                            errorCode: outcome.code,
+                        },
+                        mutation
+                    )
+                    if (!passedAudit) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* this.sendError(requestId, response, error)
+                    return
+                }
+                const decision = policyExit.value
+                action = decision.action ?? procedure
+                scope = decision.scope ?? null
+                stream = decision.stream ?? false
+                if (!decision.allowed && decision.mode !== 'shadow') {
+                    const passedAudit = yield* this.auditGate(
+                        {
+                            ...auditBase,
+                            action,
+                            scope,
+                            decision: 'denied',
+                            status: 403,
+                            errorCode: 'PERMISSION_DENIED',
+                        },
+                        mutation
+                    )
+                    if (!passedAudit) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* Effect.sync(() => {
+                        writeJson(
                             response,
-                            {
-                                prefix,
-                                context: {
-                                    ...context,
-                                    workload,
-                                    request: { headers: request.headers },
-                                    requestId,
-                                },
-                            }
+                            403,
+                            unixErrorBody(
+                                'PERMISSION_DENIED',
+                                'The workload is not allowed to call this procedure',
+                                requestId
+                            )
                         )
-                        signal.throwIfAborted()
-                        return handled
-                    },
-                    (error) => error
-                )
-            )
-            if (Exit.isFailure(handlerExit)) {
-                yield* this.sendError(
+                    })
+                    return
+                }
+                if (!decision.allowed) {
+                    yield* Effect.logWarning(
+                        `UnixTransport: policy denied ${method} ${procedure} in shadow mode (request ${requestId})`
+                    )
+                }
+            }
+
+            // Rate / quota check runs against the verified principal only. Its
+            // failure is fail-closed; a refusal is 429 with Retry-After and an
+            // additive retryAfterMs in the body.
+            let releaseEffect: Effect.Effect<void> | undefined
+            const limiter = this.ports.rateLimiter
+            if (limiter !== undefined) {
+                const rateInput: UnixRateLimitInput = {
+                    workloadId: workload.workloadId,
+                    deploymentId: workload.deploymentId,
+                    serviceId: workload.serviceId,
+                    projectId: workload.projectId,
+                    environment: workload.environment,
+                    node: workload.node,
+                    method,
+                    pathname: path,
+                    procedure,
+                    mutation,
+                    stream,
                     requestId,
-                    response,
-                    Cause.squash(handlerExit.cause)
+                }
+                const rateExit = yield* Effect.exit(limiter.check(rateInput))
+                if (Exit.isFailure(rateExit)) {
+                    const error = Cause.squash(rateExit.cause)
+                    yield* Effect.logError(
+                        `UnixTransport: rate limiter failed for request ${requestId}: ${describeFailure(error)}`
+                    )
+                    const passedAudit = yield* this.auditGate(
+                        {
+                            ...auditBase,
+                            action,
+                            scope,
+                            decision: 'error',
+                            status: 503,
+                            errorCode: 'UNAVAILABLE',
+                        },
+                        mutation
+                    )
+                    if (!passedAudit) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* this.sendRateLimitUnavailable(requestId, response)
+                    return
+                }
+                const decision = rateExit.value
+                if (!decision.allowed) {
+                    const retryAfterMs = sanitizeRetryAfterMs(
+                        decision.retryAfterMs
+                    )
+                    const reason =
+                        decision.code.trim() === ''
+                            ? 'TOO_MANY_REQUESTS'
+                            : decision.code
+                    const message =
+                        decision.message.trim() === ''
+                            ? 'Too many requests'
+                            : decision.message
+                    const passedAudit = yield* this.auditGate(
+                        {
+                            ...auditBase,
+                            action,
+                            scope,
+                            decision: 'denied',
+                            status: 429,
+                            errorCode: 'RESOURCE_EXHAUSTED',
+                        },
+                        mutation
+                    )
+                    if (!passedAudit) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* Effect.sync(() => {
+                        response.setHeader(
+                            'retry-after',
+                            String(Math.ceil(retryAfterMs / 1000))
+                        )
+                        writeJson(
+                            response,
+                            429,
+                            unixErrorBody(
+                                'RESOURCE_EXHAUSTED',
+                                message,
+                                requestId,
+                                {
+                                    retryAfterMs,
+                                    details: { reason },
+                                }
+                            )
+                        )
+                    })
+                    return
+                }
+                const release = limiter.release
+                if (release !== undefined) {
+                    const releaseInput: UnixRateLimitReleaseInput = {
+                        ...rateInput,
+                        ...(decision.leaseId === undefined
+                            ? {}
+                            : { leaseId: decision.leaseId }),
+                    }
+                    releaseEffect = this.releaseOnce(
+                        release,
+                        releaseInput,
+                        requestId
+                    )
+                    const triggerRelease = (): void => {
+                        void this.ports
+                            .run(releaseEffect ?? Effect.void)
+                            .catch(() => undefined)
+                    }
+                    yield* Effect.sync(() => {
+                        response.once('finish', triggerRelease)
+                        response.once('close', triggerRelease)
+                    })
+                }
+            }
+
+            const handle = Effect.gen({ self: this }, function* () {
+                const timeout = resolveRequestTimeoutMs(
+                    request.headers,
+                    this.options.protocol.maxTimeoutMs
                 )
-                return
-            }
-            if (!handlerExit.value.matched) {
-                yield* Effect.sync(() => {
-                    this.writeNotFound(response, requestId)
+                if (!timeout.ok) {
+                    const passedAudit = yield* this.auditGate(
+                        {
+                            ...auditBase,
+                            action,
+                            scope,
+                            decision: 'denied',
+                            status: 400,
+                            errorCode: 'INVALID_ARGUMENT',
+                        },
+                        mutation
+                    )
+                    if (!passedAudit) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* Effect.sync(() => {
+                        writeJson(
+                            response,
+                            400,
+                            unixErrorBody(
+                                'INVALID_ARGUMENT',
+                                timeout.message,
+                                requestId
+                            )
+                        )
+                    })
+                    return
+                }
+
+                if (isEventStreamRequest(request, path)) {
+                    yield* Effect.sync(() => {
+                        response.setHeader('cache-control', 'no-cache')
+                        response.setHeader('x-accel-buffering', 'no')
+                    })
+                }
+
+                // Mutating calls need a durable admission entry before the
+                // handler runs. Missing or failed sink => 503, handler never
+                // invoked. Reads record their outcome after the handler has
+                // written its response; if that append fails it is logged and
+                // the already-written response stands (when the read produced
+                // no response yet — handler error or 404 — a failed append
+                // fails closed with 503 AUDIT_UNAVAILABLE).
+                if (mutation) {
+                    const passedAudit = yield* this.auditGate(
+                        {
+                            ...auditBase,
+                            action,
+                            scope,
+                            decision: 'allowed',
+                            status: null,
+                            errorCode: null,
+                        },
+                        true
+                    )
+                    if (!passedAudit) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                }
+
+                const handlerExit = yield* Effect.exit(
+                    fromAbortable(
+                        async (signal) => {
+                            signal.throwIfAborted()
+                            const handled = await handleWithDeadline(
+                                requestIdContext.run({ requestId }, () =>
+                                    this.handler.handle(request, response, {
+                                        prefix,
+                                        context: {
+                                            ...context,
+                                            workload,
+                                            request: {
+                                                headers: request.headers,
+                                            },
+                                            requestId,
+                                        },
+                                    })
+                                ),
+                                timeout.timeoutMs,
+                                response
+                            )
+                            signal.throwIfAborted()
+                            return handled
+                        },
+                        (error) => error
+                    )
+                )
+                if (Exit.isFailure(handlerExit)) {
+                    const error = Cause.squash(handlerExit.cause)
+                    const outcome = errorOutcome(error)
+                    const auditResult = yield* this.audit({
+                        ...auditBase,
+                        action,
+                        scope,
+                        decision: outcome.decision,
+                        status: outcome.status,
+                        errorCode: outcome.code,
+                    })
+                    if (
+                        !mutation &&
+                        auditResult === 'failed' &&
+                        !response.headersSent
+                    ) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* this.sendError(requestId, response, error)
+                    return
+                }
+                if (handlerExit.value.kind === 'timeout') {
+                    const auditResult = yield* this.audit({
+                        ...auditBase,
+                        action,
+                        scope,
+                        decision: 'error',
+                        status: 504,
+                        errorCode: 'DEADLINE_EXCEEDED',
+                    })
+                    if (
+                        !mutation &&
+                        auditResult === 'failed' &&
+                        !response.headersSent
+                    ) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* Effect.sync(() => {
+                        if (response.headersSent || response.writableEnded) {
+                            response.destroy()
+                            return
+                        }
+                        response.setHeader('connection', 'close')
+                        writeJson(
+                            response,
+                            504,
+                            unixErrorBody(
+                                'DEADLINE_EXCEEDED',
+                                `The request exceeded its ${String(timeout.timeoutMs)} ms deadline`,
+                                requestId,
+                                {
+                                    reason: 'deadline_exceeded',
+                                    retryable: false,
+                                }
+                            )
+                        )
+                    })
+                    return
+                }
+                const handled = handlerExit.value.value
+                if (!handled.matched) {
+                    const auditResult = yield* this.audit({
+                        ...auditBase,
+                        action,
+                        scope,
+                        decision: 'denied',
+                        status: 404,
+                        errorCode: 'NOT_FOUND',
+                    })
+                    if (
+                        !mutation &&
+                        auditResult === 'failed' &&
+                        !response.headersSent
+                    ) {
+                        yield* this.sendAuditUnavailable(requestId, response)
+                        return
+                    }
+                    yield* Effect.sync(() => {
+                        this.writeNotFound(response, requestId)
+                    })
+                    return
+                }
+
+                const status = response.statusCode
+                const decision: UnixAuditDecision =
+                    status >= 500
+                        ? 'error'
+                        : status >= 400
+                          ? 'denied'
+                          : 'allowed'
+                const auditResult = yield* this.audit({
+                    ...auditBase,
+                    action,
+                    scope,
+                    decision,
+                    status,
+                    errorCode: null,
                 })
-            }
+                if (
+                    auditResult === 'failed' &&
+                    !response.headersSent &&
+                    !response.writableEnded
+                ) {
+                    yield* this.sendAuditUnavailable(requestId, response)
+                }
+            })
+
+            const release = releaseEffect
+            yield* release === undefined
+                ? handle
+                : handle.pipe(Effect.ensuring(release))
         })
         return program.pipe(
             Effect.catchCause((cause) =>
                 this.sendError(requestId, response, Cause.squash(cause))
             ),
             Effect.ensuring(this.endRequest())
+        )
+    }
+
+    /**
+     * Append one immutable audit entry through the optional sink.
+     *
+     * Returns `'unconfigured'` when no sink was wired, `'recorded'` on
+     * success, and `'failed'` after logging only the failure's name/code when
+     * the sink fails. No token, header, body or sink message is ever logged.
+     */
+    private audit(
+        input: Omit<UnixAuditEntry, 'occurredAt'>
+    ): Effect.Effect<'recorded' | 'failed' | 'unconfigured'> {
+        const sink = this.ports.auditSink
+        if (sink === undefined) return Effect.succeed('unconfigured')
+        return Effect.gen(function* () {
+            const occurredAt = yield* Clock.currentTimeMillis
+            const exit = yield* Effect.exit(
+                sink.record({ ...input, occurredAt })
+            )
+            if (Exit.isSuccess(exit)) return 'recorded' as const
+            yield* Effect.logError(
+                `UnixTransport: audit record failed for request ${input.requestId}: ${describeFailure(Cause.squash(exit.cause))}`
+            )
+            return 'failed' as const
+        })
+    }
+
+    /**
+     * A refusal/error audit gate: mutating requests require a recorded entry
+     * (fail-closed); read refusals proceed even when the sink fails after its
+     * failure was logged.
+     */
+    private auditGate(
+        input: Omit<UnixAuditEntry, 'occurredAt'>,
+        mutation: boolean
+    ): Effect.Effect<boolean> {
+        return this.audit(input).pipe(
+            Effect.map((result) => (mutation ? result === 'recorded' : true))
+        )
+    }
+
+    private sendAuditUnavailable(
+        requestId: string,
+        response: ServerResponse
+    ): Effect.Effect<void> {
+        return Effect.sync(() => {
+            writeJson(
+                response,
+                503,
+                unixErrorBody(
+                    'UNAVAILABLE',
+                    AUDIT_UNAVAILABLE_MESSAGE,
+                    requestId,
+                    {
+                        reason: 'AUDIT_UNAVAILABLE',
+                    }
+                )
+            )
+        })
+    }
+
+    private sendRateLimitUnavailable(
+        requestId: string,
+        response: ServerResponse
+    ): Effect.Effect<void> {
+        return Effect.sync(() => {
+            writeJson(
+                response,
+                503,
+                unixErrorBody(
+                    'UNAVAILABLE',
+                    RATE_LIMIT_UNAVAILABLE_MESSAGE,
+                    requestId,
+                    { reason: 'RATE_LIMIT_UNAVAILABLE' }
+                )
+            )
+        })
+    }
+
+    /**
+     * Return a concurrency/stream lease once. The flag is flipped inside the
+     * Effect so the pipeline finalizer and the response finish/close listeners
+     * can all call it without double-releasing the quota.
+     */
+    private releaseOnce(
+        release: (
+            input: UnixRateLimitReleaseInput
+        ) => Effect.Effect<void, RateLimitUnavailableError>,
+        input: UnixRateLimitReleaseInput,
+        requestId: string
+    ): Effect.Effect<void> {
+        let released = false
+        return Effect.sync((): UnixRateLimitReleaseInput | undefined => {
+            if (released) return undefined
+            released = true
+            return input
+        }).pipe(
+            Effect.flatMap((claimed) =>
+                claimed === undefined
+                    ? Effect.void
+                    : release(claimed).pipe(
+                          Effect.catchCause((cause) =>
+                              Effect.logWarning(
+                                  `UnixTransport: quota release failed for request ${requestId}: ${describeFailure(Cause.squash(cause))}`
+                              )
+                          )
+                      )
+            )
         )
     }
 
@@ -672,22 +1292,9 @@ export class UnixTransportImpl implements UnixTransportShape {
                 return
             }
             if (error instanceof ORPCError) {
-                const rawCode = String(error.code)
-                const code =
-                    rawCode === 'PAYLOAD_TOO_LARGE'
-                        ? 'RESOURCE_EXHAUSTED'
-                        : rawCode === 'UNAUTHORIZED'
-                          ? 'UNAUTHENTICATED'
-                          : rawCode
-                // The status is looked up from the oRPC code, not from the
-                // renamed wire code: `RESOURCE_EXHAUSTED` is this package's
-                // vocabulary, not a key in `COMMON_ERROR_STATUS_MAP`.
+                const mapped = buildUnixOrpcErrorResponse(error, requestId)
                 yield* Effect.sync(() => {
-                    writeJson(response, orpcStatus(rawCode), {
-                        code,
-                        message: error.message,
-                        requestId,
-                    })
+                    writeJson(response, mapped.status, mapped.body)
                 })
                 return
             }
@@ -862,10 +1469,106 @@ function listen(server: Server, path: string): Promise<void> {
     })
 }
 
-/** The HTTP status a common oRPC code maps to; anything else is a 500. */
-function orpcStatus(code: string): number {
-    const statuses: Readonly<Record<string, number>> = COMMON_ERROR_STATUS_MAP
-    return statuses[code] ?? 500
+type DeadlineOutcome<T> =
+    | { readonly kind: 'handled'; readonly value: T }
+    | { readonly kind: 'timeout' }
+
+/**
+ * Race one handler call against its deadline.
+ *
+ * The deadline covers time until the response starts: if headers have already
+ * been written (an SSE stream, for example) the timer does not kill the
+ * response and the handler is awaited normally. A handler that has not started
+ * its response by the deadline resolves `{ kind: 'timeout' }`; its eventual
+ * settlement is ignored so a late write cannot corrupt the 504.
+ */
+function handleWithDeadline<T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    response: ServerResponse
+): Promise<DeadlineOutcome<T>> {
+    return new Promise<DeadlineOutcome<T>>((resolve, reject) => {
+        let settled = false
+        const timer = setTimeout(() => {
+            if (settled) return
+            if (response.headersSent || response.writableEnded) return
+            settled = true
+            promise.then(
+                () => undefined,
+                () => undefined
+            )
+            resolve({ kind: 'timeout' })
+        }, timeoutMs)
+        promise.then(
+            (value) => {
+                if (settled) return
+                settled = true
+                clearTimeout(timer)
+                resolve({ kind: 'handled', value })
+            },
+            (error: unknown) => {
+                if (settled) return
+                settled = true
+                clearTimeout(timer)
+                reject(
+                    error instanceof Error ? error : new Error(String(error))
+                )
+            }
+        )
+    })
+}
+
+/** Whether this request is expected to answer with an SSE stream. */
+function isEventStreamRequest(request: IncomingMessage, path: string): boolean {
+    const accept = request.headers.accept
+    const raw = Array.isArray(accept) ? accept.join(',') : accept
+    if (raw?.toLowerCase().includes('text/event-stream') === true) return true
+    return path.endsWith('/logs/stream')
+}
+
+/** Non-GET/HEAD/OPTIONS methods are mutating and fail closed without audit. */
+function isMutatingMethod(method: string): boolean {
+    return !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
+}
+
+/** The procedure path label under the mount prefix, e.g. `/v1/meta`. */
+function procedureOf(pathname: string, prefix: `/${string}`): string {
+    if (prefix === '/') return pathname
+    if (pathname === prefix) return '/'
+    return pathname.startsWith(prefix)
+        ? pathname.slice(prefix.length)
+        : pathname
+}
+
+/** A rate limiter's retry delay must be a finite non-negative number of ms. */
+function sanitizeRetryAfterMs(value: number): number {
+    return Number.isFinite(value) && value > 0 ? Math.ceil(value) : 0
+}
+
+/**
+ * The status/code an escaped error becomes, reused for the audit outcome so
+ * the recorded code matches what the caller receives without exposing any
+ * error message.
+ */
+function errorOutcome(error: unknown): {
+    readonly status: number
+    readonly code: string
+    readonly decision: UnixAuditDecision
+} {
+    if (error instanceof ORPCError) {
+        const mapped = buildUnixOrpcErrorResponse(error, '')
+        return {
+            status: mapped.status,
+            code: mapped.body.code,
+            decision: mapped.status >= 500 ? 'error' : 'denied',
+        }
+    }
+    const mapped = toErrorResponse(error, '')
+    return {
+        status: mapped.status,
+        code: mapped.body.code,
+        decision: mapped.status >= 500 ? 'error' : 'denied',
+    }
 }
 
 /**
@@ -875,7 +1578,12 @@ function orpcStatus(code: string): number {
  * copied into bug reports; the request id is the correlation key instead.
  */
 function describeFailure(error: unknown): string {
-    if (error instanceof UnixAuthError || error instanceof ORPCError) {
+    if (
+        error instanceof UnixAuthError ||
+        error instanceof ORPCError ||
+        error instanceof AuditUnavailableError ||
+        error instanceof RateLimitUnavailableError
+    ) {
         return `${error.name}(${String(error.code)})`
     }
     return error instanceof Error ? error.name : typeof error

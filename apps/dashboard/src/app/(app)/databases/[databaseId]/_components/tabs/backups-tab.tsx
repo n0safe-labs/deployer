@@ -1,13 +1,21 @@
 'use client'
 
-import { CalendarPlus, DatabaseBackup, Play, ShieldCheck } from 'lucide-react'
+import {
+    CalendarPlus,
+    DatabaseBackup,
+    Pause,
+    Pencil,
+    Play,
+    ShieldCheck,
+} from 'lucide-react'
 import { useState } from 'react'
 
-import type { DatabaseBackupExecutionDetail } from '@deployer/bff-contracts'
 import type {
-    DatabaseBackupSchedule,
-    ManagedDatabase,
-} from '@deployer/contracts-entities'
+    DatabaseBackupExecutionDetail,
+    DatabaseBackupScheduleDetail,
+    DatabaseBackupScheduleEvent,
+} from '@deployer/bff-contracts'
+import type { ManagedDatabase } from '@deployer/contracts-entities'
 import {
     Banner,
     Bytes,
@@ -15,25 +23,39 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    Field,
     Panel,
     ReadError,
     StatusMark,
+    TextInput,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { databaseCopy } from '@/domains/databases/copy'
+import { BackupDestinationPanel } from '@/domains/databases/components/backup-destination-panel'
 import {
     useDatabaseBackupExecutions,
+    useDatabaseBackupScheduleEvents,
     useDatabaseBackupSchedules,
     useDeleteDatabaseBackupSchedule,
     useDrillDatabaseBackup,
+    usePauseDatabaseBackupSchedule,
+    useResumeDatabaseBackupSchedule,
     useRunDatabaseBackup,
 } from '@/domains/databases/hooks'
+import {
+    backupDestinationLabel,
+    backupRemoteError,
+    backupRemoteLocation,
+    backupRemoteMark,
+    backupSchedulePausedBy,
+    backupScheduleState,
+} from '@/domains/databases/models/backup-model'
 import {
     backupDrillDetail,
     backupDrillStatus,
     backupExecutionStatus,
-    backupScheduleEnabled,
     shortHash,
 } from '@/domains/databases/model'
 import { AppLink } from '@/lib/nav/app-link'
@@ -41,7 +63,7 @@ import { Backups } from '@/routes'
 
 import { BackupScheduleSheet } from '../backup-schedule-sheet'
 
-const scheduleColumns: DataTableColumn<DatabaseBackupSchedule>[] = [
+const scheduleColumns: DataTableColumn<DatabaseBackupScheduleDetail>[] = [
     {
         id: 'cron',
         header: 'Cron',
@@ -51,11 +73,37 @@ const scheduleColumns: DataTableColumn<DatabaseBackupSchedule>[] = [
         ),
     },
     {
+        id: 'destination',
+        header: databaseCopy.backup.schedule.destinationColumn,
+        hideBelow: 'md',
+        cell: (schedule) => backupDestinationLabel(schedule.destination),
+    },
+    {
         id: 'enabled',
         header: 'State',
-        cell: (schedule) => (
-            <StatusMark {...backupScheduleEnabled(schedule.enabled)} />
-        ),
+        cell: (schedule) => {
+            const mark = backupScheduleState(schedule)
+            const pausedBy = backupSchedulePausedBy(schedule)
+            return (
+                <span className="flex flex-col gap-1">
+                    <StatusMark tone={mark.tone} word={mark.word} />
+                    {pausedBy === null ? null : (
+                        <span className="text-muted-foreground text-xs">
+                            {pausedBy}
+                            {schedule.pausedAt === null ? null : (
+                                <>
+                                    {' · '}
+                                    <Time
+                                        value={schedule.pausedAt}
+                                        mode="absolute"
+                                    />
+                                </>
+                            )}
+                        </span>
+                    )}
+                </span>
+            )
+        },
     },
     {
         id: 'retention',
@@ -114,6 +162,68 @@ const executionColumns: DataTableColumn<DatabaseBackupExecutionDetail>[] = [
         cell: (execution) => (
             <StatusMark {...backupExecutionStatus(execution.status)} />
         ),
+    },
+    {
+        id: 'destination',
+        header: databaseCopy.backup.execution.destinationColumn,
+        hideBelow: 'md',
+        cell: (execution) => backupDestinationLabel(execution.destination),
+    },
+    {
+        id: 'offsite',
+        header: databaseCopy.backup.execution.offsiteColumn,
+        hideBelow: 'lg',
+        cell: (execution) => {
+            const mark = backupRemoteMark(execution.remote)
+            const location = backupRemoteLocation(execution.remote)
+            const error = backupRemoteError(execution.remote)
+            const secondary = backupRemoteMark(execution.secondary)
+            const secondaryLocation = backupRemoteLocation(execution.secondary)
+            const secondaryError = backupRemoteError(execution.secondary)
+            const showSecondary =
+                execution.secondary.status !== 'not-configured'
+            return (
+                <span className="flex flex-col gap-0.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-muted-foreground text-xs">
+                            {databaseCopy.backup.destination.primary}
+                        </span>
+                        <StatusMark tone={mark.tone} word={mark.word} />
+                    </span>
+                    {location === null ? null : (
+                        <span className="font-mono text-xs break-all">
+                            {location}
+                        </span>
+                    )}
+                    {error === null ? null : (
+                        <span className="text-fault text-xs">{error}</span>
+                    )}
+                    {showSecondary ? (
+                        <span className="flex flex-col gap-0.5">
+                            <span className="flex flex-wrap items-center gap-2">
+                                <span className="text-muted-foreground text-xs">
+                                    {databaseCopy.backup.destination.secondary}
+                                </span>
+                                <StatusMark
+                                    tone={secondary.tone}
+                                    word={secondary.word}
+                                />
+                            </span>
+                            {secondaryLocation === null ? null : (
+                                <span className="font-mono text-xs break-all">
+                                    {secondaryLocation}
+                                </span>
+                            )}
+                            {secondaryError === null ? null : (
+                                <span className="text-fault text-xs">
+                                    {secondaryError}
+                                </span>
+                            )}
+                        </span>
+                    ) : null}
+                </span>
+            )
+        },
     },
     {
         id: 'finishedAt',
@@ -179,27 +289,72 @@ const executionColumns: DataTableColumn<DatabaseBackupExecutionDetail>[] = [
     },
 ]
 
+const eventColumns: DataTableColumn<DatabaseBackupScheduleEvent>[] = [
+    {
+        id: 'kind',
+        header: databaseCopy.backup.schedule.fields.kind,
+        primary: true,
+        cell: (event) => databaseCopy.backup.schedule.eventKinds[event.kind],
+    },
+    {
+        id: 'summary',
+        header: databaseCopy.backup.schedule.fields.summary,
+        cell: (event) => event.summary,
+    },
+    {
+        id: 'cron',
+        header: databaseCopy.backup.schedule.fields.cron,
+        hideBelow: 'sm',
+        cell: (event) => (
+            <span className="font-mono text-xs">{event.cron}</span>
+        ),
+    },
+    {
+        id: 'actor',
+        header: databaseCopy.backup.schedule.fields.actor,
+        hideBelow: 'md',
+        cell: (event) => event.actor ?? databaseCopy.common.systemActor,
+    },
+    {
+        id: 'createdAt',
+        header: databaseCopy.backup.schedule.fields.at,
+        align: 'end',
+        cell: (event) => <Time value={event.createdAt} />,
+    },
+]
+
 /**
  * Backup schedules and the executions they (or a manual run) produced.
  *
- * A schedule is a cron plus retention; the runtime's scheduler does the work. A manual
- * run is a POST and returns the execution the runtime recorded, success or failure.
- * These artifacts are for verification and export: the runtime has no in-product
- * restore from a managed-backup execution in this build.
+ * A schedule is a cron plus retention and a destination; the runtime's
+ * scheduler does the work. A manual run is a POST and returns the execution the
+ * runtime recorded, success or failure. These artifacts are for verification
+ * and export: the runtime has no in-product restore from a managed-backup
+ * execution in this build.
  */
 export function BackupsTab({ database }: { database: ManagedDatabase }) {
     const databaseId = database.id
+    const copy = databaseCopy.backup.schedule
     const schedules = useDatabaseBackupSchedules(databaseId)
     const executions = useDatabaseBackupExecutions(databaseId)
+    const events = useDatabaseBackupScheduleEvents(databaseId)
     const run = useRunDatabaseBackup()
     const drill = useDrillDatabaseBackup()
     const remove = useDeleteDatabaseBackupSchedule()
+    const pause = usePauseDatabaseBackupSchedule()
+    const resume = useResumeDatabaseBackupSchedule()
     const [scheduleOpen, setScheduleOpen] = useState(false)
+    const [sheetSchedule, setSheetSchedule] =
+        useState<DatabaseBackupScheduleDetail | null>(null)
     const [deleteTarget, setDeleteTarget] =
-        useState<DatabaseBackupSchedule | null>(null)
+        useState<DatabaseBackupScheduleDetail | null>(null)
+    const [pauseTarget, setPauseTarget] =
+        useState<DatabaseBackupScheduleDetail | null>(null)
+    const [pauseReason, setPauseReason] = useState('')
 
     const scheduleRows = schedules.data?.data ?? []
     const executionRows = executions.data?.data ?? []
+    const eventRows = events.data?.data ?? []
 
     return (
         <div className="space-y-6">
@@ -222,6 +377,8 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                 screen cannot restore a managed database. Use PITR for Postgres;
                 there is no in-product restore for the other engines.
             </Banner>
+
+            <BackupDestinationPanel databaseId={databaseId} />
 
             <Panel
                 title="Backup schedules"
@@ -247,6 +404,7 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                             variant="primary"
                             size="sm"
                             onClick={() => {
+                                setSheetSchedule(null)
                                 setScheduleOpen(true)
                             }}
                         >
@@ -284,29 +442,65 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                                 hint="Add a cron schedule, or run a one-off backup with Back up now. The runtime writes each artifact to its backup directory (DATABASE_BACKUP_DIR when the deployment sets one, otherwise storage/backups on the runtime host)."
                             />
                         }
-                        rowActions={(schedule) => [
-                            {
-                                label: 'Run with this schedule',
-                                icon: <Play aria-hidden />,
-                                disabled:
-                                    run.pending ||
-                                    database.status !== 'running',
-                                onSelect: () => {
-                                    run.mutate({
-                                        databaseId,
-                                        scheduleId: schedule.id,
-                                    })
+                        rowActions={(schedule) => {
+                            const controls =
+                                schedule.pausedAt === null
+                                    ? [
+                                          {
+                                              label: copy.pauseAction,
+                                              icon: <Pause aria-hidden />,
+                                              disabled: pause.pending,
+                                              onSelect: () => {
+                                                  setPauseReason('')
+                                                  setPauseTarget(schedule)
+                                              },
+                                          },
+                                      ]
+                                    : [
+                                          {
+                                              label: copy.resumeAction,
+                                              icon: <Play aria-hidden />,
+                                              disabled: resume.pending,
+                                              onSelect: () => {
+                                                  resume.mutate({
+                                                      scheduleId: schedule.id,
+                                                  })
+                                              },
+                                          },
+                                      ]
+                            return [
+                                {
+                                    label: copy.editAction,
+                                    icon: <Pencil aria-hidden />,
+                                    onSelect: () => {
+                                        setSheetSchedule(schedule)
+                                        setScheduleOpen(true)
+                                    },
                                 },
-                            },
-                            {
-                                label: 'Delete schedule…',
-                                tone: 'danger' as const,
-                                separatorBefore: true,
-                                onSelect: () => {
-                                    setDeleteTarget(schedule)
+                                ...controls,
+                                {
+                                    label: 'Run with this schedule',
+                                    icon: <Play aria-hidden />,
+                                    disabled:
+                                        run.pending ||
+                                        database.status !== 'running',
+                                    onSelect: () => {
+                                        run.mutate({
+                                            databaseId,
+                                            scheduleId: schedule.id,
+                                        })
+                                    },
                                 },
-                            },
-                        ]}
+                                {
+                                    label: 'Delete schedule…',
+                                    tone: 'danger' as const,
+                                    separatorBefore: true,
+                                    onSelect: () => {
+                                        setDeleteTarget(schedule)
+                                    },
+                                },
+                            ]
+                        }}
                         rowActionsLabel={(schedule) =>
                             `Actions for the schedule ${schedule.cron}`
                         }
@@ -319,6 +513,9 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                 meta={`${String(executionRows.length)} most recent`}
                 description="Newest first. A failed execution carries the runtime's own safe sentence; the password is never part of it. Restore drills are not supported for Redis: the runtime refuses a Redis drill because an RDB snapshot has no logical scratch-database path."
             >
+                <p className="text-muted-foreground px-4 pt-4 text-sm">
+                    {databaseCopy.backup.execution.offsiteNote}
+                </p>
                 {executions.isError && executions.data === undefined ? (
                     <ReadError
                         what="the backup executions"
@@ -363,10 +560,41 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                 )}
             </Panel>
 
+            {events.isError && events.data === undefined ? (
+                <Panel title={copy.historyTitle}>
+                    <ReadError
+                        what={copy.historyReadWhat}
+                        onRetry={() => {
+                            void events.refetch()
+                        }}
+                    />
+                </Panel>
+            ) : eventRows.length === 0 ? null : (
+                <Panel
+                    title={copy.historyTitle}
+                    meta={copy.historyMeta(eventRows.length)}
+                    description={copy.historyDescription}
+                >
+                    <DataTable
+                        caption={copy.historyTitle}
+                        rows={eventRows}
+                        getRowId={(event) => event.id}
+                        columns={eventColumns}
+                        loading={events.isLoading}
+                        maxHeight="none"
+                    />
+                </Panel>
+            )}
+
             <BackupScheduleSheet
+                key={sheetSchedule?.id ?? 'create'}
                 databaseId={databaseId}
+                schedule={sheetSchedule}
                 open={scheduleOpen}
-                onOpenChange={setScheduleOpen}
+                onOpenChange={(open) => {
+                    setScheduleOpen(open)
+                    if (!open) setSheetSchedule(null)
+                }}
             />
 
             <ConfirmDialog
@@ -388,6 +616,48 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                     setDeleteTarget(null)
                 }}
             />
+
+            <ConfirmDialog
+                open={pauseTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setPauseTarget(null)
+                        setPauseReason('')
+                    }
+                }}
+                title={
+                    pauseTarget === null
+                        ? copy.pauseAction
+                        : copy.pauseTitle(pauseTarget.cron)
+                }
+                consequence={copy.pauseConsequence}
+                confirmLabel={copy.pauseConfirm}
+                destructive={false}
+                pending={pause.pending}
+                onConfirm={async () => {
+                    if (pauseTarget === null) return
+                    const reason = pauseReason.trim()
+                    await pause.mutateAsync({
+                        scheduleId: pauseTarget.id,
+                        ...(reason === '' ? {} : { reason }),
+                    })
+                    setPauseTarget(null)
+                    setPauseReason('')
+                }}
+            >
+                <Field
+                    label={copy.pauseReasonLabel}
+                    hint={copy.pauseReasonHint}
+                >
+                    <TextInput
+                        value={pauseReason}
+                        onChange={(event) => {
+                            setPauseReason(event.target.value)
+                        }}
+                        maxLength={200}
+                    />
+                </Field>
+            </ConfirmDialog>
         </div>
     )
 }

@@ -166,7 +166,9 @@ export function matchesLogDrainFilters(
         return false
     if (
         filters.environment !== null &&
-        record.environment.toLowerCase() !== filters.environment.toLowerCase()
+        (record.environment === null ||
+            record.environment.toLowerCase() !==
+                filters.environment.toLowerCase())
     )
         return false
     if (LEVEL_RANK[record.level] < LEVEL_RANK[filters.minLevel]) return false
@@ -230,6 +232,91 @@ export function knownSecretsOf(drain: {
         ...(drain.token === null ? [] : [drain.token]),
         ...Object.values(drain.headers ?? {}),
     ].filter((value) => value.length >= KNOWN_SECRET_MIN_LENGTH)
+}
+
+/** The part of a drain that an error row must never disclose. */
+export type LogDrainErrorTarget = {
+    readonly url: string
+    readonly token: string | null
+    readonly headers: Readonly<Record<string, string>> | null
+}
+
+function escaped(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Every literal spelling of the target URL that could be echoed by a receiver or
+ * a transport error: the full URL, host, path and query, plus embedded credentials.
+ */
+export function targetUrlSecretsOf(url: string): string[] {
+    const values = new Set<string>()
+    const add = (value: string | undefined | null) => {
+        const trimmed = value?.trim()
+        if (trimmed !== undefined && trimmed !== '') values.add(trimmed)
+    }
+    add(url)
+    try {
+        const parsed = new URL(url)
+        add(parsed.href)
+        add(parsed.origin)
+        add(parsed.host)
+        add(parsed.hostname)
+        add(parsed.pathname === '/' ? undefined : parsed.pathname)
+        add(parsed.search)
+        add(parsed.search.slice(1))
+        add(parsed.hash)
+        add(parsed.hash.slice(1))
+        for (const [, queryValue] of parsed.searchParams) add(queryValue)
+        add(parsed.username)
+        add(parsed.password)
+    } catch {
+        // A malformed legacy URL is still redacted literally above.
+    }
+    return [...values].sort((left, right) => right.length - left.length)
+}
+
+export const MAX_LOG_DRAIN_ERROR_CHARS = 300
+
+/**
+ * Redact and bound a delivery error.
+ *
+ * This runs on both sides of the sender boundary (and again in the dispatcher),
+ * so a stored delivery row can never contain the target URL/host/path/query,
+ * the drain token, any configured header value or a secret-shaped response body.
+ * Configured header values are redacted at every length here (even values shorter
+ * than the payload redactor's 4-char heuristic).
+ */
+export function redactLogDrainError(
+    value: string,
+    drain: LogDrainErrorTarget
+): string {
+    let redacted = redactLogLine(value, knownSecretsOf(drain))
+    const secrets = new Set<string>([
+        ...targetUrlSecretsOf(drain.url),
+        ...(drain.token === null || drain.token === '' ? [] : [drain.token]),
+        ...Object.values(drain.headers ?? {}).filter(
+            (headerValue) => headerValue !== ''
+        ),
+    ])
+    const ordered = [...secrets].sort(
+        (left, right) => right.length - left.length
+    )
+    for (const secret of ordered) {
+        const pattern = new RegExp(escaped(secret), 'gi')
+        redacted = redacted.replace(pattern, '***')
+    }
+    return redacted
+}
+
+export function redactAndBoundLogDrainError(
+    value: string,
+    drain: LogDrainErrorTarget
+): string {
+    const redacted = redactLogDrainError(value, drain)
+    return redacted.length <= MAX_LOG_DRAIN_ERROR_CHARS
+        ? redacted
+        : `${redacted.slice(0, MAX_LOG_DRAIN_ERROR_CHARS)}…`
 }
 
 /**

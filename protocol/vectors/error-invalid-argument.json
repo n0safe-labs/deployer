@@ -1,0 +1,23 @@
+{
+    "name": "error-invalid-argument",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/INVALID_ARGUMENT",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

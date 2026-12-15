@@ -1,0 +1,31 @@
+{
+    "name": "body-limit-16mib-plus-one-reject",
+    "category": "body-limit",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/length",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/octet-stream"
+        },
+        "body": {
+            "repeat": {
+                "char": "a",
+                "bytes": 16777217
+            }
+        }
+    },
+    "expect": {
+        "status": 413,
+        "headers": {
+            "connection": "close"
+        },
+        "errorCode": "RESOURCE_EXHAUSTED",
+        "json": {
+            "code": "RESOURCE_EXHAUSTED",
+            "reason": "body_too_large"
+        }
+    },
+    "requires": "fake-agent"
+}

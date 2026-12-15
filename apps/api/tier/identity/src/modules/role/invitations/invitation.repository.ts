@@ -9,7 +9,6 @@ import {
     invitations,
     user,
 } from '@deployer/schema/global/identity/index'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { InvitationRepositoryFailure } from './invitation.errors'

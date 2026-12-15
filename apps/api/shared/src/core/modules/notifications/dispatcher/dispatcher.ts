@@ -33,15 +33,15 @@ import {
     type NotificationMessage,
 } from '../types'
 
+import type { StorageFailure } from '../../database/storage'
 import type { AlertRuleRepositoryShape } from '../alert-control.repository'
-import type { MaintenanceWindowDefinition } from '../maintenance-rules/maintenance-rules'
 import type { ChannelAdapterRegistryShape } from '../channels/registry'
 import type { NotificationControlRepositoryShape } from '../control.repository'
+import type { MaintenanceWindowDefinition } from '../maintenance-rules/maintenance-rules'
 import type {
     NotificationChannelRow,
     NotificationRepositoryShape,
 } from '../repository'
-import type { StorageFailure } from '../../database/storage'
 
 /** A service that stays down must not page once a minute: one delivery per cooldown window. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60 * 1000
@@ -86,6 +86,22 @@ export class NotificationDispatchFailed extends domainError(
         return this.reason
     }
 }
+
+/**
+ * The durable seam from real alert/incident delivery to the runtime runbook
+ * dispatcher. Called at most once per non-recovery dispatch, after maintenance
+ * and silence checks, when a channel has no open incident yet; the receiver
+ * owns matching, dedupe and audit, and must never be failed by this hook.
+ */
+export type RunbookIncidentTrigger = (input: {
+    readonly trigger: 'alert' | 'incident'
+    readonly dedupeKey: string
+    readonly reason: string
+    readonly eventType: string
+    readonly eventId: string
+    readonly projectId: string | null
+    readonly serviceId: string | null
+}) => Effect.Effect<void>
 
 export type NotificationDispatcherShape = {
     /** Consumer entry point: one envelope in, at most one delivery per enabled channel. */
@@ -223,7 +239,13 @@ export class NotificationDispatcher extends Context.Service<
              * reason: a host that only reads the channel store is still a valid
              * dispatcher, it simply has no rule routing.
              */
-            private readonly alerts: AlertRuleRepositoryShape | null = null
+            private readonly alerts: AlertRuleRepositoryShape | null = null,
+            /**
+             * Real alert/incident → runbook dispatch. Optional like `control` and
+             * `alerts`: a dispatcher without it still pages, it just never
+             * triggers a runbook.
+             */
+            private readonly triggerRunbooks: RunbookIncidentTrigger | null = null
         ) {}
 
         /** One attempt, memoized per (event, channel). */
@@ -498,7 +520,7 @@ export class NotificationDispatcher extends Context.Service<
                 readonly preferences?: boolean
             } = {}
         ): Effect.Effect<void, StorageFailure | NotificationDispatchFailed> {
-            const { repository, control, alerts, now } = this
+            const { repository, control, alerts, now, triggerRunbooks } = this
             return Effect.gen({ self: this }, function* () {
                 const delivered: NotificationMessage =
                     options.severity === null || options.severity === undefined
@@ -627,6 +649,49 @@ export class NotificationDispatcher extends Context.Service<
                         { concurrency: 4, discard: true }
                     )
                     return
+                }
+
+                // A fitting runbook is triggered once for a real incident, not on
+                // every cooldown repeat: an already-open incident on every accepting
+                // channel means this alert was delivered before.
+                if (
+                    triggerRunbooks !== null &&
+                    channels.length > 0 &&
+                    !isRecoveryEvent(delivered.eventType)
+                ) {
+                    const openIncidents = yield* Effect.forEach(
+                        channels,
+                        (channel) =>
+                            repository.findOpenIncident(
+                                channel.id,
+                                delivered.resourceKey
+                            ),
+                        { concurrency: 1 }
+                    )
+                    if (openIncidents.some((incident) => incident === null)) {
+                        const reason =
+                            `${delivered.title}: ${delivered.body}`.slice(
+                                0,
+                                2_000
+                            )
+                        yield* triggerRunbooks({
+                            trigger: delivered.eventType.startsWith('incident.')
+                                ? 'incident'
+                                : 'alert',
+                            dedupeKey: delivered.resourceKey,
+                            reason,
+                            eventType: delivered.eventType,
+                            eventId: delivered.eventId,
+                            projectId: options.projectId ?? delivered.projectId,
+                            serviceId: options.serviceId ?? null,
+                        }).pipe(
+                            Effect.catchCause((cause) =>
+                                Effect.logWarning(
+                                    `runbook trigger for '${delivered.eventType}' (${delivered.resourceKey}) failed: ${String(cause)}`
+                                )
+                            )
+                        )
+                    }
                 }
 
                 const failures: NotificationDispatchFailed[] = []

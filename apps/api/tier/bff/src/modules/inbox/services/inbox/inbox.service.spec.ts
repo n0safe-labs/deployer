@@ -12,8 +12,8 @@ import type {
 import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { ATTENTION_SOURCES } from '../../../attention/attention-sources'
-import { AttentionInboxService } from '../../../attention/services/attention-inbox/attention-inbox.service'
 import { AttentionService } from '../../../attention/services/attention/attention.service'
+import { AttentionInboxService } from '../../../attention/services/attention-inbox/attention-inbox.service'
 
 import { DEFAULT_INBOX_TIMEOUT_MS, InboxService } from './inbox.service'
 

@@ -11,6 +11,8 @@ import {
 
 import { AccessRolesService } from './access-roles.service'
 
+const color: string | null = null
+const template: string | null = 'project-starter'
 const role = {
     id: 'r-1',
     name: 'release-manager',
@@ -19,10 +21,10 @@ const role = {
     scope: 'project' as const,
     resourceId: 'p-1',
     rank: 0,
-    color: null as string | null,
+    color,
     isSystem: false,
     permissions: ['service:deploy'],
-    template: 'project-starter' as string | null,
+    template,
     assignedCount: 2,
 }
 

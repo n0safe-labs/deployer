@@ -1,6 +1,6 @@
 ---
 title: releases API
-description: "Operations in the releases namespace of the Deployer BFF API."
+description: 'Operations in the releases namespace of the Deployer BFF API.'
 order: 56
 ---
 
@@ -30,9 +30,9 @@ Retrieve a specific releaseActionCentre by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -88,10 +88,10 @@ Create a new releaseApprove in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `comment` | no | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| body     | `comment` | no       | string |
 
 ### Response
 
@@ -109,7 +109,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/approve' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.approve({ params: { id: '<id>' }, body: { comment: '<comment>' } })
+const result = await deployer.releases.approve({
+    params: { id: '<id>' },
+    body: { comment: '<comment>' },
+})
 ```
 
 ## `releases.breakGlass`
@@ -121,10 +124,10 @@ Create a new releaseBreakGlass in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | yes      | string |
 
 ### Response
 
@@ -142,7 +145,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/break-glass' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.breakGlass({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.breakGlass({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.canary`
@@ -154,11 +160,11 @@ Create a new releaseCanary in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `action` | yes | enum (promote \| abort) |
-| body | `reason` | no | string |
+| Location | Name     | Required | Type                    |
+| -------- | -------- | -------- | ----------------------- |
+| params   | `id`     | yes      | string                  |
+| body     | `action` | yes      | enum (promote \| abort) |
+| body     | `reason` | no       | string                  |
 
 ### Response
 
@@ -176,7 +182,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/canary' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.canary({ params: { id: '<id>' }, body: { action: 'promote', reason: '<reason>' } })
+const result = await deployer.releases.canary({
+    params: { id: '<id>' },
+    body: { action: 'promote', reason: '<reason>' },
+})
 ```
 
 ## `releases.cancel`
@@ -188,10 +197,10 @@ Create a new releaseCancel in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | no | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | no       | string |
 
 ### Response
 
@@ -209,7 +218,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/cancel' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.cancel({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.cancel({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.createSet`
@@ -221,13 +233,13 @@ Create a new releaseSetCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceIds` | no | array |
-| body | `groupId` | no | string |
-| body | `environment` | yes | string |
-| body | `environmentId` | no | string |
-| body | `idempotencyKey` | no | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| body     | `serviceIds`     | no       | array  |
+| body     | `groupId`        | no       | string |
+| body     | `environment`    | yes      | string |
+| body     | `environmentId`  | no       | string |
+| body     | `idempotencyKey` | no       | string |
 
 ### Response
 
@@ -245,7 +257,13 @@ curl -X POST 'https://api.example.test/release-sets' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.createSet({ serviceIds: [], groupId: '<groupId>', environment: '<environment>', environmentId: '<environmentId>', idempotencyKey: '<idempotencyKey>' })
+const result = await deployer.releases.createSet({
+    serviceIds: [],
+    groupId: '<groupId>',
+    environment: '<environment>',
+    environmentId: '<environmentId>',
+    idempotencyKey: '<idempotencyKey>',
+})
 ```
 
 ## `releases.diagnose`
@@ -257,9 +275,9 @@ Retrieve a specific releaseDiagnose by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -287,13 +305,13 @@ Create a new releaseDryRun in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceId` | yes | string |
-| body | `environmentId` | no | string |
-| body | `branch` | no | string |
-| body | `commitSha` | no | string |
-| body | `tag` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `serviceId`     | yes      | string |
+| body     | `environmentId` | no       | string |
+| body     | `branch`        | no       | string |
+| body     | `commitSha`     | no       | string |
+| body     | `tag`           | no       | string |
 
 ### Response
 
@@ -311,7 +329,13 @@ curl -X POST 'https://api.example.test/releases/dry-run' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.dryRun({ serviceId: '<serviceId>', environmentId: '<environmentId>', branch: '<branch>', commitSha: '<commitSha>', tag: '<tag>' })
+const result = await deployer.releases.dryRun({
+    serviceId: '<serviceId>',
+    environmentId: '<environmentId>',
+    branch: '<branch>',
+    commitSha: '<commitSha>',
+    tag: '<tag>',
+})
 ```
 
 ## `releases.get`
@@ -323,9 +347,9 @@ Retrieve a specific releaseDetail by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -353,9 +377,9 @@ Retrieve a specific releaseSetGet by their releaseSetId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `releaseSetId` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `releaseSetId` | yes      | string |
 
 ### Response
 
@@ -371,7 +395,9 @@ curl -X GET 'https://api.example.test/release-sets/<releaseSetId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.getSet({ params: { releaseSetId: '<releaseSetId>' } })
+const result = await deployer.releases.getSet({
+    params: { releaseSetId: '<releaseSetId>' },
+})
 ```
 
 ## `releases.insights`
@@ -383,10 +409,10 @@ Retrieve a list of releaseInsightss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (1d \| 3d \| 7d \| 30d \| 90d) |
-| query | `groupBy` | no | enum (service \| project \| environment \| status \| day) |
+| Location | Name      | Required | Type                                                      |
+| -------- | --------- | -------- | --------------------------------------------------------- |
+| query    | `range`   | no       | enum (1d \| 3d \| 7d \| 30d \| 90d)                       |
+| query    | `groupBy` | no       | enum (service \| project \| environment \| status \| day) |
 
 ### Response
 
@@ -402,7 +428,9 @@ curl -X GET 'https://api.example.test/releases/insights?range=1d&groupBy=service
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.insights({ query: { range: '1d', groupBy: 'service' } })
+const result = await deployer.releases.insights({
+    query: { range: '1d', groupBy: 'service' },
+})
 ```
 
 ## `releases.insightsCsv`
@@ -414,9 +442,9 @@ Retrieve a list of releaseInsightsCsvs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (1d \| 3d \| 7d \| 30d \| 90d) |
+| Location | Name    | Required | Type                                |
+| -------- | ------- | -------- | ----------------------------------- |
+| query    | `range` | no       | enum (1d \| 3d \| 7d \| 30d \| 90d) |
 
 ### Response
 
@@ -444,18 +472,18 @@ Retrieve a list of releaseLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `status` | no | enum (pending \| awaiting_approval \| queued \| building \| deploying \| success \| failed \| cancelled) |
-| query | `statuses` | no | array |
-| query | `environment` | no | string |
-| query | `serviceId` | no | string |
-| query | `projectId` | no | string |
-| query | `sortBy` | no | enum (createdAt \| status) |
-| query | `sortDirection` | no | enum (asc \| desc) |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name            | Required | Type                                                                                                     |
+| -------- | --------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| query    | `q`             | no       | string                                                                                                   |
+| query    | `status`        | no       | enum (pending \| awaiting_approval \| queued \| building \| deploying \| success \| failed \| cancelled) |
+| query    | `statuses`      | no       | array                                                                                                    |
+| query    | `environment`   | no       | string                                                                                                   |
+| query    | `serviceId`     | no       | string                                                                                                   |
+| query    | `projectId`     | no       | string                                                                                                   |
+| query    | `sortBy`        | no       | enum (createdAt \| status)                                                                               |
+| query    | `sortDirection` | no       | enum (asc \| desc)                                                                                       |
+| query    | `limit`         | no       | number                                                                                                   |
+| query    | `offset`        | no       | number                                                                                                   |
 
 ### Response
 
@@ -471,7 +499,20 @@ curl -X GET 'https://api.example.test/releases?q=<q>&status=pending&statuses=[]&
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.list({ query: { q: '<q>', status: 'pending', statuses: [], environment: '<environment>', serviceId: '<serviceId>', projectId: '<projectId>', sortBy: 'createdAt', sortDirection: 'asc', limit: 0, offset: 0 } })
+const result = await deployer.releases.list({
+    query: {
+        q: '<q>',
+        status: 'pending',
+        statuses: [],
+        environment: '<environment>',
+        serviceId: '<serviceId>',
+        projectId: '<projectId>',
+        sortBy: 'createdAt',
+        sortDirection: 'asc',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `releases.listSets`
@@ -483,12 +524,12 @@ Retrieve a list of releaseSetLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `environment` | no | string |
-| query | `serviceId` | no | string |
-| query | `limit` | no | number |
-| query | `offset` | no | number |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| query    | `environment` | no       | string |
+| query    | `serviceId`   | no       | string |
+| query    | `limit`       | no       | number |
+| query    | `offset`      | no       | number |
 
 ### Response
 
@@ -504,7 +545,14 @@ curl -X GET 'https://api.example.test/release-sets?environment=<environment>&ser
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.listSets({ query: { environment: '<environment>', serviceId: '<serviceId>', limit: 0, offset: 0 } })
+const result = await deployer.releases.listSets({
+    query: {
+        environment: '<environment>',
+        serviceId: '<serviceId>',
+        limit: 0,
+        offset: 0,
+    },
+})
 ```
 
 ## `releases.logs`
@@ -516,12 +564,12 @@ Retrieve a specific releaseLogs by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `level` | no | enum (debug \| info \| warn \| error) |
-| query | `phase` | no | string |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type                                  |
+| -------- | ------- | -------- | ------------------------------------- |
+| params   | `id`    | yes      | string                                |
+| query    | `level` | no       | enum (debug \| info \| warn \| error) |
+| query    | `phase` | no       | string                                |
+| query    | `limit` | no       | number                                |
 
 ### Response
 
@@ -537,7 +585,10 @@ curl -X GET 'https://api.example.test/releases/run/<id>/logs?level=debug&phase=<
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.logs({ params: { id: '<id>' }, query: { level: 'debug', phase: '<phase>', limit: 0 } })
+const result = await deployer.releases.logs({
+    params: { id: '<id>' },
+    query: { level: 'debug', phase: '<phase>', limit: 0 },
+})
 ```
 
 ## `releases.logsDownload`
@@ -549,9 +600,9 @@ Retrieve a specific releaseLogsFile by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -579,12 +630,12 @@ Retrieve a list of releaseLogStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `level` | no | enum (debug \| info \| warn \| error) |
-| query | `phase` | no | string |
-| query | `afterId` | no | string |
+| Location | Name      | Required | Type                                  |
+| -------- | --------- | -------- | ------------------------------------- |
+| params   | `id`      | yes      | string                                |
+| query    | `level`   | no       | enum (debug \| info \| warn \| error) |
+| query    | `phase`   | no       | string                                |
+| query    | `afterId` | no       | string                                |
 
 ### Response
 
@@ -600,7 +651,10 @@ curl -X GET 'https://api.example.test/releases/<id>/logs/stream?level=debug&phas
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.logStream({ params: { id: '<id>' }, query: { level: 'debug', phase: '<phase>', afterId: '<afterId>' } })
+const result = await deployer.releases.logStream({
+    params: { id: '<id>' },
+    query: { level: 'debug', phase: '<phase>', afterId: '<afterId>' },
+})
 ```
 
 This procedure streams; iterate the result instead of awaiting a single value.
@@ -614,9 +668,9 @@ Retrieve a specific releasePassport by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -645,10 +699,10 @@ Retrieve a specific releasePolicy by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -664,7 +718,9 @@ curl -X GET 'https://api.example.test/releases/policy/<projectId>/<serviceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.policy.read({ params: { projectId: '<projectId>', serviceId: '<serviceId>' } })
+const result = await deployer.releases.policy.read({
+    params: { projectId: '<projectId>', serviceId: '<serviceId>' },
+})
 ```
 
 ## `releases.policy.write`
@@ -677,26 +733,26 @@ Update an existing releasePolicy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `serviceId` | yes | string |
-| body | `mode` | no | enum (manual \| push \| tag \| image \| rules \| webhook \| schedule) |
-| body | `branch` | no | string |
-| body | `tag` | no | string |
-| body | `schedule` | no | string |
-| body | `timezone` | no | string |
-| body | `catchUp` | no | enum (skip \| runOnce) |
-| body | `rules` | no | array |
-| body | `fallback` | no | enum (deploy \| skip) |
-| body | `webhooks` | no | array |
-| body | `scripts` | no | object |
-| body | `windows` | no | array |
-| body | `concurrency` | no | enum (allow \| queue \| cancel) |
-| body | `approvalsRequired` | no | number |
-| body | `requireApproval` | no | boolean |
-| body | `rollback` | no | object |
-| body | `expectedVersion` | no | number |
+| Location | Name                | Required | Type                                                                  |
+| -------- | ------------------- | -------- | --------------------------------------------------------------------- |
+| params   | `projectId`         | yes      | string                                                                |
+| params   | `serviceId`         | yes      | string                                                                |
+| body     | `mode`              | no       | enum (manual \| push \| tag \| image \| rules \| webhook \| schedule) |
+| body     | `branch`            | no       | string                                                                |
+| body     | `tag`               | no       | string                                                                |
+| body     | `schedule`          | no       | string                                                                |
+| body     | `timezone`          | no       | string                                                                |
+| body     | `catchUp`           | no       | enum (skip \| runOnce)                                                |
+| body     | `rules`             | no       | array                                                                 |
+| body     | `fallback`          | no       | enum (deploy \| skip)                                                 |
+| body     | `webhooks`          | no       | array                                                                 |
+| body     | `scripts`           | no       | object                                                                |
+| body     | `windows`           | no       | array                                                                 |
+| body     | `concurrency`       | no       | enum (allow \| queue \| cancel)                                       |
+| body     | `approvalsRequired` | no       | number                                                                |
+| body     | `requireApproval`   | no       | boolean                                                               |
+| body     | `rollback`          | no       | object                                                                |
+| body     | `expectedVersion`   | no       | number                                                                |
 
 ### Response
 
@@ -714,7 +770,27 @@ curl -X PUT 'https://api.example.test/releases/policy/<projectId>/<serviceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.policy.write({ params: { projectId: '<projectId>', serviceId: '<serviceId>' }, body: { mode: 'manual', branch: '<branch>', tag: '<tag>', schedule: '<schedule>', timezone: '<timezone>', catchUp: 'skip', rules: [], fallback: 'deploy', webhooks: [], scripts: {}, windows: [], concurrency: 'allow', approvalsRequired: 0, requireApproval: true, rollback: {}, expectedVersion: 0 } })
+const result = await deployer.releases.policy.write({
+    params: { projectId: '<projectId>', serviceId: '<serviceId>' },
+    body: {
+        mode: 'manual',
+        branch: '<branch>',
+        tag: '<tag>',
+        schedule: '<schedule>',
+        timezone: '<timezone>',
+        catchUp: 'skip',
+        rules: [],
+        fallback: 'deploy',
+        webhooks: [],
+        scripts: {},
+        windows: [],
+        concurrency: 'allow',
+        approvalsRequired: 0,
+        requireApproval: true,
+        rollback: {},
+        expectedVersion: 0,
+    },
+})
 ```
 
 ## `releases.previewDestroy`
@@ -726,10 +802,10 @@ Create a new releasePreviewDestroy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | no | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | no       | string |
 
 ### Response
 
@@ -747,7 +823,10 @@ curl -X POST 'https://api.example.test/releases/previews/<id>/destroy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.previewDestroy({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.previewDestroy({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.previewExtend`
@@ -759,10 +838,10 @@ Create a new releasePreviewExtend in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `hours` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `id`    | yes      | string |
+| body     | `hours` | no       | number |
 
 ### Response
 
@@ -780,7 +859,10 @@ curl -X POST 'https://api.example.test/releases/previews/<id>/extend' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.previewExtend({ params: { id: '<id>' }, body: { hours: 0 } })
+const result = await deployer.releases.previewExtend({
+    params: { id: '<id>' },
+    body: { hours: 0 },
+})
 ```
 
 ## `releases.previews`
@@ -792,9 +874,9 @@ Retrieve a list of releasePreviewLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `projectId` | no       | string |
 
 ### Response
 
@@ -810,7 +892,9 @@ curl -X GET 'https://api.example.test/releases/previews?projectId=<projectId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.previews({ query: { projectId: '<projectId>' } })
+const result = await deployer.releases.previews({
+    query: { projectId: '<projectId>' },
+})
 ```
 
 ## `releases.probe`
@@ -822,9 +906,9 @@ Create a new releaseProbe in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -852,11 +936,11 @@ Create a new releasePromote in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `note` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `id`            | yes      | string |
+| body     | `environmentId` | yes      | string |
+| body     | `note`          | no       | string |
 
 ### Response
 
@@ -874,7 +958,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/promote' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.promote({ params: { id: '<id>' }, body: { environmentId: '<environmentId>', note: '<note>' } })
+const result = await deployer.releases.promote({
+    params: { id: '<id>' },
+    body: { environmentId: '<environmentId>', note: '<note>' },
+})
 ```
 
 ## `releases.queueDeadLetters`
@@ -886,12 +973,12 @@ Retrieve a list of releaseQueueDeadLetterss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `reason` | no | enum (max_attempts_exceeded \| non_retryable_error \| manual_dead_letter \| expired \| poison_payload) |
-| query | `type` | no | enum (deploy \| rollback \| retry \| reconcile \| cleanup) |
-| query | `offset` | no | number |
-| query | `limit` | no | number |
+| Location | Name     | Required | Type                                                                                                   |
+| -------- | -------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| query    | `reason` | no       | enum (max_attempts_exceeded \| non_retryable_error \| manual_dead_letter \| expired \| poison_payload) |
+| query    | `type`   | no       | enum (deploy \| rollback \| retry \| reconcile \| cleanup)                                             |
+| query    | `offset` | no       | number                                                                                                 |
+| query    | `limit`  | no       | number                                                                                                 |
 
 ### Response
 
@@ -907,7 +994,14 @@ curl -X GET 'https://api.example.test/releases/queue/dead-letters?reason=max_att
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.queueDeadLetters({ query: { reason: 'max_attempts_exceeded', type: 'deploy', offset: 0, limit: 0 } })
+const result = await deployer.releases.queueDeadLetters({
+    query: {
+        reason: 'max_attempts_exceeded',
+        type: 'deploy',
+        offset: 0,
+        limit: 0,
+    },
+})
 ```
 
 ## `releases.queueReplayDeadLetter`
@@ -919,10 +1013,10 @@ Create a new releaseQueueReplay in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `deadLetterJobId` | yes | string |
-| body | `reason` | no | string |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| params   | `deadLetterJobId` | yes      | string |
+| body     | `reason`          | no       | string |
 
 ### Response
 
@@ -940,7 +1034,10 @@ curl -X POST 'https://api.example.test/releases/queue/dead-letters/<deadLetterJo
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.queueReplayDeadLetter({ params: { deadLetterJobId: '<deadLetterJobId>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.queueReplayDeadLetter({
+    params: { deadLetterJobId: '<deadLetterJobId>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.queueSnapshot`
@@ -952,9 +1049,9 @@ Retrieve a list of releaseQueueSnapshots
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -982,10 +1079,10 @@ Create a new releaseRedeploy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | no | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | no       | string |
 
 ### Response
 
@@ -1003,7 +1100,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/redeploy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.redeploy({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.redeploy({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.redeployPlan`
@@ -1015,9 +1115,9 @@ Retrieve a specific releaseRedeployPlan by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1045,10 +1145,10 @@ Create a new releaseReject in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | yes      | string |
 
 ### Response
 
@@ -1066,7 +1166,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/reject' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.reject({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.reject({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.replay`
@@ -1078,10 +1181,10 @@ Create a new releaseReplay in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | no | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | no       | string |
 
 ### Response
 
@@ -1099,7 +1202,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/replay' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.replay({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.replay({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.retry`
@@ -1111,9 +1217,9 @@ Create a new releaseRetry in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1141,11 +1247,11 @@ Create a new releaseRollback in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `targetId` | yes | string |
-| body | `reason` | no | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `id`       | yes      | string |
+| body     | `targetId` | yes      | string |
+| body     | `reason`   | no       | string |
 
 ### Response
 
@@ -1163,7 +1269,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/rollback' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.rollback({ params: { id: '<id>' }, body: { targetId: '<targetId>', reason: '<reason>' } })
+const result = await deployer.releases.rollback({
+    params: { id: '<id>' },
+    body: { targetId: '<targetId>', reason: '<reason>' },
+})
 ```
 
 ## `releases.rollbackFromManifest`
@@ -1175,11 +1284,11 @@ Create a new releaseRollbackFromManifest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `manifestId` | yes | string |
-| body | `reason` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `id`         | yes      | string |
+| body     | `manifestId` | yes      | string |
+| body     | `reason`     | no       | string |
 
 ### Response
 
@@ -1197,7 +1306,10 @@ curl -X POST 'https://api.example.test/releases/run/<id>/rollback-from-manifest'
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.rollbackFromManifest({ params: { id: '<id>' }, body: { manifestId: '<manifestId>', reason: '<reason>' } })
+const result = await deployer.releases.rollbackFromManifest({
+    params: { id: '<id>' },
+    body: { manifestId: '<manifestId>', reason: '<reason>' },
+})
 ```
 
 ## `releases.rollbackSet`
@@ -1209,10 +1321,10 @@ Create a new releaseSetRollback in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `releaseSetId` | yes | string |
-| body | `reason` | no | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `releaseSetId` | yes      | string |
+| body     | `reason`       | no       | string |
 
 ### Response
 
@@ -1230,7 +1342,10 @@ curl -X POST 'https://api.example.test/release-sets/<releaseSetId>/rollback' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.rollbackSet({ params: { releaseSetId: '<releaseSetId>' }, body: { reason: '<reason>' } })
+const result = await deployer.releases.rollbackSet({
+    params: { releaseSetId: '<releaseSetId>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `releases.scaleApply`
@@ -1242,10 +1357,10 @@ Create a new releaseScaleApply in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `replicas` | yes | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
+| body     | `replicas`  | yes      | number |
 
 ### Response
 
@@ -1263,7 +1378,10 @@ curl -X POST 'https://api.example.test/releases/service/<serviceId>/scale' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.scaleApply({ params: { serviceId: '<serviceId>' }, body: { replicas: 0 } })
+const result = await deployer.releases.scaleApply({
+    params: { serviceId: '<serviceId>' },
+    body: { replicas: 0 },
+})
 ```
 
 ## `releases.scalePreview`
@@ -1275,10 +1393,10 @@ Create a new releaseScalePreview in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| body | `replicas` | yes | number |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
+| body     | `replicas`  | yes      | number |
 
 ### Response
 
@@ -1296,7 +1414,10 @@ curl -X POST 'https://api.example.test/releases/service/<serviceId>/scale-previe
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.scalePreview({ params: { serviceId: '<serviceId>' }, body: { replicas: 0 } })
+const result = await deployer.releases.scalePreview({
+    params: { serviceId: '<serviceId>' },
+    body: { replicas: 0 },
+})
 ```
 
 ## `releases.timeline`
@@ -1308,9 +1429,9 @@ Retrieve a specific releaseTimeline by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -1338,10 +1459,10 @@ Retrieve a specific releaseTimelineCompare by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `otherId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| params   | `otherId` | yes      | string |
 
 ### Response
 
@@ -1357,7 +1478,9 @@ curl -X GET 'https://api.example.test/releases/run/<id>/compare/<otherId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.timelineCompare({ params: { id: '<id>', otherId: '<otherId>' } })
+const result = await deployer.releases.timelineCompare({
+    params: { id: '<id>', otherId: '<otherId>' },
+})
 ```
 
 ## `releases.trigger`
@@ -1369,13 +1492,13 @@ Create a new releaseTrigger in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceId` | yes | string |
-| body | `environmentId` | yes | string |
-| body | `branch` | no | string |
-| body | `commitSha` | no | string |
-| body | `tag` | no | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| body     | `serviceId`     | yes      | string |
+| body     | `environmentId` | yes      | string |
+| body     | `branch`        | no       | string |
+| body     | `commitSha`     | no       | string |
+| body     | `tag`           | no       | string |
 
 ### Response
 
@@ -1393,5 +1516,11 @@ curl -X POST 'https://api.example.test/releases' \
 ### TypeScript
 
 ```ts
-const result = await deployer.releases.trigger({ serviceId: '<serviceId>', environmentId: '<environmentId>', branch: '<branch>', commitSha: '<commitSha>', tag: '<tag>' })
+const result = await deployer.releases.trigger({
+    serviceId: '<serviceId>',
+    environmentId: '<environmentId>',
+    branch: '<branch>',
+    commitSha: '<commitSha>',
+    tag: '<tag>',
+})
 ```

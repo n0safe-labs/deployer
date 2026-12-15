@@ -74,20 +74,18 @@ export function toCampaign(
  * organization id.
  */
 export function toItem(row: AccessReviewItemRow): AccessReviewItem {
-    // A snapshot frozen before the usage/revocable fields existed has none of the three.
+    // A snapshot frozen before the usage/revocable/groupName fields existed has none of them.
     // Reading it back fills the honest defaults (no recorded activity, still revocable,
-    // nothing blocking) instead of failing a campaign that was valid when it was taken;
-    // a `platform_role` item can only exist with the fields, so it is never defaulted.
+    // nothing blocking, no group) instead of failing a campaign that was valid when it was
+    // taken; a `platform_role` item can only exist with the fields, so it is never defaulted.
     const snapshot = row.grantSnapshot
-    const withUsage =
-        'lastUsedAt' in snapshot && 'revocable' in snapshot
-            ? snapshot
-            : {
-                  lastUsedAt: null,
-                  revocable: snapshot.kind !== 'platform_role',
-                  revokeBlockedReason: null,
-                  ...snapshot,
-              }
+    const withUsage = {
+        lastUsedAt: null,
+        revocable: snapshot.kind !== 'platform_role',
+        revokeBlockedReason: null,
+        groupName: null,
+        ...snapshot,
+    }
     return {
         id: row.id,
         campaignId: row.campaignId,

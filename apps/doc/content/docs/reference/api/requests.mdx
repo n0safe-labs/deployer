@@ -1,6 +1,6 @@
 ---
 title: requests API
-description: "Operations in the requests namespace of the Deployer BFF API."
+description: 'Operations in the requests namespace of the Deployer BFF API.'
 order: 57
 ---
 
@@ -30,9 +30,9 @@ Retrieve a specific requestsDetail by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -60,19 +60,19 @@ Retrieve a list of requestss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (15m \| 1h \| 6h \| 24h) |
-| query | `host` | no | string |
-| query | `path` | no | string |
-| query | `method` | no | enum (GET \| HEAD \| POST \| PUT \| PATCH \| DELETE \| OPTIONS) |
-| query | `status` | no | number |
-| query | `statusClass` | no | enum (1xx \| 2xx \| 3xx \| 4xx \| 5xx) |
-| query | `service` | no | string |
-| query | `router` | no | string |
-| query | `before` | no | date |
-| query | `beforeId` | no | string |
-| query | `limit` | no | number |
+| Location | Name          | Required | Type                                                            |
+| -------- | ------------- | -------- | --------------------------------------------------------------- |
+| query    | `range`       | no       | enum (15m \| 1h \| 6h \| 24h)                                   |
+| query    | `host`        | no       | string                                                          |
+| query    | `path`        | no       | string                                                          |
+| query    | `method`      | no       | enum (GET \| HEAD \| POST \| PUT \| PATCH \| DELETE \| OPTIONS) |
+| query    | `status`      | no       | number                                                          |
+| query    | `statusClass` | no       | enum (1xx \| 2xx \| 3xx \| 4xx \| 5xx)                          |
+| query    | `service`     | no       | string                                                          |
+| query    | `router`      | no       | string                                                          |
+| query    | `before`      | no       | date                                                            |
+| query    | `beforeId`    | no       | string                                                          |
+| query    | `limit`       | no       | number                                                          |
 
 ### Response
 
@@ -88,7 +88,21 @@ curl -X GET 'https://api.example.test/requests?range=15m&host=<host>&path=<path>
 ### TypeScript
 
 ```ts
-const result = await deployer.requests.get({ query: { range: '15m', host: '<host>', path: '<path>', method: 'GET', status: 0, statusClass: '1xx', service: '<service>', router: '<router>', before: '<before>', beforeId: '<beforeId>', limit: 0 } })
+const result = await deployer.requests.get({
+    query: {
+        range: '15m',
+        host: '<host>',
+        path: '<path>',
+        method: 'GET',
+        status: 0,
+        statusClass: '1xx',
+        service: '<service>',
+        router: '<router>',
+        before: '<before>',
+        beforeId: '<beforeId>',
+        limit: 0,
+    },
+})
 ```
 
 ## `requests.stream`
@@ -100,16 +114,16 @@ Retrieve a list of requestsStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `host` | no | string |
-| query | `path` | no | string |
-| query | `method` | no | enum (GET \| HEAD \| POST \| PUT \| PATCH \| DELETE \| OPTIONS) |
-| query | `status` | no | number |
-| query | `statusClass` | no | enum (1xx \| 2xx \| 3xx \| 4xx \| 5xx) |
-| query | `service` | no | string |
-| query | `router` | no | string |
-| query | `since` | no | date |
+| Location | Name          | Required | Type                                                            |
+| -------- | ------------- | -------- | --------------------------------------------------------------- |
+| query    | `host`        | no       | string                                                          |
+| query    | `path`        | no       | string                                                          |
+| query    | `method`      | no       | enum (GET \| HEAD \| POST \| PUT \| PATCH \| DELETE \| OPTIONS) |
+| query    | `status`      | no       | number                                                          |
+| query    | `statusClass` | no       | enum (1xx \| 2xx \| 3xx \| 4xx \| 5xx)                          |
+| query    | `service`     | no       | string                                                          |
+| query    | `router`      | no       | string                                                          |
+| query    | `since`       | no       | date                                                            |
 
 ### Response
 
@@ -125,5 +139,16 @@ curl -X GET 'https://api.example.test/requests/stream?host=<host>&path=<path>&me
 ### TypeScript
 
 ```ts
-const result = await deployer.requests.stream({ query: { host: '<host>', path: '<path>', method: 'GET', status: 0, statusClass: '1xx', service: '<service>', router: '<router>', since: '<since>' } })
+const result = await deployer.requests.stream({
+    query: {
+        host: '<host>',
+        path: '<path>',
+        method: 'GET',
+        status: 0,
+        statusClass: '1xx',
+        service: '<service>',
+        router: '<router>',
+        since: '<since>',
+    },
+})
 ```

@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray, lt, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
 import {
+    dockerImageScanPolicies,
     dockerImageSecurityScanHistory,
     dockerImageSecurityScans,
 } from '@deployer/schema/global/runtime/docker-security-scan'
@@ -17,9 +18,11 @@ import {
 } from '../../../../../core/database/runtime-db'
 
 import { deriveScanStatus } from './docker-image-scanner/docker-image-scanner.types'
+import { planHistoryPrune } from './scan-storage/scan-history-prune'
 import { tolerateMissingScanTable } from './tolerate-missing-scan-table/tolerate-missing-scan-table'
 
 import type { RawImageSecurityScan } from './docker-image-scanner/docker-image-scanner.types'
+import type { HistoryPruneInput } from './scan-storage/scan-history-prune'
 import type { PersistedScanRow } from './scan-storage/scan-storage'
 
 type DbRequirements = RuntimeDb | RuntimeDatabasePort
@@ -55,6 +58,87 @@ export type ScanHistoryPage = {
     readonly nextCursor: string | null
 }
 
+/** F04: the image-scan lifecycle policy the runtime reads from `docker_image_scan_policies`. */
+export type ImageScanPolicy = {
+    readonly rescanEnabled: boolean
+    readonly rescanMaxAgeHours: number
+    readonly historyRetentionDays: number
+    readonly historyMaxEntriesPerImage: number
+    readonly updatedBy: string | null
+    readonly updatedAt: Date | null
+}
+
+export const DEFAULT_IMAGE_SCAN_POLICY: ImageScanPolicy = {
+    rescanEnabled: true,
+    rescanMaxAgeHours: 168,
+    historyRetentionDays: 30,
+    historyMaxEntriesPerImage: 50,
+    updatedBy: null,
+    updatedAt: null,
+}
+
+export const IMAGE_SCAN_POLICY_BOUNDS = {
+    rescanMaxAgeHours: { min: 1, max: 8760 },
+    historyRetentionDays: { min: 1, max: 3650 },
+    historyMaxEntriesPerImage: { min: 1, max: 1000 },
+} as const
+
+function sanitizeBoundedInteger(
+    value: unknown,
+    bounds: { readonly min: number; readonly max: number },
+    fallback: number
+): number {
+    return typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= bounds.min &&
+        value <= bounds.max
+        ? value
+        : fallback
+}
+
+/** Normalise a stored policy row (or its absence) to bounded, non-null policy values. */
+export function sanitizeImageScanPolicy(
+    row:
+        | {
+              readonly rescanEnabled?: unknown
+              readonly rescanMaxAgeHours?: unknown
+              readonly historyRetentionDays?: unknown
+              readonly historyMaxEntriesPerImage?: unknown
+              readonly updatedBy?: unknown
+              readonly updatedAt?: unknown
+          }
+        | null
+        | undefined
+): ImageScanPolicy {
+    if (row == null) {
+        return DEFAULT_IMAGE_SCAN_POLICY
+    }
+
+    return {
+        rescanEnabled:
+            typeof row.rescanEnabled === 'boolean'
+                ? row.rescanEnabled
+                : DEFAULT_IMAGE_SCAN_POLICY.rescanEnabled,
+        rescanMaxAgeHours: sanitizeBoundedInteger(
+            row.rescanMaxAgeHours,
+            IMAGE_SCAN_POLICY_BOUNDS.rescanMaxAgeHours,
+            DEFAULT_IMAGE_SCAN_POLICY.rescanMaxAgeHours
+        ),
+        historyRetentionDays: sanitizeBoundedInteger(
+            row.historyRetentionDays,
+            IMAGE_SCAN_POLICY_BOUNDS.historyRetentionDays,
+            DEFAULT_IMAGE_SCAN_POLICY.historyRetentionDays
+        ),
+        historyMaxEntriesPerImage: sanitizeBoundedInteger(
+            row.historyMaxEntriesPerImage,
+            IMAGE_SCAN_POLICY_BOUNDS.historyMaxEntriesPerImage,
+            DEFAULT_IMAGE_SCAN_POLICY.historyMaxEntriesPerImage
+        ),
+        updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : null,
+        updatedAt: row.updatedAt instanceof Date ? row.updatedAt : null,
+    }
+}
+
 export type DockerImageScansStoreShape = {
     /** The newest stored scan for any of these identifiers (highest generation, then latest update), or null. */
     readonly findLatest: (
@@ -73,6 +157,16 @@ export type DockerImageScansStoreShape = {
     readonly save: (
         input: SaveScanInput
     ) => Effect.Effect<void, DbError, DbRequirements>
+    /** The persisted `fleet` policy, or safe defaults when absent or the table is missing. */
+    readonly readPolicy: () => Effect.Effect<
+        ImageScanPolicy,
+        DbError,
+        DbRequirements
+    >
+    /** Delete expired history and per-image overflow; returns the total deleted row count. */
+    readonly pruneHistory: (
+        input: HistoryPruneInput
+    ) => Effect.Effect<number, DbError, DbRequirements>
 }
 
 /** Stored image security scans; a constant that reads the database from the Effect context when it runs. */
@@ -273,5 +367,60 @@ export class DockerImageScansStore extends Context.Service<
                         })
                 })
             ).pipe(tolerateMissingScanTable(undefined))
+
+        readPolicy = () =>
+            Effect.flatMap(RuntimeDb, (database) =>
+                database.use(async (db) => {
+                    const rows = await db
+                        .select()
+                        .from(dockerImageScanPolicies)
+                        .where(eq(dockerImageScanPolicies.id, 'fleet'))
+                        .limit(1)
+                    return sanitizeImageScanPolicy(rows[0] ?? null)
+                })
+            ).pipe(tolerateMissingScanTable(DEFAULT_IMAGE_SCAN_POLICY))
+
+        pruneHistory = (input: HistoryPruneInput) =>
+            Effect.flatMap(RuntimeDb, (database) =>
+                database.use(async (db) => {
+                    const { cutoff, maxEntriesPerImage } =
+                        planHistoryPrune(input)
+
+                    const expired = await db
+                        .delete(dockerImageSecurityScanHistory)
+                        .where(
+                            lt(dockerImageSecurityScanHistory.createdAt, cutoff)
+                        )
+                        .returning({ id: dockerImageSecurityScanHistory.id })
+
+                    const ranked = db
+                        .select({
+                            id: dockerImageSecurityScanHistory.id,
+                            rank: sql<number>`row_number() over (
+                                partition by ${dockerImageSecurityScanHistory.imageIdentifierNormalized}
+                                order by ${dockerImageSecurityScanHistory.createdAt} desc, ${dockerImageSecurityScanHistory.id} desc
+                            )`.as('scan_rank'),
+                        })
+                        .from(dockerImageSecurityScanHistory)
+                        .as('ranked_scan_history')
+
+                    const overflow = await db
+                        .delete(dockerImageSecurityScanHistory)
+                        .where(
+                            inArray(
+                                dockerImageSecurityScanHistory.id,
+                                db
+                                    .select({ id: ranked.id })
+                                    .from(ranked)
+                                    .where(
+                                        sql`${ranked.rank} > ${maxEntriesPerImage}`
+                                    )
+                            )
+                        )
+                        .returning({ id: dockerImageSecurityScanHistory.id })
+
+                    return expired.length + overflow.length
+                })
+            ).pipe(tolerateMissingScanTable(0))
     }
 }

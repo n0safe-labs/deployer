@@ -21,8 +21,12 @@ import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 import {
     NODE_AGENT_ADMIN_RUN_DIR,
     NODE_AGENT_ADMIN_VOLUME,
+    NODE_AGENT_DATA_VOLUME,
     NODE_AGENT_RUN_DIR,
     NODE_AGENT_RUN_VOLUME,
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_SOCKET_PATH,
+    NODE_AGENT_RUNTIME_VOLUME,
 } from '@deployer/node-agent-container'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 
@@ -39,6 +43,57 @@ import { EnvService } from '@deployer/shared/config/env/env.module'
  * provisioner-scheduled, so adding it here would be inert.
  */
 const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet', 'runtime'])
+
+/**
+ * The workload runtime door is off unless the deployment states the switch explicitly. The same env block is passed
+ * to the runtime tier (which creates workloads) and to the node-agent container (which serves the door) when enabled.
+ */
+export type TierRuntimeDoorProvisioning =
+    | { readonly enabled: false }
+    | {
+          readonly enabled: true
+          readonly socketPath: string
+          readonly volumeName: string
+      }
+
+const RUNTIME_NAMED_VOLUME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
+
+/**
+ * Resolve the explicit runtime-door provisioning config from the deployment environment. Disabled is the default;
+ * only `true`/`1` enables it. An enabled door refuses an invalid socket, an agent/admin/data volume, or a path outside
+ * its dedicated runtime directory instead of silently mounting the wrong thing.
+ */
+export function tierRuntimeDoorProvisioning(
+    env: NodeJS.ProcessEnv = process.env
+): TierRuntimeDoorProvisioning {
+    const raw = env.NODE_AGENT_RUNTIME_ENABLED?.trim().toLowerCase()
+    if (raw !== 'true' && raw !== '1') return { enabled: false }
+    const socketPath =
+        env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? NODE_AGENT_RUNTIME_SOCKET_PATH
+    if (
+        socketPath.includes('\0') ||
+        socketPath.split(/[\\/]/).includes('..') ||
+        !socketPath.startsWith(`${NODE_AGENT_RUNTIME_DIR}/`) ||
+        socketPath.length <= NODE_AGENT_RUNTIME_DIR.length + 1
+    ) {
+        throw new Error(
+            `NODE_AGENT_RUNTIME_SOCKET=${socketPath} must be inside ${NODE_AGENT_RUNTIME_DIR} when the workload runtime door is enabled`
+        )
+    }
+    const volumeName =
+        env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? NODE_AGENT_RUNTIME_VOLUME
+    if (
+        !RUNTIME_NAMED_VOLUME.test(volumeName) ||
+        volumeName === NODE_AGENT_RUN_VOLUME ||
+        volumeName === NODE_AGENT_ADMIN_VOLUME ||
+        volumeName === NODE_AGENT_DATA_VOLUME
+    ) {
+        throw new Error(
+            `NODE_AGENT_RUNTIME_VOLUME=${volumeName} must be a dedicated named runtime volume when the workload runtime door is enabled`
+        )
+    }
+    return { enabled: true, socketPath, volumeName }
+}
 
 /** A configuration key this provisioner reads. */
 type EnvKey = keyof ApiEnv
@@ -443,19 +498,15 @@ class ServicesTierProvisionerImpl {
             // is about event delivery, not about double execution.
             replicas: planTierReplicas(app.bareName, tierReplicaFlags()),
             env: this.appEnvironment(app, managedWeb, version),
-            // ── ROOT, FOR TWO STRUCTURAL REASONS ─────────────────────────────
-            // 1. THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
-            //    given a supplementary group (ContainerSpec has `User`, no
-            //    GroupAdd). The apps that hold the socket — bff, fleet, runtime —
-            //    therefore get `connect EACCES /var/run/docker.sock` as uid 1001:
-            //    the supervisors never converge and the wizard's provisioning
-            //    cannot run. Measured on a live prod tier.
-            // 2. THE NODE'S SQLITE IS SHARED by every app via `/app/data`, and
-            //    SQLite in WAL mode needs WRITE access to `-wal`/`-shm` for
-            //    readers too. Mixed uids on that volume produce
-            //    `StorageFailure: The store is unavailable` (a write failure
-            //    reported as an unreachable store) — so the tier must have ONE
-            //    identity, and the socket already decides which.
+            // ── ROOT, FOR THE ENGINE SOCKET ─────────────────────────────────
+            // THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
+            // given a supplementary group (ContainerSpec has `User`, no
+            // GroupAdd). The apps that hold the socket — bff, fleet, runtime —
+            // would otherwise get `connect EACCES /var/run/docker.sock` as uid
+            // 1001: the supervisors never converge and the wizard's provisioning
+            // cannot run. Measured on a live prod tier. The tier no longer
+            // mounts the node's local SQLite (`/app/data`) at all; node config
+            // is read through the agent projection instead.
             // The image's non-root default stays the default: this is the tier
             // override. Upgrade path: a filtered socket proxy, after which the
             // whole tier can go back to 1001.
@@ -545,7 +596,6 @@ class ServicesTierProvisionerImpl {
             // hoping the app reads the one that was set.
             `APP_PORT=${String(app.port)}`,
             `API_PORT=${String(app.port)}`,
-            `NODE_LOCAL_DB_PATH=/app/data/local.db`,
         ]
 
         // ── THIS APP'S OWN VERSION IDENTITY ──────────────────────────────────
@@ -647,6 +697,22 @@ class ServicesTierProvisionerImpl {
             env.push(
                 `NODE_AGENT_ADMIN_SOCKET=${NODE_AGENT_ADMIN_RUN_DIR}/admin.sock`
             )
+        }
+
+        // ── THE WORKLOAD RUNTIME DOOR (OFF BY DEFAULT) ─────────────────────
+        // Only the runtime service creates workloads. It learns the dedicated
+        // runtime socket/volume only when the deployment explicitly enables the
+        // door; the node-agent container receives the same switch and socket so
+        // both sides agree. Never derive this path from the node/admin socket.
+        if (app.bareName === 'runtime') {
+            const runtimeDoor = tierRuntimeDoorProvisioning(process.env)
+            if (runtimeDoor.enabled) {
+                env.push('NODE_AGENT_RUNTIME_ENABLED=true')
+                env.push(`NODE_AGENT_RUNTIME_SOCKET=${runtimeDoor.socketPath}`)
+                env.push(`NODE_AGENT_RUNTIME_VOLUME=${runtimeDoor.volumeName}`)
+            } else {
+                env.push('NODE_AGENT_RUNTIME_ENABLED=false')
+            }
         }
 
         // ── WHERE THE SERVICES' REPLICAS ARE REACHABLE ──────────────────────
@@ -868,10 +934,10 @@ class ServicesTierProvisionerImpl {
     /**
      * Volumes every app in the tier needs.
      *
-     * Shared on purpose: the local SQLite file is the ONE place `node_config`
-     * lives, and every app reads it (`databaseUrl`, the swarm participation
-     * decision, the mesh identity). A per-app copy would be a different database
-     * per app — the split-brain that made `svc-identity` unable to find `session`.
+     * P0-3: the node's local SQLite database (`node_config`, with the platform
+     * secret and credentials) is NEVER mounted into a tier app. The tier reads
+     * node config through its agent's secret-free projection/admin-backed
+     * repository; no app-writable volume can open `local.db`.
      */
     private appMounts(bareAppName: string): {
         type: 'volume' | 'bind'
@@ -880,12 +946,6 @@ class ServicesTierProvisionerImpl {
         readOnly: boolean
     }[] {
         return [
-            {
-                type: 'volume',
-                source: this.env.get('NODE_LOCAL_DB_VOLUME'),
-                target: '/app/data',
-                readOnly: false,
-            },
             {
                 type: 'volume',
                 source: this.traefikConfigVolumeName(),

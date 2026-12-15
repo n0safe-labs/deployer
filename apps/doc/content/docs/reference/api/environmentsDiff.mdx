@@ -1,6 +1,6 @@
 ---
 title: environmentsDiff API
-description: "Operations in the environmentsDiff namespace of the Deployer BFF API."
+description: 'Operations in the environmentsDiff namespace of the Deployer BFF API.'
 order: 26
 ---
 
@@ -30,11 +30,11 @@ Retrieve a specific environmentDiff by their projectId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| query | `leftId` | yes | string |
-| query | `rightId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `projectId` | yes      | string |
+| query    | `leftId`    | yes      | string |
+| query    | `rightId`   | yes      | string |
 
 ### Response
 
@@ -50,5 +50,8 @@ curl -X GET 'https://api.example.test/projects/<projectId>/environments/diff?lef
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsDiff.diff({ params: { projectId: '<projectId>' }, query: { leftId: '<leftId>', rightId: '<rightId>' } })
+const result = await deployer.environmentsDiff.diff({
+    params: { projectId: '<projectId>' },
+    query: { leftId: '<leftId>', rightId: '<rightId>' },
+})
 ```

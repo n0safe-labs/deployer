@@ -17,9 +17,9 @@ import {
     admitOverlayAddress,
 } from '../../../../network/overlay/overlay'
 import { type WireguardDump } from '../../../../network/wireguard/wireguard'
+import { WireguardDriver } from '../../../../network/wireguard/wireguard.service'
 import { WireguardPaths } from '../../../../network/wireguard-paths.port'
 import { OverlaySettings } from '../../../../network/wireguard-tick/wireguard-tick.service'
-import { WireguardDriver } from '../../../../network/wireguard/wireguard.service'
 import { AgentLoad } from '../../../mesh/services/agent-load/agent-load.service'
 import {
     NodeAgents,

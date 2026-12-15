@@ -1,0 +1,21 @@
+{
+    "name": "auth-wrong-audience-token",
+    "category": "auth",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta/whoami",
+        "headers": {
+            "x-deployer-runtime-version": "1",
+            "authorization": "Bearer tok_wrong_audience"
+        }
+    },
+    "expect": {
+        "status": 401,
+        "errorCode": "UNAUTHENTICATED",
+        "json": {
+            "code": "UNAUTHENTICATED",
+            "reason": "WORKLOAD_TOKEN_UNSUPPORTED"
+        }
+    },
+    "requires": "fake-agent"
+}

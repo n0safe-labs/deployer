@@ -35,7 +35,6 @@ import {
     type PostmortemRecord,
 } from '../../incident-postmortem/incident-postmortem.model'
 import { IncidentPostmortemRepository } from '../../repositories/incident-postmortem.repository'
-
 import { IncidentService } from '../incident/incident.service'
 
 import type { IncidentRepository } from '../../repositories/incident.repository'

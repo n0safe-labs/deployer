@@ -5,7 +5,6 @@ import {
     type StripeEvent,
 } from '../../providers/stripe.provider'
 import { BillingAccountRepository } from '../../repositories/billing-account.repository'
-
 import { BillingAccountService } from '../billing-account/billing-account.service'
 
 /**

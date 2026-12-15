@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import type { NodeDoorAgent, NodeDoorView } from '@deployer/mesh-client'
+import type {
+    NodeDoorAgent,
+    NodeDoorStatus,
+    NodeDoorView,
+} from '@deployer/mesh-client'
 
 import {
     agentDrained,
@@ -203,18 +207,20 @@ describe('agentUpgradeVerdict', () => {
     })
 })
 
+const statusWithLoad = (openStreams: number): NodeDoorStatus => ({
+    agentId: 'a',
+    swarmId: null,
+    load: { eventLoopLagMs: 0, bytesPerSecond: 0, openStreams },
+    interfaceUp: true,
+    meshAddress: null,
+    listenPort: null,
+    peers: [],
+})
+
 describe('agentDrained', () => {
     it('waits for the agent to carry no streams', () => {
         expect(agentDrained(null)).toBe(false)
-        expect(
-            agentDrained({
-                load: { eventLoopLagMs: 0, bytesPerSecond: 0, openStreams: 2 },
-            } as never)
-        ).toBe(false)
-        expect(
-            agentDrained({
-                load: { eventLoopLagMs: 0, bytesPerSecond: 0, openStreams: 0 },
-            } as never)
-        ).toBe(true)
+        expect(agentDrained(statusWithLoad(2))).toBe(false)
+        expect(agentDrained(statusWithLoad(0))).toBe(true)
     })
 })

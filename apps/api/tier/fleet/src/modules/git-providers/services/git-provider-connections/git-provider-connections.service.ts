@@ -31,7 +31,6 @@ import {
     GitProviderConnectionsStore,
     type GitProviderConnectionsStoreShape,
 } from '../../repositories/git-provider-connections.repository'
-
 import {
     GitProviderClientRegistry,
     type GitProviderClientRegistryShape,

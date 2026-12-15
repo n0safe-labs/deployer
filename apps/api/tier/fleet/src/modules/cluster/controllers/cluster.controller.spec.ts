@@ -54,6 +54,15 @@ const node = {
 const cluster = {
     updateNodeLabels: vi.fn(() => Effect.succeed(node)),
     listNodes: vi.fn(() => Effect.succeed([])),
+    forceUpdateService: vi.fn(() =>
+        Effect.succeed({ serviceId: 'svc', forceUpdate: 1 })
+    ),
+    listTaskHistory: vi.fn(() =>
+        Effect.succeed({ items: [], total: 0, limit: 50, offset: 0 })
+    ),
+    listServiceOperations: vi.fn(() =>
+        Effect.succeed({ items: [], total: 0, limit: 50, offset: 0 })
+    ),
 } as unknown as ClusterServiceShape
 
 const policy = {
@@ -133,6 +142,40 @@ describe('ClusterController authorization', () => {
                 'viewer'
             )
         ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    })
+
+    it("refuses a viewer's force-update and allows reads of history", async () => {
+        await expect(
+            call(
+                controller.forceUpdateService(),
+                { serviceId: 'svc' },
+                'viewer'
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(cluster.forceUpdateService).not.toHaveBeenCalled()
+
+        const history = await call<{ items: unknown[] }>(
+            controller.listTaskHistory(),
+            { query: {} },
+            'viewer'
+        )
+        expect(history.items).toEqual([])
+        const operations = await call<{ items: unknown[] }>(
+            controller.listServiceOperations(),
+            { query: {} },
+            'viewer'
+        )
+        expect(operations.items).toEqual([])
+    })
+
+    it('lets an operator force-update a service', async () => {
+        const result = await call<{ serviceId: string; forceUpdate: number }>(
+            controller.forceUpdateService(),
+            { serviceId: 'svc' },
+            'operator'
+        )
+        expect(result).toEqual({ serviceId: 'svc', forceUpdate: 1 })
+        expect(cluster.forceUpdateService).toHaveBeenCalledWith('svc')
     })
 
     it('lets an operator relabel a node', async () => {

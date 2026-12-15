@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "operationCount": 900,
+  "operationCount": 966,
   "namespaces": [
     {
       "namespace": "access",
@@ -201,6 +201,16 @@
           "path": "/access/review/{id}/retry",
           "summary": "Retry",
           "description": "",
+          "tags": [
+            "Access review"
+          ]
+        },
+        {
+          "name": "access.review.reviewers",
+          "method": "GET",
+          "path": "/access/reviewers",
+          "summary": "List accessReviewReviewerss",
+          "description": "Retrieve a list of accessReviewReviewerss",
           "tags": [
             "Access review"
           ]
@@ -533,11 +543,27 @@
           "tags": []
         },
         {
+          "name": "alerts.dryRunRule",
+          "method": "POST",
+          "path": "/alerts/rules/dry-run",
+          "summary": "Create a new alertRuleDryRun",
+          "description": "Create a new alertRuleDryRun in the system",
+          "tags": []
+        },
+        {
           "name": "alerts.maintenance",
           "method": "GET",
           "path": "/alerts/maintenance",
           "summary": "Get alertMaintenanceOverview by id",
           "description": "Retrieve a specific alertMaintenanceOverview by their id",
+          "tags": []
+        },
+        {
+          "name": "alerts.ruleHistory",
+          "method": "GET",
+          "path": "/alerts/rules/history",
+          "summary": "List alertRuleHistorys",
+          "description": "Retrieve a list of alertRuleHistorys",
           "tags": []
         },
         {
@@ -703,6 +729,14 @@
           "path": "/audit/retention/enforce",
           "summary": "Create a new platformAuditRetentionRun",
           "description": "Create a new platformAuditRetentionRun in the system",
+          "tags": []
+        },
+        {
+          "name": "audit.retentionEnforceAll",
+          "method": "POST",
+          "path": "/audit/retention/enforce-all",
+          "summary": "Run retention enforcement across every BFF-owned scope",
+          "description": "",
           "tags": []
         },
         {
@@ -1871,6 +1905,16 @@
       "namespace": "databases",
       "operations": [
         {
+          "name": "databases.backupDestinationStatus",
+          "method": "GET",
+          "path": "/databases/{id}/backups/destination",
+          "summary": "Get databaseBackupSchedule by id",
+          "description": "Retrieve a specific databaseBackupSchedule by their id",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
           "name": "databases.backupDrill",
           "method": "POST",
           "path": "/databases/{id}/backups/drill",
@@ -1921,11 +1965,51 @@
           ]
         },
         {
+          "name": "databases.backupScheduleEvents",
+          "method": "GET",
+          "path": "/databases/{id}/backups/schedule-events",
+          "summary": "List databaseBackupSchedules",
+          "description": "Retrieve a list of databaseBackupSchedules",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
           "name": "databases.backupScheduleList",
           "method": "GET",
           "path": "/databases/backups/schedules",
           "summary": "List databaseBackupSchedules",
           "description": "Retrieve a list of databaseBackupSchedules",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.backupSchedulePause",
+          "method": "POST",
+          "path": "/databases/backups/schedules/{id}/pause",
+          "summary": "Create a new databaseBackupSchedule",
+          "description": "Create a new databaseBackupSchedule in the system",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.backupScheduleResume",
+          "method": "POST",
+          "path": "/databases/backups/schedules/{id}/resume",
+          "summary": "Create a new databaseBackupSchedule",
+          "description": "Create a new databaseBackupSchedule in the system",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.backupScheduleUpdate",
+          "method": "PATCH",
+          "path": "/databases/backups/schedules/{id}",
+          "summary": "Update an existing databaseBackupSchedule",
+          "description": "Update an existing databaseBackupSchedule in the system",
           "tags": [
             "Databases"
           ]
@@ -2974,6 +3058,22 @@
           "tags": []
         },
         {
+          "name": "fleet.eventRetention",
+          "method": "GET",
+          "path": "/fleet/events/retention",
+          "summary": "List fleetEventRetentions",
+          "description": "Retrieve a list of fleetEventRetentions",
+          "tags": []
+        },
+        {
+          "name": "fleet.forceUpdateSwarmService",
+          "method": "POST",
+          "path": "/fleet/swarm/services/force-update",
+          "summary": "Create a new fleetForceUpdateSwarmService",
+          "description": "Create a new fleetForceUpdateSwarmService in the system",
+          "tags": []
+        },
+        {
           "name": "fleet.images",
           "method": "GET",
           "path": "/fleet/images",
@@ -2995,6 +3095,22 @@
           "path": "/fleet/images/scan-history",
           "summary": "List fleetImageScanHistorys",
           "description": "Retrieve a list of fleetImageScanHistorys",
+          "tags": []
+        },
+        {
+          "name": "fleet.imageScanPolicy",
+          "method": "GET",
+          "path": "/fleet/images/scan-policy",
+          "summary": "List fleetImageScanPolicys",
+          "description": "Retrieve a list of fleetImageScanPolicys",
+          "tags": []
+        },
+        {
+          "name": "fleet.imageScanRollup",
+          "method": "GET",
+          "path": "/fleet/images/scan-rollup",
+          "summary": "List fleetImageScanRollups",
+          "description": "Retrieve a list of fleetImageScanRollups",
           "tags": []
         },
         {
@@ -3166,6 +3282,14 @@
           "tags": []
         },
         {
+          "name": "fleet.serviceProvenance",
+          "method": "GET",
+          "path": "/fleet/service-provenance",
+          "summary": "List fleetServiceProvenances",
+          "description": "Retrieve a list of fleetServiceProvenances",
+          "tags": []
+        },
+        {
           "name": "fleet.setCapacity",
           "method": "POST",
           "path": "/fleet/nodes/capacity",
@@ -3206,11 +3330,35 @@
           "tags": []
         },
         {
+          "name": "fleet.tasks",
+          "method": "GET",
+          "path": "/fleet/tasks",
+          "summary": "List fleetTaskss",
+          "description": "Retrieve a list of fleetTaskss",
+          "tags": []
+        },
+        {
           "name": "fleet.triggerNodeEvacuation",
           "method": "POST",
           "path": "/fleet/nodes/evacuation/trigger",
           "summary": "Create a new fleetTriggerNodeEvacuation",
           "description": "Create a new fleetTriggerNodeEvacuation in the system",
+          "tags": []
+        },
+        {
+          "name": "fleet.updateEventRetention",
+          "method": "POST",
+          "path": "/fleet/events/retention",
+          "summary": "Create a new fleetUpdateEventRetention",
+          "description": "Create a new fleetUpdateEventRetention in the system",
+          "tags": []
+        },
+        {
+          "name": "fleet.updateImageScanPolicy",
+          "method": "POST",
+          "path": "/fleet/images/scan-policy",
+          "summary": "Create a new fleetUpdateImageScanPolicy",
+          "description": "Create a new fleetUpdateImageScanPolicy in the system",
           "tags": []
         },
         {
@@ -4406,6 +4554,16 @@
           ]
         },
         {
+          "name": "logDrains.flush",
+          "method": "POST",
+          "path": "/log-drains/flush",
+          "summary": "Create a new logDrainFlush",
+          "description": "Create a new logDrainFlush in the system",
+          "tags": [
+            "Log drains"
+          ]
+        },
+        {
           "name": "logDrains.list",
           "method": "GET",
           "path": "/log-drains",
@@ -4646,11 +4804,43 @@
       "namespace": "network",
       "operations": [
         {
+          "name": "network.assignCertificate",
+          "method": "POST",
+          "path": "/network/certificates/managed/assign",
+          "summary": "Create a new networkTlsCertificateAssignResult",
+          "description": "Create a new networkTlsCertificateAssignResult in the system",
+          "tags": []
+        },
+        {
+          "name": "network.certificateAssignments",
+          "method": "GET",
+          "path": "/network/certificates/managed/assignments",
+          "summary": "List networkTlsCertificateAssignmentss",
+          "description": "Retrieve a list of networkTlsCertificateAssignmentss",
+          "tags": []
+        },
+        {
+          "name": "network.certificateAttempts",
+          "method": "GET",
+          "path": "/network/certificates/attempts",
+          "summary": "List networkCertificateRenewalAttemptss",
+          "description": "Retrieve a list of networkCertificateRenewalAttemptss",
+          "tags": []
+        },
+        {
           "name": "network.certificates",
           "method": "GET",
           "path": "/network/certificates",
           "summary": "List networkCertificatess",
           "description": "Retrieve a list of networkCertificatess",
+          "tags": []
+        },
+        {
+          "name": "network.checkCertificateReachability",
+          "method": "POST",
+          "path": "/network/certificates/check",
+          "summary": "Create a new networkCertificateReachabilityCheck",
+          "description": "Create a new networkCertificateReachabilityCheck in the system",
           "tags": []
         },
         {
@@ -4739,6 +4929,22 @@
           "path": "/network/domain",
           "summary": "List networkDomains",
           "description": "Retrieve a list of networkDomains",
+          "tags": []
+        },
+        {
+          "name": "network.issueCertificate",
+          "method": "POST",
+          "path": "/network/certificates/issue",
+          "summary": "Create a new networkIssueCertificateOutput",
+          "description": "Create a new networkIssueCertificateOutput in the system",
+          "tags": []
+        },
+        {
+          "name": "network.managedCertificates",
+          "method": "GET",
+          "path": "/network/certificates/managed",
+          "summary": "List networkTlsCertificatess",
+          "description": "Retrieve a list of networkTlsCertificatess",
           "tags": []
         },
         {
@@ -4854,6 +5060,14 @@
           "tags": []
         },
         {
+          "name": "network.revokeCertificate",
+          "method": "POST",
+          "path": "/network/certificates/managed/revoke",
+          "summary": "Create a new networkTlsCertificateRevokeResult",
+          "description": "Create a new networkTlsCertificateRevokeResult in the system",
+          "tags": []
+        },
+        {
           "name": "network.rotateSwarmData",
           "method": "POST",
           "path": "/network/swarm/data/rotate",
@@ -4910,6 +5124,14 @@
           "tags": []
         },
         {
+          "name": "network.tlsSettings",
+          "method": "GET",
+          "path": "/network/tls/settings",
+          "summary": "List networkTlsSettingss",
+          "description": "Retrieve a list of networkTlsSettingss",
+          "tags": []
+        },
+        {
           "name": "network.tunnels",
           "method": "GET",
           "path": "/network/tunnels",
@@ -4939,6 +5161,22 @@
           "path": "/network/dns/records/update",
           "summary": "Create a new networkDnsRecord",
           "description": "Create a new networkDnsRecord in the system",
+          "tags": []
+        },
+        {
+          "name": "network.updateTlsSettings",
+          "method": "POST",
+          "path": "/network/tls/settings",
+          "summary": "Create a new networkTlsSettingsUpdateResult",
+          "description": "Create a new networkTlsSettingsUpdateResult in the system",
+          "tags": []
+        },
+        {
+          "name": "network.uploadCertificate",
+          "method": "POST",
+          "path": "/network/certificates/managed/upload",
+          "summary": "Create a new networkTlsCertificateUploadResult",
+          "description": "Create a new networkTlsCertificateUploadResult in the system",
           "tags": []
         },
         {
@@ -5316,6 +5554,38 @@
       "namespace": "previews",
       "operations": [
         {
+          "name": "previews.access",
+          "method": "GET",
+          "path": "/previews/{id}/access",
+          "summary": "Get previewsAccess by id",
+          "description": "Retrieve a specific previewsAccess by their id",
+          "tags": []
+        },
+        {
+          "name": "previews.actions",
+          "method": "GET",
+          "path": "/previews/{id}/actions",
+          "summary": "List previewsActionss",
+          "description": "Retrieve a list of previewsActionss",
+          "tags": []
+        },
+        {
+          "name": "previews.approvals",
+          "method": "GET",
+          "path": "/previews/queue/approvals",
+          "summary": "List previewsApprovalss",
+          "description": "Retrieve a list of previewsApprovalss",
+          "tags": []
+        },
+        {
+          "name": "previews.approve",
+          "method": "POST",
+          "path": "/previews/queue/approvals/{approvalId}/approve",
+          "summary": "Create a new previewsApprovalDecision",
+          "description": "Create a new previewsApprovalDecision in the system",
+          "tags": []
+        },
+        {
           "name": "previews.connections.branches",
           "method": "GET",
           "path": "/previews/connections/{id}/branches/{owner}/{repository}",
@@ -5388,6 +5658,22 @@
           "tags": []
         },
         {
+          "name": "previews.dependencyBindings",
+          "method": "GET",
+          "path": "/previews/bindings/dependencies",
+          "summary": "List previewsDependencyBindingss",
+          "description": "Retrieve a list of previewsDependencyBindingss",
+          "tags": []
+        },
+        {
+          "name": "previews.extend",
+          "method": "POST",
+          "path": "/previews/{id}/extend",
+          "summary": "Create a new previewsExtend",
+          "description": "Create a new previewsExtend in the system",
+          "tags": []
+        },
+        {
           "name": "previews.get",
           "method": "GET",
           "path": "/previews/{id}",
@@ -5404,11 +5690,83 @@
           "tags": []
         },
         {
+          "name": "previews.redeploy",
+          "method": "POST",
+          "path": "/previews/{id}/redeploy",
+          "summary": "Create a new previewsOperatorOutcome",
+          "description": "Create a new previewsOperatorOutcome in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.reject",
+          "method": "POST",
+          "path": "/previews/queue/approvals/{approvalId}/reject",
+          "summary": "Create a new previewsApprovalDecision",
+          "description": "Create a new previewsApprovalDecision in the system",
+          "tags": []
+        },
+        {
           "name": "previews.remove",
           "method": "POST",
           "path": "/previews/{id}/remove",
           "summary": "Create a new previewsRemoved",
           "description": "Create a new previewsRemoved in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.removeDependencyBinding",
+          "method": "POST",
+          "path": "/previews/bindings/dependencies/{id}/remove",
+          "summary": "Create a new previewsRemoveBinding",
+          "description": "Create a new previewsRemoveBinding in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.removeSecretBinding",
+          "method": "POST",
+          "path": "/previews/bindings/secrets/{id}/remove",
+          "summary": "Create a new previewsRemoveBinding",
+          "description": "Create a new previewsRemoveBinding in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.retry",
+          "method": "POST",
+          "path": "/previews/{id}/retry",
+          "summary": "Create a new previewsOperatorOutcome",
+          "description": "Create a new previewsOperatorOutcome in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.secretBindings",
+          "method": "GET",
+          "path": "/previews/bindings/secrets",
+          "summary": "List previewsSecretBindingss",
+          "description": "Retrieve a list of previewsSecretBindingss",
+          "tags": []
+        },
+        {
+          "name": "previews.trigger",
+          "method": "POST",
+          "path": "/previews/trigger/manual",
+          "summary": "Create a new previewsOperatorOutcome",
+          "description": "Create a new previewsOperatorOutcome in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.upsertDependencyBinding",
+          "method": "POST",
+          "path": "/previews/bindings/dependencies",
+          "summary": "Create a new previewsDependencyBinding",
+          "description": "Create a new previewsDependencyBinding in the system",
+          "tags": []
+        },
+        {
+          "name": "previews.upsertSecretBinding",
+          "method": "POST",
+          "path": "/previews/bindings/secrets",
+          "summary": "Create a new previewsSecretBinding",
+          "description": "Create a new previewsSecretBinding in the system",
           "tags": []
         }
       ]
@@ -6211,6 +6569,141 @@
       ]
     },
     {
+      "namespace": "runbooks",
+      "operations": [
+        {
+          "name": "runbooks.approve",
+          "method": "POST",
+          "path": "/runbooks/{id}/runs/{runId}/approve",
+          "summary": "Create a new runbookRun",
+          "description": "Create a new runbookRun in the system",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.cancel",
+          "method": "POST",
+          "path": "/runbooks/{id}/runs/{runId}/cancel",
+          "summary": "Create a new runbookRun",
+          "description": "Create a new runbookRun in the system",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.create",
+          "method": "POST",
+          "path": "/runbooks",
+          "summary": "Create a new runbook",
+          "description": "Create a new runbook in the system",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.delete",
+          "method": "DELETE",
+          "path": "/runbooks/{id}",
+          "summary": "Delete runbook",
+          "description": "Delete a runbook by id",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.get",
+          "method": "GET",
+          "path": "/runbooks/{id}",
+          "summary": "Get runbook by id",
+          "description": "Retrieve a specific runbook by their id",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.getRun",
+          "method": "GET",
+          "path": "/runbooks/{id}/runs/{runId}",
+          "summary": "Get runbookRunDetail by runId",
+          "description": "Retrieve a specific runbookRunDetail by their runId",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.list",
+          "method": "GET",
+          "path": "/runbooks",
+          "summary": "List runbooks",
+          "description": "Retrieve a list of runbooks",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.listActions",
+          "method": "GET",
+          "path": "/runbooks/{id}/actions",
+          "summary": "List runbookActions",
+          "description": "Retrieve a list of runbookActions",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.listRuns",
+          "method": "GET",
+          "path": "/runbooks/{id}/runs",
+          "summary": "List runbookRuns",
+          "description": "Retrieve a list of runbookRuns",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.reject",
+          "method": "POST",
+          "path": "/runbooks/{id}/runs/{runId}/reject",
+          "summary": "Create a new runbookRun",
+          "description": "Create a new runbookRun in the system",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.replaceActions",
+          "method": "PUT",
+          "path": "/runbooks/{id}/actions",
+          "summary": "Update an existing runbookAction",
+          "description": "Update an existing runbookAction in the system",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.trigger",
+          "method": "POST",
+          "path": "/runbooks/{id}/run",
+          "summary": "Create a new runbookRun",
+          "description": "Create a new runbookRun in the system",
+          "tags": [
+            "Runbooks"
+          ]
+        },
+        {
+          "name": "runbooks.update",
+          "method": "PATCH",
+          "path": "/runbooks/{id}",
+          "summary": "Partially update runbook",
+          "description": "Update specific fields of runbook",
+          "tags": [
+            "Runbooks"
+          ]
+        }
+      ]
+    },
+    {
       "namespace": "savedViews",
       "operations": [
         {
@@ -6313,6 +6806,121 @@
           "summary": "List searchs",
           "description": "Retrieve a list of searchs",
           "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "secretRotation",
+      "operations": [
+        {
+          "name": "secretRotation.health",
+          "method": "GET",
+          "path": "/secret-rotation/health",
+          "summary": "Read the scheduler lease and staleness",
+          "description": "",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.leases.reveal",
+          "method": "POST",
+          "path": "/secret-rotation/leases/{leaseId}/reveal",
+          "summary": "Reveal the one-time credential of a lease (refused after the first reveal)",
+          "description": "Create a new secretLease in the system",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.create",
+          "method": "POST",
+          "path": "/secret-rotation/policies",
+          "summary": "Create a scheduled rotation policy",
+          "description": "Create a new secretRotationPolicy in the system",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.delete",
+          "method": "DELETE",
+          "path": "/secret-rotation/policies/{policyId}",
+          "summary": "Delete a policy and revoke its live lease",
+          "description": "Delete a secretRotationPolicy by policyId",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.get",
+          "method": "GET",
+          "path": "/secret-rotation/policies/{policyId}",
+          "summary": "Read one rotation policy",
+          "description": "Retrieve a specific secretRotationPolicy by their policyId",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.leases",
+          "method": "GET",
+          "path": "/secret-rotation/policies/{policyId}/leases",
+          "summary": "Read the leases issued for a policy",
+          "description": "Retrieve a list of secretLeases",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.list",
+          "method": "GET",
+          "path": "/secret-rotation/policies",
+          "summary": "List rotation policies",
+          "description": "Retrieve a list of secretRotationPolicys",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.rotateNow",
+          "method": "POST",
+          "path": "/secret-rotation/policies/{policyId}/rotate-now",
+          "summary": "Rotate once now, through the same engine the clock uses",
+          "description": "Create a new secretRotationRun in the system",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.runs",
+          "method": "GET",
+          "path": "/secret-rotation/policies/{policyId}/runs",
+          "summary": "Read the rotation run ledger",
+          "description": "Retrieve a list of secretRotationRuns",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
+        },
+        {
+          "name": "secretRotation.policies.update",
+          "method": "PUT",
+          "path": "/secret-rotation/policies/{policyId}",
+          "summary": "Update a rotation policy (re-arms the next due time)",
+          "description": "Update an existing secretRotationPolicy in the system",
+          "tags": [
+            "Secret rotation",
+            "Secret rotation"
+          ]
         }
       ]
     },

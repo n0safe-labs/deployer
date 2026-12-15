@@ -1,4 +1,5 @@
 import { hasBuiltinVariable } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
+import { serviceVolumeSourceViolation } from '@deployer/contracts-entities/entities/configuration/service-volume.schema'
 import {
     deployerManifestSchema,
     releasePolicyProblems,
@@ -539,9 +540,11 @@ export function mountToVolume(
     mount: string
 ): { source: string; target: string; readOnly?: boolean } | null {
     const parts = mount.split(':')
-    if (parts.length < 2) return null
-    const [source, target, mode] = parts
-    if (!source || !target) return null
+    if (parts.length < 2 || parts.length > 3) return null
+    const [source, target, mode, ...rest] = parts
+    if (!source || !target || rest.length > 0) return null
+    if (mode !== undefined && mode !== 'ro') return null
+    if (serviceVolumeSourceViolation({ source }) !== null) return null
     return mode === 'ro'
         ? { source, target, readOnly: true }
         : { source, target }

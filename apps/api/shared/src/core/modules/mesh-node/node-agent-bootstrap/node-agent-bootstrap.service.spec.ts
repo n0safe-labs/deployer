@@ -13,8 +13,8 @@ import {
     supervisesNodeAgent,
 } from './node-agent-bootstrap.service'
 
-import type { ClusterSettingsShape } from '../cluster-settings/cluster-settings'
 import type { NodeNetworkConfigRepositoryShape } from '../../reachability/repositories/node-network-config.repository'
+import type { ClusterSettingsShape } from '../cluster-settings/cluster-settings'
 
 function build(setupState: string) {
     const labels = vi.fn(() => Promise.resolve({}))
@@ -119,7 +119,10 @@ describe('declared public address (NET-057)', () => {
             docker,
             {
                 find: () =>
-                    Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
+                    Effect.succeed({
+                        setupState: 'setup_done',
+                        nodeId: 'n1',
+                    } as never),
             } as unknown as NodeConfigRepositoryShape,
             {
                 findByNodeId: () => Effect.succeed(options.row),
@@ -224,7 +227,10 @@ describe('agent supervision restart budget', () => {
             docker,
             {
                 find: () =>
-                    Effect.succeed({ setupState: 'setup_done', nodeId: 'n1' }),
+                    Effect.succeed({
+                        setupState: 'setup_done',
+                        nodeId: 'n1',
+                    } as never),
             } as unknown as NodeConfigRepositoryShape,
             null,
             {

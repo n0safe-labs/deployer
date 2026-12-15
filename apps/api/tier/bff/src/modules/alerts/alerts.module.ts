@@ -3,6 +3,10 @@ import { Effect, type Context } from 'effect'
 import type { ApiEnv } from '@deployer/env'
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     AlertRuleRepository,
@@ -19,8 +23,8 @@ import type { NotificationRepositoryShape } from '@deployer/shared/core/modules/
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
-import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.module'
 import { PlatformMetricsClientsPort } from '../platform-metrics/domain/platform-metrics.clients.port'
+import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.module'
 import { PlatformMetricsRepository } from '../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../platform-metrics/services/platform-metrics/platform-metrics.service'
 
@@ -30,6 +34,10 @@ import { AlertEvaluatorRepository } from './repositories/alert-evaluator.reposit
 import { AlertEvaluationService } from './services/alert-evaluation.service'
 import { AlertRulesService } from './services/alert-rules.service'
 import { AlertSilencesService } from './services/alert-silences.service'
+import {
+    RunbookTriggerClient,
+    type RunbookTriggerClientShape,
+} from './services/runbook-trigger.client'
 
 /**
  * Alerts → Rules and Silences.
@@ -91,6 +99,10 @@ export class AlertsModule extends createModuleContext(
                 inject: [EnvService],
             },
             {
+                provide: RunbookTriggerClient,
+                useFactory: () => new RunbookTriggerClient.live(),
+            },
+            {
                 provide: NotificationDispatcher,
                 useFactory: (
                     repository: NotificationRepositoryShape,
@@ -98,7 +110,9 @@ export class AlertsModule extends createModuleContext(
                         typeof ChannelAdapterRegistry
                     >,
                     control: NotificationControlRepositoryShape,
-                    alerts: Context.Service.Shape<typeof AlertRuleRepository>
+                    alerts: Context.Service.Shape<typeof AlertRuleRepository>,
+                    triggerRunbooks: RunbookTriggerClientShape,
+                    secrets: PlatformSecretShape
                 ) =>
                     new NotificationDispatcher.live(
                         repository,
@@ -107,13 +121,24 @@ export class AlertsModule extends createModuleContext(
                         undefined,
                         undefined,
                         control,
-                        alerts
+                        alerts,
+                        (input) =>
+                            triggerRunbooks
+                                .trigger(input)
+                                .pipe(
+                                    Effect.provideService(
+                                        PlatformSecret,
+                                        secrets
+                                    )
+                                )
                     ),
                 inject: [
                     NotificationRepository,
                     ChannelAdapterRegistry,
                     NotificationControlRepository,
                     AlertRuleRepository,
+                    RunbookTriggerClient,
+                    PlatformSecret,
                 ],
             },
             {
@@ -150,6 +175,8 @@ export class AlertsModule extends createModuleContext(
     NotificationControlRepository,
     ChannelAdapterRegistry,
     NotificationDispatcher,
+    RunbookTriggerClient,
+    PlatformSecret,
     AlertEvaluationService,
     AlertRulesService,
     AlertSilencesService

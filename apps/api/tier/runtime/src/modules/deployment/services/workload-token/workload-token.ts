@@ -1,42 +1,108 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
- * The claims a workload token carries, in the exact JSON field order the
- * token is minted with (`aud, sub, deployment, project, environment, scopes,
- * iat, exp`). The order is part of the format: the signature covers the
- * encoded bytes, so a reordered payload is a different token.
+ * Frozen workload credential format (F01).
+ *
+ * The token is a compact `header.payload.signature` string, each part
+ * base64url, signed HMAC-SHA256 with the platform secret's raw UTF-8 key
+ * bytes. The payload field order is part of the format: the signature covers
+ * the encoded bytes, so a reordered payload is a different token.
+ *
+ * Claims:
+ * `aud` (deployer-runtime), `v` (1), `jti` (credential id), `gen` (rotation
+ * generation), `org` (organization id), `project`, `environment`, `service`
+ * (`sub` mirrors it), `workload`, `deployment`, `node` (agent node id),
+ * `scopes`, `iat`, `exp`.
  */
 export type WorkloadTokenClaims = {
     readonly aud: 'deployer-runtime'
-    readonly sub: string
-    readonly deployment: string
-    readonly project: string | null
+    readonly v: 1
+    readonly jti: string
+    readonly gen: number
+    readonly org: string
+    readonly project: string
     readonly environment: string
-    readonly scopes: readonly string[]
+    readonly service: string
+    readonly sub: string
+    readonly workload: string
+    readonly deployment: string
+    readonly node: string
+    readonly scopes: readonly WorkloadTokenScope[]
     readonly iat: number
     readonly exp: number
 }
 
 /** The deployment identity a token is minted FOR; the helper stamps the rest. */
 export type WorkloadTokenClaimsInput = {
-    readonly serviceId: string
-    readonly deploymentId: string
-    readonly projectId: string | null
+    readonly credentialId: string
+    readonly generation: number
+    readonly organizationId: string
+    readonly projectId: string
     readonly environment: string
+    readonly serviceId: string
+    readonly workloadId: string
+    readonly deploymentId: string
+    readonly nodeId: string
+    readonly scopes?: readonly string[]
 }
+
+export const WORKLOAD_TOKEN_ALGORITHM = 'HS256'
+export const WORKLOAD_TOKEN_TYPE = 'DEPLOYER-WORKLOAD'
+export const WORKLOAD_TOKEN_AUDIENCE = 'deployer-runtime'
+export const WORKLOAD_TOKEN_VERSION = 1
 
 /**
  * Seven days, in seconds (the `exp - iat` span of every minted token).
- *
- * Why a week: a redeploy mints a fresh token, so a long-lived workload is
- * re-keyed on every release — but a token that must survive until the next
- * redeploy still needs a bounded lifetime, because a leaked token is a
- * bounded compromise window only while its expiry is. Seven days bounds
- * that window; nothing here assumes it is alive forever.
+ * A redeploy mints a fresh token, so a long-lived workload is re-keyed on
+ * every release while a leaked token stays a bounded compromise window.
  */
 export const WORKLOAD_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
+
+/** Rotation overlap cap: a retiring credential is accepted at most this long. */
+export const WORKLOAD_TOKEN_ROTATION_OVERLAP_SECONDS = 72 * 60 * 60
+
+/**
+ * The read-only scope catalogue. Mutating scopes are not granted by default
+ * and none exist yet; adding one is an explicit policy decision here plus a
+ * handler that enforces it.
+ */
+export const WORKLOAD_TOKEN_SCOPES = [
+    'identity',
+    'discovery',
+    'logs.read',
+] as const
+export type WorkloadTokenScope = (typeof WORKLOAD_TOKEN_SCOPES)[number]
+export const WORKLOAD_TOKEN_SCOPE_CATALOGUE: readonly WorkloadTokenScope[] =
+    WORKLOAD_TOKEN_SCOPES
+export const DEFAULT_WORKLOAD_TOKEN_SCOPES: readonly WorkloadTokenScope[] =
+    WORKLOAD_TOKEN_SCOPES
+
+const isWorkloadTokenScope = (value: string): value is WorkloadTokenScope =>
+    (WORKLOAD_TOKEN_SCOPES as readonly string[]).includes(value)
+
+export class WorkloadTokenInvalidScopeError extends RuntimeInvalid {
+    constructor(requested: string) {
+        super({
+            reason: `Unknown workload token scope '${requested}'.`,
+        })
+    }
+}
+
+export function normalizeWorkloadTokenScopes(
+    requested?: readonly string[]
+): readonly WorkloadTokenScope[] {
+    if (requested === undefined) return [...DEFAULT_WORKLOAD_TOKEN_SCOPES]
+    const scopes: WorkloadTokenScope[] = []
+    for (const scope of requested) {
+        if (!isWorkloadTokenScope(scope)) {
+            throw new WorkloadTokenInvalidScopeError(scope)
+        }
+        if (!scopes.includes(scope)) scopes.push(scope)
+    }
+    return scopes
+}
 
 /**
  * Raised when a token cannot be minted. The only current cause is a
@@ -55,39 +121,43 @@ export class WorkloadTokenMintError extends RuntimeInvalid {
 }
 
 const WORKLOAD_TOKEN_HEADER = {
-    alg: 'HS256',
-    typ: 'DEPLOYER-WORKLOAD',
+    alg: WORKLOAD_TOKEN_ALGORITHM,
+    typ: WORKLOAD_TOKEN_TYPE,
 } as const
 
 function base64urlJson(value: unknown): string {
     return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
 }
 
-/**
- * Mint a workload's runtime-door token: a compact `header.payload.signature`
- * string, each part base64url, signed HMAC-SHA256 with the platform secret
- * as the raw UTF-8 key bytes.
- *
- * Fail-closed: a `null`/empty secret throws {@link WorkloadTokenMintError}
- * so the deployment fails instead of starting a workload that carries no
- * (or a trivially forgeable) identity.
- */
-export function mintWorkloadToken(
+export function buildWorkloadToken(
     secret: string | null,
     claims: WorkloadTokenClaimsInput,
     nowSeconds: number = Math.floor(Date.now() / 1000)
-): string {
+): { readonly token: string; readonly claims: WorkloadTokenClaims } {
     if (secret === null || secret.length === 0) {
         throw new WorkloadTokenMintError()
     }
+    if (!Number.isInteger(claims.generation) || claims.generation < 1) {
+        throw new RuntimeInvalid({
+            reason: 'Workload token generation must be a positive integer.',
+        })
+    }
 
+    const scopes = normalizeWorkloadTokenScopes(claims.scopes)
     const payload: WorkloadTokenClaims = {
-        aud: 'deployer-runtime',
-        sub: claims.serviceId,
-        deployment: claims.deploymentId,
+        aud: WORKLOAD_TOKEN_AUDIENCE,
+        v: WORKLOAD_TOKEN_VERSION,
+        jti: claims.credentialId,
+        gen: claims.generation,
+        org: claims.organizationId,
         project: claims.projectId,
         environment: claims.environment,
-        scopes: ['identity', 'discovery', 'logs.read'],
+        service: claims.serviceId,
+        sub: claims.serviceId,
+        workload: claims.workloadId,
+        deployment: claims.deploymentId,
+        node: claims.nodeId,
+        scopes,
         iat: nowSeconds,
         exp: nowSeconds + WORKLOAD_TOKEN_TTL_SECONDS,
     }
@@ -97,5 +167,25 @@ export function mintWorkloadToken(
         .update(signingInput)
         .digest('base64url')
 
-    return `${signingInput}.${signature}`
+    return {
+        token: `${signingInput}.${signature}`,
+        claims: payload,
+    }
+}
+
+/**
+ * Mint a workload's runtime-door token. Fail-closed: a `null`/empty secret
+ * throws {@link WorkloadTokenMintError}.
+ */
+export function mintWorkloadToken(
+    secret: string | null,
+    claims: WorkloadTokenClaimsInput,
+    nowSeconds: number = Math.floor(Date.now() / 1000)
+): string {
+    return buildWorkloadToken(secret, claims, nowSeconds).token
+}
+
+/** sha256 hex of the credential bytes. The plaintext is never persisted. */
+export function hashWorkloadToken(token: string): string {
+    return createHash('sha256').update(token, 'utf8').digest('hex')
 }

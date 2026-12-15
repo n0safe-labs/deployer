@@ -19,6 +19,8 @@ export {
     resolveSavedServiceVolumes,
     planVolumeLifecycle,
     resolvePreviewServiceVolumes,
+    SERVICE_VOLUME_BIND_ALLOWLIST,
+    serviceVolumeSourceViolation,
 } from './service-volume.schema'
 
 export type {

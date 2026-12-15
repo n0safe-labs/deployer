@@ -4,21 +4,38 @@ import { Context, Effect } from 'effect'
 import {
     previewDependencyModeSchema,
     previewDependencySeedSchema,
+    previewPolicyProblems,
+    resolvePreviewPolicy,
+    type PreviewPolicy,
 } from '@deployer/runtime-contracts'
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import {
-    projects,
     serviceDependencies,
     services,
 } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
-import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
+import { PreviewPolicyResolver } from '@/modules/previews/preview-policy.service'
 import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
 
 /** DEPLOY-107: how a preview's own provisioning ended (the deployment is a separate status). */
 export type PreviewProvisioningStatus = 'provisioning' | 'ready' | 'failed'
+
+/**
+ * F05: the canonical preview policy plus the legacy numeric fields existing
+ * callers read. `ttlHours` stays a positive number for legacy callers (when the
+ * canonical ttl is `merged`, callers check `policy.ttl === 'merged'` to drop
+ * the expiry). `problems` carries the raw-document policy problems computed by
+ * the resolver.
+ */
+export type PreviewPolicyLike = PreviewPolicy & {
+    autoCleanupDays: number
+    ttlHours: number
+    maxPreviews: number
+    problems?: readonly string[]
+}
 
 /** One row of the project previews read model (WEB-048 / PROJ-073). */
 export type ProjectPreviewRow = {
@@ -411,8 +428,8 @@ export class PreviewEnvironmentStoreImpl {
         fullDomain: string
         branchName?: string
         pullRequestUrl?: string
-        /** TTL from the project's preview policy (PROJ-071). */
-        ttlHours: number
+        /** TTL from the project's preview policy (PROJ-071); null = no expiry (merged). */
+        ttlHours: number | null
         /** PROJ-164: the preview RUN this row belongs to, so teardown releases the whole run. */
         runId?: string
         /** DEPLOY-107: the state the row starts in, before its steps run. */
@@ -422,9 +439,10 @@ export class PreviewEnvironmentStoreImpl {
             const database = yield* FleetDb
             yield* database.use(async (db) => {
                 const now = new Date()
-                const expiresAt = new Date(
-                    now.getTime() + input.ttlHours * 3_600_000
-                )
+                const expiresAt =
+                    input.ttlHours === null
+                        ? null
+                        : new Date(now.getTime() + input.ttlHours * 3_600_000)
                 const metadata = {
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
@@ -466,24 +484,29 @@ export class PreviewEnvironmentStoreImpl {
     }
 
     /**
-     * The project's preview policy: `settings.autoCleanupDays` drives the TTL and
-     * `settings.maxPreviewEnvironments` caps the number of active previews
-     * (PROJ-071). `resolvePreviewPolicy` is the same function the project API
-     * uses for the values it shows, so the stored settings are what runs.
+     * F05: the canonical preview policy for a service, resolved from group
+     * `previews.*` settings (enforced/deepest/scoped precedence) with the
+     * legacy project settings as the fallback. Also returns the raw-document
+     * policy problems so provisioning refuses a malformed document before it
+     * writes anything.
      */
-    findPolicyForService(serviceId: string) {
+    findPolicyForService(
+        serviceId: string
+    ): Effect.Effect<PreviewPolicyLike, unknown, FleetDb | DatabasePort> {
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            const settings = yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({ settings: projects.settings })
-                    .from(services)
-                    .innerJoin(projects, eq(projects.id, services.projectId))
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
-                return row?.settings ?? null
+            const resolution =
+                yield* PreviewPolicyResolver.live.forService(serviceId)
+            const policy = resolution?.policy ?? resolvePreviewPolicy({})
+            const problems = previewPolicyProblems(policy, {
+                groupSettings: resolution?.rawGroupSettings ?? null,
             })
-            return resolvePreviewPolicy(settings)
+            return {
+                ...policy,
+                autoCleanupDays: policy.autoCleanupDays,
+                ttlHours: policy.ttlHours ?? policy.autoCleanupDays * 24,
+                maxPreviews: policy.maxConcurrent,
+                problems,
+            } satisfies PreviewPolicyLike
         })
     }
 

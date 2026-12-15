@@ -9,11 +9,13 @@ import {
     FleetUpstreamFailed,
 } from '../../../../core/fleet.errors'
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
+
+import { probeHostFacts, type HostFacts } from './host-facts'
+
 import type {
     FleetDatabasePort,
     FleetRepositoryShape,
 } from '../../repositories/fleet.repository'
-import { probeHostFacts, type HostFacts } from './host-facts'
 
 /**
  * NodeHardwareService — measured hardware facts for one fleet node, backing

@@ -214,7 +214,7 @@ export function DeliveryLedger({ drains }: { drains: readonly LogDrain[] }) {
     return (
         <Panel
             title="Delivery ledger"
-            description="One row per batch attempt chain, newest first. A failed batch retries with bounded backoff, then becomes dead-lettered; the local log is untouched. Every attempt is kept, so an old drain can be read back with Load older."
+            description="One row per batch attempt chain, newest first. A failed batch retries with bounded backoff, then becomes dead-lettered; errors are stored redacted (never the target URL, token or header values) and the local log is untouched. Every attempt is kept, so an old drain can be read back with Load older."
             meta={
                 rows.length === 0 ? undefined : `${String(rows.length)} loaded`
             }

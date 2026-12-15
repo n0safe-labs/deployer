@@ -1,8 +1,8 @@
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { standard } from '@deployer/orpc-utils'
 
-import { runtimeWhoamiSchema } from './protocol'
+import { runtimeErrorContracts, runtimeWhoamiSchema } from './protocol'
 
 /**
  * Who this runtime is serving.
@@ -17,5 +17,5 @@ export const runtimeWhoamiContract = standard
     .path('/v1/meta/whoami')
     .input(z.object({}))
     .output(runtimeWhoamiSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [...runtimeErrorContracts(e)])
     .build()

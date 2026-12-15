@@ -10,6 +10,7 @@ import {
     ClusterNodeRepository,
     NodeConfigRepository,
 } from '@deployer/node-state'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     SwarmCluster,
     SwarmParticipation,
@@ -27,6 +28,10 @@ import {
     SwarmFleetPort,
     SwarmParticipationPort,
 } from '../../cluster.ports'
+import {
+    FleetHistoryRepository,
+    type NewServiceOperation,
+} from '../../repositories/fleet-history.repository'
 
 import { ClusterService, type ClusterServiceShape } from './cluster.service'
 
@@ -53,6 +58,22 @@ type ClusterCollaboratorRequirements = Exclude<
  */
 const engineStub: Record<string, unknown> = {}
 
+const recordedOperations: NewServiceOperation[] = []
+const historyRepo = {
+    recordTaskObservations: vi.fn(() => Effect.succeed(0)),
+    listTaskHistory: vi.fn(() =>
+        Effect.succeed({ items: [], total: 0, limit: 50, offset: 0 })
+    ),
+    recordServiceOperation: vi.fn((input: NewServiceOperation) =>
+        Effect.sync(() => {
+            recordedOperations.push(input)
+        })
+    ),
+    listServiceOperations: vi.fn(() =>
+        Effect.succeed({ items: [], total: 0, limit: 50, offset: 0 })
+    ),
+}
+
 /**
  * Inert collaborators for the requirements the ports propagate.
  *
@@ -65,7 +86,9 @@ const stubContext: Context.Context<ClusterCollaboratorRequirements> =
         Context.add(SwarmParticipation, {} as never),
         Context.add(SwarmParticipationDefaultsService, {} as never),
         Context.add(ClusterNodeRepository, {} as never),
-        Context.add(NodeConfigRepository, {} as never)
+        Context.add(NodeConfigRepository, {} as never),
+        Context.add(FleetHistoryRepository, historyRepo as never),
+        Context.add(DatabasePort, {} as never)
     )
 
 /**
@@ -187,6 +210,7 @@ describe('ClusterService', () => {
     }
 
     beforeEach(() => {
+        recordedOperations.length = 0
         engineLabels = {}
         engineUpdateApplies = true
         engineAvailability = 'active'
@@ -784,6 +808,141 @@ describe('ClusterService', () => {
         expect(swarm.scaleSwarmService).toHaveBeenCalledWith('svc', 3)
         expect(swarm.removeSwarmService).toHaveBeenCalledWith('svc')
         expect(swarm.rollbackSwarmService).toHaveBeenCalledWith('svc')
+        expect(recordedOperations).toEqual([
+            expect.objectContaining({
+                serviceId: 'svc',
+                serviceName: 'svc',
+                action: 'scale',
+                source: 'fleet.cluster',
+                detail: { replicas: 3 },
+            }),
+            expect.objectContaining({
+                serviceId: 'svc',
+                serviceName: 'svc',
+                action: 'remove',
+                source: 'fleet.cluster',
+                detail: null,
+            }),
+            expect.objectContaining({
+                serviceId: 'svc',
+                serviceName: 'svc',
+                action: 'rollback',
+                source: 'fleet.cluster',
+                detail: { rolledBack: true },
+            }),
+        ])
+    })
+
+    it('forceUpdateService bumps TaskTemplate.ForceUpdate and records provenance', async () => {
+        let forceUpdate = 4
+        const inspect = vi.fn(() =>
+            Effect.succeed({
+                ID: 'svc',
+                Version: { Index: 2 },
+                Spec: {
+                    Name: 'api',
+                    Labels: {},
+                    Mode: { Replicated: { Replicas: 1 } },
+                    TaskTemplate: {
+                        ForceUpdate: forceUpdate,
+                        ContainerSpec: { Image: 'api:1' },
+                    },
+                },
+            })
+        )
+        const update = vi.fn(
+            (
+                _id: string,
+                _version: number,
+                spec: { TaskTemplate?: { ForceUpdate?: number } }
+            ) => {
+                forceUpdate = spec.TaskTemplate?.ForceUpdate ?? forceUpdate
+                return Effect.void
+            }
+        )
+        engineStub.swarmServices = { inspect, update }
+
+        await expect(run(service.forceUpdateService('svc'))).resolves.toEqual({
+            serviceId: 'svc',
+            forceUpdate: 5,
+        })
+
+        expect(inspect).toHaveBeenCalledWith('svc')
+        expect(update).toHaveBeenCalledWith(
+            'svc',
+            2,
+            expect.objectContaining({
+                TaskTemplate: expect.objectContaining({ ForceUpdate: 5 }),
+            })
+        )
+        expect(recordedOperations).toContainEqual(
+            expect.objectContaining({
+                serviceId: 'svc',
+                serviceName: 'api',
+                action: 'force-update',
+                source: 'fleet.cluster',
+                detail: { forceUpdate: 5 },
+            })
+        )
+    })
+
+    it('forceUpdateService refuses a service without TaskTemplate', async () => {
+        engineStub.swarmServices = {
+            inspect: vi.fn(() =>
+                Effect.succeed({
+                    ID: 'svc',
+                    Version: { Index: 2 },
+                    Spec: { Name: 'api', Labels: {} },
+                })
+            ),
+            update: vi.fn(() => Effect.void),
+        }
+
+        await expect(
+            run(service.forceUpdateService('svc'))
+        ).rejects.toMatchObject({ _tag: 'SwarmInvalid' })
+        expect(recordedOperations).toEqual([])
+    })
+
+    it('listTaskHistory maps rows to ISO timestamps and normalizes eventKind', async () => {
+        historyRepo.listTaskHistory.mockReturnValueOnce(
+            Effect.succeed({
+                items: [
+                    {
+                        id: 'h1',
+                        fingerprint: 'fp',
+                        taskId: 't1',
+                        serviceId: 'svc',
+                        serviceName: 'api',
+                        nodeId: 'n1',
+                        slot: 1,
+                        state: 'running',
+                        desiredState: 'running',
+                        previousState: null,
+                        eventKind: 'unexpected',
+                        error: null,
+                        image: null,
+                        containerId: null,
+                        occurredAt: new Date('2026-12-15T10:00:00.000Z'),
+                        observedAt: new Date('2026-12-15T10:00:01.000Z'),
+                        createdAt: new Date('2026-12-15T10:00:01.000Z'),
+                    },
+                ],
+                total: 1,
+                limit: 50,
+                offset: 0,
+            }) as never
+        )
+
+        const page = await run(service.listTaskHistory({}))
+
+        expect(page.total).toBe(1)
+        expect(page.items[0]).toMatchObject({
+            id: 'h1',
+            eventKind: 'observed',
+            occurredAt: '2026-12-15T10:00:00.000Z',
+            observedAt: '2026-12-15T10:00:01.000Z',
+        })
     })
 
     it('refuses to scale a GLOBAL service instead of rewriting it as replicated', async () => {

@@ -1,0 +1,21 @@
+{
+    "name": "sse-malformed-cursor",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/stream?after=not-a-cursor",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT"
+        }
+    },
+    "requires": "fake-agent"
+}

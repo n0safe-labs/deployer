@@ -6,6 +6,7 @@ import {
     check,
     index,
     integer,
+    jsonb,
     pgTable,
     text,
     timestamp,
@@ -14,13 +15,21 @@ import {
 } from 'drizzle-orm/pg-core'
 
 /**
- * The three stored trails a retention policy may govern.
+ * The stored trails and stores a retention policy may govern.
  *
  * Kept as a literal union so a new trail is a compile error everywhere that
  * switches on a scope (the enforcement ledger, the policy upsert, the hold
  * predicate). The database CHECK lists the same values.
  */
-export type RetentionScope = 'platform_audit' | 'auth_audit' | 'runtime_logs'
+export type RetentionScope =
+    | 'platform_audit'
+    | 'auth_audit'
+    | 'runtime_logs'
+    | 'metric_samples'
+    | 'metric_rollups'
+    | 'docker_activity'
+    | 'request_events'
+    | 'log_drain_deliveries'
 
 /** A legal hold can only name one of the two audit trails: runtime logs are not evidence. */
 export type LegalHoldScope = Extract<
@@ -33,10 +42,12 @@ export type RetentionEnforcementTrigger = 'scheduled' | 'manual'
 
 /**
  * `partial` means the run stopped on purpose: a legal hold covers part of the
- * eligible prefix, or the batch cap was reached. It is not a failure; `failed`
- * is reserved for a run that could not complete.
+ * eligible prefix, or the batch cap was reached. `degraded` means a BFF-owned
+ * target table (or its dependency) is missing, so the scope was not checked;
+ * `failed` is reserved for a run that could not complete.
  */
-export type RetentionEnforcementStatus = 'succeeded' | 'failed' | 'partial'
+export type RetentionEnforcementStatus =
+    'succeeded' | 'failed' | 'partial' | 'degraded'
 
 /**
  * ONE retention policy per scope.
@@ -63,8 +74,10 @@ export const retentionPolicies = pgTable(
         scope: text('scope').$type<RetentionScope>().notNull(),
         /** False parks the policy without deleting the configured window. */
         enabled: boolean('enabled').notNull().default(true),
-        /** How many days of the trail to keep, in the service's [7, 3650] bound. */
+        /** How many days of the trail to keep; bounds live in the services. */
         retentionDays: integer('retention_days').notNull(),
+        /** Metric raw samples only: exact hours; takes precedence over days*24. */
+        retentionHours: integer('retention_hours'),
         /** Runtime logs only: the hard store bound. NULL means "no row cap". */
         maxRows: integer('max_rows'),
         /** The actor id that last wrote the row; a label, not a foreign key. */
@@ -80,11 +93,15 @@ export const retentionPolicies = pgTable(
         uniqueIndex('retention_policies_scope_key').on(table.scope),
         check(
             'retention_policies_scope_check',
-            sql`${table.scope} IN ('platform_audit', 'auth_audit', 'runtime_logs')`
+            sql`${table.scope} IN ('platform_audit', 'auth_audit', 'runtime_logs', 'metric_samples', 'metric_rollups', 'docker_activity', 'request_events', 'log_drain_deliveries')`
         ),
         check(
             'retention_policies_retention_days_check',
             sql`${table.retentionDays} > 0`
+        ),
+        check(
+            'retention_policies_retention_hours_check',
+            sql`${table.retentionHours} IS NULL OR ${table.retentionHours} > 0`
         ),
         check(
             'retention_policies_max_rows_check',
@@ -200,7 +217,7 @@ export const retentionEnforcementRuns = pgTable(
         scope: text('scope').$type<RetentionScope>().notNull(),
         /** Scheduled tick or an explicit operator request. */
         trigger: text('trigger').$type<RetentionEnforcementTrigger>().notNull(),
-        /** `partial` when a hold or the batch cap stopped the run on purpose. */
+        /** `partial` when a hold or batch cap stopped the run; `degraded` when a target was unavailable. */
         status: text('status').$type<RetentionEnforcementStatus>().notNull(),
         /** The age boundary the run used; null when the policy was disabled. */
         cutoff: timestamp('cutoff', { withTimezone: true }),
@@ -214,6 +231,11 @@ export const retentionEnforcementRuns = pgTable(
         checkpointId: bigint('checkpoint_id', { mode: 'number' }),
         /** The failure message, truncated; null on success/partial. */
         error: text('error'),
+        /** Scopes/tables this run could not check (currently `scope:table` entries). */
+        notChecked: jsonb('not_checked')
+            .$type<string[]>()
+            .notNull()
+            .default([]),
         startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
         finishedAt: timestamp('finished_at', { withTimezone: true }),
     },
@@ -224,7 +246,7 @@ export const retentionEnforcementRuns = pgTable(
         ),
         check(
             'retention_enforcement_runs_scope_check',
-            sql`${table.scope} IN ('platform_audit', 'auth_audit', 'runtime_logs')`
+            sql`${table.scope} IN ('platform_audit', 'auth_audit', 'runtime_logs', 'metric_samples', 'metric_rollups', 'docker_activity', 'request_events', 'log_drain_deliveries')`
         ),
         check(
             'retention_enforcement_runs_trigger_check',
@@ -232,7 +254,7 @@ export const retentionEnforcementRuns = pgTable(
         ),
         check(
             'retention_enforcement_runs_status_check',
-            sql`${table.status} IN ('succeeded', 'failed', 'partial')`
+            sql`${table.status} IN ('succeeded', 'failed', 'partial', 'degraded')`
         ),
     ]
 )

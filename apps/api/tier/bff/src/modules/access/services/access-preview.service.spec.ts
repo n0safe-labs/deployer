@@ -59,6 +59,8 @@ const decision = {
     grantId: 'g-1',
     expiresAt: new Date('2027-01-01T00:00:00Z'),
     conditions: ['time: until 2027'],
+    conditionRefusal: 'condition-not-met' as
+        'missing-request-fact' | 'unknown-condition' | 'condition-not-met',
 }
 
 const explainAnswer = {
@@ -222,7 +224,34 @@ describe('AccessRolesService preview reads', () => {
         })
         expect(answer.grants[0]?.expiresAt).toBe('2027-01-01T00:00:00.000Z')
         expect(answer.decisions[0]?.conditions).toEqual(decision.conditions)
+        expect(answer.decisions[0]?.conditionRefusal).toBe('condition-not-met')
         expect(answer.unattributed).toEqual(explainAnswer.unattributed)
+    })
+
+    it('forwards explicit request facts on explain, and omits them when absent', async () => {
+        const { service, explain } = makeService()
+
+        await Effect.runPromise(
+            service.effectiveExplain({
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+                requestIp: '10.0.0.4',
+                requestEnvironmentKind: 'production',
+            })
+        )
+        expect(explain).toHaveBeenCalledWith({
+            params: undefined,
+            query: {
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+                requestIp: '10.0.0.4',
+                requestEnvironmentKind: 'production',
+            },
+            body: undefined,
+            headers: undefined,
+        })
     })
 
     it('answers an empty unattributed list when identity omits the field', async () => {
@@ -265,6 +294,66 @@ describe('AccessRolesService preview reads', () => {
         expect(create).not.toHaveBeenCalled()
         expect(update).not.toHaveBeenCalled()
         expect(assign).not.toHaveBeenCalled()
+    })
+
+    it('forwards request facts on simulate and maps unattributed access', async () => {
+        const { service, simulate } = makeService()
+        simulate.mockReturnValueOnce(
+            Effect.succeed({
+                ...simulation,
+                decisions: [
+                    {
+                        ...decision,
+                        allowed: false,
+                        conditionRefusal: 'missing-request-fact' as const,
+                    },
+                ],
+                unattributed: [
+                    {
+                        source: 'group' as const,
+                        detail: 'group "Owners" is outside the requested scope',
+                        permissions: [],
+                    },
+                ],
+            })
+        )
+        const input = {
+            subjectId: 'u-1',
+            scope: 'project' as const,
+            scopeId: 'p-1',
+            requestIp: '10.0.0.4',
+            requestEnvironmentKind: 'staging',
+            change: {
+                kind: 'grant' as const,
+                roleId: 'r-1',
+                permissions: ['service:deploy'],
+                effect: 'allow' as const,
+                expiresAt: null,
+                condition: null,
+            },
+        }
+
+        const answer = await Effect.runPromise(service.simulate(input))
+
+        expect(simulate).toHaveBeenCalledWith({
+            subjectId: 'u-1',
+            scope: 'project',
+            scopeId: 'p-1',
+            requestIp: '10.0.0.4',
+            requestEnvironmentKind: 'staging',
+            change: input.change,
+        })
+        expect(answer.applied).toBe(false)
+        expect(answer.decisions[0]?.conditionRefusal).toBe(
+            'missing-request-fact'
+        )
+        expect(answer.unattributed).toEqual([
+            {
+                source: 'group',
+                detail: 'group "Owners" is outside the requested scope',
+                permissions: [],
+            },
+        ])
     })
 
     it('binds the preview to a POST route', () => {

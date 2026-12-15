@@ -17,11 +17,12 @@ import {
     type LogLine,
 } from '@deployer/ui/dashboard'
 
-import { useLogExplorer } from '@/domains/logs/hooks'
+import { useLogExplorer, useLogProjects } from '@/domains/logs/hooks'
 import {
     LOG_RANGES,
     LOG_RANGE_VALUES,
     logClock,
+    logHighlightTerm,
     logLineText,
     logLinesToText,
     logRangeLabel,
@@ -42,6 +43,7 @@ const LOADED_LINE_CAP = 5_000
 
 /** The screen's address: filters and window survive a reload and can be shared. */
 const FILTERS = {
+    project: param.string(),
     service: param.string(),
     environment: param.string(),
     deployment: param.string(),
@@ -66,8 +68,10 @@ function download(name: string, text: string) {
 
 export default function LogsPage() {
     const { state, set, reset } = useUrlState(FILTERS)
+    const projectsQuery = useLogProjects()
+    const projects = projectsQuery.data?.items ?? []
     const query = useLogExplorer({
-        projectId: '',
+        projectId: state.project,
         serviceIds: state.service === '' ? [] : [state.service],
         environment: state.environment,
         deploymentId: state.deployment,
@@ -104,12 +108,28 @@ export default function LogsPage() {
         [pages]
     )
 
+    const projectOptions = [
+        { value: '', label: 'All projects' },
+        ...projects.map((project) => ({
+            value: project.id,
+            label: project.name,
+        })),
+        ...(state.project !== '' &&
+        !projects.some((project) => project.id === state.project)
+            ? [{ value: state.project, label: state.project }]
+            : []),
+    ]
+
     const serviceOptions = [
         { value: '', label: 'All services' },
         ...services.map((service) => ({
             value: service.id,
             label: service.name,
         })),
+        ...(state.service !== '' &&
+        !services.some((service) => service.id === state.service)
+            ? [{ value: state.service, label: state.service }]
+            : []),
     ]
 
     const environments = [
@@ -153,6 +173,7 @@ export default function LogsPage() {
     })
     const atCap = rawLines.length >= LOADED_LINE_CAP
     const filtering =
+        state.project !== '' ||
         state.service !== '' ||
         state.environment !== '' ||
         state.deployment !== '' ||
@@ -219,34 +240,25 @@ export default function LogsPage() {
                         </Button>
                         <SavedLogViews
                             current={{
-                                projectId: '',
-                                serviceIds:
-                                    state.service === '' ? [] : [state.service],
+                                project: state.project,
+                                service: state.service,
                                 environment: state.environment,
-                                deploymentId: state.deployment,
-                                levels:
-                                    state.level === 'all' ? '' : state.level,
-                                streams:
-                                    state.stream === 'all' ? '' : state.stream,
-                                search: state.q,
+                                deployment: state.deployment,
+                                level: state.level,
+                                stream: state.stream,
+                                q: state.q,
                                 range: state.range,
                             }}
+                            filtersActive={filtering}
                             onApply={(view) => {
                                 set({
-                                    service: view.serviceIds[0] ?? '',
+                                    project: view.project,
+                                    service: view.service,
                                     environment: view.environment,
-                                    deployment: view.deploymentId,
-                                    level: (
-                                        LEVELS as readonly string[]
-                                    ).includes(view.levels)
-                                        ? (view.levels as (typeof LEVELS)[number])
-                                        : 'all',
-                                    stream: (
-                                        STREAMS as readonly string[]
-                                    ).includes(view.streams)
-                                        ? (view.streams as (typeof STREAMS)[number])
-                                        : 'all',
-                                    q: view.search,
+                                    deployment: view.deployment,
+                                    level: view.level,
+                                    stream: view.stream,
+                                    q: view.q,
                                     range: view.range,
                                 })
                             }}
@@ -269,12 +281,21 @@ export default function LogsPage() {
                     <SearchInput
                         className="w-full sm:max-w-xs"
                         aria-label="Search logs"
-                        placeholder="Search log lines"
+                        placeholder='Search: level:error "phrase" -term'
                         value={state.q}
                         onValueChange={(next) => {
                             set({ q: next })
                         }}
                         debounceMs={250}
+                    />
+                    <Select
+                        aria-label="Project"
+                        className="w-full sm:w-56"
+                        value={state.project}
+                        onValueChange={(next) => {
+                            set({ project: next, service: '', deployment: '' })
+                        }}
+                        options={projectOptions}
                     />
                     <Select
                         aria-label="Service"
@@ -359,9 +380,9 @@ export default function LogsPage() {
                     </Button>
                 </div>
                 <p className="text-muted-foreground mt-3 text-xs">
-                    Levels are inferred from the message text
-                    (error/fatal/panic, warn/warning), not a structured
-                    severity.
+                    {
+                        'Search: bare words, "quoted phrases", -term exclusions, and field filters (level:error, stream:stderr, environment:production, deployment:<uuid>, project:<uuid>, container:<name|id>). Levels are inferred from the message text (error/fatal/panic, warn/warning), not a structured severity.'
+                    }
                 </p>
             </Panel>
 
@@ -415,7 +436,7 @@ export default function LogsPage() {
                     <LogViewer
                         label="Cross-service logs"
                         lines={lines}
-                        query={state.q.trim()}
+                        query={logHighlightTerm(state.q)}
                         lineNumbers
                         className="rounded-none border-0"
                         emptyLabel={

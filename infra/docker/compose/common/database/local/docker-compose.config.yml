@@ -3,5 +3,5 @@
 # file/volume (compose-owned path); the API owns it when supervised.
 # =====================================================================
 services:
-  local-db:
-    restart: "no"
+    local-db:
+        restart: 'no'

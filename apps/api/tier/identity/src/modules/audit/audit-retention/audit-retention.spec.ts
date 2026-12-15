@@ -3,12 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { AuthAuditRetentionScheduler } from '../audit-retention-scheduler.service'
+
 import {
     AUTH_AUDIT_RETENTION_MAX_DAYS,
     AUTH_AUDIT_RETENTION_MIN_DAYS,
     resolveAuthAuditRetention,
 } from './audit-retention'
-import { AuthAuditRetentionScheduler } from '../audit-retention-scheduler.service'
 import {
     AuditRetentionRepository,
     type AuditRetentionRepositoryShape,

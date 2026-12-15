@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 
 import type { ApiEnv } from '@deployer/env'
-import { createModuleContext } from '@deployer/nest-effect'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
@@ -38,6 +38,7 @@ import {
     NOTIFICATION_ROUTE_CONSUMER_NAME,
     NotificationRouteConsumer,
 } from './services/notification-route-consumer.service'
+import { NotificationRouteDigestFlusher } from './services/notification-route-digest-flusher.service'
 import { NotificationRoutesService } from './services/notification-route.service'
 import { NotificationSettingsService } from './services/notification-settings.service'
 
@@ -179,6 +180,14 @@ export class NotificationsModule extends createModuleContext(
                 useClass: NotificationRoutesService.live,
             },
             {
+                // The flusher owns its options (interval/clock/owner/batch/claim
+                // TTL); useFactory keeps Nest from resolving the optional options
+                // object as a class parameter.
+                provide: NotificationRouteDigestFlusher,
+                useFactory: () => new NotificationRouteDigestFlusher.live(),
+            },
+            serviceLifecycle(NotificationRouteDigestFlusher),
+            {
                 // The consumer's stores are constructor arguments, like the
                 // dispatcher's: the outbox calls `handle` with no Effect context.
                 provide: NotificationRouteConsumer,
@@ -226,5 +235,6 @@ export class NotificationsModule extends createModuleContext(
     AlertRuleRepository,
     ChannelAdapterRegistry,
     NotificationDispatcher,
-    NotificationRoutesService
+    NotificationRoutesService,
+    NotificationRouteDigestFlusher
 ) {}

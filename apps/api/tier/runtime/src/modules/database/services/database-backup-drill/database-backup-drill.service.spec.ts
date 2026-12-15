@@ -7,9 +7,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine, type ExecResult } from '@deployer/docker'
-import type { DatabaseBackupExecutionDetail } from '@deployer/runtime-contracts'
+import {
+    notConfiguredRemote,
+    type BackupDestinationStatus,
+    type BackupRemoteState,
+    type DatabaseBackupExecutionDetail,
+} from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
+import {
+    BackupDestination,
+    type BackupDestinationShape,
+} from '../../../../core/backup/backup-destination/backup-destination.service'
 import { provideTo } from '../../../runners/testing'
 import { backupChecksum, sealBackup } from '../../backup/backup.rules'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
@@ -60,6 +69,9 @@ function execution(
         sizeBytes: 128,
         storageKey: `${DATABASE_ID}/${EXECUTION_ID}.dbk`,
         checksum: null,
+        destination: 'local',
+        remote: notConfiguredRemote(),
+        secondary: notConfiguredRemote(),
         encryption: 'aes-256-gcm',
         error: null,
         prunedCount: 0,
@@ -115,13 +127,62 @@ function fakeStore(input: {
     }
 }
 
+function remoteState(
+    overrides: Partial<BackupRemoteState> = {}
+): BackupRemoteState {
+    return {
+        status: 'ok',
+        destination: 's3://bucket/prefix',
+        objectKey: 'managed-databases/db/execution.dbk',
+        uploadedAt: NOW.toISOString(),
+        sizeBytes: 128,
+        etag: 'etag',
+        error: null,
+        ...overrides,
+    }
+}
+
+function destinationStatus(): BackupDestinationStatus {
+    return {
+        configured: false,
+        misconfigured: false,
+        healthy: null,
+        endpoint: null,
+        bucket: null,
+        prefix: null,
+        reason: null,
+    }
+}
+
+function fakeDestination(
+    input: {
+        readonly download?: BackupDestinationShape['download']
+    } = {}
+) {
+    const download = vi.fn(input.download ?? (() => Effect.succeed(null)))
+    const shape: BackupDestinationShape = {
+        status: vi.fn(() => Effect.succeed(destinationStatus())),
+        secondaryStatus: vi.fn(() => Effect.succeed(destinationStatus())),
+        upload: vi.fn(() =>
+            Effect.fail(new Error('upload not used in a drill'))
+        ) as unknown as BackupDestinationShape['upload'],
+        download: download as unknown as BackupDestinationShape['download'],
+        head: vi.fn(() => Effect.succeed(null)),
+        delete: vi.fn(() => Effect.succeed(true)),
+        list: vi.fn(() => Effect.succeed([])),
+    }
+    return { shape, download }
+}
+
 function makeService(input: {
     readonly root: string
     readonly database: ManagedDatabase
     readonly execution: DatabaseBackupExecutionDetail
     readonly docker: ReturnType<typeof fakeDocker>
+    readonly destination?: ReturnType<typeof fakeDestination>
 }) {
     const store = fakeStore(input)
+    const destination = input.destination ?? fakeDestination()
     const service = new DatabaseBackupDrillService.live({
         root: input.root,
         now: () => NOW,
@@ -142,10 +203,11 @@ function makeService(input: {
             Effect.provideService(PlatformSecret, {
                 get: () => Effect.succeed(SECRET),
                 accepted: () => Effect.succeed([SECRET]),
-            } as never)
+            } as never),
+            Effect.provideService(BackupDestination, destination.shape as never)
         )
     )
-    return { service: provided, store }
+    return { service: provided, store, destination }
 }
 
 async function artifactRoot(): Promise<{
@@ -199,6 +261,8 @@ describe('the managed-database restore drill', () => {
         )
         expect(outcome.drill.tableCount).toBe(7)
         expect(outcome.drill.rowCount).toBe(1234)
+        expect(outcome.drill.artifactSource).toBe('local')
+        expect(outcome.drill.remoteVerified).toBeNull()
         expect(store.recordDrill).toHaveBeenCalledWith(
             EXECUTION_ID,
             expect.objectContaining({ status: 'passed' })
@@ -275,6 +339,105 @@ describe('the managed-database restore drill', () => {
 
         expect(Exit.isFailure(result)).toBe(true)
         expect(docker.calls).toHaveLength(0)
+    })
+
+    it('falls back to a verified offsite copy when the local artifact is missing', async () => {
+        const directory = await root()
+        const sealed = sealBackup(PLAINTEXT, SECRET)
+        const docker = fakeDocker('7|1234\n')
+        const destination = fakeDestination({
+            download: () => Effect.succeed(sealed),
+        })
+        const { service } = makeService({
+            root: directory,
+            database: database(),
+            execution: execution({
+                checksum: backupChecksum(sealed),
+                destination: 's3',
+                remote: remoteState(),
+            }),
+            docker,
+            destination,
+        })
+
+        const outcome = await Effect.runPromise(
+            service.drillBackup({ databaseId: DATABASE_ID })
+        )
+
+        expect(outcome.drill.status).toBe('passed')
+        expect(outcome.drill.artifactSource).toBe('primary')
+        expect(outcome.drill.remoteVerified).toBe(true)
+        expect(destination.download).toHaveBeenCalledWith(
+            remoteState().objectKey,
+            'primary'
+        )
+        expect(docker.calls[1]?.input).toBe(PLAINTEXT.toString('base64'))
+    })
+
+    it('fails the drill when a present remote copy does not match the recorded checksum', async () => {
+        const directory = await root()
+        const sealed = sealBackup(PLAINTEXT, SECRET)
+        const docker = fakeDocker()
+        const destination = fakeDestination({
+            download: () => Effect.succeed(Buffer.from('tampered')),
+        })
+        const { service, store } = makeService({
+            root: directory,
+            database: database(),
+            execution: execution({
+                checksum: backupChecksum(sealed),
+                destination: 's3',
+                remote: remoteState(),
+            }),
+            docker,
+            destination,
+        })
+
+        const exit = await Effect.runPromiseExit(
+            service.drillBackup({ databaseId: DATABASE_ID })
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(
+            Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ''
+        ).toContain('does not match the recorded SHA-256')
+        expect(store.recordDrill).toHaveBeenCalledWith(
+            EXECUTION_ID,
+            expect.objectContaining({
+                status: 'failed',
+                remoteVerified: false,
+            })
+        )
+        expect(docker.calls).toHaveLength(0)
+    })
+
+    it('verifies the offsite copy even when the local artifact is present', async () => {
+        const { root: artifactDir, sealed } = await artifactRoot()
+        roots.push(artifactDir)
+        const docker = fakeDocker('2|10\n')
+        const destination = fakeDestination({
+            download: () => Effect.succeed(sealed),
+        })
+        const { service } = makeService({
+            root: artifactDir,
+            database: database(),
+            execution: execution({
+                checksum: backupChecksum(sealed),
+                destination: 's3',
+                remote: remoteState(),
+            }),
+            docker,
+            destination,
+        })
+
+        const outcome = await Effect.runPromise(
+            service.drillBackup({ databaseId: DATABASE_ID })
+        )
+
+        expect(outcome.drill.status).toBe('passed')
+        expect(outcome.drill.artifactSource).toBe('local')
+        expect(outcome.drill.remoteVerified).toBe(true)
+        expect(destination.download).toHaveBeenCalled()
     })
 
     it('refuses a Redis artifact before reading the file', async () => {

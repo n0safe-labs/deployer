@@ -70,6 +70,52 @@ describe('staleFor', () => {
         })
     })
 
+    it('accepts the logs screen keys and rejects keys from other screens', () => {
+        expect(
+            staleFor('logs', {
+                project: 'proj-1',
+                service: 'svc-1',
+                environment: 'production',
+                deployment: 'dep-1',
+                level: 'error',
+                stream: 'stderr',
+                q: 'level:error timeout',
+                range: '1h',
+            })
+        ).toEqual({ stale: false, staleKeys: [] })
+        expect(staleFor('logs', { project: 'proj-1', under: 'grp-1' })).toEqual(
+            {
+                stale: true,
+                staleKeys: ['under'],
+            }
+        )
+        expect(staleFor('logs', { offset: 300 })).toEqual({
+            stale: true,
+            staleKeys: ['offset'],
+        })
+    })
+
+    it('accepts the audit screen keys and rejects keys from other screens', () => {
+        expect(
+            staleFor('audit', {
+                q: 'deploy',
+                action: 'service.create',
+                actor: 'user-1',
+                resource: 'service',
+                project: 'proj-1',
+                service: 'svc-1',
+                from: '2026-12-01',
+                to: '2026-12-09',
+            })
+        ).toEqual({ stale: false, staleKeys: [] })
+        expect(
+            staleFor('audit', { q: 'deploy', range: '1h', sort: 'name' })
+        ).toEqual({
+            stale: true,
+            staleKeys: ['range', 'sort'],
+        })
+    })
+
     it('is stale for a screen outside the registry, listing every key', () => {
         expect(staleFor('deployments', { q: 'api', status: 'failed' })).toEqual(
             {

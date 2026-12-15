@@ -42,6 +42,81 @@ export const NODE_AGENT_ADMIN_SOCKET_PATH = `${NODE_AGENT_ADMIN_RUN_DIR}/admin.s
 export const NODE_AGENT_RUNTIME_VOLUME = 'deployer-node-runtime'
 /** Where the runtime volume is mounted in the agent. */
 export const NODE_AGENT_RUNTIME_DIR = '/run/deployer-runtime'
+/** The workload runtime door inside its dedicated volume. */
+export const NODE_AGENT_RUNTIME_SOCKET_PATH = `${NODE_AGENT_RUNTIME_DIR}/runtime.sock`
+/** The explicit switch: only `true` / `1` enables the workload runtime door; unset/typo stays off. */
+export const NODE_AGENT_RUNTIME_ENABLED_ENV = 'NODE_AGENT_RUNTIME_ENABLED'
+/** The socket path the agent's runtime transport binds. */
+export const NODE_AGENT_RUNTIME_SOCKET_ENV = 'NODE_AGENT_RUNTIME_SOCKET'
+/** The dedicated named volume workloads mount for the runtime door. */
+export const NODE_AGENT_RUNTIME_VOLUME_ENV = 'NODE_AGENT_RUNTIME_VOLUME'
+
+/**
+ * Typed provisioning refusal for the workload runtime door. When the door is explicitly enabled, a missing runtime
+ * volume, an invalid socket/owner/volume configuration or a failed chown is fatal instead of a silently unreachable door.
+ */
+export class NodeAgentRuntimeProvisioningError extends Error {
+    readonly code = 'NODE_AGENT_RUNTIME_PROVISIONING_REFUSED'
+    constructor(readonly reason: string) {
+        super(reason)
+        this.name = 'NodeAgentRuntimeProvisioningError'
+    }
+}
+
+const NAMED_VOLUME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
+
+function runtimeProvisioningProblem(options: {
+    readonly runtimeSocketPath?: string
+    readonly runtimeVolume?: string
+    readonly socketUid?: number
+    readonly socketGid?: number
+}): string | null {
+    const socket = options.runtimeSocketPath ?? NODE_AGENT_RUNTIME_SOCKET_PATH
+    if (
+        socket.includes('\0') ||
+        socket.split(/[\\/]/).includes('..') ||
+        !socket.startsWith(`${NODE_AGENT_RUNTIME_DIR}/`) ||
+        socket.length <= NODE_AGENT_RUNTIME_DIR.length + 1
+    ) {
+        return `runtime socket ${JSON.stringify(socket)} must be an absolute path inside ${NODE_AGENT_RUNTIME_DIR}`
+    }
+    if (
+        socket === NODE_AGENT_SOCKET_PATH ||
+        socket === NODE_AGENT_ADMIN_SOCKET_PATH
+    ) {
+        return 'runtime socket must be the dedicated runtime door, never the node or admin socket'
+    }
+    const volume = options.runtimeVolume ?? NODE_AGENT_RUNTIME_VOLUME
+    if (
+        !NAMED_VOLUME_PATTERN.test(volume) ||
+        volume === NODE_AGENT_RUN_VOLUME ||
+        volume === NODE_AGENT_ADMIN_VOLUME ||
+        volume === NODE_AGENT_DATA_VOLUME
+    ) {
+        return `runtime volume ${JSON.stringify(volume)} must be a dedicated named volume, never the agent run/admin/data volume`
+    }
+    for (const [name, value] of [
+        ['socketUid', options.socketUid],
+        ['socketGid', options.socketGid],
+    ] as const) {
+        if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
+            return `${name} must be a non-negative integer`
+        }
+    }
+    return null
+}
+
+function assertRuntimeProvisioning(options: {
+    readonly runtimeSocketPath?: string
+    readonly runtimeVolume?: string
+    readonly socketUid?: number
+    readonly socketGid?: number
+}): void {
+    const problem = runtimeProvisioningProblem(options)
+    if (problem !== null) {
+        throw new NodeAgentRuntimeProvisioningError(problem)
+    }
+}
 /** Label marking the container as the agent the platform manages. */
 export const NODE_AGENT_ROLE_LABEL = 'deployer.platform.role'
 export const NODE_AGENT_ROLE = 'node-agent'
@@ -246,6 +321,12 @@ export type NodeAgentContainerOptions = {
     dockerSocket?: string
     /** Where the agent keeps its store. Defaults to `/var/lib/deployer/node-agent`. */
     dataDir?: string
+    /** Whether the workload runtime door is enabled. Explicit: defaults to off. */
+    runtimeEnabled?: boolean
+    /** Where the runtime door binds inside its dedicated volume. Defaults to `/run/deployer-runtime/runtime.sock`. */
+    runtimeSocketPath?: string
+    /** Dedicated named volume for the runtime door. Defaults to `deployer-node-runtime`. */
+    runtimeVolume?: string
     /** Where the agent binds its socket. Defaults to the shared run volume's `agent.sock`. */
     socketPath?: string
     /** Owner of that socket. Defaults to `1001` (the prod tier's `nestjs`); a deployment may name its own user. */
@@ -307,6 +388,12 @@ export type NodeAgentContainerOptions = {
 export function nodeAgentContainerEnv(options: {
     advertiseUrl?: string | null
     dataDir?: string
+    /** Explicit workload runtime door switch. Absent or any value other than boolean true keeps the door off. */
+    runtimeEnabled?: boolean
+    /** Runtime socket path inside the dedicated volume. */
+    runtimeSocketPath?: string
+    /** Dedicated runtime volume name (validated, emitted only through the container spec). */
+    runtimeVolume?: string
     socketPath?: string
     /** The admin socket: its own volume, mounted only into the operator-facing processes. */
     adminSocketPath?: string
@@ -342,6 +429,7 @@ export function nodeAgentContainerEnv(options: {
     /** The build this container runs; the agent reports it and a rollout compares it to the desired image. */
     version?: string
 }): string[] {
+    assertRuntimeProvisioning(options)
     const declared = declaredIpv4Address(options.declaredAddress ?? null)
     // F-04: only what the deployment NAMED is passed. The agent resolves its own LAN address otherwise, and it is the
     // one process that sees the host's interfaces: a value computed by the creating container would be its bridge IP,
@@ -357,6 +445,10 @@ export function nodeAgentContainerEnv(options: {
         `NODE_AGENT_DATA_DIR=${options.dataDir ?? NODE_AGENT_DATA_DIR}`,
         `NODE_AGENT_SOCKET=${options.socketPath ?? NODE_AGENT_SOCKET_PATH}`,
         `NODE_AGENT_ADMIN_SOCKET=${options.adminSocketPath ?? NODE_AGENT_ADMIN_SOCKET_PATH}`,
+        // The workload runtime door is explicitly off unless the deployment enables it. Emitting both the switch and
+        // socket path makes a stale container visibly differ and keeps the default fail-closed.
+        `${NODE_AGENT_RUNTIME_ENABLED_ENV}=${options.runtimeEnabled === true ? 'true' : 'false'}`,
+        `${NODE_AGENT_RUNTIME_SOCKET_ENV}=${options.runtimeSocketPath ?? NODE_AGENT_RUNTIME_SOCKET_PATH}`,
         // The socket's owner is the tier's user, not the agent's: a socket only root can open is a door the services
         // cannot reach, and one only the agent can open is the same file with the wrong trust boundary.
         `NODE_AGENT_SOCKET_UID=${String(options.socketUid ?? DEFAULT_SOCKET_UID)}`,
@@ -392,8 +484,10 @@ export function nodeAgentContainerEnv(options: {
 export function nodeAgentContainerSpec(
     options: NodeAgentContainerOptions
 ): Record<string, unknown> {
+    assertRuntimeProvisioning(options)
     const socket = options.dockerSocket ?? NODE_AGENT_DOCKER_SOCKET
     const dataDir = options.dataDir ?? NODE_AGENT_DATA_DIR
+    const runtimeVolume = options.runtimeVolume ?? NODE_AGENT_RUNTIME_VOLUME
     const socketGid = options.dockerSocketGid ?? dockerSocketGroupId(socket)
     const memory = options.memoryBytes ?? NODE_AGENT_MEMORY_BYTES
     return {
@@ -441,7 +535,7 @@ export function nodeAgentContainerSpec(
                 `${NODE_AGENT_DATA_VOLUME}:${dataDir}`,
                 `${NODE_AGENT_RUN_VOLUME}:${NODE_AGENT_RUN_DIR}`,
                 `${NODE_AGENT_ADMIN_VOLUME}:${NODE_AGENT_ADMIN_RUN_DIR}`,
-                `${NODE_AGENT_RUNTIME_VOLUME}:${NODE_AGENT_RUNTIME_DIR}`,
+                `${runtimeVolume}:${NODE_AGENT_RUNTIME_DIR}`,
                 `${socket}:${NODE_AGENT_DOCKER_SOCKET}`,
             ],
             // The socket is root:docker 0660 on the host; a non-root agent opens it through this supplementary group.
@@ -570,7 +664,8 @@ export async function ensureNodeAgentContainer(
     engine: NodeAgentEngine,
     options: NodeAgentContainerOptions
 ): Promise<EnsureAgentOutcome> {
-    prepareAgentVolumes()
+    assertRuntimeProvisioning(options)
+    prepareAgentVolumes(options)
     // The comparison env is the env the spec CREATES the container with, not a second computation of it. They used to
     // differ (the spec stamps `NODE_AGENT_VERSION` with the image reference, the bare builder with an empty string), so
     // a container created from this very spec never matched it and was replaced on every pass.
@@ -599,16 +694,29 @@ export async function ensureNodeAgentContainer(
  * the same call there is a no-op on its own files. Every step is best-effort — a caller without the mount gets `ENOENT`
  * and the agent reports the socket it could not bind instead of the boot failing.
  */
-function prepareAgentVolumes(): void {
+function prepareAgentVolumes(options: NodeAgentContainerOptions): void {
+    const uid = options.socketUid ?? NODE_AGENT_UID
+    const gid = options.socketGid ?? NODE_AGENT_GID
     for (const dir of [
         NODE_AGENT_RUN_DIR,
         NODE_AGENT_ADMIN_RUN_DIR,
         NODE_AGENT_DATA_DIR,
     ]) {
         try {
-            chownTree(dir, NODE_AGENT_UID, NODE_AGENT_GID)
+            chownTree(dir, uid, gid)
         } catch {
             // Not mounted in this process, or not ours to change (a non-root caller): the agent will say so.
+        }
+    }
+    try {
+        chownTree(NODE_AGENT_RUNTIME_DIR, uid, gid)
+    } catch (error) {
+        // The runtime door is explicitly enabled: a missing volume or an ownership failure must refuse, not produce a
+        // silent unreachable door.
+        if (options.runtimeEnabled === true) {
+            throw new NodeAgentRuntimeProvisioningError(
+                `The runtime door is enabled but its volume directory ${NODE_AGENT_RUNTIME_DIR} could not be provisioned: ${error instanceof Error ? error.message : String(error)}`
+            )
         }
     }
 }
@@ -620,7 +728,7 @@ function chownTree(path: string, uid: number, gid: number): void {
     for (const entry of entries) {
         const child = `${path}/${entry.name}`
         if (entry.isDirectory()) chownTree(child, uid, gid)
-        else if (entry.isFile()) chownSync(child, uid, gid)
+        else if (!entry.isSymbolicLink()) chownSync(child, uid, gid)
     }
 }
 

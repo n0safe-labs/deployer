@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ContainerLogSummary } from '../../../../network/doors/docker-engine/docker-engine'
-
 import {
     buildHttpProbeCommand,
     commandMatchesDeclaration,
@@ -13,6 +11,8 @@ import {
     selectProbeContainer,
     shellQuote,
 } from './node-probe.rules'
+
+import type { ContainerLogSummary } from '../../../../network/doors/docker-engine/docker-engine'
 
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 

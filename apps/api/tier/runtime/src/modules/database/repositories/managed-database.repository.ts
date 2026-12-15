@@ -1,24 +1,30 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
-    DatabaseBackupSchedule,
-    DatabaseBackupScheduleCreateInput,
     ManagedDatabase,
     ManagedDatabaseCreateInput,
 } from '@deployer/contracts-entities'
 import { services } from '@deployer/schema/global/project/deployment'
 import {
     databaseBackupExecutions,
+    databaseBackupScheduleEvents,
     databaseBackupSchedules,
     managedDatabases,
 } from '@deployer/schema/global/runtime/managed-database'
 import {
+    backupRemoteStateSchema,
     databaseBackupDrillResultSchema,
+    notConfiguredRemote,
+    type BackupRemoteState,
     type DatabaseBackupDrillResult,
     type DatabaseBackupExecutionDetail,
+    type DatabaseBackupScheduleDestination,
+    type DatabaseBackupScheduleDetail,
+    type DatabaseBackupScheduleEvent,
+    type DatabaseBackupScheduleEventKind,
     type DatabaseListInput,
 } from '@deployer/runtime-contracts'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
@@ -29,6 +35,31 @@ import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 type DatabaseRow = typeof managedDatabases.$inferSelect
 type ScheduleRow = typeof databaseBackupSchedules.$inferSelect
 type ExecutionRow = typeof databaseBackupExecutions.$inferSelect
+type ScheduleEventRow = typeof databaseBackupScheduleEvents.$inferSelect
+
+type CreateScheduleInput = {
+    readonly databaseId: string
+    readonly cron: string
+    readonly enabled: boolean
+    readonly retentionCount: number
+    readonly retentionDays: number
+    readonly maxStorageBytes: number
+    readonly destination?: DatabaseBackupScheduleDestination
+    readonly createdBy: string
+    readonly nextRunAt: Date | null
+}
+
+type SchedulePatch = {
+    readonly cron?: string
+    readonly enabled?: boolean
+    readonly retentionCount?: number
+    readonly retentionDays?: number
+    readonly maxStorageBytes?: number
+    readonly destination?: DatabaseBackupScheduleDestination
+    readonly nextRunAt?: Date | null
+    readonly pausedAt?: Date | null
+    readonly pausedBy?: string | null
+}
 
 export type ManagedDatabaseStoreShape = ManagedDatabaseStoreImpl
 
@@ -56,7 +87,9 @@ export function toManagedDatabase(row: DatabaseRow): ManagedDatabase {
     }
 }
 
-export function toBackupSchedule(row: ScheduleRow): DatabaseBackupSchedule {
+export function toBackupSchedule(
+    row: ScheduleRow
+): DatabaseBackupScheduleDetail {
     return {
         id: row.id,
         databaseId: row.databaseId,
@@ -65,13 +98,36 @@ export function toBackupSchedule(row: ScheduleRow): DatabaseBackupSchedule {
         retentionCount: row.retentionCount,
         retentionDays: row.retentionDays,
         maxStorageBytes: row.maxStorageBytes,
-        destination: row.destination,
+        destination: row.destination === 's3' ? 's3' : 'local',
         lastRunAt: row.lastRunAt ?? null,
         nextRunAt: row.nextRunAt ?? null,
+        pausedAt: row.pausedAt ?? null,
+        pausedBy: row.pausedBy ?? null,
         createdBy: row.createdBy,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     }
+}
+
+export function toBackupScheduleEvent(
+    row: ScheduleEventRow
+): DatabaseBackupScheduleEvent {
+    return {
+        id: row.id,
+        scheduleId: row.scheduleId ?? null,
+        databaseId: row.databaseId,
+        cron: row.cron,
+        kind: row.kind,
+        actor: row.actor ?? null,
+        summary: row.summary,
+        changes: row.changes ?? null,
+        createdAt: row.createdAt,
+    }
+}
+
+function toRemoteState(value: unknown): BackupRemoteState {
+    const parsed = backupRemoteStateSchema.safeParse(value)
+    return parsed.success ? parsed.data : notConfiguredRemote()
 }
 
 export function toBackupExecution(
@@ -88,6 +144,9 @@ export function toBackupExecution(
         sizeBytes: row.sizeBytes,
         storageKey: row.storageKey ?? null,
         checksum: row.checksum ?? null,
+        destination: row.destination === 's3' ? 's3' : 'local',
+        remote: toRemoteState(row.remote),
+        secondary: toRemoteState(row.secondary),
         encryption: row.encryption,
         error: row.error ?? null,
         prunedCount: row.prunedCount,
@@ -461,12 +520,7 @@ export class ManagedDatabaseStoreImpl {
 
     // ── Schedules ───────────────────────────────────────────────────────────
 
-    createSchedule(
-        input: DatabaseBackupScheduleCreateInput & {
-            createdBy: string
-            nextRunAt: Date | null
-        }
-    ) {
+    createSchedule(input: CreateScheduleInput) {
         return wrap(
             'Failed to create the backup schedule',
             Effect.gen(function* () {
@@ -482,7 +536,7 @@ export class ManagedDatabaseStoreImpl {
                             retentionCount: input.retentionCount,
                             retentionDays: input.retentionDays,
                             maxStorageBytes: input.maxStorageBytes,
-                            destination: 'local',
+                            destination: input.destination ?? 'local',
                             nextRunAt: input.nextRunAt,
                             createdBy: input.createdBy,
                             createdAt: new Date(),
@@ -543,6 +597,126 @@ export class ManagedDatabaseStoreImpl {
         )
     }
 
+    updateSchedule(id: string, patch: SchedulePatch) {
+        return wrap(
+            'Failed to update the backup schedule',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(databaseBackupSchedules)
+                        .set({
+                            ...(patch.cron === undefined
+                                ? {}
+                                : { cron: patch.cron }),
+                            ...(patch.enabled === undefined
+                                ? {}
+                                : { enabled: patch.enabled }),
+                            ...(patch.retentionCount === undefined
+                                ? {}
+                                : { retentionCount: patch.retentionCount }),
+                            ...(patch.retentionDays === undefined
+                                ? {}
+                                : { retentionDays: patch.retentionDays }),
+                            ...(patch.maxStorageBytes === undefined
+                                ? {}
+                                : {
+                                      maxStorageBytes: patch.maxStorageBytes,
+                                  }),
+                            ...(patch.destination === undefined
+                                ? {}
+                                : { destination: patch.destination }),
+                            ...(patch.nextRunAt === undefined
+                                ? {}
+                                : { nextRunAt: patch.nextRunAt }),
+                            ...(patch.pausedAt === undefined
+                                ? {}
+                                : { pausedAt: patch.pausedAt }),
+                            ...(patch.pausedBy === undefined
+                                ? {}
+                                : { pausedBy: patch.pausedBy }),
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(databaseBackupSchedules.id, id))
+                        .returning()
+                    return updated ?? null
+                })
+                if (row === null)
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Backup schedule "${id}" was not found`,
+                        })
+                    )
+                return toBackupSchedule(row)
+            })
+        )
+    }
+
+    insertScheduleEvent(input: {
+        readonly scheduleId: string | null
+        readonly databaseId: string
+        readonly cron: string
+        readonly kind: DatabaseBackupScheduleEventKind
+        readonly actor: string | null
+        readonly summary: string
+        readonly changes?: Record<string, unknown> | null
+    }) {
+        return wrap(
+            'Failed to record the backup schedule event',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [created] = await db
+                        .insert(databaseBackupScheduleEvents)
+                        .values({
+                            id: randomUUID(),
+                            scheduleId: input.scheduleId,
+                            databaseId: input.databaseId,
+                            cron: input.cron,
+                            kind: input.kind,
+                            actor: input.actor,
+                            summary: input.summary,
+                            changes: input.changes ?? null,
+                            createdAt: new Date(),
+                        })
+                        .returning()
+                    return created ?? null
+                })
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: 'The backup schedule event was not recorded',
+                        })
+                    )
+                }
+                return toBackupScheduleEvent(row)
+            })
+        )
+    }
+
+    listScheduleEvents(databaseId: string, limit: number) {
+        return wrap(
+            'Failed to read the backup schedule events',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const rows = yield* database.use(async (db) =>
+                    db
+                        .select()
+                        .from(databaseBackupScheduleEvents)
+                        .where(
+                            eq(
+                                databaseBackupScheduleEvents.databaseId,
+                                databaseId
+                            )
+                        )
+                        .orderBy(desc(databaseBackupScheduleEvents.createdAt))
+                        .limit(limit)
+                )
+                return rows.map(toBackupScheduleEvent)
+            })
+        )
+    }
+
     deleteSchedule(id: string) {
         return wrap(
             'Failed to delete the backup schedule',
@@ -578,6 +752,7 @@ export class ManagedDatabaseStoreImpl {
                         .where(
                             and(
                                 eq(databaseBackupSchedules.enabled, true),
+                                isNull(databaseBackupSchedules.pausedAt),
                                 lte(databaseBackupSchedules.nextRunAt, now)
                             )
                         )
@@ -606,7 +781,11 @@ export class ManagedDatabaseStoreImpl {
 
     // ── Executions ──────────────────────────────────────────────────────────
 
-    startExecution(input: { databaseId: string; scheduleId?: string }) {
+    startExecution(input: {
+        databaseId: string
+        scheduleId?: string
+        destination?: DatabaseBackupScheduleDestination
+    }) {
         return wrap(
             'Failed to record the backup execution',
             Effect.gen(function* () {
@@ -619,6 +798,7 @@ export class ManagedDatabaseStoreImpl {
                             databaseId: input.databaseId,
                             scheduleId: input.scheduleId ?? null,
                             status: 'running',
+                            destination: input.destination ?? 'local',
                             startedAt: new Date(),
                             encryption: 'aes-256-gcm',
                         })
@@ -645,6 +825,8 @@ export class ManagedDatabaseStoreImpl {
             checksum?: string | null
             error?: string | null
             prunedCount?: number
+            remote?: BackupRemoteState | null
+            secondary?: BackupRemoteState | null
         }
     ) {
         return wrap(
@@ -660,6 +842,8 @@ export class ManagedDatabaseStoreImpl {
                             sizeBytes: result.sizeBytes ?? 0,
                             storageKey: result.storageKey ?? null,
                             checksum: result.checksum ?? null,
+                            remote: result.remote ?? null,
+                            secondary: result.secondary ?? null,
                             error: result.error ?? null,
                             prunedCount: result.prunedCount ?? 0,
                         })

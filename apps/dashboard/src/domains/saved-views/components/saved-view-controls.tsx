@@ -35,10 +35,10 @@ import type {
 } from '@deployer/bff-contracts/modules/saved-views'
 
 /**
- * The filter-bar saved-views control shared by the services, releases
- * and incidents lists: a "Views" popover listing the caller's views for
- * this screen (apply, rename, remove) and a "Save view" sheet naming
- * the current URL filter set.
+ * The filter-bar saved-views control shared by the services, releases,
+ * incidents, logs and audit lists: a "Views" popover listing the caller's
+ * views for this screen (apply, rename, remove) and a "Save view" sheet
+ * naming the current URL filter set.
  *
  * The URL stays the state: saving posts the caller's serialised filter
  * map verbatim, applying hands the stored view back to the screen,
@@ -53,6 +53,7 @@ export function SavedViewControls({
     currentFilters,
     filtersActive,
     onApply,
+    allowStaleApply = false,
 }: {
     screen: SavedViewScreen
     /** The project the screen is scoped to, when it knows one; enables Project scope. */
@@ -63,6 +64,12 @@ export function SavedViewControls({
     filtersActive: boolean
     /** Apply a stored view: the screen writes its filters to the URL. */
     onApply: (view: SavedView) => void
+    /**
+     * Let a stale view apply the keys the screen still reads while the stale
+     * note stays visible. Off by default: lists whose filters cannot be safely
+     * mapped keep stale views un-applicable.
+     */
+    allowStaleApply?: boolean
 }) {
     const views = useSavedViews({ screen, projectId: projectId ?? undefined })
     const items = views.data?.items ?? []
@@ -179,7 +186,10 @@ export function SavedViewControls({
                                                 <Button
                                                     variant="quiet"
                                                     className="min-w-0 flex-1 justify-start"
-                                                    disabled={view.stale}
+                                                    disabled={
+                                                        view.stale &&
+                                                        !allowStaleApply
+                                                    }
                                                     onClick={() => {
                                                         onApply(view)
                                                     }}

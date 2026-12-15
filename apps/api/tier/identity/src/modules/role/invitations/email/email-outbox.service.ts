@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { renderInvitationEmail } from '@deployer/auth/server'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     resolveSmtpConfig,
     sendSmtpMail,
@@ -8,8 +9,6 @@ import {
     type SmtpConfigResult,
     type SmtpSendResult,
 } from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     EmailOutboxRepository,

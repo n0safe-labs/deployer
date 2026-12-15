@@ -1,6 +1,6 @@
 ---
 title: search API
-description: "Operations in the search namespace of the Deployer BFF API."
+description: 'Operations in the search namespace of the Deployer BFF API.'
 order: 59
 ---
 
@@ -30,10 +30,10 @@ Retrieve a list of searchs
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `q` | no | string |
-| query | `limitPerKind` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| query    | `q`            | no       | string |
+| query    | `limitPerKind` | no       | number |
 
 ### Response
 
@@ -49,5 +49,7 @@ curl -X GET 'https://api.example.test/search?q=<q>&limitPerKind=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.search.get({ query: { q: '<q>', limitPerKind: 0 } })
+const result = await deployer.search.get({
+    query: { q: '<q>', limitPerKind: 0 },
+})
 ```

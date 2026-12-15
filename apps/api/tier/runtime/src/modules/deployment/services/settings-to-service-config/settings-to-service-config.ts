@@ -1,4 +1,5 @@
 import type { SavedServiceConfig } from '../deployment-request-resolution/deployment-request-resolution'
+import { serviceVolumeSourceViolation } from '@deployer/contracts-entities'
 
 /**
  * Apply a registry settings patch to a SAVED service row (`24` §24.8.4 step 3).
@@ -302,7 +303,8 @@ export function applySettingsToSavedService(
                 typeof source !== 'string' ||
                 source.trim() === '' ||
                 typeof target !== 'string' ||
-                target.trim() === ''
+                target.trim() === '' ||
+                serviceVolumeSourceViolation({ type: kind, source }) !== null
             ) {
                 return []
             }

@@ -1,6 +1,6 @@
 ---
 title: metering API
-description: "Operations in the metering namespace of the Deployer BFF API."
+description: 'Operations in the metering namespace of the Deployer BFF API.'
 order: 44
 ---
 
@@ -30,9 +30,9 @@ Retrieve a list of meterings
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `range` | no | enum (7d \| 30d \| 90d) |
+| Location | Name    | Required | Type                    |
+| -------- | ------- | -------- | ----------------------- |
+| query    | `range` | no       | enum (7d \| 30d \| 90d) |
 
 ### Response
 
@@ -60,15 +60,15 @@ Create a new meteringQuota in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `projectId` | yes | string |
-| body | `planId` | no | enum (free \| starter \| team \| enterprise) |
-| body | `maxCpuLimit` | no | string |
-| body | `maxMemoryLimit` | no | string |
-| body | `maxReplicasPerService` | no | number |
-| body | `maxServicesPerProject` | no | number |
-| body | `maxStorageBytes` | no | number |
+| Location | Name                    | Required | Type                                         |
+| -------- | ----------------------- | -------- | -------------------------------------------- |
+| body     | `projectId`             | yes      | string                                       |
+| body     | `planId`                | no       | enum (free \| starter \| team \| enterprise) |
+| body     | `maxCpuLimit`           | no       | string                                       |
+| body     | `maxMemoryLimit`        | no       | string                                       |
+| body     | `maxReplicasPerService` | no       | number                                       |
+| body     | `maxServicesPerProject` | no       | number                                       |
+| body     | `maxStorageBytes`       | no       | number                                       |
 
 ### Response
 
@@ -86,5 +86,13 @@ curl -X POST 'https://api.example.test/metering/quotas/update' \
 ### TypeScript
 
 ```ts
-const result = await deployer.metering.quotaUpdate({ projectId: '<projectId>', planId: 'free', maxCpuLimit: '<maxCpuLimit>', maxMemoryLimit: '<maxMemoryLimit>', maxReplicasPerService: 0, maxServicesPerProject: 0, maxStorageBytes: 0 })
+const result = await deployer.metering.quotaUpdate({
+    projectId: '<projectId>',
+    planId: 'free',
+    maxCpuLimit: '<maxCpuLimit>',
+    maxMemoryLimit: '<maxMemoryLimit>',
+    maxReplicasPerService: 0,
+    maxServicesPerProject: 0,
+    maxStorageBytes: 0,
+})
 ```

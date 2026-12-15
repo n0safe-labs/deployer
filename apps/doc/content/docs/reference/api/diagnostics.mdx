@@ -1,6 +1,6 @@
 ---
 title: diagnostics API
-description: "Operations in the diagnostics namespace of the Deployer BFF API."
+description: 'Operations in the diagnostics namespace of the Deployer BFF API.'
 order: 21
 ---
 
@@ -31,12 +31,12 @@ Create a new diagnosticsCollect in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `sections` | no | array |
-| body | `errorLimit` | no | number |
-| body | `deploymentLimit` | no | number |
-| body | `activityLimit` | no | number |
+| Location | Name              | Required | Type   |
+| -------- | ----------------- | -------- | ------ |
+| body     | `sections`        | no       | array  |
+| body     | `errorLimit`      | no       | number |
+| body     | `deploymentLimit` | no       | number |
+| body     | `activityLimit`   | no       | number |
 
 ### Response
 
@@ -54,7 +54,12 @@ curl -X POST 'https://api.example.test/diagnostics/collect' \
 ### TypeScript
 
 ```ts
-const result = await deployer.diagnostics.collect({ sections: [], errorLimit: 0, deploymentLimit: 0, activityLimit: 0 })
+const result = await deployer.diagnostics.collect({
+    sections: [],
+    errorLimit: 0,
+    deploymentLimit: 0,
+    activityLimit: 0,
+})
 ```
 
 ## `diagnostics.download`
@@ -67,9 +72,9 @@ Retrieve a specific diagnosticsDownload by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -98,9 +103,9 @@ Retrieve a specific diagnosticsGet by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -129,9 +134,9 @@ Retrieve a list of diagnosticsLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -160,10 +165,10 @@ Create a new diagnosticsUpload in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `destination` | yes | enum (s3 \| webhook) |
+| Location | Name          | Required | Type                 |
+| -------- | ------------- | -------- | -------------------- |
+| params   | `id`          | yes      | string               |
+| body     | `destination` | yes      | enum (s3 \| webhook) |
 
 ### Response
 
@@ -181,5 +186,8 @@ curl -X POST 'https://api.example.test/diagnostics/<id>/upload' \
 ### TypeScript
 
 ```ts
-const result = await deployer.diagnostics.upload({ params: { id: '<id>' }, body: { destination: 's3' } })
+const result = await deployer.diagnostics.upload({
+    params: { id: '<id>' },
+    body: { destination: 's3' },
+})
 ```

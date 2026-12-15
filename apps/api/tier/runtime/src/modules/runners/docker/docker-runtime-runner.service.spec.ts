@@ -55,12 +55,14 @@ describe('DockerRuntimeRunner', () => {
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof DockerRuntimeRunner.live>>
     >
+    let runnerEnv: Record<string, string | undefined>
     let egress: {
         plan: ReturnType<typeof vi.fn>
         enforce: ReturnType<typeof vi.fn>
     }
 
     beforeEach(() => {
+        runnerEnv = {}
         egress = {
             plan: vi.fn(() =>
                 Effect.succeed({
@@ -174,7 +176,7 @@ describe('DockerRuntimeRunner', () => {
                 ),
                 Effect.provideService(TraefikService, traefikService as never),
                 Effect.provideService(RunnerEnvPort, {
-                    get: () => undefined,
+                    get: (key: string) => runnerEnv[key],
                 } as never),
                 Effect.provideService(RegistryCredentials, {
                     list: () => Effect.succeed([]),
@@ -287,11 +289,6 @@ describe('DockerRuntimeRunner', () => {
                             Target: '/workspace/storage',
                             ReadOnly: true,
                         }),
-                        {
-                            Type: 'volume',
-                            Source: 'deployer-node-runtime',
-                            Target: '/run/deployer-runtime',
-                        },
                     ],
                 }),
                 Labels: expect.objectContaining({
@@ -487,7 +484,7 @@ describe('DockerRuntimeRunner', () => {
         )
     })
 
-    it('always mounts the node-agent runtime volume and passes the runtime token env', async () => {
+    it('keeps the workload runtime door off by default: no runtime volume and no runtime token/socket env', async () => {
         await run(
             service.executeRuntime({
                 deployment: {
@@ -512,6 +509,65 @@ describe('DockerRuntimeRunner', () => {
                     environmentVariables: {
                         NODE_ENV: 'production',
                         DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
+                    },
+                },
+                storageBinding: null,
+            })
+        )
+
+        const created = containers.create.mock.calls[0]?.[0] as {
+            Env?: string[]
+            HostConfig?: { Mounts?: { Target?: string }[] }
+        }
+        expect(created.Env).toContain('NODE_ENV=production')
+        expect(created.Env ?? []).not.toContain(
+            'DEPLOYER_RUNTIME_TOKEN=minted-token'
+        )
+        expect(
+            (created.Env ?? []).some((entry) =>
+                entry.startsWith('DEPLOYER_RUNTIME_SOCKET=')
+            )
+        ).toBe(false)
+        expect(
+            created.HostConfig?.Mounts?.some(
+                (mount) => mount.Target === '/run/deployer-runtime'
+            ) ?? false
+        ).toBe(false)
+    })
+
+    it('mounts only the dedicated runtime volume and forwards the supplied runtime env when explicitly enabled', async () => {
+        runnerEnv = {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+        }
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-runtime-1',
+                    serviceId: 'service-runtime-1',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'nginx:alpine',
+                    containerName: 'runtime-container-runtime-1',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: {
+                    maxRetries: 3,
+                    retryIntervalMs: 200,
+                },
+                executorOptions: {
+                    environmentVariables: {
+                        NODE_ENV: 'production',
+                        DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
                     },
                 },
                 storageBinding: null,
@@ -523,6 +579,7 @@ describe('DockerRuntimeRunner', () => {
                 Env: expect.arrayContaining([
                     'NODE_ENV=production',
                     'DEPLOYER_RUNTIME_TOKEN=minted-token',
+                    'DEPLOYER_RUNTIME_SOCKET=/run/deployer-runtime/runtime.sock',
                 ]),
                 HostConfig: expect.objectContaining({
                     Mounts: expect.arrayContaining([
@@ -535,6 +592,90 @@ describe('DockerRuntimeRunner', () => {
                 }),
             })
         )
+    })
+
+    it.each([
+        {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-node-admin/admin.sock',
+        },
+        {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-agent-admin',
+        },
+        {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            NODE_AGENT_SOCKET_UID: 'root',
+        },
+    ])(
+        'refuses invalid enabled runtime provisioning with RuntimeInvalid',
+        async (env) => {
+            runnerEnv = env
+            await expect(
+                run(
+                    service.executeRuntime({
+                        deployment: {
+                            deploymentId: 'deployment-runtime-bad',
+                            serviceId: 'service-runtime-bad',
+                            deploymentContainerName: null,
+                            deploymentContainerImage: null,
+                            healthCheckUrl: null,
+                        },
+                        artifact: {
+                            containerImage: 'nginx:alpine',
+                            containerName: 'runtime-container-runtime-bad',
+                            artifactDigest: null,
+                            artifactSizeBytes: null,
+                            buildLogsUrl: null,
+                        },
+                        healthGateConfig: {
+                            maxRetries: 3,
+                            retryIntervalMs: 200,
+                        },
+                    })
+                )
+            ).rejects.toBeInstanceOf(RuntimeInvalid)
+            expect(containers.create).not.toHaveBeenCalled()
+        }
+    )
+
+    it('refuses a supplied runtime socket that contradicts the enabled dedicated socket', async () => {
+        runnerEnv = {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+        }
+        await expect(
+            run(
+                service.executeRuntime({
+                    deployment: {
+                        deploymentId: 'deployment-runtime-2',
+                        serviceId: 'service-runtime-2',
+                        deploymentContainerName: null,
+                        deploymentContainerImage: null,
+                        healthCheckUrl: null,
+                    },
+                    artifact: {
+                        containerImage: 'nginx:alpine',
+                        containerName: 'runtime-container-runtime-2',
+                        artifactDigest: null,
+                        artifactSizeBytes: null,
+                        buildLogsUrl: null,
+                    },
+                    healthGateConfig: {
+                        maxRetries: 3,
+                        retryIntervalMs: 200,
+                    },
+                    executorOptions: {
+                        environmentVariables: {
+                            DEPLOYER_RUNTIME_SOCKET:
+                                '/run/deployer-node/agent.sock',
+                        },
+                    },
+                })
+            )
+        ).rejects.toBeInstanceOf(RuntimeInvalid)
+        expect(containers.create).not.toHaveBeenCalled()
     })
 
     it('rejects a user mount on the docker socket before creating the container', async () => {

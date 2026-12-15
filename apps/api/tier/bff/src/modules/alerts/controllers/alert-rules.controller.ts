@@ -4,6 +4,8 @@ import { Implement } from '@orpc/nest'
 import {
     alertRuleCreateContract,
     alertRuleDeleteContract,
+    alertRuleDryRunContract,
+    alertRuleHistoryContract,
     alertRuleUpdateContract,
     alertRulesOverviewContract,
 } from '@deployer/bff-contracts/modules/alerts'
@@ -70,6 +72,33 @@ export class AlertRulesController {
                     input.params.id,
                     input.body ?? {}
                 )
+            })
+    }
+
+    @Implement(alertRuleDryRunContract)
+    dryRunRule() {
+        return procedure(alertRuleDryRunContract)
+            .use(requireAuth())
+            .use(requirePlatformRole([...READ_ROLES]))
+            .use(accessRequired(AlertRulesSettings.can('read')))
+            .effect(function* ({ context, input }) {
+                const rules = yield* AlertRulesService
+                return yield* rules.dryRun(
+                    notificationActor(context.auth.requireAuth().user),
+                    input
+                )
+            })
+    }
+
+    @Implement(alertRuleHistoryContract)
+    ruleHistory() {
+        return procedure(alertRuleHistoryContract)
+            .use(requireAuth())
+            .use(requirePlatformRole([...READ_ROLES]))
+            .use(accessRequired(AlertRulesSettings.can('read')))
+            .effect(function* ({ input }) {
+                const rules = yield* AlertRulesService
+                return yield* rules.history(input.query)
             })
     }
 

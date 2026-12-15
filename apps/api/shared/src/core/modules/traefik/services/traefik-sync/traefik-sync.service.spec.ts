@@ -12,13 +12,13 @@ import {
     ConfigSyncFailure,
 } from '../../errors'
 import { TraefikRepository } from '../../repositories/traefik.repository'
-
 import { TraefikFileSystemService } from '../traefik-file-system/traefik-file-system.service'
+import { TraefikService } from '../traefik.service'
+
 import {
     TraefikSyncService,
     generateTraefikConfiguration,
 } from './traefik-sync.service'
-import { TraefikService } from '../traefik.service'
 
 import type { CompleteServiceConfig } from '../../interfaces'
 import type { TraefikRepositoryShape } from '../../repositories/traefik.repository'

@@ -1,8 +1,11 @@
 import { Effect } from 'effect'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
+import { agentLink, createMeshClient } from '@deployer/mesh-client'
+
 import {
     type BootedAgent,
+    type NodeAgentClient,
     bootAgent,
     peerClient,
     removeDataDir,
@@ -44,8 +47,11 @@ describe('gossip fan-out over real sockets', () => {
         const b = await boot('node-b', [a.ws])
         const c = await boot('node-c', [b.ws])
 
+        const localC = createMeshClient<NodeAgentClient>(
+            agentLink(c.transport.localSocketPath)
+        )
         await Effect.runPromise(
-            peerClient(c, SECRET).directory.register({
+            localC.directory.register({
                 service: 'runtime',
                 replicaId: 'runtime-c',
                 address: 'ws://127.0.0.1:1/mesh/ws',

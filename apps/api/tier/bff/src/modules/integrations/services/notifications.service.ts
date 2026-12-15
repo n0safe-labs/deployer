@@ -27,13 +27,13 @@ import {
     filterFor,
 } from '../event-catalog/event-catalog'
 import {
-    IntegrationChannelMissingError,
-    IntegrationNoEventsError,
-} from '../integrations.errors'
-import {
     IntegrationsClientsPort,
     IntegrationsEnvPort,
 } from '../integrations.clients.port'
+import {
+    IntegrationChannelMissingError,
+    IntegrationNoEventsError,
+} from '../integrations.errors'
 import {
     attemptsState,
     failedSources,

@@ -13,19 +13,19 @@ import {
     type Section,
 } from '../../../shared/screen-read/services/screen-read.service'
 import {
-    granularityFor,
-    looksLikeId,
-    summarizeBuckets,
-    topFailureReasons,
-} from '../release-mappers/release-mappers'
-import { resolveEach } from '../release-names'
-import {
     identityGroupingFor,
     insightWindow,
     toInsightEvents,
     toRuntimeBreakdown,
     windowGroupingFor,
 } from '../release-insights.mapper'
+import {
+    granularityFor,
+    looksLikeId,
+    summarizeBuckets,
+    topFailureReasons,
+} from '../release-mappers/release-mappers'
+import { resolveEach } from '../release-names'
 import { ReleasesClientsPort } from '../releases.clients.port'
 
 import { releaseInsightsCsvOf } from './release-insights-csv'

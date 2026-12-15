@@ -2,15 +2,81 @@ import { Effect, Fiber, Stream } from 'effect'
 import { Observable } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
-import { provideTo } from '@n0safe-labs/effect-core'
+import { Actor, CurrentActor, provideTo } from '@n0safe-labs/effect-core'
 
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { ImageScanTablesUnavailable } from '../fleet-scan.errors'
 import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
+import {
+    FleetOpsRepository,
+    type ImageScanPolicyRecord,
+} from '../repositories/fleet-ops.repository'
 
 import { FleetService } from './fleet.service'
 
+const DEFAULT_SCAN_POLICY: ImageScanPolicyRecord = {
+    rescanEnabled: true,
+    rescanMaxAgeHours: 168,
+    historyRetentionDays: 30,
+    historyMaxEntriesPerImage: 50,
+    updatedAt: null,
+    updatedBy: null,
+}
+
+const UPDATED_AT = new Date('2026-12-15T10:00:00.000Z')
+
+function defaultRepository(over: Record<string, unknown> = {}) {
+    return {
+        listSwarmEvents: vi.fn(() => Effect.succeed({ items: [], total: 0 })),
+        readEventRetentionPolicy: vi.fn(() =>
+            Effect.succeed({
+                retentionDays: 7,
+                updatedAt: null,
+                updatedBy: null,
+            })
+        ),
+        upsertEventRetentionPolicy: vi.fn(
+            (input: { retentionDays: number; updatedBy: string | null }) =>
+                Effect.succeed({
+                    retentionDays: input.retentionDays,
+                    updatedAt: UPDATED_AT,
+                    updatedBy: input.updatedBy,
+                })
+        ),
+        readImageScanPolicy: vi.fn(() => Effect.succeed(DEFAULT_SCAN_POLICY)),
+        upsertImageScanPolicy: vi.fn(
+            (input: {
+                rescanEnabled: boolean
+                rescanMaxAgeHours: number
+                historyRetentionDays: number
+                historyMaxEntriesPerImage: number
+                updatedBy: string | null
+            }) =>
+                Effect.succeed({
+                    rescanEnabled: input.rescanEnabled,
+                    rescanMaxAgeHours: input.rescanMaxAgeHours,
+                    historyRetentionDays: input.historyRetentionDays,
+                    historyMaxEntriesPerImage: input.historyMaxEntriesPerImage,
+                    updatedAt: UPDATED_AT,
+                    updatedBy: input.updatedBy,
+                })
+        ),
+        imageScanRollupData: vi.fn(() =>
+            Effect.succeed({
+                lifecycle: [],
+                scans: [],
+                policy: DEFAULT_SCAN_POLICY,
+            })
+        ),
+        ...over,
+    }
+}
+
 function makeService(
     cluster: Record<string, unknown>,
-    targetNodeId: string | null = 'node-a'
+    targetNodeId: string | null = 'node-a',
+    repositoryOver: Record<string, unknown> = {}
 ) {
     const fleet = {
         getLocalNode: vi.fn(() =>
@@ -21,6 +87,7 @@ function makeService(
         ...cluster,
     }
     const effectFor = vi.fn(() => fleet)
+    const repository = defaultRepository(repositoryOver)
     const service = provideTo(new FleetService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(FleetClientsPort, {
@@ -28,10 +95,22 @@ function makeService(
             } as never),
             Effect.provideService(ScanClientsPort, {
                 effectFor,
-            } as never)
+            } as never),
+            Effect.provideService(FleetOpsRepository, repository as never),
+            Effect.provideService(DatabasePort, {} as never),
+            Effect.provideService(
+                CurrentActor,
+                Actor.user('actor-1', 'operator', 'session-1')
+            )
         )
     )
-    return { service, effectFor, cluster: fleet, fleet }
+    return {
+        service,
+        effectFor,
+        cluster: fleet,
+        fleet,
+        repository,
+    }
 }
 
 describe('the fleet node-evacuation surface', () => {
@@ -263,7 +342,12 @@ describe('the fleet activity stream', () => {
                 } as never),
                 Effect.provideService(ScanClientsPort, {
                     effectFor,
-                } as never)
+                } as never),
+                Effect.provideService(
+                    FleetOpsRepository,
+                    defaultRepository() as never
+                ),
+                Effect.provideService(DatabasePort, {} as never)
             )
         )
         return {
@@ -461,7 +545,7 @@ describe('the fleet volumes read', () => {
             driver: 'local',
             mountpoint: '/var/lib/docker/volumes/data/_data',
             sizeBytes: 1024,
-            usedByContainerIds: [] as string[],
+            usedByContainerIds: [],
             labels: {},
             createdAt: CREATED_AT,
             updatedAt: CREATED_AT,
@@ -714,5 +798,431 @@ describe('the fleet node detail read', () => {
         expect(result.notChecked).not.toContain('admissions')
         // Every section this page does carry answered, so nothing else is missing.
         expect(result.notChecked).toEqual([])
+    })
+})
+
+describe('the fleet persisted history reads', () => {
+    const nodes = [
+        {
+            nodeId: 'node-1',
+            hostname: 'alpha',
+            swarmRole: 'worker',
+            platformRole: 'worker',
+            isMaster: false,
+            isIngress: false,
+            availability: 'active',
+            labels: {},
+            state: 'active',
+            lastSeenAt: null,
+        },
+    ]
+
+    it('forwards task history filters and adds node metadata', async () => {
+        const listTaskHistory = vi.fn(() =>
+            Effect.succeed({
+                items: [
+                    {
+                        id: 'h1',
+                        taskId: 'task-1',
+                        serviceId: 'svc-1',
+                        serviceName: 'api',
+                        nodeId: 'node-1',
+                        slot: 1,
+                        state: 'failed',
+                        desiredState: 'running',
+                        previousState: 'running',
+                        eventKind: 'state-change',
+                        error: 'exited',
+                        image: 'repo/api:1',
+                        containerId: 'c1',
+                        occurredAt: '2026-12-15T10:00:00.000Z',
+                        observedAt: '2026-12-15T10:00:01.000Z',
+                    },
+                    {
+                        id: 'h2',
+                        taskId: 'task-2',
+                        serviceId: null,
+                        serviceName: null,
+                        nodeId: null,
+                        slot: null,
+                        state: 'new',
+                        desiredState: null,
+                        previousState: null,
+                        eventKind: 'observed',
+                        error: null,
+                        image: null,
+                        containerId: null,
+                        occurredAt: '2026-12-14T10:00:00.000Z',
+                        observedAt: '2026-12-14T10:00:01.000Z',
+                    },
+                ],
+                total: 2,
+                limit: 10,
+                offset: 5,
+            })
+        )
+        const listNodes = vi.fn(() => Effect.succeed(nodes))
+        const { service } = makeService({ listTaskHistory, listNodes })
+
+        const result = await Effect.runPromise(
+            service.tasks({
+                serviceId: 'svc-1',
+                state: 'failed',
+                eventKind: 'state-change',
+                limit: 10,
+                offset: 5,
+                q: 'api',
+                since: '2026-12-01T00:00:00.000Z',
+            })
+        )
+
+        expect(listTaskHistory).toHaveBeenCalledWith({
+            query: {
+                q: 'api',
+                limit: 10,
+                offset: 5,
+                serviceId: 'svc-1',
+                state: 'failed',
+                eventKind: 'state-change',
+                since: '2026-12-01T00:00:00.000Z',
+            },
+        })
+        expect(result.total).toBe(2)
+        expect(result.items[0]).toMatchObject({
+            nodeId: 'node-1',
+            nodeName: 'alpha',
+            nodeStatus: 'active',
+        })
+        expect(result.items[1]).toMatchObject({
+            nodeId: null,
+            nodeName: null,
+            nodeStatus: null,
+        })
+    })
+
+    it('maps tasks when the node lookup fails without failing the list', async () => {
+        const listTaskHistory = vi.fn(() =>
+            Effect.succeed({
+                items: [
+                    {
+                        id: 'h1',
+                        taskId: 'task-1',
+                        serviceId: 'svc-1',
+                        serviceName: 'api',
+                        nodeId: 'node-1',
+                        slot: 1,
+                        state: 'running',
+                        desiredState: 'running',
+                        previousState: null,
+                        eventKind: 'observed',
+                        error: null,
+                        image: 'repo/api:1',
+                        containerId: 'c1',
+                        occurredAt: '2026-12-15T10:00:00.000Z',
+                        observedAt: '2026-12-15T10:00:01.000Z',
+                    },
+                ],
+                total: 1,
+                limit: 50,
+                offset: 0,
+            })
+        )
+        const listNodes = vi.fn(() =>
+            Effect.fail(new Error('engine unavailable'))
+        )
+        const { service } = makeService({ listTaskHistory, listNodes })
+
+        const result = await Effect.runPromise(service.tasks({}))
+
+        expect(result.items[0]).toMatchObject({
+            nodeId: 'node-1',
+            nodeName: null,
+            nodeStatus: 'unknown',
+        })
+    })
+
+    it('forwards service provenance filters and adds node metadata', async () => {
+        const listServiceOperations = vi.fn(() =>
+            Effect.succeed({
+                items: [
+                    {
+                        id: 'op1',
+                        serviceId: 'svc-1',
+                        serviceName: 'api',
+                        nodeId: 'node-1',
+                        action: 'force-update',
+                        source: 'operator',
+                        actorId: 'u1',
+                        actorName: 'Ada',
+                        reason: 'stuck',
+                        detail: { forceUpdate: 2 },
+                        occurredAt: '2026-12-15T10:00:00.000Z',
+                    },
+                ],
+                total: 1,
+                limit: 20,
+                offset: 0,
+            })
+        )
+        const { service } = makeService({
+            listServiceOperations,
+            listNodes: vi.fn(() => Effect.succeed(nodes)),
+        })
+
+        const result = await Effect.runPromise(
+            service.serviceProvenance({
+                serviceId: 'svc-1',
+                action: 'force-update',
+                limit: 20,
+            })
+        )
+
+        expect(listServiceOperations).toHaveBeenCalledWith({
+            query: {
+                limit: 20,
+                serviceId: 'svc-1',
+                action: 'force-update',
+            },
+        })
+        expect(result.items[0]).toMatchObject({
+            nodeName: 'alpha',
+            nodeStatus: 'active',
+            detail: { forceUpdate: 2 },
+        })
+    })
+
+    it('forwards force update and returns the fleet answer', async () => {
+        const forceUpdateService = vi.fn(() =>
+            Effect.succeed({ serviceId: 'svc-1', forceUpdate: 3 })
+        )
+        const { service } = makeService({ forceUpdateService })
+
+        const result = await Effect.runPromise(
+            service.forceUpdateSwarmService('svc-1')
+        )
+
+        expect(forceUpdateService).toHaveBeenCalledWith({
+            serviceId: 'svc-1',
+        })
+        expect(result).toEqual({ serviceId: 'svc-1', forceUpdate: 3 })
+    })
+})
+
+describe('the fleet persisted engine events', () => {
+    const row = {
+        id: 'e1',
+        occurredAt: new Date('2026-12-15T10:00:00.000Z'),
+        source: 'container',
+        action: 'start',
+        actorId: 'actor-1',
+        actorAttributes: { name: 'api.1' },
+        status: 'info',
+        severity: 'info' as const,
+        message: 'started',
+        nodeId: 'node-1',
+    }
+
+    it('reads from the repository, forwards filters and resolves node metadata', async () => {
+        const listSwarmEvents = vi.fn(() =>
+            Effect.succeed({ items: [row], total: 1 })
+        )
+        const listNodes = vi.fn(() =>
+            Effect.succeed([
+                { nodeId: 'node-1', hostname: 'alpha', state: 'active' },
+            ])
+        )
+        const { service, effectFor } = makeService({ listNodes }, 'node-a', {
+            listSwarmEvents,
+        })
+
+        const result = await Effect.runPromise(
+            service.swarmEvents({
+                q: 'start',
+                nodeId: 'node-1',
+                sources: ['container'],
+                limit: 25,
+                offset: 5,
+            })
+        )
+
+        expect(effectFor).toHaveBeenCalledWith('fleet', expect.anything())
+        expect(listNodes).toHaveBeenCalledWith({ includeDown: true })
+        expect(listSwarmEvents).toHaveBeenCalledWith({
+            limit: 25,
+            offset: 5,
+            sources: ['container'],
+            q: 'start',
+            nodeId: 'node-1',
+        })
+        expect(result).toMatchObject({
+            total: 1,
+            notChecked: [],
+        })
+        expect(result.items[0]).toMatchObject({
+            id: 'e1',
+            nodeId: 'node-1',
+            nodeName: 'alpha',
+            nodeStatus: 'active',
+        })
+    })
+
+    it('degrades honestly when the database read fails', async () => {
+        const listSwarmEvents = vi.fn(() =>
+            Effect.fail(new Error('relation does not exist'))
+        )
+        const { service } = makeService({}, 'node-a', { listSwarmEvents })
+
+        const result = await Effect.runPromise(service.swarmEvents({}))
+
+        expect(result.items).toEqual([])
+        expect(result.total).toBeNull()
+        expect(result.notChecked).toEqual(['events'])
+    })
+})
+
+describe('the fleet policies and image scan rollup', () => {
+    it('reads event retention defaults and updates with the actor id', async () => {
+        const { service, repository } = makeService({})
+
+        const initial = await Effect.runPromise(service.eventRetention())
+        expect(initial).toEqual({
+            retentionDays: 7,
+            updatedAt: null,
+            updatedBy: null,
+            defaults: { retentionDays: 7 },
+        })
+
+        const updated = await Effect.runPromise(
+            service.updateEventRetention({ retentionDays: 14 })
+        )
+        expect(repository.upsertEventRetentionPolicy).toHaveBeenCalledWith({
+            retentionDays: 14,
+            updatedBy: 'actor-1',
+        })
+        expect(updated).toEqual({
+            retentionDays: 14,
+            updatedAt: UPDATED_AT.toISOString(),
+            updatedBy: 'actor-1',
+            defaults: { retentionDays: 7 },
+        })
+    })
+
+    it('reads and updates the image scan policy', async () => {
+        const { service, repository } = makeService({})
+
+        const initial = await Effect.runPromise(service.imageScanPolicy())
+        expect(initial).toEqual({
+            rescanEnabled: true,
+            rescanMaxAgeHours: 168,
+            historyRetentionDays: 30,
+            historyMaxEntriesPerImage: 50,
+            updatedAt: null,
+            updatedBy: null,
+        })
+
+        const updated = await Effect.runPromise(
+            service.updateImageScanPolicy({
+                rescanEnabled: false,
+                rescanMaxAgeHours: 48,
+                historyRetentionDays: 14,
+                historyMaxEntriesPerImage: 20,
+            })
+        )
+        expect(repository.upsertImageScanPolicy).toHaveBeenCalledWith({
+            rescanEnabled: false,
+            rescanMaxAgeHours: 48,
+            historyRetentionDays: 14,
+            historyMaxEntriesPerImage: 20,
+            updatedBy: 'actor-1',
+        })
+        expect(updated).toMatchObject({
+            rescanEnabled: false,
+            rescanMaxAgeHours: 48,
+            historyRetentionDays: 14,
+            historyMaxEntriesPerImage: 20,
+            updatedAt: UPDATED_AT.toISOString(),
+            updatedBy: 'actor-1',
+        })
+    })
+
+    it('maps missing scan tables to the typed IMAGE_SCAN_UNAVAILABLE refusal', async () => {
+        const { service } = makeService({}, 'node-a', {
+            imageScanRollupData: vi.fn(() =>
+                Effect.fail(
+                    new ImageScanTablesUnavailable(
+                        'relation "docker_image_security_scans" does not exist'
+                    )
+                )
+            ),
+            upsertImageScanPolicy: vi.fn(() =>
+                Effect.fail(
+                    new ImageScanTablesUnavailable(
+                        'relation "docker_image_scan_policies" does not exist'
+                    )
+                )
+            ),
+        })
+
+        await expect(
+            Effect.runPromise(service.imageScanRollup())
+        ).rejects.toMatchObject({
+            code: 'IMAGE_SCAN_UNAVAILABLE',
+            data: {
+                dependency: 'scan-tables',
+                reason: 'relation "docker_image_security_scans" does not exist',
+            },
+        })
+        await expect(
+            Effect.runPromise(
+                service.updateImageScanPolicy({
+                    rescanEnabled: true,
+                    rescanMaxAgeHours: 168,
+                    historyRetentionDays: 30,
+                    historyMaxEntriesPerImage: 50,
+                })
+            )
+        ).rejects.toMatchObject({
+            code: 'IMAGE_SCAN_UNAVAILABLE',
+            data: { dependency: 'scan-tables' },
+        })
+    })
+
+    it('builds the rollup from repository data', async () => {
+        const { service } = makeService({}, 'node-a', {
+            imageScanRollupData: vi.fn(() =>
+                Effect.succeed({
+                    lifecycle: [
+                        {
+                            imageIdentifierNormalized: 'repo/api:1',
+                            currentGeneration: 1,
+                        },
+                    ],
+                    scans: [
+                        {
+                            imageIdentifierNormalized: 'repo/api:1',
+                            imageGeneration: 1,
+                            scanStatus: 'completed',
+                            vulnerabilities: [{ severity: 'high' }],
+                            scanSummary: {
+                                scanners: [
+                                    {
+                                        scanner: 'trivy',
+                                        status: 'completed',
+                                    },
+                                ],
+                            },
+                            lastUpdated: new Date('2026-12-15T09:00:00.000Z'),
+                        },
+                    ],
+                    policy: DEFAULT_SCAN_POLICY,
+                })
+            ),
+        })
+
+        const rollup = await Effect.runPromise(service.imageScanRollup())
+
+        expect(rollup.totals).toMatchObject({ images: 1, scanned: 1 })
+        expect(rollup.findings).toMatchObject({ high: 1, total: 1 })
+        expect(rollup.lastScanAt).toBe('2026-12-15T09:00:00.000Z')
     })
 })

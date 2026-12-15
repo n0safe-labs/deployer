@@ -1,4 +1,5 @@
 import {
+    boolean,
     index,
     integer,
     jsonb,
@@ -100,8 +101,41 @@ export const dockerImageSecurityScanHistory = pgTable(
         index('docker_image_security_scan_history_created_idx').on(
             table.createdAt
         ),
+        index('docker_image_security_scan_history_identifier_created_idx').on(
+            table.imageIdentifierNormalized,
+            table.createdAt
+        ),
     ]
 )
+
+/**
+ * F04: persisted image-scan lifecycle policy. The single row `id = 'fleet'` is written by
+ * the BFF and read by the runtime; absence (or a pre-migration table) means defaults.
+ */
+export const dockerImageScanPolicies = pgTable('docker_image_scan_policies', {
+    id: text('id').primaryKey(),
+    rescanEnabled: boolean('rescan_enabled').default(true).notNull(),
+    rescanMaxAgeHours: integer('rescan_max_age_hours').default(168).notNull(),
+    historyRetentionDays: integer('history_retention_days')
+        .default(30)
+        .notNull(),
+    historyMaxEntriesPerImage: integer('history_max_entries_per_image')
+        .default(50)
+        .notNull(),
+    updatedBy: text('updated_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+        .defaultNow()
+        .notNull()
+        .$onUpdate(() => new Date()),
+    createdAt: timestamp('created_at', { withTimezone: true })
+        .defaultNow()
+        .notNull(),
+})
+
+export type DockerImageScanPolicyRow =
+    typeof dockerImageScanPolicies.$inferSelect
+export type NewDockerImageScanPolicyRow =
+    typeof dockerImageScanPolicies.$inferInsert
 
 export const dockerImageSecurityLifecycle = pgTable(
     'docker_image_security_lifecycle',

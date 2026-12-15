@@ -1,17 +1,16 @@
 import { Effect } from 'effect'
 
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
-import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
-import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
-
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
+import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 
-import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
 import { AuditRetentionRepository } from './audit-retention/audit-retention.repository'
+import { AuthAuditRetentionScheduler } from './audit-retention-scheduler.service'
 import { AuditRepository } from './audit.repository'
 import { AuditService } from './audit.service'
 import { AuditController } from './controllers/audit.controller'

@@ -1,0 +1,19 @@
+{
+    "name": "auth-missing-token",
+    "category": "auth",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta/whoami",
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 401,
+        "errorCode": "UNAUTHENTICATED",
+        "json": {
+            "code": "UNAUTHENTICATED"
+        }
+    },
+    "requires": "live-socket"
+}

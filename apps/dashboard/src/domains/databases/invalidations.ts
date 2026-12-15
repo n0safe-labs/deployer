@@ -22,6 +22,8 @@ type DatabasesQueryKeyFactories = Pick<
     | 'importExecutionList'
     | 'importExecutionGet'
     | 'backupScheduleList'
+    | 'backupScheduleEvents'
+    | 'backupDestinationStatus'
     | 'backupExecutionList'
     | 'pitrStatus'
     | 'pitrWal'
@@ -41,6 +43,8 @@ const databasesQueryKeys = (keys: DatabasesQueryKeyFactories): QueryKey[] => [
     keys.importExecutionList(),
     keys.importExecutionGet(),
     keys.backupScheduleList(),
+    keys.backupScheduleEvents(),
+    keys.backupDestinationStatus(),
     keys.backupExecutionList(),
     keys.pitrStatus(),
     keys.pitrWal(),
@@ -80,6 +84,9 @@ export const databasesInvalidations = defineInvalidations(databasesEndpoints, {
     deletePlan: ({ keys }) => databasesQueryKeys(keys),
     importDump: ({ keys }) => databasesQueryKeys(keys),
     backupScheduleCreate: ({ keys }) => databasesQueryKeys(keys),
+    backupScheduleUpdate: ({ keys }) => databasesQueryKeys(keys),
+    backupSchedulePause: ({ keys }) => databasesQueryKeys(keys),
+    backupScheduleResume: ({ keys }) => databasesQueryKeys(keys),
     backupScheduleDelete: ({ keys }) => databasesQueryKeys(keys),
     backupRun: ({ keys }) => databasesQueryKeys(keys),
     backupDrill: ({ keys }) => databasesQueryKeys(keys),

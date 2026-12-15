@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { aiContract } from '@deployer/bff-contracts/modules/ai'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-
 import {
     requireAuth,
     requirePlatformRole,

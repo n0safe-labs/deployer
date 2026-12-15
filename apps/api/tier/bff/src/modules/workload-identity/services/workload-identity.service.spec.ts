@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { WorkloadDiscoveryService } from './workload-discovery.service'
-import { WorkloadIdentityService } from './workload-identity.service'
 import { WorkloadExchangeError } from '../workload-identity.errors'
 import {
     WorkloadDiscoveryPort,
@@ -16,6 +14,9 @@ import {
     type WorkloadIdentityStoreReads,
     type WorkloadMintInput,
 } from '../workload-identity.port'
+
+import { WorkloadDiscoveryService } from './workload-discovery.service'
+import { WorkloadIdentityService } from './workload-identity.service'
 
 const ISSUER = 'https://issuer.example.com'
 const SUBJECT = 'repo:acme/widgets:ref:refs/heads/main'

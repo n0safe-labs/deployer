@@ -439,4 +439,38 @@ describe('ComposeRuntimeRunner', () => {
             vi.unstubAllEnvs()
         }
     })
+
+    it('rejects a compose bind mount outside the allowlist before realizing the stack', async () => {
+        writeComposeContext()
+        const firstService = composeModel.services[0]
+        if (firstService === undefined) throw new Error('missing web service')
+        realizer.parseComposeYaml.mockReturnValueOnce(
+            Effect.succeed({
+                ...composeModel,
+                services: [
+                    {
+                        ...firstService,
+                        mounts: [
+                            {
+                                type: 'bind',
+                                source: '/etc',
+                                target: '/host-etc',
+                                readOnly: true,
+                            },
+                        ],
+                    },
+                ],
+            } satisfies ComposeModel)
+        )
+        try {
+            const failure = await run(
+                Effect.flip(service.executeRuntime(input))
+            )
+            expect(failure).toBeInstanceOf(RuntimeInvalid)
+            expect((failure as RuntimeInvalid).reason).toMatch(/allowlist/)
+            expect(realizer.executeComposePlan).not.toHaveBeenCalled()
+        } finally {
+            vi.unstubAllEnvs()
+        }
+    })
 })

@@ -1,6 +1,6 @@
 ---
 title: identitySso API
-description: "Operations in the identitySso namespace of the Deployer BFF API."
+description: 'Operations in the identitySso namespace of the Deployer BFF API.'
 order: 35
 ---
 
@@ -31,24 +31,24 @@ Create a new ssoProvider in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `providerId` | yes | string |
-| body | `name` | yes | string |
-| body | `kind` | no | enum (oidc \| oauth2) |
-| body | `discoveryUrl` | no | string |
-| body | `authorizationUrl` | no | string |
-| body | `tokenUrl` | no | string |
-| body | `userInfoUrl` | no | string |
-| body | `clientId` | yes | string |
-| body | `clientSecret` | no | string |
-| body | `scopes` | no | array |
-| body | `emailDomains` | no | array |
-| body | `groupClaim` | no | string |
-| body | `roleMappings` | no | array |
-| body | `defaultRole` | no | string |
-| body | `jitProvisioning` | no | boolean |
-| body | `enabled` | no | boolean |
+| Location | Name               | Required | Type                  |
+| -------- | ------------------ | -------- | --------------------- |
+| body     | `providerId`       | yes      | string                |
+| body     | `name`             | yes      | string                |
+| body     | `kind`             | no       | enum (oidc \| oauth2) |
+| body     | `discoveryUrl`     | no       | string                |
+| body     | `authorizationUrl` | no       | string                |
+| body     | `tokenUrl`         | no       | string                |
+| body     | `userInfoUrl`      | no       | string                |
+| body     | `clientId`         | yes      | string                |
+| body     | `clientSecret`     | no       | string                |
+| body     | `scopes`           | no       | array                 |
+| body     | `emailDomains`     | no       | array                 |
+| body     | `groupClaim`       | no       | string                |
+| body     | `roleMappings`     | no       | array                 |
+| body     | `defaultRole`      | no       | string                |
+| body     | `jitProvisioning`  | no       | boolean               |
+| body     | `enabled`          | no       | boolean               |
 
 ### Response
 
@@ -66,7 +66,24 @@ curl -X POST 'https://api.example.test/identity-sso/providers' \
 ### TypeScript
 
 ```ts
-const result = await deployer.identitySso.providers.create({ providerId: '<providerId>', name: '<name>', kind: 'oidc', discoveryUrl: '<discoveryUrl>', authorizationUrl: '<authorizationUrl>', tokenUrl: '<tokenUrl>', userInfoUrl: '<userInfoUrl>', clientId: '<clientId>', clientSecret: '<clientSecret>', scopes: [], emailDomains: [], groupClaim: '<groupClaim>', roleMappings: [], defaultRole: '<defaultRole>', jitProvisioning: true, enabled: true })
+const result = await deployer.identitySso.providers.create({
+    providerId: '<providerId>',
+    name: '<name>',
+    kind: 'oidc',
+    discoveryUrl: '<discoveryUrl>',
+    authorizationUrl: '<authorizationUrl>',
+    tokenUrl: '<tokenUrl>',
+    userInfoUrl: '<userInfoUrl>',
+    clientId: '<clientId>',
+    clientSecret: '<clientSecret>',
+    scopes: [],
+    emailDomains: [],
+    groupClaim: '<groupClaim>',
+    roleMappings: [],
+    defaultRole: '<defaultRole>',
+    jitProvisioning: true,
+    enabled: true,
+})
 ```
 
 ## `identitySso.providers.list`
@@ -108,9 +125,9 @@ Create a new ssoProvider in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `discoveryUrl` | yes | string |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| body     | `discoveryUrl` | yes      | string |
 
 ### Response
 
@@ -128,7 +145,9 @@ curl -X POST 'https://api.example.test/identity-sso/providers/probe' \
 ### TypeScript
 
 ```ts
-const result = await deployer.identitySso.providers.probe({ discoveryUrl: '<discoveryUrl>' })
+const result = await deployer.identitySso.providers.probe({
+    discoveryUrl: '<discoveryUrl>',
+})
 ```
 
 ## `identitySso.providers.remove`
@@ -141,9 +160,9 @@ Delete a ssoProvider by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -159,7 +178,9 @@ curl -X DELETE 'https://api.example.test/identity-sso/providers/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.identitySso.providers.remove({ params: { id: '<id>' } })
+const result = await deployer.identitySso.providers.remove({
+    params: { id: '<id>' },
+})
 ```
 
 ## `identitySso.providers.update`
@@ -172,24 +193,24 @@ Update specific fields of ssoProvider
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `kind` | no | enum (oidc \| oauth2) |
-| body | `discoveryUrl` | no | string |
-| body | `authorizationUrl` | no | string |
-| body | `tokenUrl` | no | string |
-| body | `userInfoUrl` | no | string |
-| body | `clientId` | no | string |
-| body | `scopes` | no | array |
-| body | `emailDomains` | no | array |
-| body | `groupClaim` | no | string |
-| body | `roleMappings` | no | array |
-| body | `defaultRole` | no | string |
-| body | `jitProvisioning` | no | boolean |
-| body | `enabled` | no | boolean |
-| body | `clientSecret` | no | string |
+| Location | Name               | Required | Type                  |
+| -------- | ------------------ | -------- | --------------------- |
+| params   | `id`               | yes      | string                |
+| body     | `name`             | no       | string                |
+| body     | `kind`             | no       | enum (oidc \| oauth2) |
+| body     | `discoveryUrl`     | no       | string                |
+| body     | `authorizationUrl` | no       | string                |
+| body     | `tokenUrl`         | no       | string                |
+| body     | `userInfoUrl`      | no       | string                |
+| body     | `clientId`         | no       | string                |
+| body     | `scopes`           | no       | array                 |
+| body     | `emailDomains`     | no       | array                 |
+| body     | `groupClaim`       | no       | string                |
+| body     | `roleMappings`     | no       | array                 |
+| body     | `defaultRole`      | no       | string                |
+| body     | `jitProvisioning`  | no       | boolean               |
+| body     | `enabled`          | no       | boolean               |
+| body     | `clientSecret`     | no       | string                |
 
 ### Response
 
@@ -207,7 +228,26 @@ curl -X PATCH 'https://api.example.test/identity-sso/providers/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.identitySso.providers.update({ params: { id: '<id>' }, body: { name: '<name>', kind: 'oidc', discoveryUrl: '<discoveryUrl>', authorizationUrl: '<authorizationUrl>', tokenUrl: '<tokenUrl>', userInfoUrl: '<userInfoUrl>', clientId: '<clientId>', scopes: [], emailDomains: [], groupClaim: '<groupClaim>', roleMappings: [], defaultRole: '<defaultRole>', jitProvisioning: true, enabled: true, clientSecret: '<clientSecret>' } })
+const result = await deployer.identitySso.providers.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        kind: 'oidc',
+        discoveryUrl: '<discoveryUrl>',
+        authorizationUrl: '<authorizationUrl>',
+        tokenUrl: '<tokenUrl>',
+        userInfoUrl: '<userInfoUrl>',
+        clientId: '<clientId>',
+        scopes: [],
+        emailDomains: [],
+        groupClaim: '<groupClaim>',
+        roleMappings: [],
+        defaultRole: '<defaultRole>',
+        jitProvisioning: true,
+        enabled: true,
+        clientSecret: '<clientSecret>',
+    },
+})
 ```
 
 ## `identitySso.publicProviders`
@@ -248,9 +288,9 @@ Create a new scimToken in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
+| Location | Name   | Required | Type   |
+| -------- | ------ | -------- | ------ |
+| body     | `name` | yes      | string |
 
 ### Response
 
@@ -310,9 +350,9 @@ Delete a scimToken by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -328,7 +368,9 @@ curl -X DELETE 'https://api.example.test/identity-sso/scim-tokens/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.identitySso.scimTokens.revoke({ params: { id: '<id>' } })
+const result = await deployer.identitySso.scimTokens.revoke({
+    params: { id: '<id>' },
+})
 ```
 
 ## `identitySso.securityPolicy.get`
@@ -370,12 +412,12 @@ Create a new mfaPolicy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | yes | boolean |
-| body | `factor` | yes | enum (totp \| passkey \| either) |
-| body | `roles` | no | array |
-| body | `projects` | no | array |
+| Location | Name       | Required | Type                             |
+| -------- | ---------- | -------- | -------------------------------- |
+| body     | `enabled`  | yes      | boolean                          |
+| body     | `factor`   | yes      | enum (totp \| passkey \| either) |
+| body     | `roles`    | no       | array                            |
+| body     | `projects` | no       | array                            |
 
 ### Response
 
@@ -393,5 +435,10 @@ curl -X POST 'https://api.example.test/identity-sso/security/mfa-policy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.identitySso.securityPolicy.update({ enabled: true, factor: 'totp', roles: [], projects: [] })
+const result = await deployer.identitySso.securityPolicy.update({
+    enabled: true,
+    factor: 'totp',
+    roles: [],
+    projects: [],
+})
 ```

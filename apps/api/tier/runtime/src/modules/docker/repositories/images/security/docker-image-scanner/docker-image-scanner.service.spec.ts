@@ -461,7 +461,7 @@ describe('DockerImageScannerService scan outcome', () => {
         expect(events.some((event) => event.type === 'error')).toBe(false)
     })
 
-    it('completes without targets and marks every scanner skipped', async () => {
+    it('reports an error event without targets and marks every scanner skipped', async () => {
         const service = createProgressHarness({
             trivy: scannerRun('trivy', 'failed', 'exit_code_1'),
             grype: scannerRun('grype', 'failed', 'exit_code_1'),
@@ -469,11 +469,101 @@ describe('DockerImageScannerService scan outcome', () => {
         })
         const events: DockerImageSecurityScanEvent[] = []
 
-        await service.scanImageVulnerabilitiesWithProgress('image-1', [], {
-            onEvent: (event) => events.push(event),
-        })
+        const scan = await service.scanImageVulnerabilitiesWithProgress(
+            'image-1',
+            [],
+            { onEvent: (event) => events.push(event) }
+        )
 
-        expect(events[events.length - 1]?.type).toBe('complete')
+        expect(events[events.length - 1]?.type).toBe('error')
+        expect(events.some((event) => event.type === 'complete')).toBe(false)
+        expect(
+            scan.scanSummary.scanners.map((result) => result.status)
+        ).toEqual(['skipped', 'skipped', 'skipped'])
+    })
+
+    it('classifies a Docker unavailable failure as unavailable with the dependency named', async () => {
+        const service = new DockerImageScannerService(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never
+        )
+        const internals = service as unknown as {
+            executeScannerViaSharedContainer: () => Promise<never>
+            scanUsingTrivy: (
+                targets: string[]
+            ) => Promise<{ scannerResult: DockerImageScannerResult }>
+            scanUsingGrype: (
+                targets: string[]
+            ) => Promise<{ scannerResult: DockerImageScannerResult }>
+            scanUsingDive: (
+                targets: string[]
+            ) => Promise<{ scannerResult: DockerImageScannerResult }>
+        }
+        internals.executeScannerViaSharedContainer = () =>
+            Promise.reject(new DockerUnavailable({ reason: 'socket refused' }))
+
+        for (const method of [
+            internals.scanUsingTrivy.bind(service),
+            internals.scanUsingGrype.bind(service),
+            internals.scanUsingDive.bind(service),
+        ]) {
+            const result = await method(['registry/image:latest'])
+            expect(result.scannerResult.status).toBe('unavailable')
+            expect(result.scannerResult.error).toContain('Docker unavailable:')
+            expect(result.scannerResult.error).toContain('socket refused')
+        }
+    })
+
+    it('classifies a missing scanner image as unavailable with the image named', async () => {
+        const service = new DockerImageScannerService(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never
+        )
+        const internals = service as unknown as {
+            executeScannerViaSharedContainer: () => Promise<never>
+            scanUsingTrivy: (
+                targets: string[]
+            ) => Promise<{ scannerResult: DockerImageScannerResult }>
+        }
+        internals.executeScannerViaSharedContainer = () =>
+            Promise.reject(
+                new DockerNotFound({
+                    resource: 'scanner image aquasec/trivy:0.69.3',
+                })
+            )
+
+        const result = await internals.scanUsingTrivy(['registry/image:latest'])
+
+        expect(result.scannerResult.status).toBe('unavailable')
+        expect(result.scannerResult.error).toContain(
+            'scanner image unavailable:'
+        )
+    })
+
+    it('keeps a generic scanner failure as failed, not unavailable', async () => {
+        const service = new DockerImageScannerService(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never
+        )
+        const internals = service as unknown as {
+            executeScannerViaSharedContainer: () => Promise<never>
+            scanUsingTrivy: (
+                targets: string[]
+            ) => Promise<{ scannerResult: DockerImageScannerResult }>
+        }
+        internals.executeScannerViaSharedContainer = () =>
+            Promise.reject(new Error('unexpected scanner output'))
+
+        const result = await internals.scanUsingTrivy(['registry/image:latest'])
+
+        expect(result.scannerResult.status).toBe('failed')
+        expect(result.scannerResult.error).toBe('unexpected scanner output')
     })
 })
 

@@ -147,3 +147,52 @@ export class AccessReviewNoOrganizationError extends domainError(
         return 'Choose an organization before starting an access review.'
     }
 }
+
+/**
+ * The caller is not on the campaign's frozen reviewer list.
+ *
+ * `forbidden` (403): the role is capable and the campaign exists, but this review names other
+ * reviewers. Checked after the tenant check and before any state/item probe so a non-reviewer
+ * cannot learn whether the campaign is active or which items exist.
+ */
+export class AccessReviewNotReviewerError extends domainError(
+    'AccessReviewNotReviewerError',
+    'forbidden'
+)() {
+    override publicMessage(): string {
+        return 'You are not a reviewer on this access review.'
+    }
+}
+
+/**
+ * A campaign was composed with no reviewer.
+ *
+ * `validation` (400): a review nobody is named to decide cannot be completed honestly. The
+ * contract also requires at least one id; the service keeps the check for direct callers.
+ */
+export class AccessReviewReviewerRequiredError extends domainError(
+    'AccessReviewReviewerRequiredError',
+    'validation'
+)() {
+    override publicMessage(): string {
+        return 'Choose at least one reviewer for this access review.'
+    }
+}
+
+/**
+ * A named reviewer is not a member of the active organization.
+ *
+ * `validation` (400): reviewers are resolved against the live member directory at create time;
+ * an unknown id would fail the reviewer gate for that person without saying why.
+ */
+export class AccessReviewUnknownReviewerError extends domainError(
+    'AccessReviewUnknownReviewerError',
+    'validation'
+)<{ readonly reviewerIds: readonly string[] }>() {
+    override publicMessage(): string {
+        const ids = this.reviewerIds.join(', ')
+        return ids === ''
+            ? 'One or more reviewers are not members of this organization.'
+            : `These reviewers are not members of this organization: ${ids}.`
+    }
+}

@@ -3,7 +3,6 @@
 // import every Effect-based controller fails with `.effect is not a function` (a 500 on each
 // request) and no spec could ever make an authorised call to one.
 import '@orpc/effect/extensions/effect'
-import type { Type } from '@nestjs/common'
 
 import {
     createSharedSetupOrpcClient as createSharedSetupOrpcClientRaw,
@@ -18,6 +17,7 @@ import type {
     SharedApiRuntimeOptions,
     SharedRuntimeOrpcClientOptions,
 } from './shared-api-runtime'
+import type { Type } from '@nestjs/common'
 
 export type TierE2eRuntimeOptions = {
     /** The service's root module: `(await import('@/app.module')).SomeServiceModule`. */

@@ -22,11 +22,21 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { PreviewAccessPanel } from '@/domains/previews/components/preview-access-panel'
+import { PreviewActionHistoryPanel } from '@/domains/previews/components/preview-action-history-panel'
+import { PreviewApprovalPanel } from '@/domains/previews/components/preview-approval-panel'
+import { PreviewBindingsPanels } from '@/domains/previews/components/preview-bindings-panels'
+import { PreviewExtendSheet } from '@/domains/previews/components/preview-extend-sheet'
+import { previewCopy } from '@/domains/previews/copy'
 import {
+    canExtendPreview,
+    canRedeployPreview,
+    canRetryPreview,
     canTeardownPreview,
     checkStateLabel,
     checkStateTone,
     deploymentHref,
+    isAwaitingApproval,
     isExpired,
     previewStatusLabel,
     previewStatusTone,
@@ -37,6 +47,8 @@ import {
 import {
     usePrPreview,
     useRemovePrPreview,
+    useRedeployPrPreview,
+    useRetryPrPreview,
 } from '@/domains/previews/pr-previews/hooks'
 import { AppLink } from '@/lib/nav/app-link'
 import { isNotFound } from '@/lib/errors/http-errors'
@@ -55,7 +67,10 @@ export default function PreviewDetailPage() {
         void query.refetch()
     }
     const remove = useRemovePrPreview()
+    const retryPreview = useRetryPrPreview()
+    const redeployPreview = useRedeployPrPreview()
     const [confirming, setConfirming] = useState(false)
+    const [extending, setExtending] = useState(false)
     const now = useNow()
 
     const back = (
@@ -136,6 +151,38 @@ export default function PreviewDetailPage() {
                                 Back to previews
                             </AppLink>
                         </Button>
+                        {canExtendPreview(preview.status) ? (
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setExtending(true)
+                                }}
+                            >
+                                {previewCopy.actions.extend}
+                            </Button>
+                        ) : null}
+                        {canRetryPreview(preview.status) ? (
+                            <Button
+                                variant="secondary"
+                                loading={retryPreview.pending}
+                                onClick={() => {
+                                    retryPreview.mutate(preview.id)
+                                }}
+                            >
+                                {previewCopy.actions.retry}
+                            </Button>
+                        ) : null}
+                        {canRedeployPreview(preview.status) ? (
+                            <Button
+                                variant="secondary"
+                                loading={redeployPreview.pending}
+                                onClick={() => {
+                                    redeployPreview.mutate(preview.id)
+                                }}
+                            >
+                                {previewCopy.actions.redeploy}
+                            </Button>
+                        ) : null}
                         {canTeardownPreview(preview.status) ? (
                             <Button
                                 variant="secondary"
@@ -278,6 +325,13 @@ export default function PreviewDetailPage() {
                 )}
             </Panel>
 
+            <PreviewAccessPanel previewId={preview.id} />
+
+            <PreviewApprovalPanel
+                previewId={preview.id}
+                awaitingApproval={isAwaitingApproval(preview)}
+            />
+
             <Panel
                 title="Status check"
                 description="What the platform told the provider about this preview, and what the provider answered."
@@ -345,6 +399,10 @@ export default function PreviewDetailPage() {
                 )}
             </Panel>
 
+            <PreviewActionHistoryPanel previewId={preview.id} />
+
+            <PreviewBindingsPanels serviceId={preview.serviceId} />
+
             <Panel title="Identifiers" padded>
                 <dl className="grid gap-3 sm:grid-cols-2">
                     <div className="min-w-0">
@@ -390,6 +448,15 @@ export default function PreviewDetailPage() {
                     </div>
                 </dl>
             </Panel>
+
+            {extending ? (
+                <PreviewExtendSheet
+                    preview={preview}
+                    onClose={() => {
+                        setExtending(false)
+                    }}
+                />
+            ) : null}
 
             <ConfirmDialog
                 open={confirming}

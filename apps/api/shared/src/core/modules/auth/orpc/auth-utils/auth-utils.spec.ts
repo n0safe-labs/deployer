@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { AuthUtils, AuthUtilsEmpty } from './auth-utils'
 
-import type { ORPCAuthContext } from '../types/types'
 import type { UserSession } from '../../utils/auth-utils'
+import type { ORPCAuthContext } from '../types/types'
 
 /**
  * The auth face a handler sees.

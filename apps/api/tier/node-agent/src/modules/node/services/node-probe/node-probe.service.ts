@@ -2,6 +2,8 @@ import { performance } from 'node:perf_hooks'
 
 import { Context, Duration, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type {
     NodeProbeInput,
     NodeProbeOutput,
@@ -30,7 +32,6 @@ import {
 } from './node-probe.rules'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /**
  * The in-container probe, on the node that owns the container.

@@ -20,15 +20,15 @@ import type { SharedTable } from '@deployer/schema'
 import { applyServiceMigrations } from '@deployer/shared/core/modules/database/migrations/service-migrations'
 
 import {
+    planServiceDatabaseSetup,
+    ServiceReleaseError,
+} from './service-database'
+import {
     convergeForeignTables,
     globalDatabaseOf,
     planForeignTables,
     type ForeignTablePlan,
 } from './service-database-fdw'
-import {
-    planServiceDatabaseSetup,
-    ServiceReleaseError,
-} from './service-database'
 import {
     createScratchServiceDatabase,
     type ScratchServiceDatabase,

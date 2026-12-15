@@ -36,13 +36,14 @@ import { projects } from '../project/deployment'
  * under one project collide on purpose rather than shadowing each other.
  *
  * ── WHY `screen` IS PLAIN TEXT ──────────────────────────────────────────────
- * The screens the contract names (`services`, `releases`, `incidents`) are a
- * product list, and a future screen must be addable without an enum rewrite.
- * More importantly, a row whose screen left the registry must still be
- * readable so the API can report it stale (`stale=true` with every stored
- * key listed in `staleKeys`: an unknown screen has no allowed keys, so none
- * of its keys can be inside the set). A CHECK here would make such a row
- * unrepresentable and the failure invisible.
+ * The screens the contract names (`services`, `releases`, `incidents`, `logs`,
+ * `audit`) are a product list, and a future screen must be addable without an
+ * enum rewrite. More importantly, a row whose screen left the registry must
+ * still be readable so the API can report it stale (`stale=true` with every
+ * stored key listed in `staleKeys`: an unknown screen has no allowed keys, so
+ * none of its keys can be inside the set). A CHECK here naming the current
+ * screens would make such a row unrepresentable (and block renames/deletes of
+ * existing stale rows), so the check intentionally remains a length bound only.
  *
  * ── WHY THE NAME IS TRIMMED BY THE API AND CHECKED HERE ────────────────────
  * The partial unique indexes compare `name` exactly, so "  Mine  " and

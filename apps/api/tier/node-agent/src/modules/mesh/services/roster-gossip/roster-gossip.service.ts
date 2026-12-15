@@ -51,7 +51,6 @@ import {
     isSecretSettingKey,
     rosterSecretsKeepLocal,
 } from '../../rules/roster-settings'
-
 import {
     AgentLinkFactory,
     type AgentLinkFactoryShape,

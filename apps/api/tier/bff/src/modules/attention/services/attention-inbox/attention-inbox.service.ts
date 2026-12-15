@@ -14,6 +14,11 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
+    optional,
+    ScreenReadService,
+    type Section,
+} from '../../../../shared/screen-read/services/screen-read.service'
+import {
     groupIncidents,
     incidentIdOf,
     incidentSeverityOf,
@@ -22,11 +27,6 @@ import {
     type IncidentRowView,
 } from '../../../inbox/incident-read-model/incident-read-model'
 import { IncidentRepository } from '../../../inbox/repositories/incident.repository'
-import {
-    optional,
-    ScreenReadService,
-    type Section,
-} from '../../../../shared/screen-read/services/screen-read.service'
 import {
     selectAttentionRows,
     type AttentionQueueFilter,
@@ -38,7 +38,6 @@ import {
     type IncidentAttentionSignal,
 } from '../../merge-attention-items/merge-attention-items'
 import { AttentionItemRepository } from '../../repositories/attention-item.repository'
-
 import { AttentionService } from '../attention/attention.service'
 
 import type {

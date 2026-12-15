@@ -2,7 +2,18 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
+import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 
+/** The store returns the canonical policy with the legacy numeric TTL attached. */
+const resolvedPreviewPolicy = (
+    input: Parameters<typeof resolvePreviewPolicy>[0]
+) => {
+    const policy = resolvePreviewPolicy(input)
+    return {
+        ...policy,
+        ttlHours: policy.ttlHours ?? policy.autoCleanupDays * 24,
+    }
+}
 import { DomainRoutingFailure } from '@deployer/shared/core/modules/domain/errors/index'
 
 import {
@@ -22,11 +33,11 @@ import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
 } from '../../repositories/preview-environment.repository'
-
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
 } from '../deployment-trigger/deployment-trigger.gateway'
+
 import { PreviewProvisioningService } from './preview-provisioning.service'
 
 const input = {
@@ -67,7 +78,11 @@ function setup() {
         upsertPreview: vi.fn(() => Effect.void),
         // PROJ-071 / DEPLOY-108: project policy, quota and the managed row actions.
         findPolicyForService: vi.fn(() =>
-            Effect.succeed({ ttlHours: 72, maxPreviews: 5 })
+            Effect.succeed(
+                resolvedPreviewPolicy({
+                    legacyProjectSettings: { maxPreviewEnvironments: 5 },
+                })
+            )
         ),
         findActiveBySubdomain: vi.fn(() =>
             Effect.succeed<{
@@ -379,7 +394,11 @@ describe('PreviewProvisioningService', () => {
         it('refuses a NEW preview above the project cap before provisioning anything', async () => {
             t.store.findActiveBySubdomain.mockReturnValue(Effect.succeed(null))
             t.store.findPolicyForService.mockReturnValue(
-                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        legacyProjectSettings: { maxPreviewEnvironments: 3 },
+                    })
+                )
             )
             t.store.countActiveForServiceProject.mockReturnValue(
                 Effect.succeed(3)
@@ -399,9 +418,81 @@ describe('PreviewProvisioningService', () => {
             expect(t.store.upsertPreview).not.toHaveBeenCalled()
         })
 
+        it('refuses provisioning when the policy disables previews or has problems', async () => {
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        groupSettings: { 'previews.enabled': false },
+                    })
+                )
+            )
+            const disabled = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+            expect(disabled).toMatchObject({
+                action: 'skipped',
+                reason: 'previews_disabled',
+            })
+            expect(t.routing.addPreviewRoute).not.toHaveBeenCalled()
+
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        groupSettings: {
+                            'previews.baseline': 'production',
+                            'previews.dependencies': 'read-write',
+                        },
+                    })
+                )
+            )
+            const refused = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+            expect(refused).toMatchObject({
+                action: 'skipped',
+                reason: 'preview_policy_production_write_refused',
+            })
+        })
+
+        it('writes no expiry for a merged TTL policy and renders a custom url pattern', async () => {
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        groupSettings: {
+                            'previews.ttl': 'merged',
+                            'previews.urlPattern':
+                                'pr-{number}-{branch}.{domain}',
+                        },
+                    })
+                )
+            )
+            const result = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+            expect(result).toMatchObject({
+                action: 'provisioned',
+                host: 'pr-7-feat-x.example.com',
+            })
+            expect(t.store.upsertPreview).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    fullDomain: 'pr-7-feat-x.example.com',
+                    ttlHours: null,
+                })
+            )
+            expect(t.routing.addPreviewRoute).toHaveBeenCalledWith(
+                'svc-1',
+                'pr-7-feat-x.example.com',
+                { sslEnabled: true }
+            )
+        })
+
         it('admits a refresh of an existing preview even at the cap', async () => {
             t.store.findPolicyForService.mockReturnValue(
-                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        legacyProjectSettings: { maxPreviewEnvironments: 3 },
+                    })
+                )
             )
             t.store.countActiveForServiceProject.mockReturnValue(
                 Effect.succeed(3)
@@ -437,7 +528,11 @@ describe('PreviewProvisioningService', () => {
         it('does not queue a preview the quota refuses', async () => {
             t.store.findActiveBySubdomain.mockReturnValue(Effect.succeed(null))
             t.store.findPolicyForService.mockReturnValue(
-                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+                Effect.succeed(
+                    resolvedPreviewPolicy({
+                        legacyProjectSettings: { maxPreviewEnvironments: 3 },
+                    })
+                )
             )
             t.store.countActiveForServiceProject.mockReturnValue(
                 Effect.succeed(3)

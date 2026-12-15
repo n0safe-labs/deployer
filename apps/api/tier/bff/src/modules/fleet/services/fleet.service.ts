@@ -1,4 +1,6 @@
-import { Context, Effect, Stream } from 'effect'
+import { Context, Effect, Option, Stream } from 'effect'
+
+import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import type {
     FleetActivity,
@@ -8,7 +10,10 @@ import type {
     FleetContainerLogs,
     FleetContainers,
     FleetEngineEvents,
+    FleetEventRetention,
+    FleetForceUpdateSwarmServiceResult,
     FleetImageScanHistory,
+    FleetImageScanPolicy,
     FleetImages,
     FleetMembership,
     FleetNetworks,
@@ -24,8 +29,10 @@ import type {
     FleetRemoveSwarmServiceResult,
     FleetRollbackSwarmServiceResult,
     FleetScaleSwarmServiceResult,
+    FleetServiceProvenance,
     FleetSwarmServiceDetail,
     FleetSwarmServices,
+    FleetTasks,
     FleetVolumes,
 } from '@deployer/bff-contracts'
 import type { DockerRuntimeEventSource } from '@deployer/contracts-entities'
@@ -48,6 +55,12 @@ import {
     optional,
     type Section,
 } from '../../../shared/screen-read/services/screen-read.service'
+import { buildFleetImageScanRollup } from '../fleet-scan-rollup'
+import {
+    imageScanUnavailableOrpcError,
+    isImageScanTablesUnavailable,
+} from '../fleet-scan.errors'
+import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 import {
     buildFleetNodes,
     buildFleetSwarmServices,
@@ -64,9 +77,17 @@ import {
     toFleetImageScanHistoryEntry,
     toFleetImageScanUnavailableEvent,
     toFleetNetwork,
+    toFleetServiceOperation,
+    toFleetTaskHistoryItem,
+    type NodeMeta,
     type SwarmTaskSource,
 } from '../fleet.mappers'
-import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
+import {
+    DEFAULT_EVENT_RETENTION_DAYS,
+    FleetOpsRepository,
+    type EventRetentionPolicyRecord,
+    type ImageScanPolicyRecord,
+} from '../repositories/fleet-ops.repository'
 
 type Clients = Pick<ServiceClientRegistry, 'effectFor'>
 
@@ -86,6 +107,34 @@ function unread<T extends string>(sections: readonly Section[]): T[] {
 
 function now(): string {
     return new Date().toISOString()
+}
+
+function isoOrNull(value: Date | null): string | null {
+    return value === null ? null : value.toISOString()
+}
+
+function toFleetEventRetention(
+    record: EventRetentionPolicyRecord
+): FleetEventRetention {
+    return {
+        retentionDays: record.retentionDays,
+        updatedAt: isoOrNull(record.updatedAt),
+        updatedBy: record.updatedBy,
+        defaults: { retentionDays: DEFAULT_EVENT_RETENTION_DAYS },
+    }
+}
+
+function toFleetImageScanPolicy(
+    record: ImageScanPolicyRecord
+): FleetImageScanPolicy {
+    return {
+        rescanEnabled: record.rescanEnabled,
+        rescanMaxAgeHours: record.rescanMaxAgeHours,
+        historyRetentionDays: record.historyRetentionDays,
+        historyMaxEntriesPerImage: record.historyMaxEntriesPerImage,
+        updatedAt: isoOrNull(record.updatedAt),
+        updatedBy: record.updatedBy,
+    }
 }
 
 /**
@@ -1195,61 +1244,251 @@ class FleetServiceImpl {
         })
     }
 
+    /**
+     * Fleet-wide persisted engine events (`docker_runtime_activities`, runtime-event rows).
+     * A failed database read degrades honestly: empty with `notChecked: ['events']`, never rows.
+     */
     swarmEvents(query: {
         q?: string | undefined
         limit?: number | undefined
         offset?: number | undefined
         sources?: readonly DockerRuntimeEventSource[] | undefined
+        nodeId?: string | undefined
     }) {
         return Effect.gen(function* () {
+            const repository = yield* FleetOpsRepository
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
-            const sections: Section[] = []
-            const page = yield* optional(
-                sections,
-                'events',
-                docker.runtime.activity.list({
-                    query: {
-                        limit: query.limit ?? 100,
-                        offset: query.offset ?? 0,
-                        sortBy: 'occurredAt' as const,
-                        sortDirection: 'desc' as const,
-                        filter: {
-                            // The Events screen is the engine's own activity; the image-scan
-                            // findings have their own screen and category.
-                            category: {
-                                operator: 'eq' as const,
-                                value: 'runtime-event' as const,
-                            },
-                            ...(query.sources !== undefined &&
-                            query.sources.length > 0
-                                ? {
-                                      source: {
-                                          operator: 'in' as const,
-                                          value: [...query.sources],
-                                      },
-                                  }
-                                : {}),
-                            ...(query.q !== undefined && query.q !== ''
-                                ? {
-                                      action: {
-                                          operator: 'ilike' as const,
-                                          value: query.q,
-                                      },
-                                  }
-                                : {}),
-                        },
-                    },
+            const page = yield* repository
+                .listSwarmEvents({
+                    limit: query.limit ?? 100,
+                    offset: query.offset ?? 0,
+                    ...(query.sources === undefined
+                        ? {}
+                        : { sources: query.sources }),
+                    ...(query.q === undefined ? {} : { q: query.q }),
+                    ...(query.nodeId === undefined
+                        ? {}
+                        : { nodeId: query.nodeId }),
                 })
-            )
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+            let nodes: readonly NodeMeta[] | null = null
+            if (page !== null && page.items.length > 0) {
+                nodes = yield* clients
+                    .effectFor('fleet', clusterContract)
+                    .listNodes({ includeDown: true })
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+            }
             const result: FleetEngineEvents = {
-                items: (page?.data ?? []).map(toFleetEngineEvent),
-                total: page?.meta.total ?? null,
-                notChecked:
-                    unread<FleetEngineEvents['notChecked'][number]>(sections),
+                items: (page?.items ?? []).map((row) =>
+                    toFleetEngineEvent(row, nodes)
+                ),
+                total: page?.total ?? null,
+                notChecked: page === null ? ['events'] : [],
                 generatedAt: now(),
             }
             return result
+        })
+    }
+
+    /** Persisted task history from the fleet service, node-annotated best-effort. */
+    tasks(query: {
+        q?: string | undefined
+        limit?: number | undefined
+        offset?: number | undefined
+        nodeId?: string | undefined
+        serviceId?: string | undefined
+        taskId?: string | undefined
+        state?: string | undefined
+        eventKind?: 'observed' | 'state-change' | undefined
+        since?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const [page, nodes] = yield* Effect.all(
+                [
+                    cluster.listTaskHistory({
+                        query: {
+                            ...(query.q === undefined || query.q.trim() === ''
+                                ? {}
+                                : { q: query.q.trim() }),
+                            ...(query.limit === undefined
+                                ? {}
+                                : { limit: query.limit }),
+                            ...(query.offset === undefined
+                                ? {}
+                                : { offset: query.offset }),
+                            ...(query.nodeId === undefined
+                                ? {}
+                                : { nodeId: query.nodeId }),
+                            ...(query.serviceId === undefined
+                                ? {}
+                                : { serviceId: query.serviceId }),
+                            ...(query.taskId === undefined
+                                ? {}
+                                : { taskId: query.taskId }),
+                            ...(query.state === undefined
+                                ? {}
+                                : { state: query.state }),
+                            ...(query.eventKind === undefined
+                                ? {}
+                                : { eventKind: query.eventKind }),
+                            ...(query.since === undefined
+                                ? {}
+                                : { since: query.since }),
+                        },
+                    }),
+                    cluster
+                        .listNodes({ includeDown: true })
+                        .pipe(Effect.catch(() => Effect.succeed(null))),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const result: FleetTasks = {
+                items: page.items.map((item) =>
+                    toFleetTaskHistoryItem(item, nodes)
+                ),
+                total: page.total,
+                limit: page.limit,
+                offset: page.offset,
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    /** Persisted service operation provenance from the fleet service. */
+    serviceProvenance(query: {
+        q?: string | undefined
+        limit?: number | undefined
+        offset?: number | undefined
+        serviceId?: string | undefined
+        action?: string | undefined
+        nodeId?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const [page, nodes] = yield* Effect.all(
+                [
+                    cluster.listServiceOperations({
+                        query: {
+                            ...(query.limit === undefined
+                                ? {}
+                                : { limit: query.limit }),
+                            ...(query.offset === undefined
+                                ? {}
+                                : { offset: query.offset }),
+                            ...(query.serviceId === undefined
+                                ? {}
+                                : { serviceId: query.serviceId }),
+                            ...(query.action === undefined
+                                ? {}
+                                : { action: query.action }),
+                            ...(query.nodeId === undefined
+                                ? {}
+                                : { nodeId: query.nodeId }),
+                        },
+                    }),
+                    cluster
+                        .listNodes({ includeDown: true })
+                        .pipe(Effect.catch(() => Effect.succeed(null))),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const result: FleetServiceProvenance = {
+                items: page.items.map((item) =>
+                    toFleetServiceOperation(item, nodes)
+                ),
+                total: page.total,
+                limit: page.limit,
+                offset: page.offset,
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    // ─── Persisted policies and scan lifecycle ──────────────────────────────
+
+    eventRetention() {
+        return Effect.gen(function* () {
+            const repository = yield* FleetOpsRepository
+            const record = yield* repository.readEventRetentionPolicy()
+            return toFleetEventRetention(record)
+        })
+    }
+
+    updateEventRetention(input: { retentionDays: number }) {
+        return Effect.gen(function* () {
+            const actor = yield* Effect.serviceOption(CurrentActor)
+            const updatedBy = Option.isSome(actor) ? actor.value.id : null
+            const repository = yield* FleetOpsRepository
+            const record = yield* repository.upsertEventRetentionPolicy({
+                retentionDays: input.retentionDays,
+                updatedBy,
+            })
+            return toFleetEventRetention(record)
+        })
+    }
+
+    imageScanPolicy() {
+        return Effect.gen(function* () {
+            const repository = yield* FleetOpsRepository
+            const record = yield* repository.readImageScanPolicy()
+            return toFleetImageScanPolicy(record)
+        })
+    }
+
+    updateImageScanPolicy(input: {
+        rescanEnabled: boolean
+        rescanMaxAgeHours: number
+        historyRetentionDays: number
+        historyMaxEntriesPerImage: number
+    }) {
+        return Effect.gen(function* () {
+            const actor = yield* Effect.serviceOption(CurrentActor)
+            const updatedBy = Option.isSome(actor) ? actor.value.id : null
+            const repository = yield* FleetOpsRepository
+            const record = yield* repository
+                .upsertImageScanPolicy({ ...input, updatedBy })
+                .pipe(
+                    Effect.catchIf(isImageScanTablesUnavailable, (error) =>
+                        Effect.fail(
+                            imageScanUnavailableOrpcError(
+                                'scan-tables',
+                                error.reason
+                            )
+                        )
+                    )
+                )
+            return toFleetImageScanPolicy(record)
+        })
+    }
+
+    imageScanRollup() {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* FleetOpsRepository
+            const source = yield* repository
+                .imageScanRollupData()
+                .pipe(
+                    Effect.catchIf(isImageScanTablesUnavailable, (error) =>
+                        Effect.fail(
+                            imageScanUnavailableOrpcError(
+                                'scan-tables',
+                                error.reason
+                            )
+                        )
+                    )
+                )
+            const nowMs = this.now()
+            return buildFleetImageScanRollup({
+                generatedAt: new Date(nowMs).toISOString(),
+                policy: toFleetImageScanPolicy(source.policy),
+                lifecycle: source.lifecycle,
+                scans: source.scans,
+                now: nowMs,
+            })
         })
     }
 
@@ -1680,6 +1919,19 @@ class FleetServiceImpl {
                 params: { serviceId },
             })
             const result: FleetRollbackSwarmServiceResult = rolledBack
+            return result
+        })
+    }
+
+    forceUpdateSwarmService(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const updated = yield* cluster.forceUpdateService({ serviceId })
+            const result: FleetForceUpdateSwarmServiceResult = {
+                serviceId: updated.serviceId,
+                forceUpdate: updated.forceUpdate,
+            }
             return result
         })
     }

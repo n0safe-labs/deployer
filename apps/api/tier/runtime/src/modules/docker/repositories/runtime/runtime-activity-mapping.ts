@@ -44,6 +44,23 @@ export function toTimestampDate(value: string): Date | null {
     return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
+/**
+ * The node an event happened on, taken only from what the event actually carries:
+ * the engine's node id first, then the mesh relay's tag, then the swarm task node id.
+ */
+export function resolveRuntimeActivityNodeId(
+    event: Pick<DockerRuntimeEvent, 'nodeId' | 'actorAttributes'>
+): string | null {
+    return (
+        toNullableNonEmptyString(event.nodeId) ??
+        toNullableNonEmptyString(event.actorAttributes?.meshNodeId) ??
+        toNullableNonEmptyString(
+            event.actorAttributes?.['com.docker.swarm.node.id']
+        ) ??
+        null
+    )
+}
+
 export function toProgress(value: string | undefined): number | null {
     if (typeof value !== 'string') {
         return null
@@ -211,6 +228,7 @@ export function buildRuntimeActivityRecord(
         source: event.source,
         action,
         actorId,
+        nodeId: resolveRuntimeActivityNodeId(event),
         status: inferRuntimeActivityStatus(
             normalizedAction.action,
             event.actorAttributes.scanState
@@ -253,6 +271,7 @@ export interface RuntimeActivityRow {
     source: string
     action: string
     actorId: string | null
+    nodeId: string | null
     status: string
     category: string
     severity: string

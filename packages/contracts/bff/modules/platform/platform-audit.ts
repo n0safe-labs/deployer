@@ -1,8 +1,8 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { route } from '@deployer/orpc-utils/builder'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import { route } from '@deployer/orpc-utils/builder'
 
 /**
  * The platform audit log: what privileged mutations the platform performed, and whether its
@@ -287,25 +287,43 @@ export type PlatformAuditRetentionSource = z.output<
     typeof platformAuditRetentionSourceSchema
 >
 
-/** The three trails a retention policy can govern. */
+/** The trails and stores a retention policy can govern. */
 export const retentionScopeSchema = z.enum([
     'platform_audit',
     'auth_audit',
     'runtime_logs',
+    'metric_samples',
+    'metric_rollups',
+    'docker_activity',
+    'request_events',
+    'log_drain_deliveries',
 ])
 export type RetentionScope = z.output<typeof retentionScopeSchema>
+
+/** The BFF-owned scopes manual/scheduled enforcement can execute. */
+export const bffRetentionScopeSchema = z.enum([
+    'platform_audit',
+    'metric_samples',
+    'metric_rollups',
+    'docker_activity',
+    'request_events',
+    'log_drain_deliveries',
+])
+export type BffRetentionScope = z.output<typeof bffRetentionScopeSchema>
 
 export const retentionEnforcementRunSchema = z.object({
     id: z.number().int().positive(),
     scope: retentionScopeSchema,
     trigger: z.enum(['scheduled', 'manual']),
-    status: z.enum(['succeeded', 'failed', 'partial']),
+    status: z.enum(['succeeded', 'failed', 'partial', 'degraded']),
     cutoff: z.iso.datetime().nullable(),
     eligible: z.number().int().nonnegative().nullable(),
     deleted: z.number().int().nonnegative().nullable(),
     blockedByHold: z.number().int().nonnegative().nullable(),
     checkpointId: z.number().int().positive().nullable(),
     error: z.string().nullable(),
+    /** Scopes/tables the run could not check; empty unless the run was degraded. */
+    notChecked: z.array(z.string()),
     startedAt: z.iso.datetime(),
     finishedAt: z.iso.datetime().nullable(),
 })
@@ -403,6 +421,8 @@ export const platformAuditRetentionPolicySchema = z.object({
     scope: retentionScopeSchema,
     enabled: z.boolean(),
     retentionDays: z.number().int().positive(),
+    /** Metric raw samples only: exact hours; null on every other scope. */
+    retentionHours: z.number().int().positive().nullable(),
     maxRows: z.number().int().positive().nullable(),
     updatedBy: z.string().nullable(),
     createdAt: z.iso.datetime(),
@@ -412,11 +432,19 @@ export type PlatformAuditRetentionPolicy = z.output<
     typeof platformAuditRetentionPolicySchema
 >
 
+const LONG_WINDOW_RETENTION_SCOPES: readonly RetentionScope[] = [
+    'platform_audit',
+    'auth_audit',
+    'runtime_logs',
+]
+
 export const platformAuditRetentionUpdateSchema = z
     .object({
         scope: retentionScopeSchema,
         enabled: z.boolean(),
-        retentionDays: z.number().int().min(7).max(3_650),
+        retentionDays: z.number().int().min(1).max(3_650),
+        /** Metric raw samples only, 1..720 hours; absent/null elsewhere. */
+        retentionHours: z.number().int().min(1).max(720).nullable().optional(),
         maxRows: z
             .number()
             .int()
@@ -425,14 +453,39 @@ export const platformAuditRetentionUpdateSchema = z
             .nullable()
             .optional(),
     })
-    .refine(
-        (input) => input.scope === 'runtime_logs' || input.maxRows == null,
-        {
-            message:
-                'maxRows bounds the runtime log store; the audit trails have no row cap.',
-            path: ['maxRows'],
+    .superRefine((input, ctx) => {
+        if (
+            LONG_WINDOW_RETENTION_SCOPES.includes(input.scope) &&
+            input.retentionDays < 7
+        ) {
+            ctx.addIssue({
+                code: 'custom',
+                message:
+                    'Audit and runtime log retention must be at least 7 days.',
+                path: ['retentionDays'],
+            })
         }
-    )
+        if (
+            input.scope !== 'metric_samples' &&
+            input.retentionHours !== undefined &&
+            input.retentionHours !== null
+        ) {
+            ctx.addIssue({
+                code: 'custom',
+                message:
+                    'retentionHours is only configurable for metric_samples.',
+                path: ['retentionHours'],
+            })
+        }
+        if (input.scope !== 'runtime_logs' && input.maxRows != null) {
+            ctx.addIssue({
+                code: 'custom',
+                message:
+                    'maxRows bounds the runtime log store; the other scopes have no row cap.',
+                path: ['maxRows'],
+            })
+        }
+    })
 export type PlatformAuditRetentionUpdate = z.output<
     typeof platformAuditRetentionUpdateSchema
 >
@@ -586,8 +639,23 @@ export const platformAuditRetentionUpdateContract = route({
 export const platformAuditRetentionEnforceContract = retentionRunOps
     .create()
     .path('/audit/retention/enforce')
-    .input(z.object({}))
+    .input(z.object({ scope: bffRetentionScopeSchema.optional() }))
     .output(retentionEnforcementRunSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const retentionEnforceAllResultSchema = z.object({
+    runs: z.array(retentionEnforcementRunSchema),
+})
+
+/** Enforce every BFF-owned scope now and return one ledger row per scope. */
+export const platformAuditRetentionEnforceAllContract = route({
+    method: 'POST',
+    path: '/audit/retention/enforce-all',
+    summary: 'Run retention enforcement across every BFF-owned scope',
+})
+    .input(z.object({}))
+    .output(retentionEnforceAllResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -951,6 +1019,7 @@ export const platformAuditContract = oc.router({
     prune: platformAuditPruneContract,
     retentionUpdate: platformAuditRetentionUpdateContract,
     retentionEnforce: platformAuditRetentionEnforceContract,
+    retentionEnforceAll: platformAuditRetentionEnforceAllContract,
     holds: platformAuditHoldsListContract,
     holdCreate: platformAuditHoldCreateContract,
     holdRelease: platformAuditHoldReleaseContract,

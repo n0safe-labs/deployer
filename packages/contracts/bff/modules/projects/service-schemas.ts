@@ -11,7 +11,6 @@ import {
     serviceSidecarSchema,
     serviceSidecarsInputSchema,
 } from '@deployer/contracts-entities'
-
 import {
     MASKED_ENV_VALUE,
     environmentVariableEntrySchema,

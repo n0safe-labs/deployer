@@ -13,6 +13,7 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
+import { useForceUpdateSwarmService } from '@/domains/fleet/hooks/ops-hooks'
 import {
     useRemoveSwarmService,
     useRollbackSwarmService,
@@ -31,8 +32,6 @@ export interface ServiceActionTarget {
 
 /**
  * The row menu of a service: safe actions first, the destructive one last behind a rule.
- * "Force update" is disabled because the fleet contract has no procedure for it; the menu
- * says so rather than offering a control that cannot succeed.
  */
 export function serviceMenu(
     service: FleetSwarmService,
@@ -47,11 +46,10 @@ export function serviceMenu(
             disabled: service.mode === 'global',
         },
         {
-            label: 'Force update (not served yet)',
+            label: 'Force update',
             onSelect: () => {
                 request({ service, action: 'force' })
             },
-            disabled: true,
         },
         {
             label: 'Roll back',
@@ -225,6 +223,30 @@ function RollbackDialog({
     )
 }
 
+function ForceUpdateDialog({
+    service,
+    onClose,
+}: {
+    service: FleetSwarmService
+    onClose: () => void
+}) {
+    const force = useForceUpdateSwarmService()
+    return (
+        <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            title={`Force update ${service.name}?`}
+            consequence="Swarm replaces this service's tasks with fresh ones from the current spec and starts an update rollout. The operation is recorded in service provenance. This is not a rollback to an earlier spec."
+            confirmLabel="Force update"
+            destructive={false}
+            pending={force.pending}
+            onConfirm={() => force.mutateAsync(service.id)}
+        />
+    )
+}
+
 function RemoveDialog({
     service,
     onClose,
@@ -288,8 +310,13 @@ export function ServiceActionHost({
                 />
             )
         case 'force':
-            // The menu item and the page button are disabled; this branch is the guard.
-            return null
+            return (
+                <ForceUpdateDialog
+                    key={key}
+                    service={target.service}
+                    onClose={onClose}
+                />
+            )
         case 'remove':
             return (
                 <RemoveDialog

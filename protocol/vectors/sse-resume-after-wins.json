@@ -1,0 +1,41 @@
+{
+    "name": "sse-resume-after-wins",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/sse/resume?after=cur_3",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream",
+            "last-event-id": "cur_1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "cur_4",
+                    "data": {
+                        "id": "cur_4",
+                        "containerId": "cid_conformance",
+                        "containerName": "web",
+                        "at": "2026-01-01T00:00:04.000Z",
+                        "stream": "stdout",
+                        "level": "info",
+                        "text": "second info"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

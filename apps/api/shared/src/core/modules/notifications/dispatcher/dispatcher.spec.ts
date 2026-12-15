@@ -1,10 +1,14 @@
-import { Effect } from 'effect'
+import { Effect, Logger } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
 import { ChannelAdapterRegistry } from '../channels/registry'
-import { NotificationDispatcher } from './dispatcher'
+
+import {
+    NotificationDispatcher,
+    type RunbookIncidentTrigger,
+} from './dispatcher'
 
 import type { AlertRuleRepositoryShape } from '../alert-control.repository'
 import type {
@@ -161,7 +165,8 @@ function makeDispatcher(
     delivered = true,
     testBudgetMs?: number,
     control: NotificationControlRepositoryShape | null = null,
-    alerts: AlertRuleRepositoryShape | null = null
+    alerts: AlertRuleRepositoryShape | null = null,
+    triggerRunbooks: RunbookIncidentTrigger | null = null
 ) {
     const send = vi.fn(
         (
@@ -180,9 +185,26 @@ function makeDispatcher(
         () => NOW.getTime(),
         testBudgetMs,
         control,
-        alerts
+        alerts,
+        triggerRunbooks
     )
     return { dispatcher, send }
+}
+
+async function captureWarnings<E>(
+    effect: Effect.Effect<void, E>
+): Promise<string[]> {
+    const logged: string[] = []
+    const capture = Logger.make<unknown, unknown>((entry) => {
+        logged.push(String((entry as { readonly message: unknown }).message))
+    })
+    await Effect.runPromise(
+        effect.pipe(
+            Effect.catch(() => Effect.void),
+            Effect.provide(Logger.layer([capture]))
+        )
+    )
+    return logged
 }
 
 /**
@@ -1107,5 +1129,201 @@ describe('NotificationDispatcher', () => {
             category: 'hard',
             suppressed: false,
         })
+    })
+})
+
+describe('NotificationDispatcher runbook dispatch hook', () => {
+    const alertMessage = (
+        overrides: Partial<NotificationMessage> = {}
+    ): NotificationMessage => ({
+        eventId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        eventType: 'platform.health.down',
+        severity: 'critical',
+        title: 'CPU high',
+        body: 'cpu.percent is 95',
+        resourceKey: 'metric-rule:rule-1',
+        projectId: 'project-1',
+        occurredAt: NOW.toISOString(),
+        link: null,
+        ...overrides,
+    })
+
+    it('triggers once with the resource key and delivery scope on a new alert', async () => {
+        const { repository } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) => Effect.void)
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            null,
+            triggerRunbooks
+        )
+        const message = alertMessage()
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message,
+                projectId: 'project-1',
+                serviceId: 'service-1',
+            })
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(triggerRunbooks).toHaveBeenCalledTimes(1)
+        expect(triggerRunbooks).toHaveBeenCalledWith({
+            trigger: 'alert',
+            dedupeKey: 'metric-rule:rule-1',
+            reason: 'CPU high: cpu.percent is 95',
+            eventType: 'platform.health.down',
+            eventId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            projectId: 'project-1',
+            serviceId: 'service-1',
+        })
+    })
+
+    it('maps incident-prefixed events to the incident trigger', async () => {
+        const { repository } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) => Effect.void)
+        const { dispatcher } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            null,
+            triggerRunbooks
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message: alertMessage({
+                    eventType: 'incident.opened',
+                    resourceKey: 'incident:1',
+                }),
+            })
+        )
+
+        expect(triggerRunbooks).toHaveBeenCalledWith(
+            expect.objectContaining({
+                trigger: 'incident',
+                dedupeKey: 'incident:1',
+            })
+        )
+    })
+
+    it('never triggers on a recovery event', async () => {
+        const { repository } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) => Effect.void)
+        const { dispatcher } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            null,
+            triggerRunbooks
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message: alertMessage({
+                    eventType: 'platform.health.up',
+                    severity: 'resolved',
+                    resourceKey: 'metric-rule:rule-1',
+                }),
+            })
+        )
+
+        expect(triggerRunbooks).not.toHaveBeenCalled()
+    })
+
+    it('does not trigger again when every accepting channel already has an open incident', async () => {
+        const { repository, incidents } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) => Effect.void)
+        const { dispatcher } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            null,
+            triggerRunbooks
+        )
+        const message = alertMessage()
+
+        await Effect.runPromise(dispatcher.dispatchAlert({ message }))
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({
+                message: {
+                    ...message,
+                    eventId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                    occurredAt: NOW.toISOString(),
+                },
+            })
+        )
+
+        expect(incidents).toHaveLength(1)
+        expect(triggerRunbooks).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not trigger when maintenance suppresses the alert', async () => {
+        const { repository } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) => Effect.void)
+        const { dispatcher } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            makeControl({
+                maintenance: evaluation(true, [suppressionWindow]),
+            }),
+            null,
+            triggerRunbooks
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({ message: alertMessage() })
+        )
+
+        expect(triggerRunbooks).not.toHaveBeenCalled()
+    })
+
+    it('does not trigger when an ad-hoc silence suppresses the alert', async () => {
+        const { repository } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) => Effect.void)
+        const { dispatcher } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            makeAlerts(true, 'silenced by operator'),
+            triggerRunbooks
+        )
+
+        await Effect.runPromise(
+            dispatcher.dispatchAlert({ message: alertMessage() })
+        )
+
+        expect(triggerRunbooks).not.toHaveBeenCalled()
+    })
+
+    it('logs a hook defect and still delivers the notification', async () => {
+        const { repository } = makeRepository([channel()])
+        const triggerRunbooks = vi.fn((_input: unknown) =>
+            Effect.die(new Error('runbook dispatch exploded'))
+        )
+        const { dispatcher, send } = makeDispatcher(
+            repository,
+            true,
+            undefined,
+            null,
+            null,
+            triggerRunbooks
+        )
+
+        const logged = await captureWarnings(
+            dispatcher.dispatchAlert({ message: alertMessage() })
+        )
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(logged.join('\n')).toContain('runbook trigger')
+        expect(logged.join('\n')).toContain('runbook dispatch exploded')
     })
 })

@@ -1,8 +1,8 @@
 {
     "name": "@deployer/runtime-sdk",
-    "version": "0.0.0",
+    "version": "1.0.0",
     "private": true,
-    "description": "Typed TypeScript client for the Deployer Runtime API: oRPC OpenAPILink over a Unix socket, workload identity and discovery.",
+    "description": "Typed TypeScript SDK for the Deployer Runtime API (runtime protocol v1): oRPC OpenAPILink over a Unix socket, feature negotiation, resumable SSE logs, canonical errors, retries, pagination, idempotency, fake agent and vector testing.",
     "type": "module",
     "sideEffects": false,
     "main": "./dist/esm/index.mjs",
@@ -14,11 +14,17 @@
             "import": "./dist/esm/index.mjs",
             "default": "./dist/esm/index.mjs"
         },
+        "./testing": {
+            "types": "./dist/types/testing/index.d.ts",
+            "import": "./dist/esm/testing/index.mjs",
+            "default": "./dist/esm/testing/index.mjs"
+        },
         "./package.json": "./package.json"
     },
     "files": [
         "dist",
-        "README.md"
+        "README.md",
+        "API.md"
     ],
     "keywords": [
         "deployer",
@@ -26,7 +32,10 @@
         "sdk",
         "orpc",
         "openapi",
-        "unix-socket"
+        "unix-socket",
+        "sse",
+        "streaming",
+        "typescript"
     ],
     "engines": {
         "node": ">=20"
@@ -36,6 +45,8 @@
         "build:types": "bun --bun pkg-build --types",
         "clean": "rimraf dist",
         "dev": "bun --bun pkg-build --watch",
+        "docs:api": "bun --bun scripts/generate-api-reference.ts",
+        "docs:api:check": "bun --bun scripts/generate-api-reference.ts --check",
         "format": "bun fmt .",
         "format:check": "bun fmt --check .",
         "lint": "bun lint --no-script --type-aware",
@@ -56,7 +67,13 @@
     "peerDependencies": {
         "@orpc/client": "catalog:orpc",
         "@orpc/contract": "catalog:orpc",
-        "@orpc/openapi": "catalog:orpc"
+        "@orpc/openapi": "catalog:orpc",
+        "@orpc/server": "catalog:orpc"
+    },
+    "peerDependenciesMeta": {
+        "@orpc/server": {
+            "optional": true
+        }
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

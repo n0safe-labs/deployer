@@ -25,11 +25,14 @@ import {
     Skeleton,
     StatusMark,
     Time,
-    Tooltip,
     type LogLine,
     type SortState,
 } from '@deployer/ui/dashboard'
 
+import {
+    useFleetServiceProvenance,
+    useFleetTasks,
+} from '@/domains/fleet/hooks/ops-hooks'
 import {
     useFleetPlacementNodes,
     useFleetSwarmService,
@@ -37,6 +40,12 @@ import {
     type FleetSwarmService,
     type FleetSwarmTask,
 } from '@/domains/fleet/hooks/swarm-hooks'
+import {
+    nodeHistoryLabel,
+    provenanceDetailText,
+    taskEventKindLabel,
+    taskStateTransition,
+} from '@/domains/fleet/models/task-history-model'
 import {
     ServiceActionHost,
     type ServiceActionKind,
@@ -377,28 +386,58 @@ function LogsTab({
     )
 }
 
-function HistoryTab({ tasks }: { tasks: FleetSwarmTask[] }) {
-    const past = tasks.filter(isHistoricTask)
+function HistoryTab({ serviceId }: { serviceId: string }) {
+    const tasksQuery = useFleetTasks({
+        q: '',
+        serviceId,
+        limit: 100,
+        offset: 0,
+    })
+    const provenanceQuery = useFleetServiceProvenance({
+        serviceId,
+        limit: 100,
+        offset: 0,
+    })
+    const taskItems = tasksQuery.data?.items ?? []
+    const operations = provenanceQuery.data?.items ?? []
     return (
         <div className="space-y-6">
             <Panel
-                title="Past tasks"
-                meta={<CountBadge count={past.length} />}
-                description="The engine keeps the last tasks of each slot so you can see why one stopped."
+                title="Task history"
+                meta={
+                    <CountBadge
+                        count={tasksQuery.data?.total ?? taskItems.length}
+                    />
+                }
+                description="Persisted task state observations and state changes for this service, newest first (latest 100)."
             >
                 <DataTable
-                    caption="Past tasks of this service"
-                    rows={past}
-                    getRowId={(task) => task.id}
+                    caption="Persisted task history of this service"
+                    rows={taskItems}
+                    getRowId={(item) => item.id}
                     maxHeight="none"
+                    loading={tasksQuery.isPending}
+                    error={
+                        tasksQuery.isError && tasksQuery.data === undefined ? (
+                            <ReadError
+                                what="the task history"
+                                onRetry={() => void tasksQuery.refetch()}
+                            />
+                        ) : undefined
+                    }
                     columns={[
                         {
-                            id: 'id',
-                            header: 'Task',
+                            id: 'time',
+                            header: 'Time',
                             primary: true,
-                            cell: (task) => (
+                            cell: (item) => <Time value={item.occurredAt} />,
+                        },
+                        {
+                            id: 'task',
+                            header: 'Task',
+                            cell: (item) => (
                                 <MonoId
-                                    value={task.id}
+                                    value={item.taskId}
                                     short={12}
                                     label="task id"
                                 />
@@ -407,45 +446,136 @@ function HistoryTab({ tasks }: { tasks: FleetSwarmTask[] }) {
                         {
                             id: 'node',
                             header: 'Node',
-                            cell: (task) => task.nodeName ?? '—',
+                            cell: (item) => nodeHistoryLabel(item),
                         },
                         {
                             id: 'state',
-                            header: 'Ended as',
-                            cell: (task) => (
-                                <StatusMark {...taskMark(task.state)} />
+                            header: 'State change',
+                            cell: (item) => (
+                                <span className="font-mono text-xs">
+                                    {taskStateTransition(item)}
+                                </span>
+                            ),
+                        },
+                        {
+                            id: 'kind',
+                            header: 'Kind',
+                            cell: (item) => (
+                                <Badge>
+                                    {taskEventKindLabel(item.eventKind)}
+                                </Badge>
                             ),
                         },
                         {
                             id: 'error',
                             header: 'Error',
                             hideBelow: 'md',
-                            cell: (task) =>
-                                task.error === null ? (
+                            cell: (item) =>
+                                item.error === null ? (
                                     '—'
                                 ) : (
                                     <span className="text-fault text-sm">
-                                        {task.error}
+                                        {item.error}
                                     </span>
-                                ),
-                        },
-                        {
-                            id: 'age',
-                            header: 'Updated',
-                            align: 'end',
-                            hideBelow: 'sm',
-                            cell: (task) =>
-                                task.updatedAt === null ? (
-                                    '—'
-                                ) : (
-                                    <Time value={task.updatedAt} />
                                 ),
                         },
                     ]}
                     empty={
                         <EmptyState
-                            title="No past tasks"
-                            hint="Tasks that were replaced or stopped appear here."
+                            title="No task history yet"
+                            hint="Persisted task observations and transitions for this service appear here once the runtime records them."
+                        />
+                    }
+                />
+            </Panel>
+            <Panel
+                title="Service operations"
+                meta={
+                    <CountBadge
+                        count={provenanceQuery.data?.total ?? operations.length}
+                    />
+                }
+                description="Operator and system operations applied to this service, with actor, source and reason (latest 100)."
+            >
+                <DataTable
+                    caption="Persisted service operations of this service"
+                    rows={operations}
+                    getRowId={(operation) => operation.id}
+                    maxHeight="none"
+                    loading={provenanceQuery.isPending}
+                    error={
+                        provenanceQuery.isError &&
+                        provenanceQuery.data === undefined ? (
+                            <ReadError
+                                what="the service operations"
+                                onRetry={() => void provenanceQuery.refetch()}
+                            />
+                        ) : undefined
+                    }
+                    columns={[
+                        {
+                            id: 'time',
+                            header: 'Time',
+                            primary: true,
+                            cell: (operation) => (
+                                <Time value={operation.occurredAt} />
+                            ),
+                        },
+                        {
+                            id: 'action',
+                            header: 'Action',
+                            cell: (operation) => (
+                                <span className="font-mono text-xs">
+                                    {operation.action}
+                                </span>
+                            ),
+                        },
+                        {
+                            id: 'node',
+                            header: 'Node',
+                            cell: (operation) => nodeHistoryLabel(operation),
+                        },
+                        {
+                            id: 'actor',
+                            header: 'Actor',
+                            cell: (operation) =>
+                                operation.actorName ?? operation.actorId ?? '—',
+                        },
+                        {
+                            id: 'source',
+                            header: 'Source',
+                            cell: (operation) => (
+                                <Badge>{operation.source}</Badge>
+                            ),
+                        },
+                        {
+                            id: 'reason',
+                            header: 'Reason',
+                            hideBelow: 'lg',
+                            cell: (operation) => operation.reason ?? '—',
+                        },
+                        {
+                            id: 'detail',
+                            header: 'Detail',
+                            hideBelow: 'lg',
+                            cell: (operation) => {
+                                const detail = provenanceDetailText(
+                                    operation.detail
+                                )
+                                return detail === null ? (
+                                    '—'
+                                ) : (
+                                    <span className="text-muted-foreground block max-w-xs truncate font-mono text-xs">
+                                        {detail}
+                                    </span>
+                                )
+                            },
+                        },
+                    ]}
+                    empty={
+                        <EmptyState
+                            title="No service operations yet"
+                            hint="Operator and system operations on this service are recorded here as they happen."
                         />
                     }
                 />
@@ -522,8 +652,8 @@ export default function FleetServiceDetailPage() {
 
     const mark = updateMark(service.updateState)
     const percent = replicaPercent(service.runningTasks, service.desiredTasks)
-    // A paused update is the engine saying a task failed; the first error explains it. The
-    // contract keeps no failure history, so this is the only current-failure signal available.
+    // A paused update is the engine saying a task failed; the first current task error explains
+    // it. The persisted failure history lives in the History tab.
     const failingTask =
         service.updateState === 'paused'
             ? tasks.find((task) => task.error !== null)
@@ -564,16 +694,14 @@ export default function FleetServiceDetailPage() {
                         >
                             Scale
                         </Button>
-                        <Tooltip content="The fleet contract has no force-update procedure yet.">
-                            <span
-                                tabIndex={0}
-                                className="inline-block rounded-md"
-                            >
-                                <Button variant="secondary" disabled>
-                                    Force update
-                                </Button>
-                            </span>
-                        </Tooltip>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                request('force')
+                            }}
+                        >
+                            Force update
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -693,7 +821,7 @@ export default function FleetServiceDetailPage() {
                     refreshing={query.isFetching}
                 />
             ) : (
-                <HistoryTab tasks={tasks} />
+                <HistoryTab serviceId={service.id} />
             )}
 
             <ServiceActionHost

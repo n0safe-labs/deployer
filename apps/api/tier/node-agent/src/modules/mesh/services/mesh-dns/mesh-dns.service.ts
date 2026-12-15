@@ -15,7 +15,6 @@ import {
     parseMeshDnsSetting,
     planMeshDns,
 } from '../../rules/mesh-dns/mesh-dns'
-
 import { NodeAgents } from '../node-agents/node-agents.service'
 import { NodeIdentity } from '../node-identity.service'
 

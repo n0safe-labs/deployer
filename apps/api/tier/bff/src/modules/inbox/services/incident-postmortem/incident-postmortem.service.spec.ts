@@ -12,9 +12,9 @@ import {
     type PostmortemPatch,
 } from '../../repositories/incident-postmortem.repository'
 import { IncidentRepository } from '../../repositories/incident.repository'
+import { IncidentService } from '../incident/incident.service'
 
 import { IncidentPostmortemService } from './incident-postmortem.service'
-import { IncidentService } from '../incident/incident.service'
 
 import type {
     PostmortemActionRecord,

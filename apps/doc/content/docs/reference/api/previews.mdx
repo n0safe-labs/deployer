@@ -1,6 +1,6 @@
 ---
 title: previews API
-description: "Operations in the previews namespace of the Deployer BFF API."
+description: 'Operations in the previews namespace of the Deployer BFF API.'
 order: 52
 ---
 
@@ -30,11 +30,11 @@ Retrieve a list of previewsBranchess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `owner` | yes | string |
-| params | `repository` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `id`         | yes      | string |
+| params   | `owner`      | yes      | string |
+| params   | `repository` | yes      | string |
 
 ### Response
 
@@ -50,7 +50,9 @@ curl -X GET 'https://api.example.test/previews/connections/<id>/branches/<owner>
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.branches({ params: { id: '<id>', owner: '<owner>', repository: '<repository>' } })
+const result = await deployer.previews.connections.branches({
+    params: { id: '<id>', owner: '<owner>', repository: '<repository>' },
+})
 ```
 
 ## `previews.connections.create`
@@ -62,21 +64,21 @@ Create a new previewsConnectionSaved in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `provider` | yes | enum (github \| gitlab \| bitbucket \| gitea) |
-| body | `baseUrl` | no | string |
-| body | `authKind` | yes | enum (app \| token \| app_password) |
-| body | `accessToken` | no | string |
-| body | `username` | no | string |
-| body | `appId` | no | string |
-| body | `clientId` | no | string |
-| body | `clientSecret` | no | string |
-| body | `privateKey` | no | string |
-| body | `installationId` | no | string |
-| body | `webhookSecret` | no | string |
-| body | `registerWebhook` | no | object |
+| Location | Name              | Required | Type                                          |
+| -------- | ----------------- | -------- | --------------------------------------------- |
+| body     | `name`            | yes      | string                                        |
+| body     | `provider`        | yes      | enum (github \| gitlab \| bitbucket \| gitea) |
+| body     | `baseUrl`         | no       | string                                        |
+| body     | `authKind`        | yes      | enum (app \| token \| app_password)           |
+| body     | `accessToken`     | no       | string                                        |
+| body     | `username`        | no       | string                                        |
+| body     | `appId`           | no       | string                                        |
+| body     | `clientId`        | no       | string                                        |
+| body     | `clientSecret`    | no       | string                                        |
+| body     | `privateKey`      | no       | string                                        |
+| body     | `installationId`  | no       | string                                        |
+| body     | `webhookSecret`   | no       | string                                        |
+| body     | `registerWebhook` | no       | object                                        |
 
 ### Response
 
@@ -94,7 +96,21 @@ curl -X POST 'https://api.example.test/previews/connections' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.create({ name: '<name>', provider: 'github', baseUrl: '<baseUrl>', authKind: 'app', accessToken: '<accessToken>', username: '<username>', appId: '<appId>', clientId: '<clientId>', clientSecret: '<clientSecret>', privateKey: '<privateKey>', installationId: '<installationId>', webhookSecret: '<webhookSecret>', registerWebhook: {} })
+const result = await deployer.previews.connections.create({
+    name: '<name>',
+    provider: 'github',
+    baseUrl: '<baseUrl>',
+    authKind: 'app',
+    accessToken: '<accessToken>',
+    username: '<username>',
+    appId: '<appId>',
+    clientId: '<clientId>',
+    clientSecret: '<clientSecret>',
+    privateKey: '<privateKey>',
+    installationId: '<installationId>',
+    webhookSecret: '<webhookSecret>',
+    registerWebhook: {},
+})
 ```
 
 ## `previews.connections.get`
@@ -106,9 +122,9 @@ Retrieve a specific previewsConnection by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -124,7 +140,9 @@ curl -X GET 'https://api.example.test/previews/connections/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.get({ params: { id: '<id>' } })
+const result = await deployer.previews.connections.get({
+    params: { id: '<id>' },
+})
 ```
 
 ## `previews.connections.list`
@@ -164,9 +182,9 @@ Create a new previewsProbe in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -182,7 +200,9 @@ curl -X POST 'https://api.example.test/previews/connections/<id>/probe' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.probe({ params: { id: '<id>' } })
+const result = await deployer.previews.connections.probe({
+    params: { id: '<id>' },
+})
 ```
 
 ## `previews.connections.registerWebhook`
@@ -194,10 +214,10 @@ Create a new previewsWebhookRegistration in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `repositoryFullName` | yes | string |
+| Location | Name                 | Required | Type   |
+| -------- | -------------------- | -------- | ------ |
+| params   | `id`                 | yes      | string |
+| body     | `repositoryFullName` | yes      | string |
 
 ### Response
 
@@ -215,7 +235,10 @@ curl -X POST 'https://api.example.test/previews/connections/<id>/webhooks' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.registerWebhook({ params: { id: '<id>' }, body: { repositoryFullName: '<repositoryFullName>' } })
+const result = await deployer.previews.connections.registerWebhook({
+    params: { id: '<id>' },
+    body: { repositoryFullName: '<repositoryFullName>' },
+})
 ```
 
 ## `previews.connections.remove`
@@ -227,10 +250,10 @@ Create a new previewsConnectionRemoved in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `confirm` | yes | literal true |
+| Location | Name      | Required | Type         |
+| -------- | --------- | -------- | ------------ |
+| params   | `id`      | yes      | string       |
+| body     | `confirm` | yes      | literal true |
 
 ### Response
 
@@ -248,7 +271,10 @@ curl -X POST 'https://api.example.test/previews/connections/<id>/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.remove({ params: { id: '<id>' }, body: { confirm: true } })
+const result = await deployer.previews.connections.remove({
+    params: { id: '<id>' },
+    body: { confirm: true },
+})
 ```
 
 ## `previews.connections.repositories`
@@ -260,11 +286,11 @@ Retrieve a list of previewsRepositoriess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `page` | no | number |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| params   | `id`    | yes      | string |
+| query    | `page`  | no       | number |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -280,7 +306,10 @@ curl -X GET 'https://api.example.test/previews/connections/<id>/repositories?pag
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.repositories({ params: { id: '<id>' }, query: { page: 0, limit: 0 } })
+const result = await deployer.previews.connections.repositories({
+    params: { id: '<id>' },
+    query: { page: 0, limit: 0 },
+})
 ```
 
 ## `previews.connections.update`
@@ -292,22 +321,22 @@ Update specific fields of previewsConnectionSaved
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `provider` | no | enum (github \| gitlab \| bitbucket \| gitea) |
-| body | `baseUrl` | no | string |
-| body | `authKind` | no | enum (app \| token \| app_password) |
-| body | `accessToken` | no | string |
-| body | `username` | no | string |
-| body | `appId` | no | string |
-| body | `clientId` | no | string |
-| body | `clientSecret` | no | string |
-| body | `privateKey` | no | string |
-| body | `installationId` | no | string |
-| body | `webhookSecret` | no | string |
-| body | `registerWebhook` | no | object |
+| Location | Name              | Required | Type                                          |
+| -------- | ----------------- | -------- | --------------------------------------------- |
+| params   | `id`              | yes      | string                                        |
+| body     | `name`            | no       | string                                        |
+| body     | `provider`        | no       | enum (github \| gitlab \| bitbucket \| gitea) |
+| body     | `baseUrl`         | no       | string                                        |
+| body     | `authKind`        | no       | enum (app \| token \| app_password)           |
+| body     | `accessToken`     | no       | string                                        |
+| body     | `username`        | no       | string                                        |
+| body     | `appId`           | no       | string                                        |
+| body     | `clientId`        | no       | string                                        |
+| body     | `clientSecret`    | no       | string                                        |
+| body     | `privateKey`      | no       | string                                        |
+| body     | `installationId`  | no       | string                                        |
+| body     | `webhookSecret`   | no       | string                                        |
+| body     | `registerWebhook` | no       | object                                        |
 
 ### Response
 
@@ -325,7 +354,24 @@ curl -X PATCH 'https://api.example.test/previews/connections/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.connections.update({ params: { id: '<id>' }, body: { name: '<name>', provider: 'github', baseUrl: '<baseUrl>', authKind: 'app', accessToken: '<accessToken>', username: '<username>', appId: '<appId>', clientId: '<clientId>', clientSecret: '<clientSecret>', privateKey: '<privateKey>', installationId: '<installationId>', webhookSecret: '<webhookSecret>', registerWebhook: {} } })
+const result = await deployer.previews.connections.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        provider: 'github',
+        baseUrl: '<baseUrl>',
+        authKind: 'app',
+        accessToken: '<accessToken>',
+        username: '<username>',
+        appId: '<appId>',
+        clientId: '<clientId>',
+        clientSecret: '<clientSecret>',
+        privateKey: '<privateKey>',
+        installationId: '<installationId>',
+        webhookSecret: '<webhookSecret>',
+        registerWebhook: {},
+    },
+})
 ```
 
 ## `previews.get`
@@ -337,9 +383,9 @@ Retrieve a specific previewsPreview by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -367,14 +413,14 @@ Retrieve a list of previewsLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `projectId` | no | string |
-| query | `serviceId` | no | string |
-| query | `provider` | no | enum (github \| gitlab \| bitbucket \| gitea) |
-| query | `status` | no | enum (queued \| provisioning \| ready \| failed \| destroying \| destroyed \| skipped) |
-| query | `connectionId` | no | string |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type                                                                                   |
+| -------- | -------------- | -------- | -------------------------------------------------------------------------------------- |
+| query    | `projectId`    | no       | string                                                                                 |
+| query    | `serviceId`    | no       | string                                                                                 |
+| query    | `provider`     | no       | enum (github \| gitlab \| bitbucket \| gitea)                                          |
+| query    | `status`       | no       | enum (queued \| provisioning \| ready \| failed \| destroying \| destroyed \| skipped) |
+| query    | `connectionId` | no       | string                                                                                 |
+| query    | `limit`        | no       | number                                                                                 |
 
 ### Response
 
@@ -390,7 +436,16 @@ curl -X GET 'https://api.example.test/previews?projectId=<projectId>&serviceId=<
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.list({ query: { projectId: '<projectId>', serviceId: '<serviceId>', provider: 'github', status: 'queued', connectionId: '<connectionId>', limit: 0 } })
+const result = await deployer.previews.list({
+    query: {
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        provider: 'github',
+        status: 'queued',
+        connectionId: '<connectionId>',
+        limit: 0,
+    },
+})
 ```
 
 ## `previews.remove`
@@ -402,11 +457,11 @@ Create a new previewsRemoved in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `confirm` | yes | literal true |
-| body | `reason` | no | string |
+| Location | Name      | Required | Type         |
+| -------- | --------- | -------- | ------------ |
+| params   | `id`      | yes      | string       |
+| body     | `confirm` | yes      | literal true |
+| body     | `reason`  | no       | string       |
 
 ### Response
 
@@ -424,5 +479,8 @@ curl -X POST 'https://api.example.test/previews/<id>/remove' \
 ### TypeScript
 
 ```ts
-const result = await deployer.previews.remove({ params: { id: '<id>' }, body: { confirm: true, reason: '<reason>' } })
+const result = await deployer.previews.remove({
+    params: { id: '<id>' },
+    body: { confirm: true, reason: '<reason>' },
+})
 ```

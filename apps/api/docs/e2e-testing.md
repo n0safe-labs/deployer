@@ -19,13 +19,13 @@ A spec that boots nothing is a unit spec: it belongs next to its class as `*.spe
 
 ## Where things live
 
-| What | Where |
-|------|-------|
-| Specs | `<app>/src/e2e/<area>-workflows/*.e2e-spec.ts` (the suffix matters: `*.spec.ts` does not match it) |
-| The app's runtime binding | `<app>/src/e2e/runtime.ts`: binds the harness to this app's root module |
-| The harness | `shared/src/e2e-harness/shared-api-runtime` (`manager`, `orpc`, `request-override`, `types`) |
-| Vitest lifecycle | `shared/src/e2e-harness/vitest` (`global-setup`, `setup`, `shared-postgres`, `teardown`, `bun-sqlite-shim`) |
-| Vitest config | `@n0safe-labs/config-vitest/service` (`tooling/vitest/src/service.ts`), used by each app's `vitest.config.mts` |
+| What                      | Where                                                                                                          |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Specs                     | `<app>/src/e2e/<area>-workflows/*.e2e-spec.ts` (the suffix matters: `*.spec.ts` does not match it)             |
+| The app's runtime binding | `<app>/src/e2e/runtime.ts`: binds the harness to this app's root module                                        |
+| The harness               | `shared/src/e2e-harness/shared-api-runtime` (`manager`, `orpc`, `request-override`, `types`)                   |
+| Vitest lifecycle          | `shared/src/e2e-harness/vitest` (`global-setup`, `setup`, `shared-postgres`, `teardown`, `bun-sqlite-shim`)    |
+| Vitest config             | `@n0safe-labs/config-vitest/service` (`tooling/vitest/src/service.ts`), used by each app's `vitest.config.mts` |
 
 Each app has two vitest projects: `<app>-unit` (`src/**/*.{test,spec}.{ts,tsx}`, excluding
 `*.e2e-spec.ts`) and `<app>-e2e` (`src/**/*.e2e-spec.ts`).
@@ -36,21 +36,26 @@ Import the app's own wrapper, never the harness directly: the harness cannot kno
 to boot, and importing it directly fails with `rootModuleLoader is required`.
 
 ```ts
-import { beforeAll, describe, expect, it } from "vitest";
-import { getSharedApiRuntimeContext, type SharedApiRuntimeContext } from "@/e2e/runtime";
+import { beforeAll, describe, expect, it } from 'vitest'
+import {
+    getSharedApiRuntimeContext,
+    type SharedApiRuntimeContext,
+} from '@/e2e/runtime'
 
-describe("my area e2e", () => {
-  let context: SharedApiRuntimeContext;
-  beforeAll(async () => {
-    context = await getSharedApiRuntimeContext();
-  });
+describe('my area e2e', () => {
+    let context: SharedApiRuntimeContext
+    beforeAll(async () => {
+        context = await getSharedApiRuntimeContext()
+    })
 
-  it("rejects an anonymous caller", async () => {
-    context.orpcTracker.clear();
-    await expect(context.orpc.project.list({ query: { limit: 20, offset: 0 } })).rejects.toBeDefined();
-    expect(context.orpcTracker.getLast()?.status).toBe(401);
-  });
-});
+    it('rejects an anonymous caller', async () => {
+        context.orpcTracker.clear()
+        await expect(
+            context.orpc.project.list({ query: { limit: 20, offset: 0 } })
+        ).rejects.toBeDefined()
+        expect(context.orpcTracker.getLast()?.status).toBe(401)
+    })
+})
 ```
 
 `context` gives you `orpc` (a typed client over the real contract), `orpcTracker` (HTTP metadata
@@ -98,13 +103,13 @@ bunx vitest run --project '*unit*'                             # unit only
 
 Docker must be reachable (the harness starts one shared Postgres per run). Environment flags:
 
-| Variable | Effect |
-|----------|--------|
-| `VITEST_E2E=1` | include the `<app>-e2e` project (and pay for its Postgres container) |
-| `E2E_SHARED_RUNTIME_LOGS=true` | show the harness and Nest logs (silenced by default) |
-| `E2E_SHARED_RUNTIME_MAX_CONCURRENCY` | how many runtimes may run at once (default 4) |
-| `E2E_DOCKER_CLEANUP` | default `true`: at teardown, force-removes orphaned containers that carry the `org.testcontainers=true` or `deployer.e2e` label AND are named `deployer*`. A real stack's containers carry neither label, so they are never touched. Set `false` to keep the orphans for inspection |
-| `VITEST_MAX_WORKERS` | cap on Vitest workers (default `50%` of cores; the inlined-transform config is memory-bound, so more workers was slower) |
+| Variable                             | Effect                                                                                                                                                                                                                                                                              |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITEST_E2E=1`                       | include the `<app>-e2e` project (and pay for its Postgres container)                                                                                                                                                                                                                |
+| `E2E_SHARED_RUNTIME_LOGS=true`       | show the harness and Nest logs (silenced by default)                                                                                                                                                                                                                                |
+| `E2E_SHARED_RUNTIME_MAX_CONCURRENCY` | how many runtimes may run at once (default 4)                                                                                                                                                                                                                                       |
+| `E2E_DOCKER_CLEANUP`                 | default `true`: at teardown, force-removes orphaned containers that carry the `org.testcontainers=true` or `deployer.e2e` label AND are named `deployer*`. A real stack's containers carry neither label, so they are never touched. Set `false` to keep the orphans for inspection |
+| `VITEST_MAX_WORKERS`                 | cap on Vitest workers (default `50%` of cores; the inlined-transform config is memory-bound, so more workers was slower)                                                                                                                                                            |
 
 `E2E_SHARED_POSTGRES_CONNECTION_URI` is not a setting: the harness sets it for the runtimes it starts so they share one Postgres in namespace mode.
 

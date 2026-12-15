@@ -509,15 +509,63 @@ export const notificationRouteDigestSchema = z.object({
     deliveredAt: z.string().nullable(),
     /** Whether the digest may be flushed now. */
     due: z.boolean(),
+    /** Owner holding the in-flight claim lease, when claimed by a flush or tick. */
+    claimOwner: z.string().nullable(),
+    claimExpiresAt: z.string().nullable(),
 })
 export type NotificationRouteDigest = z.output<
     typeof notificationRouteDigestSchema
 >
 
+/** Counts from the last successful background flush tick. */
+export const notificationRouteDigestFlushCountsSchema = z.object({
+    claimed: z.number().int().nonnegative(),
+    flushed: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    notConfigured: z.number().int().nonnegative(),
+    suppressed: z.number().int().nonnegative(),
+})
+export type NotificationRouteDigestFlushCounts = z.output<
+    typeof notificationRouteDigestFlushCountsSchema
+>
+
+/**
+ * The route digest flusher's persisted heartbeat, as the digests screen reads it.
+ *
+ * `running` is true only while a tick's heartbeat lease is unexpired; a stale
+ * lease is not success. `lastSuccessAt` is the only freshness proof;
+ * `lastFinishedAt` records the last tick whatever its outcome. A failed tick
+ * keeps the previous successful counts and clears nothing.
+ */
+export const notificationRouteDigestFlusherStatusSchema = z.object({
+    running: z.boolean(),
+    leaseOwner: z.string().nullable(),
+    leaseExpiresAt: z.string().nullable(),
+    intervalSeconds: z.number().int().positive(),
+    lastStartedAt: z.string().nullable(),
+    lastFinishedAt: z.string().nullable(),
+    lastSuccessAt: z.string().nullable(),
+    lastError: z.string().nullable(),
+    /** Retryable, due digests at read time (from the digest table). */
+    dueCount: z.number().int().nonnegative(),
+    /** Retryable digests at read time (same set as `digests`). */
+    pendingCount: z.number().int().nonnegative(),
+    counts: notificationRouteDigestFlushCountsSchema,
+    generatedAt: z.string(),
+})
+export type NotificationRouteDigestFlusherStatus = z.output<
+    typeof notificationRouteDigestFlusherStatusSchema
+>
+
 export const notificationRouteDigestsViewSchema = z.object({
+    /** Retryable digests waiting to be flushed; terminal rows move to `recentDigests`. */
     digests: z.array(notificationRouteDigestSchema),
     pendingCount: z.number().int().nonnegative(),
     dueCount: z.number().int().nonnegative(),
+    /** Latest digests regardless of status, so the screen can show sent/suppressed rows too. */
+    recentDigests: z.array(notificationRouteDigestSchema),
+    /** Persisted background flusher health and backlog counts. */
+    flusher: notificationRouteDigestFlusherStatusSchema,
     generatedAt: z.string(),
 })
 export type NotificationRouteDigestsView = z.output<

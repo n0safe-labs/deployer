@@ -1,0 +1,26 @@
+{
+    "name": "version-meta-negotiation",
+    "category": "version",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json",
+            "x-deployer-runtime-version": "1"
+        },
+        "json": {
+            "protocolVersion": 1,
+            "minProtocolVersion": 1,
+            "maxProtocolVersion": 1
+        },
+        "bodyContains": "\"features\""
+    },
+    "requires": "fake-agent"
+}

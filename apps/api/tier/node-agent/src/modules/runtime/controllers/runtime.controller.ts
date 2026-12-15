@@ -1,4 +1,5 @@
 import { Controller } from '@nestjs/common'
+import { withEventMeta } from '@orpc/server'
 import { Effect } from 'effect'
 
 import type { UnixContext } from '@deployer/effect-unix'
@@ -7,14 +8,98 @@ import {
     runtimeDiscoveryContract,
     runtimeLogsContract,
     runtimeMetaContract,
+    runtimeProcedureFeature,
+    type RuntimeFeature,
+    type RuntimeLogLine,
+    type RuntimeLogStreamQuery,
 } from '@deployer/runtime-app-contracts'
 
 import { DockerEngineError } from '../../../network/doors/docker-engine/docker-engine'
 import { MeshNoReplica } from '../../mesh/mesh.errors'
-import { RuntimeService } from '../services/runtime.service'
+import { RuntimeLogCursorInvalid } from '../services/runtime-log-cursor'
+import { RuntimeService, type RuntimeInfo } from '../services/runtime.service'
 
 const DISCOVERY_SCOPE_MESSAGE = 'Workload token lacks required scope: discovery'
 const LOGS_SCOPE_MESSAGE = 'Workload token lacks required scope: logs.read'
+
+function requireFeatureFor(path: string): RuntimeFeature {
+    const feature = runtimeProcedureFeature(path)
+    if (feature === undefined) {
+        throw new Error(`No feature is mapped to runtime procedure ${path}`)
+    }
+    return feature
+}
+
+function permissionDenied(message: string) {
+    return {
+        message,
+        data: {
+            statusCode: 403,
+            code: 'PERMISSION_DENIED' as const,
+            message,
+            orpcCode: 'PERMISSION_DENIED',
+        },
+    }
+}
+
+function featureUnsupported(
+    feature: RuntimeFeature,
+    info: RuntimeInfo,
+    requestId: string
+) {
+    const message = `The runtime does not advertise the required feature '${feature}'`
+    return {
+        message,
+        data: {
+            statusCode: 412,
+            code: 'FAILED_PRECONDITION' as const,
+            message,
+            orpcCode: 'FAILED_PRECONDITION',
+            requestId,
+            details: {
+                feature,
+                supportedFeatures: [...info.features],
+            },
+        },
+    }
+}
+
+function notFound(message: string) {
+    return {
+        message,
+        data: {
+            statusCode: 404,
+            code: 'NOT_FOUND' as const,
+            message,
+            orpcCode: 'NOT_FOUND',
+        },
+    }
+}
+
+function unavailable(message: string, details?: Record<string, unknown>) {
+    return {
+        message,
+        data: {
+            statusCode: 503,
+            code: 'UNAVAILABLE' as const,
+            message,
+            orpcCode: 'UNAVAILABLE',
+            ...(details === undefined ? {} : { details }),
+        },
+    }
+}
+
+function invalidArgument(message: string) {
+    return {
+        message,
+        data: {
+            statusCode: 400,
+            code: 'INVALID_ARGUMENT' as const,
+            message,
+            orpcCode: 'INVALID_ARGUMENT',
+        },
+    }
+}
 
 /**
  * The node agent's runtime oRPC surface: declarative procedure bindings over
@@ -29,12 +114,9 @@ const LOGS_SCOPE_MESSAGE = 'Workload token lacks required scope: logs.read'
  * router (the node-agent mesh controllers' precedent), and `@Implement`
  * expects the HTTP host's default context rather than `UnixContext`.
  *
- * Two gates the example does not have: discovery (`resolve`, `list`) needs
- * the workload's `discovery` scope, and logs (`query`) needs `logs.read`.
- * `info` and `whoami` need none — the transport has already authenticated
- * the caller. A logs read always names the authenticated principal's
- * deployment, never one the caller supplies: the contract has no deployment
- * parameter, so one workload cannot read another's containers.
+ * Scope checks remain defence in depth beside the transport policy port, and
+ * each procedure also refuses with typed `FAILED_PRECONDITION` when the
+ * runtime does not advertise its required feature.
  */
 @Controller()
 export class RuntimeController {
@@ -43,6 +125,8 @@ export class RuntimeController {
             .$context<UnixContext>()
             .effect(function* () {
                 const runtime = yield* RuntimeService
+                // `meta.info` is always callable when authenticated, even
+                // with an empty feature set, so clients can discover it.
                 return yield* runtime.info()
             })
     }
@@ -50,8 +134,17 @@ export class RuntimeController {
     whoami() {
         return procedure(runtimeMetaContract.whoami)
             .$context<UnixContext>()
-            .effect(function* ({ context }) {
+            .effect(function* ({ context, errors }) {
                 const runtime = yield* RuntimeService
+                const info = yield* runtime.info()
+                const feature = requireFeatureFor('/v1/meta/whoami')
+                if (!info.features.includes(feature)) {
+                    return yield* Effect.fail(
+                        errors.FAILED_PRECONDITION(
+                            featureUnsupported(feature, info, context.requestId)
+                        )
+                    )
+                }
                 return yield* runtime.whoami(context.workload)
             })
     }
@@ -62,37 +155,29 @@ export class RuntimeController {
             .effect(function* ({ input, context, errors }) {
                 if (!context.workload.scopes.includes('discovery')) {
                     return yield* Effect.fail(
-                        errors.FORBIDDEN({
-                            message: DISCOVERY_SCOPE_MESSAGE,
-                            data: {
-                                statusCode: 403,
-                                code: 'FORBIDDEN',
-                                message: DISCOVERY_SCOPE_MESSAGE,
-                                orpcCode: 'FORBIDDEN',
-                            },
-                        })
+                        errors.PERMISSION_DENIED(
+                            permissionDenied(DISCOVERY_SCOPE_MESSAGE)
+                        )
                     )
                 }
 
                 const runtime = yield* RuntimeService
+                const info = yield* runtime.info()
+                const feature = requireFeatureFor('/v1/discovery/services')
+                if (!info.features.includes(feature)) {
+                    return yield* Effect.fail(
+                        errors.FAILED_PRECONDITION(
+                            featureUnsupported(feature, info, context.requestId)
+                        )
+                    )
+                }
                 const name = input.params.name
                 const message = `Unknown service: '${name}'`
                 return yield* runtime.resolve(name).pipe(
                     Effect.catchIf(
                         (error): error is MeshNoReplica =>
                             error instanceof MeshNoReplica,
-                        () =>
-                            Effect.fail(
-                                errors.NOT_FOUND({
-                                    message,
-                                    data: {
-                                        statusCode: 404,
-                                        code: 'NOT_FOUND',
-                                        message,
-                                        orpcCode: 'NOT_FOUND',
-                                    },
-                                })
-                            )
+                        () => Effect.fail(errors.NOT_FOUND(notFound(message)))
                     )
                 )
             })
@@ -104,19 +189,22 @@ export class RuntimeController {
             .effect(function* ({ context, errors }) {
                 if (!context.workload.scopes.includes('discovery')) {
                     return yield* Effect.fail(
-                        errors.FORBIDDEN({
-                            message: DISCOVERY_SCOPE_MESSAGE,
-                            data: {
-                                statusCode: 403,
-                                code: 'FORBIDDEN',
-                                message: DISCOVERY_SCOPE_MESSAGE,
-                                orpcCode: 'FORBIDDEN',
-                            },
-                        })
+                        errors.PERMISSION_DENIED(
+                            permissionDenied(DISCOVERY_SCOPE_MESSAGE)
+                        )
                     )
                 }
 
                 const runtime = yield* RuntimeService
+                const info = yield* runtime.info()
+                const feature = requireFeatureFor('/v1/discovery/services')
+                if (!info.features.includes(feature)) {
+                    return yield* Effect.fail(
+                        errors.FAILED_PRECONDITION(
+                            featureUnsupported(feature, info, context.requestId)
+                        )
+                    )
+                }
                 return yield* runtime.list()
             })
     }
@@ -127,15 +215,20 @@ export class RuntimeController {
             .effect(function* ({ input, context, errors }) {
                 if (!context.workload.scopes.includes('logs.read')) {
                     return yield* Effect.fail(
-                        errors.FORBIDDEN({
-                            message: LOGS_SCOPE_MESSAGE,
-                            data: {
-                                statusCode: 403,
-                                code: 'FORBIDDEN',
-                                message: LOGS_SCOPE_MESSAGE,
-                                orpcCode: 'FORBIDDEN',
-                            },
-                        })
+                        errors.PERMISSION_DENIED(
+                            permissionDenied(LOGS_SCOPE_MESSAGE)
+                        )
+                    )
+                }
+
+                const runtime = yield* RuntimeService
+                const info = yield* runtime.info()
+                const feature = requireFeatureFor('/v1/logs')
+                if (!info.features.includes(feature)) {
+                    return yield* Effect.fail(
+                        errors.FAILED_PRECONDITION(
+                            featureUnsupported(feature, info, context.requestId)
+                        )
                     )
                 }
 
@@ -146,7 +239,6 @@ export class RuntimeController {
                 // `runtimeLogsQuerySchema` defaults `limit` to 300.
                 const limit = input.query.limit
                 const since = input.query.since
-                const runtime = yield* RuntimeService
                 return yield* Effect.catchIf(
                     runtime.logs(deploymentId, {
                         limit,
@@ -155,31 +247,82 @@ export class RuntimeController {
                     (error: DockerEngineError) => error.status === 404,
                     () =>
                         Effect.fail(
-                            errors.NOT_FOUND({
-                                message: notFoundMessage,
-                                data: {
-                                    statusCode: 404,
-                                    code: 'NOT_FOUND',
-                                    message: notFoundMessage,
-                                    orpcCode: 'NOT_FOUND',
-                                },
-                            })
+                            errors.NOT_FOUND(notFound(notFoundMessage))
                         ),
                     (error: DockerEngineError) => {
                         const message = `Could not read logs for deployment '${deploymentId}': ${error.message}`
                         return Effect.fail(
-                            errors.BAD_GATEWAY({
-                                message,
-                                data: {
-                                    statusCode: 502,
-                                    code: 'BAD_GATEWAY',
-                                    message,
-                                    orpcCode: 'BAD_GATEWAY',
-                                },
-                            })
+                            errors.UNAVAILABLE(
+                                unavailable(message, {
+                                    engineStatus: error.status,
+                                })
+                            )
                         )
                     }
                 )
+            })
+    }
+
+    stream() {
+        return procedure(runtimeLogsContract.stream)
+            .$context<UnixContext>()
+            .effect(function* ({ input, context, errors }) {
+                if (!context.workload.scopes.includes('logs.read')) {
+                    return yield* Effect.fail(
+                        errors.PERMISSION_DENIED(
+                            permissionDenied(LOGS_SCOPE_MESSAGE)
+                        )
+                    )
+                }
+
+                const runtime = yield* RuntimeService
+                const info = yield* runtime.info()
+                const feature = requireFeatureFor('/v1/logs/stream')
+                if (!info.features.includes(feature)) {
+                    return yield* Effect.fail(
+                        errors.FAILED_PRECONDITION(
+                            featureUnsupported(feature, info, context.requestId)
+                        )
+                    )
+                }
+
+                const header = context.request.headers['last-event-id']
+                const headerCursor = Array.isArray(header) ? header[0] : header
+                const after = input.query.after ?? headerCursor
+                const deploymentId = context.workload.deploymentId
+                const query: RuntimeLogStreamQuery = {
+                    ...input.query,
+                    ...(after === undefined ? {} : { after }),
+                }
+                const lines = yield* runtime.stream(deploymentId, query).pipe(
+                    Effect.mapError((error) => {
+                        if (error instanceof RuntimeLogCursorInvalid) {
+                            return errors.INVALID_ARGUMENT(
+                                invalidArgument('Malformed log cursor')
+                            )
+                        }
+                        const message = `Could not stream logs for deployment '${deploymentId}': ${error.message}`
+                        return errors.UNAVAILABLE(
+                            unavailable(message, {
+                                engineStatus: error.status,
+                            })
+                        )
+                    })
+                )
+                return (async function* (): AsyncGenerator<RuntimeLogLine> {
+                    const iterator = lines[Symbol.asyncIterator]()
+                    try {
+                        for (;;) {
+                            const step = await iterator.next()
+                            if (step.done === true) return
+                            yield withEventMeta(step.value, {
+                                id: step.value.id,
+                            })
+                        }
+                    } finally {
+                        await iterator.return?.()
+                    }
+                })()
             })
     }
 }

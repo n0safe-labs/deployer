@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
+import type { IncidentRowView } from '@/modules/inbox/incident-read-model/incident-read-model'
+
 import { SearchRepository } from '../repositories/search.repository'
 import {
     DOMAIN_READ_PROJECT_ROLES,
@@ -12,8 +14,6 @@ import {
 } from '../search.model'
 
 import { SearchService } from './search.service'
-
-import type { IncidentRowView } from '@/modules/inbox/incident-read-model/incident-read-model'
 
 /**
  * Two-persona permission isolation over an in-memory repository.

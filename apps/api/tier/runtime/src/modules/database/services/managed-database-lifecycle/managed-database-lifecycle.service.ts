@@ -1,14 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 
 import { Context, Effect, Result } from 'effect'
-
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type {
+    DatabaseBackupScheduleDestination,
     DatabaseDeleteDependents,
     DatabaseDeletePlan,
     DatabaseDeleteResult,
@@ -16,6 +13,7 @@ import type {
     DatabaseOperationErrorCode,
     DatabaseOperationKind,
 } from '@deployer/runtime-contracts'
+import { backupRemoteCopyPresent } from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
@@ -24,7 +22,8 @@ import {
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 import { managedDatabasePasswordCommand } from '../../../automation/rotation/rotation.rules'
-import { backupChecksum, openBackup } from '../../backup/backup.rules'
+import { loadVerifiedBackupArtifact } from '../../backup/backup-artifact'
+import { openBackup } from '../../backup/backup.rules'
 import {
     databaseEngineOfImage,
     databaseHealthStatusOf,
@@ -145,10 +144,6 @@ function toResultRecord(value: unknown): Record<string, unknown> {
         return value as Record<string, unknown>
     }
     return { value }
-}
-
-function artifactPath(storageKey: string): string {
-    return join(databaseBackupRoot(), storageKey)
 }
 
 /**
@@ -650,9 +645,12 @@ export class ManagedDatabaseLifecycleServiceImpl {
                             )
                         )
                     }
+                    const hasRemoteCopy =
+                        backupRemoteCopyPresent(execution.remote) ||
+                        backupRemoteCopyPresent(execution.secondary)
                     if (
-                        execution.storageKey === null ||
-                        execution.checksum === null
+                        execution.checksum === null ||
+                        (execution.storageKey === null && !hasRemoteCopy)
                     ) {
                         return yield* Effect.fail(
                             refusal(
@@ -664,28 +662,41 @@ export class ManagedDatabaseLifecycleServiceImpl {
                         )
                     }
 
-                    // Capture narrowed locals: property narrowing on
-                    // `execution` does not survive into the closure below.
-                    const storageKey = execution.storageKey
-                    const checksum = execution.checksum
-                    const sealed = yield* fromAbortable(
-                        () => readFile(artifactPath(storageKey)),
-                        (cause) =>
-                            failure(
+                    // A local artifact is preferred; a missing local file falls
+                    // back to the recorded (checksum-verified) offsite copy. The
+                    // helper proves the SHA-256 before anything is decrypted.
+                    const loaded = yield* loadVerifiedBackupArtifact({
+                        root: databaseBackupRoot(),
+                        execution: {
+                            id: execution.id,
+                            storageKey: execution.storageKey,
+                            checksum: execution.checksum,
+                            remote: execution.remote,
+                            secondary: execution.secondary,
+                        },
+                    }).pipe(
+                        Effect.mapError((error): LifecycleError => {
+                            if (error.code === 'missing') {
+                                return refusal(
+                                    'backup_missing',
+                                    new RuntimeNotFound({
+                                        reason: error.reason,
+                                    })
+                                )
+                            }
+                            if (error.code === 'unreadable') {
+                                return failure(
+                                    'backup_not_restorable',
+                                    error.reason
+                                )
+                            }
+                            return refusal(
                                 'backup_not_restorable',
-                                `The encrypted artifact could not be read: ${safeMessage(reasonOf(cause))}`
+                                new RuntimeConflict({ reason: error.reason })
                             )
+                        })
                     )
-                    if (backupChecksum(sealed) !== checksum) {
-                        return yield* Effect.fail(
-                            refusal(
-                                'backup_not_restorable',
-                                new RuntimeConflict({
-                                    reason: `The artifact checksum does not match the recorded SHA-256; refusing to restore a corrupt archive`,
-                                })
-                            )
-                        )
-                    }
+                    const sealed = loaded.bytes
 
                     const secretService = yield* PlatformSecret
                     const secret = yield* secretService
@@ -1003,6 +1014,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
     backup(input: {
         readonly databaseId: string
         readonly scheduleId?: string | undefined
+        readonly destination?: DatabaseBackupScheduleDestination | undefined
         readonly actor: string | null
     }) {
         return Effect.gen({ self: this }, function* () {
@@ -1019,6 +1031,9 @@ export class ManagedDatabaseLifecycleServiceImpl {
                         ...(input.scheduleId === undefined
                             ? {}
                             : { scheduleId: input.scheduleId }),
+                        ...(input.destination === undefined
+                            ? {}
+                            : { destination: input.destination }),
                     },
                 },
                 Effect.gen(function* () {
@@ -1027,6 +1042,9 @@ export class ManagedDatabaseLifecycleServiceImpl {
                         ...(input.scheduleId === undefined
                             ? {}
                             : { scheduleId: input.scheduleId }),
+                        ...(input.destination === undefined
+                            ? {}
+                            : { destination: input.destination }),
                     })
                     if (execution.status === 'failed') {
                         return yield* Effect.fail(

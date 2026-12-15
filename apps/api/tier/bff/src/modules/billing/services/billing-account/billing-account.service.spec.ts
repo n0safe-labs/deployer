@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { BillingDependencyMissingError } from '../../billing.errors'
 import { BillingClientsPort } from '../../billing.clients.port'
+import { BillingDependencyMissingError } from '../../billing.errors'
 import { StripeProvider } from '../../providers/stripe.provider'
 import { BillingAccountRepository } from '../../repositories/billing-account.repository'
 import { CostAllocationRepository } from '../../repositories/cost-allocation.repository'
@@ -22,9 +22,9 @@ import {
     planPriceRow,
     subscriptionRow,
 } from '../../testing/billing.fakes'
+import { InvoiceService } from '../invoice/invoice.service'
 
 import { BillingAccountService } from './billing-account.service'
-import { InvoiceService } from '../invoice/invoice.service'
 
 function makeService(
     options: {

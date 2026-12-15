@@ -13,11 +13,13 @@ import {
     FleetUpstreamFailed,
 } from '../../../../core/fleet.errors'
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
+
+import { applyNodeLabelPatch, nodeLabelPatchProblem } from './node-label-policy'
+
 import type {
     FleetDatabasePort,
     FleetRepositoryShape,
 } from '../../repositories/fleet.repository'
-import { applyNodeLabelPatch, nodeLabelPatchProblem } from './node-label-policy'
 
 /**
  * NodeLabelsService — `nodes.setNodeLabels`: edit one node's engine labels.

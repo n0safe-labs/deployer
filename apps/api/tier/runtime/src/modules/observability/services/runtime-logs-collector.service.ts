@@ -11,6 +11,8 @@ import {
     RUNTIME_LOG_TAIL,
 } from '../logs.parse'
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
+import { toLogDrainRecords } from '../runtime-log-drain.mapping'
+import { RuntimeLogDrainSink } from '../runtime-log-drain.sink'
 import { RuntimeLogRetention } from './runtime-log-retention.service'
 
 const INITIAL_LOOKBACK_MS = 10 * 60 * 1000
@@ -27,7 +29,10 @@ export type RuntimeLogCollectionResult = {
 }
 
 export type RuntimeLogCollectorRequirements =
-    RuntimeLogsRepositoryPort | RuntimeLogRetention | DockerEngine
+    | RuntimeLogsRepositoryPort
+    | RuntimeLogRetention
+    | RuntimeLogDrainSink
+    | DockerEngine
 
 export type RuntimeLogCollectorShape =
     ServiceLifecycleShape<RuntimeLogCollectorRequirements> & {
@@ -98,6 +103,7 @@ export class RuntimeLogsCollector extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
                 const repository = yield* RuntimeLogsRepositoryPort
+                const drainSink = yield* RuntimeLogDrainSink
                 const retentionService = yield* RuntimeLogRetention
                 const retention = yield* retentionService.effective()
                 const nowMs = this.options.now?.() ?? Date.now()
@@ -142,16 +148,27 @@ export class RuntimeLogsCollector extends Context.Service<
                     { concurrency: 4 }
                 )
                 const lines = batches.flat()
-                const stored: number = yield* Effect.promise(() =>
-                    repository.insertLogs(lines)
+                const inserted = yield* Effect.promise(() =>
+                    repository.insertLogsNew(lines)
                 )
+                if (inserted.length > 0) {
+                    yield* Effect.sync(() =>
+                        drainSink.record(toLogDrainRecords(inserted))
+                    ).pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `Runtime log drain sink failed: ${String(cause)}`
+                            )
+                        )
+                    )
+                }
                 yield* Effect.promise(() => repository.prune(now, retention))
                 for (const container of managed) {
                     this.cursors.set(container.Id, new Date(nowMs - OVERLAP_MS))
                 }
                 return {
                     containers: managed.length,
-                    stored,
+                    stored: inserted.length,
                     parsed: lines.length,
                 }
             }).pipe(

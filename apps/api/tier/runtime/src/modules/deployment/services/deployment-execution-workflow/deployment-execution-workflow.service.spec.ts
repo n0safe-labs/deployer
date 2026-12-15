@@ -4,11 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
+import { buildWorkloadToken } from '../workload-token/workload-token'
 
 import {
     DeploymentExecutionWorkflow,
     type DeploymentExecutionWorkflowShape,
 } from './deployment-execution-workflow.service'
+
+import type { WorkloadTokenServiceShape } from '../workload-token/workload-token.service'
 
 describe('DeploymentExecutionWorkflow', () => {
     let deploymentRepository: {
@@ -81,8 +84,82 @@ describe('DeploymentExecutionWorkflow', () => {
     let operatorNotifier: { notify: ReturnType<typeof vi.fn> }
     let imageScan: { scanImage: ReturnType<typeof vi.fn> }
     let preDeploySnapshot: { snapshotBeforeDeploy: ReturnType<typeof vi.fn> }
+    let workloadTokenService: WorkloadTokenServiceShape
 
     beforeEach(() => {
+        workloadTokenService = {
+            issueForDeployment: async (input) => {
+                const built = buildWorkloadToken(
+                    'test-platform-secret',
+                    {
+                        credentialId: 'workload-credential-1',
+                        generation: 1,
+                        organizationId: 'org-1',
+                        projectId: input.projectId ?? '',
+                        environment: input.environment,
+                        serviceId: input.serviceId,
+                        workloadId: `${input.serviceId}:${input.environment}`,
+                        deploymentId: input.deploymentId,
+                        nodeId: 'node-a',
+                    },
+                    Math.floor(Date.now() / 1_000)
+                )
+                const credential = {
+                    credentialId: 'workload-credential-1',
+                    tokenHash: 'a'.repeat(64),
+                    organizationId: 'org-1',
+                    projectId: input.projectId ?? '',
+                    workloadId: `${input.serviceId}:${input.environment}`,
+                    serviceId: input.serviceId,
+                    deploymentId: input.deploymentId,
+                    environment: input.environment,
+                    nodeId: 'node-a',
+                    scopes: [...built.claims.scopes],
+                    status: 'active' as const,
+                    generation: 1,
+                    issuedAt: built.claims.iat * 1_000,
+                    expiresAt: built.claims.exp * 1_000,
+                    rotatedFrom: null,
+                    overlapExpiresAt: null,
+                    revokedAt: null,
+                }
+                return {
+                    token: built.token,
+                    credential,
+                    snapshot: {
+                        nodeId: 'node-a',
+                        syncedAt: Date.now(),
+                        credentials: [credential],
+                    },
+                }
+            },
+            revokeCredential: async () => ({
+                credential: {
+                    credentialId: 'workload-credential-1',
+                    tokenHash: 'a'.repeat(64),
+                    organizationId: 'org-1',
+                    projectId: 'project-1',
+                    workloadId: 'service-1:production',
+                    serviceId: 'service-1',
+                    deploymentId: 'deployment-1',
+                    environment: 'production',
+                    nodeId: 'node-a',
+                    scopes: ['identity', 'discovery', 'logs.read'],
+                    status: 'revoked' as const,
+                    generation: 1,
+                    issuedAt: 0,
+                    expiresAt: 0,
+                    rotatedFrom: null,
+                    overlapExpiresAt: null,
+                    revokedAt: Date.now(),
+                },
+                snapshot: {
+                    nodeId: 'node-a',
+                    syncedAt: Date.now(),
+                    credentials: [],
+                },
+            }),
+        }
         operatorNotifier = { notify: vi.fn().mockResolvedValue(undefined) }
         preDeploySnapshot = {
             snapshotBeforeDeploy: vi.fn(() => Effect.succeed(null)),
@@ -272,7 +349,8 @@ describe('DeploymentExecutionWorkflow', () => {
                     }),
             },
             imageScan as never,
-            operatorNotifier as never
+            operatorNotifier as never,
+            workloadTokenService
         )
         service = {
             markBuildExecutionStarted: (...args) =>
@@ -1035,10 +1113,17 @@ describe('DeploymentExecutionWorkflow', () => {
         ) as Record<string, unknown>
         expect(payload).toMatchObject({
             aud: 'deployer-runtime',
+            v: 1,
+            jti: 'workload-credential-1',
+            gen: 1,
+            org: 'org-1',
             sub: 'service-1',
+            service: 'service-1',
+            workload: 'service-1:production',
             deployment: 'deployment-1',
             project: 'project-1',
             environment: 'production',
+            node: 'node-a',
             scopes: ['identity', 'discovery', 'logs.read'],
         })
 

@@ -1049,6 +1049,128 @@ const RULES: readonly Rule[] = [
         resourceType: 'installation',
         summary: 'Retried the setup handover',
     },
+    // ── Runbooks ────────────────────────────────────────────────────────────
+    {
+        method: 'POST',
+        pattern: /^\/runbooks$/,
+        action: 'runbook.created',
+        resourceType: 'runbook',
+        summary: 'Created a runbook',
+        ids: (_g, result) => {
+            const row =
+                result !== null && typeof result === 'object'
+                    ? (result as Record<string, unknown>)
+                    : null
+            return {
+                resourceId: idFromResult(result),
+                projectId:
+                    typeof row?.projectId === 'string' ? row.projectId : null,
+                serviceId:
+                    typeof row?.serviceId === 'string' ? row.serviceId : null,
+            }
+        },
+    },
+    {
+        method: 'PATCH',
+        pattern: /^\/runbooks\/(?<runbookId>[^/]+)$/,
+        action: 'runbook.updated',
+        resourceType: 'runbook',
+        summary: 'Changed a runbook',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    {
+        method: 'DELETE',
+        pattern: /^\/runbooks\/(?<runbookId>[^/]+)$/,
+        action: 'runbook.deleted',
+        resourceType: 'runbook',
+        summary: 'Deleted a runbook',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    {
+        method: 'PUT',
+        pattern: /^\/runbooks\/(?<runbookId>[^/]+)\/actions$/,
+        action: 'runbook.actions-replaced',
+        resourceType: 'runbook',
+        summary: 'Replaced a runbook’s actions',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    {
+        method: 'POST',
+        pattern: /^\/runbooks\/(?<runbookId>[^/]+)\/run$/,
+        action: 'runbook.triggered',
+        resourceType: 'runbook',
+        summary: 'Triggered a runbook',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    {
+        method: 'POST',
+        pattern:
+            /^\/runbooks\/(?<runbookId>[^/]+)\/runs\/(?<runId>[^/]+)\/approve$/,
+        action: 'runbook.approved',
+        resourceType: 'runbook',
+        summary: 'Approved a runbook run',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    {
+        method: 'POST',
+        pattern:
+            /^\/runbooks\/(?<runbookId>[^/]+)\/runs\/(?<runId>[^/]+)\/reject$/,
+        action: 'runbook.rejected',
+        resourceType: 'runbook',
+        summary: 'Rejected a runbook run',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    {
+        method: 'POST',
+        pattern:
+            /^\/runbooks\/(?<runbookId>[^/]+)\/runs\/(?<runId>[^/]+)\/cancel$/,
+        action: 'runbook.cancelled',
+        resourceType: 'runbook',
+        summary: 'Cancelled a runbook run',
+        ids: (g) => ({ resourceId: group(g, 'runbookId') }),
+    },
+    // ── Secret rotation ──────────────────────────────────────────────────────
+    {
+        method: 'POST',
+        pattern: /^\/secret-rotation\/policies$/,
+        action: 'secret_rotation.policy.created',
+        resourceType: 'secret_rotation_policy',
+        summary: 'Created a secret rotation policy',
+        ids: (_g, result) => ({ resourceId: idFromResult(result) }),
+    },
+    {
+        method: 'PATCH',
+        pattern: /^\/secret-rotation\/policies\/(?<policyId>[^/]+)$/,
+        action: 'secret_rotation.policy.updated',
+        resourceType: 'secret_rotation_policy',
+        summary: 'Updated a secret rotation policy',
+        ids: (g) => ({ resourceId: group(g, 'policyId') }),
+    },
+    {
+        method: 'DELETE',
+        pattern: /^\/secret-rotation\/policies\/(?<policyId>[^/]+)$/,
+        action: 'secret_rotation.policy.deleted',
+        resourceType: 'secret_rotation_policy',
+        summary: 'Deleted a secret rotation policy',
+        ids: (g) => ({ resourceId: group(g, 'policyId') }),
+    },
+    {
+        method: 'POST',
+        pattern:
+            /^\/secret-rotation\/policies\/(?<policyId>[^/]+)\/rotate-now$/,
+        action: 'secret_rotation.policy.rotated',
+        resourceType: 'secret_rotation_policy',
+        summary: 'Triggered a secret rotation run',
+        ids: (g) => ({ resourceId: group(g, 'policyId') }),
+    },
+    {
+        method: 'POST',
+        pattern: /^\/secret-rotation\/leases\/(?<leaseId>[^/]+)\/reveal$/,
+        action: 'secret_rotation.lease.revealed',
+        resourceType: 'secret_lease',
+        summary: 'Revealed the one-time credential of a secret lease',
+        ids: (g) => ({ resourceId: group(g, 'leaseId') }),
+    },
 ]
 
 /** Routes deliberately not written by the central interceptor. */
@@ -1063,6 +1185,7 @@ const IGNORED: readonly RegExp[] = [
     /^\/usage\/reports\/file$/,
     /^\/network\/checks\//,
     /^\/integrations\/[^/]+\/test$/,
+    /^\/alerts\/rules\/dry-run$/,
     // An SSO provider probe validates configuration; it writes no provider row.
     /^\/identity-sso\/providers\/probe$/,
     /^\/integrations\/push\/test$/,
@@ -1104,11 +1227,39 @@ export function isExplicitlyRecorded(method: string, path: string): boolean {
     if (
         upper === 'POST' &&
         (normalized === '/audit/retention/enforce' ||
+            normalized === '/audit/retention/enforce-all' ||
             normalized === '/audit/holds' ||
             normalized === '/audit/evidence' ||
             normalized === '/audit/dsar/export' ||
             normalized === '/audit/dsar/erasure' ||
             /^\/audit\/holds\/[^/]+\/release$/.test(normalized))
+    ) {
+        return true
+    }
+    if (upper === 'POST' && normalized === '/notifications/digests/flush')
+        return true
+    // The runbook and secret-rotation services write their own named events
+    // (ids/names/statuses only, never action config, credentials or targetRef).
+    if (upper === 'POST' && normalized === '/runbooks') return true
+    if (
+        (upper === 'PATCH' || upper === 'DELETE') &&
+        /^\/runbooks\/[^/]+$/.test(normalized)
+    )
+        return true
+    if (upper === 'PUT' && /^\/runbooks\/[^/]+\/actions$/.test(normalized))
+        return true
+    if (upper === 'POST' && /^\/runbooks\/[^/]+\/run$/.test(normalized))
+        return true
+    if (
+        upper === 'POST' &&
+        /^\/runbooks\/[^/]+\/runs\/[^/]+\/(?:approve|reject|cancel)$/.test(
+            normalized
+        )
+    )
+        return true
+    if (
+        (upper === 'POST' || upper === 'PATCH' || upper === 'DELETE') &&
+        normalized.startsWith('/secret-rotation/')
     ) {
         return true
     }

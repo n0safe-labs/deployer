@@ -39,8 +39,8 @@ import {
 import { DnsProviderRegistryService } from '@/shared/dns/dns-provider-registry.service'
 
 import { HostnamesPort, NodeAgentPort } from '../../reachability.ports'
-
 import { EdgeDnsService } from '../edge-dns/edge-dns.service'
+
 import { IngressEdgeService } from './ingress-edge.service'
 
 import type { EdgeDnsServiceShape } from '../edge-dns/edge-dns.service'

@@ -1,0 +1,23 @@
+{
+    "name": "error-not-found",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/NOT_FOUND",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 404,
+        "errorCode": "NOT_FOUND",
+        "json": {
+            "code": "NOT_FOUND"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -1,0 +1,25 @@
+{
+    "name": "rate-limit-retry-after",
+    "category": "rate-limit",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/rate-limit",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 429,
+        "headers": {
+            "retry-after": "2"
+        },
+        "errorCode": "RESOURCE_EXHAUSTED",
+        "json": {
+            "code": "RESOURCE_EXHAUSTED",
+            "retryable": true,
+            "retryAfterMs": 1500
+        }
+    },
+    "requires": "fake-agent"
+}

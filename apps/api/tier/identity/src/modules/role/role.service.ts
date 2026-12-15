@@ -35,9 +35,9 @@ import {
     installRoleSnapshot,
     permissionsOfRole,
 } from '@deployer/shared/core/authz/role-catalog/role-catalog'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
+
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
@@ -46,10 +46,12 @@ import {
     conditionSummary,
     deniedPermissions,
     evaluatePermission,
+    foldGroupGrants,
     grantAppliesAt,
     unattributedSources,
     type EvaluatedGrant,
     type PermissionDecision,
+    type RequestFacts,
 } from './effective-access'
 import { ProjectAccessService } from './project-access.service'
 import {
@@ -156,6 +158,8 @@ export type EffectiveInput = {
 
 export type EffectiveExplainInput = EffectiveInput & {
     readonly permission: string | null
+    readonly requestIp?: string | null
+    readonly requestEnvironmentKind?: string | null
 }
 
 export type SimulateChange = {
@@ -172,6 +176,8 @@ export type SimulateChange = {
 
 export type SimulateInput = EffectiveInput & {
     readonly change: SimulateChange
+    readonly requestIp?: string | null
+    readonly requestEnvironmentKind?: string | null
 }
 
 export type RoleServiceShape = {
@@ -433,6 +439,39 @@ function evaluatedGrantOf(
         condition: row.condition,
         inherited: placement.inherited,
     }
+}
+
+/** Explicit request facts for explain/simulate; never inferred from the caller. */
+function requestFactsOf(
+    subjectId: string,
+    now: Date,
+    input: {
+        readonly requestIp?: string | null
+        readonly requestEnvironmentKind?: string | null
+    }
+): RequestFacts {
+    const ip = input.requestIp?.trim() ?? ''
+    const environmentKind = input.requestEnvironmentKind?.trim() ?? ''
+    return {
+        subjectId,
+        now,
+        ...(ip.length === 0 ? {} : { ip }),
+        ...(environmentKind.length === 0 ? {} : { environmentKind }),
+    }
+}
+
+/** The role names whose role-subject group grants are relevant to a subject state. */
+function groupRoleNamesOf(
+    subjectRole: string | null,
+    grants: readonly EvaluatedGrant[]
+): string[] {
+    return [
+        ...new Set(
+            [subjectRole, ...grants.map((grant) => grant.role)].filter(
+                (name): name is string => name !== null
+            )
+        ),
+    ]
 }
 
 /** The hash that keeps the decision log from becoming a second account directory. */
@@ -1264,7 +1303,23 @@ export class RoleService extends Context.Service<
 
                 const assignment = yield* repository.findAssignmentById(id)
                 if (assignment === null) {
-                    return yield* Effect.fail(new RoleNotFound({ id }))
+                    const external = yield* repository.revokeExternalGrant(id)
+                    if (external === null) {
+                        return yield* Effect.fail(new RoleNotFound({ id }))
+                    }
+                    const audit = yield* AuditService
+                    yield* audit.record({
+                        action: 'role-unassigned',
+                        actorId: actor.userId,
+                        targetId: external.subjectId,
+                        detail: {
+                            grantKind: external.grantKind,
+                            role: external.role,
+                            scopeId: external.scopeId,
+                            projectId: external.projectId,
+                        },
+                    })
+                    return
                 }
                 const outcome = yield* repository.unassign(id)
                 if (outcome === 'missing') {
@@ -1584,33 +1639,28 @@ export class RoleService extends Context.Service<
                     scope,
                     input.scopeId
                 )
-                const grants = yield* this.evaluatedGrants({
+                const authzGrants = yield* this.evaluatedGrants({
                     subjectId: input.subjectId,
                     scope,
                     scopeId: input.scopeId,
                     subjectRole,
                     builtIn,
                 })
-                // What explain cannot attribute: group grants held via the subject
-                // or via any role the subject effectively holds, plus whatever the
-                // evaluated grants carry that the catalog does not declare (or a
-                // role row that no longer exists). Reported, never dropped.
-                const roleNames = [
-                    ...new Set(
-                        [
-                            subjectRole,
-                            ...grants.map((grant) => grant.role),
-                        ].filter((name): name is string => name !== null)
-                    ),
-                ]
-                const groupGrants = yield* repository.listSubjectGroupGrants(
-                    input.subjectId,
-                    roleNames
-                )
+                // Fold group grants where the ladder role maps onto a project
+                // role and the grant sits in the requested group/project scope;
+                // everything else stays residual and is reported, never dropped.
+                const groupFold = yield* this.foldGroupGrantsFor({
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    roleNames: groupRoleNamesOf(subjectRole, authzGrants),
+                })
+                const grants = [...authzGrants, ...groupFold.grants]
                 const unattributed = unattributedSources({
                     grants,
-                    groupGrants,
+                    groupGrants: groupFold.residual,
                     isDeclared: isPermission,
+                    foldedGroupGrantIds: groupFold.foldedGroupGrantIds,
                 })
                 const catalog = catalogPermissionsAtScope(scope)
                 const requested = input.permission?.trim() ?? null
@@ -1619,6 +1669,7 @@ export class RoleService extends Context.Service<
                     !catalog.includes(requested as Permission)
                         ? [...catalog, requested as Permission]
                         : catalog
+                const facts = requestFactsOf(input.subjectId, new Date(), input)
                 const decisions: PermissionDecision[] = toEvaluate.map(
                     (permission) =>
                         evaluatePermission({
@@ -1628,10 +1679,7 @@ export class RoleService extends Context.Service<
                                 scope,
                                 scopeId: input.scopeId,
                             },
-                            facts: {
-                                subjectId: input.subjectId,
-                                now: new Date(),
-                            },
+                            facts,
                         })
                 )
 
@@ -1920,20 +1968,34 @@ export class RoleService extends Context.Service<
                     scope,
                     input.scopeId
                 )
-                const currentGrants = yield* this.evaluatedGrants({
+                const currentAuthzGrants = yield* this.evaluatedGrants({
                     subjectId: input.subjectId,
                     scope,
                     scopeId: input.scopeId,
                     subjectRole,
                     builtIn,
                 })
+                const beforeFold = yield* this.foldGroupGrantsFor({
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    roleNames: groupRoleNamesOf(
+                        subjectRole,
+                        currentAuthzGrants
+                    ),
+                })
+                const currentGrants = [
+                    ...currentAuthzGrants,
+                    ...beforeFold.grants,
+                ]
                 const catalog = catalogPermissionsAtScope(scope)
+                const facts = requestFactsOf(input.subjectId, now, input)
                 const beforeDecisions = catalog.map((permission) =>
                     evaluatePermission({
                         permission,
                         grants: currentGrants,
                         requested: { scope, scopeId: input.scopeId },
-                        facts: { subjectId: input.subjectId, now },
+                        facts,
                     })
                 )
 
@@ -1952,10 +2014,10 @@ export class RoleService extends Context.Service<
                     condition: change.condition,
                     inherited: false,
                 }
-                const nextGrants =
+                const nextAuthzGrants =
                     change.kind === 'grant'
-                        ? [...currentGrants, changeGrant]
-                        : currentGrants.filter((grant) => {
+                        ? [...currentAuthzGrants, changeGrant]
+                        : currentAuthzGrants.filter((grant) => {
                               if (grant.source === 'built-in') return true
                               if (change.roleId !== null)
                                   return !(
@@ -1969,14 +2031,30 @@ export class RoleService extends Context.Service<
                                   )
                               )
                           })
+                // POST-change role names decide which role-subject group grants
+                // belong to the hypothetical state; folded group grants are then
+                // evaluated with the same explicit request facts as before.
+                const afterFold = yield* this.foldGroupGrantsFor({
+                    subjectId: input.subjectId,
+                    scope,
+                    scopeId: input.scopeId,
+                    roleNames: groupRoleNamesOf(subjectRole, nextAuthzGrants),
+                })
+                const nextGrants = [...nextAuthzGrants, ...afterFold.grants]
                 const afterDecisions = catalog.map((permission) =>
                     evaluatePermission({
                         permission,
                         grants: nextGrants,
                         requested: { scope, scopeId: input.scopeId },
-                        facts: { subjectId: input.subjectId, now },
+                        facts,
                     })
                 )
+                const unattributed = unattributedSources({
+                    grants: nextGrants,
+                    groupGrants: afterFold.residual,
+                    isDeclared: isPermission,
+                    foldedGroupGrantIds: afterFold.foldedGroupGrantIds,
+                })
 
                 const before = beforeDecisions
                     .filter((decision) => decision.allowed)
@@ -2005,6 +2083,7 @@ export class RoleService extends Context.Service<
                     ),
                     denied: deniedPermissions(afterDecisions),
                     decisions: afterDecisions,
+                    unattributed,
                 }
             })
         }
@@ -2127,6 +2206,57 @@ export class RoleService extends Context.Service<
                     }
                 }
                 return grants
+            })
+        }
+
+        private foldGroupGrantsFor(input: {
+            readonly subjectId: string
+            readonly scope: RoleScope
+            readonly scopeId: string | null
+            readonly roleNames: readonly string[]
+        }): Effect.Effect<
+            ReturnType<typeof foldGroupGrants>,
+            never,
+            RoleRepository | DatabasePort | ProjectAccessService
+        > {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const groupGrants = yield* repository.listSubjectGroupGrants(
+                    input.subjectId,
+                    input.roleNames
+                )
+                let eligibleGroupIds: readonly string[] = []
+                if (input.scopeId !== null) {
+                    if (input.scope === 'group') {
+                        eligibleGroupIds = yield* repository.groupChain(
+                            input.scopeId,
+                            8
+                        )
+                    } else if (input.scope === 'project') {
+                        const root = yield* repository.projectRootGroupId(
+                            input.scopeId
+                        )
+                        if (root !== null) eligibleGroupIds = [root]
+                    } else if (input.scope === 'environment') {
+                        const access = yield* ProjectAccessService
+                        const projectId = yield* access.environmentProjectId(
+                            input.scopeId
+                        )
+                        if (projectId !== null) {
+                            const root =
+                                yield* repository.projectRootGroupId(projectId)
+                            if (root !== null) eligibleGroupIds = [root]
+                        }
+                    }
+                }
+                return foldGroupGrants({
+                    groupGrants,
+                    requested: {
+                        scope: input.scope,
+                        scopeId: input.scopeId,
+                    },
+                    eligibleGroupIds,
+                })
             })
         }
 

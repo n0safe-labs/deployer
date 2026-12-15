@@ -7,6 +7,9 @@ import {
 } from '@deployer/bff-contracts/modules/billing'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { BillingClientsPort } from '@/modules/billing/billing.clients.port'
+import { BillingAccountService } from '@/modules/billing/services/billing-account/billing-account.service'
+
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
@@ -15,7 +18,6 @@ import {
     BillingPlanChangeRefusedError,
     BillingValidationError,
 } from '../billing.errors'
-import { BillingClientsPort } from '@/modules/billing/billing.clients.port'
 import { StripeProvider } from '../providers/stripe.provider'
 import { BillingAccountRepository } from '../repositories/billing-account.repository'
 import { CostAllocationRepository } from '../repositories/cost-allocation.repository'
@@ -46,7 +48,6 @@ import {
     subscriptionRow,
 } from '../testing/billing.fakes'
 
-import { BillingAccountService } from '@/modules/billing/services/billing-account/billing-account.service'
 import { BillingSelfServeService } from './billing-self-serve.service'
 
 const ACTOR = { userId: 'user-1', label: 'Ada' }

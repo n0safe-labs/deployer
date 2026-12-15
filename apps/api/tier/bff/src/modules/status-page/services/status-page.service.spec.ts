@@ -7,14 +7,14 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AttentionClientsPort } from '../../attention/attention.clients.port'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
 import { IncidentService } from '../../inbox/services/incident/incident.service'
-
-import { StatusPageService } from './status-page.service'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,
     StatusPageProjectPort,
     type StatusPageChecksReads,
 } from '../status-page.port'
+
+import { StatusPageService } from './status-page.service'
 
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const SLUG = 'status'

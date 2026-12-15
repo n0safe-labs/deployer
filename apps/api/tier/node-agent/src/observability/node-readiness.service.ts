@@ -5,8 +5,8 @@ import { DockerEngine } from '../network/doors/docker-engine/docker-engine'
 import { parseNodeDoorsSetting } from '../network/doors/doors.setting'
 import { NODE_DOORS_SETTING_KEY } from '../network/doors/doors.types'
 import { HostCommands } from '../network/host-commands.port'
-import { WireguardPaths } from '../network/wireguard-paths.port'
 import { WireguardDriver } from '../network/wireguard/wireguard.service'
+import { WireguardPaths } from '../network/wireguard-paths.port'
 
 /** The three things a node can be unable to do, each reported only when the node depends on it. */
 export type ReadinessCheck = 'store' | 'docker' | 'wireguard'

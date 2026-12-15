@@ -19,8 +19,8 @@ import type {
     CloudAccountRow,
     CloudServerRow,
 } from '@deployer/schema/global/fleet/cloud'
-
 import { attempt, describeFailure } from '@deployer/shared/core/utils/effects'
+
 import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 import {
     RegionLabelService,
@@ -51,7 +51,6 @@ import {
     CloudServersStore,
     type CloudServersStoreShape,
 } from '../../repositories/cloud-servers.repository'
-
 import { buildCloudInit } from '../cloud-init/cloud-init'
 
 import type {

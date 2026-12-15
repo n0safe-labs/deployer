@@ -1,0 +1,23 @@
+{
+    "name": "error-resource-exhausted",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/RESOURCE_EXHAUSTED",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 429,
+        "errorCode": "RESOURCE_EXHAUSTED",
+        "json": {
+            "code": "RESOURCE_EXHAUSTED"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -63,6 +63,7 @@ function make(
             remove: () => Effect.void,
         },
     }
+    const dockerService = engine as unknown as DockerEngineShape
     const edge = {
         connector: vi.fn(() =>
             options.connectorFails === true
@@ -76,7 +77,7 @@ function make(
     } as unknown as IngressLanesServiceShape
     const supervisor = harness(
         makeEdgeConnectorRegistration({
-            engine: engine as unknown as DockerEngineShape,
+            engine: dockerService,
             env: { get: vi.fn(() => '') } as unknown as EnvService,
             lanes,
             settings: {

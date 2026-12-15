@@ -93,7 +93,14 @@ class LogsServiceImpl {
                         onFailure: () => null,
                         onSuccess: (service) => service,
                     })
-                    if (found === null) {
+                    // A project-filtered explorer only accepts a deep-linked
+                    // service that belongs to that project; a visible service
+                    // from another project is the same refusal as a missing id.
+                    if (
+                        found === null ||
+                        (input.projectId !== undefined &&
+                            found.projectId !== input.projectId)
+                    ) {
                         unresolved.push(id)
                         continue
                     }

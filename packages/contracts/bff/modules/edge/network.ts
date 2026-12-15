@@ -480,6 +480,252 @@ export const networkCertificatesSchema = z.object({
 })
 export type NetworkCertificates = z.output<typeof networkCertificatesSchema>
 
+// ─── Managed certificates and TLS policy ──────────────────────────────────
+
+export const networkTlsCertificateSchema = z.object({
+    id: z.string(),
+    host: z.string(),
+    domains: z.array(z.string()),
+    version: z.number().int(),
+    source: z.enum(['uploaded', 'acme']),
+    status: z.enum(['active', 'superseded', 'revoked']),
+    fingerprintSha256: z.string(),
+    serialNumber: z.string(),
+    issuer: z.string().nullable(),
+    subject: z.string().nullable(),
+    notBefore: z.string(),
+    notAfter: z.string(),
+    supersedesId: z.string().nullable(),
+    revokedAt: z.string().nullable(),
+    revokedReason: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type NetworkTlsCertificate = z.output<typeof networkTlsCertificateSchema>
+
+export const networkTlsCertificateAssignmentSchema = z.object({
+    id: z.string(),
+    hostname: z.string(),
+    projectDomainId: z.string().nullable(),
+    certificateId: z.string(),
+    version: z.number().int(),
+    assignedBy: z.string().nullable(),
+    assignedAt: z.string(),
+})
+export type NetworkTlsCertificateAssignment = z.output<
+    typeof networkTlsCertificateAssignmentSchema
+>
+
+export const networkTlsLaneApplyResultSchema = z.object({
+    written: z.boolean(),
+    certificateCount: z.number().int(),
+    detail: z.string().nullable(),
+})
+export type NetworkTlsLaneApplyResult = z.output<
+    typeof networkTlsLaneApplyResultSchema
+>
+
+export const networkTlsPolicySchema = z.object({
+    minVersion: z.enum(['1.2', '1.3']),
+    cipherSuites: z.array(z.string()),
+    hsts: z.object({
+        enabled: z.boolean(),
+        maxAgeSeconds: z.number().int().min(0).max(63072000),
+        includeSubdomains: z.boolean(),
+        preload: z.boolean(),
+    }),
+    httpsRedirect: z.boolean(),
+})
+export type NetworkTlsPolicy = z.output<typeof networkTlsPolicySchema>
+
+export const networkAcmeSettingsSchema = z.object({
+    email: z.string(),
+    ca: z.enum(['letsencrypt', 'zerossl', 'custom']),
+    caDirectoryUrl: z.string(),
+    challenge: z.enum(['http-01', 'dns-01']),
+    dnsProviderId: z.string().nullable(),
+    autoRenewEnabled: z.boolean(),
+    renewBeforeDays: z.number().int().min(1).max(90),
+})
+export type NetworkAcmeSettings = z.output<typeof networkAcmeSettingsSchema>
+
+export const networkTlsSettingsSchema = z.object({
+    policy: networkTlsPolicySchema,
+    acme: networkAcmeSettingsSchema,
+    rowVersion: z.number().int(),
+    updatedAt: z.string(),
+    updatedBy: z.string().nullable(),
+    acmeAccountUrl: z.string().nullable(),
+})
+export type NetworkTlsSettings = z.output<typeof networkTlsSettingsSchema>
+
+export const networkTlsSettingsUpdateInputSchema = z.object({
+    policy: networkTlsPolicySchema,
+    acme: networkAcmeSettingsSchema,
+    rowVersion: z.number().int().min(0),
+})
+export type NetworkTlsSettingsUpdateInput = z.output<
+    typeof networkTlsSettingsUpdateInputSchema
+>
+
+export const networkTlsSettingsUpdateResultSchema = z.object({
+    settings: networkTlsSettingsSchema,
+    applied: networkTlsLaneApplyResultSchema,
+})
+export type NetworkTlsSettingsUpdateResult = z.output<
+    typeof networkTlsSettingsUpdateResultSchema
+>
+
+export const networkTlsCertificateUploadInputSchema = z.object({
+    host: z.string().min(1).max(253),
+    certificateChainPem: z.string().min(1),
+    privateKeyPem: z.string().min(1),
+    assignHostname: z.string().nullable().optional(),
+    projectDomainId: z.string().nullable().optional(),
+})
+export type NetworkTlsCertificateUploadInput = z.output<
+    typeof networkTlsCertificateUploadInputSchema
+>
+
+export const networkTlsCertificateAssignInputSchema = z.object({
+    certificateId: z.string().min(1),
+    hostname: z.string().min(1).max(253),
+    projectDomainId: z.string().nullable().optional(),
+})
+export type NetworkTlsCertificateAssignInput = z.output<
+    typeof networkTlsCertificateAssignInputSchema
+>
+
+export const networkTlsCertificateRevokeInputSchema = z.object({
+    certificateId: z.string().min(1),
+    reason: z.string().min(1).max(500),
+})
+export type NetworkTlsCertificateRevokeInput = z.output<
+    typeof networkTlsCertificateRevokeInputSchema
+>
+
+export const networkTlsCertificateUploadResultSchema = z.object({
+    certificate: networkTlsCertificateSchema,
+    assignment: networkTlsCertificateAssignmentSchema.nullable(),
+    applied: networkTlsLaneApplyResultSchema,
+})
+export type NetworkTlsCertificateUploadResult = z.output<
+    typeof networkTlsCertificateUploadResultSchema
+>
+
+export const networkTlsCertificateAssignResultSchema = z.object({
+    assignment: networkTlsCertificateAssignmentSchema,
+    applied: networkTlsLaneApplyResultSchema,
+})
+export type NetworkTlsCertificateAssignResult = z.output<
+    typeof networkTlsCertificateAssignResultSchema
+>
+
+export const networkTlsCertificateRevokeResultSchema = z.object({
+    certificate: networkTlsCertificateSchema,
+    removedAssignments: z.number().int(),
+    applied: networkTlsLaneApplyResultSchema,
+})
+export type NetworkTlsCertificateRevokeResult = z.output<
+    typeof networkTlsCertificateRevokeResultSchema
+>
+
+export const networkTlsCertificatesSchema = z.object({
+    certificates: z.array(networkTlsCertificateSchema),
+})
+export type NetworkTlsCertificates = z.output<
+    typeof networkTlsCertificatesSchema
+>
+
+export const networkTlsCertificateAssignmentsSchema = z.object({
+    assignments: z.array(networkTlsCertificateAssignmentSchema),
+})
+export type NetworkTlsCertificateAssignments = z.output<
+    typeof networkTlsCertificateAssignmentsSchema
+>
+
+export const networkCertificateReachabilityCheckSchema = z.object({
+    host: z.string(),
+    wildcard: z.boolean(),
+    checkedAt: z.string(),
+    ready: z.boolean(),
+    checks: z.array(
+        z.object({
+            key: z.enum([
+                'accountEmail',
+                'ca',
+                'dnsProvider',
+                'challenge',
+                'traefik',
+            ]),
+            status: z.enum(['ok', 'failed', 'notChecked']),
+            detail: z.string(),
+            dependency: z.string().nullable(),
+        })
+    ),
+})
+export type NetworkCertificateReachabilityCheck = z.output<
+    typeof networkCertificateReachabilityCheckSchema
+>
+
+export const networkCertificateRenewalAttemptSchema = z.object({
+    id: z.string(),
+    host: z.string(),
+    domains: z.array(z.string()),
+    trigger: z.enum(['manual', 'auto']),
+    challenge: z.enum(['http-01', 'dns-01']),
+    ca: z.string(),
+    status: z.enum(['running', 'succeeded', 'failed', 'refused']),
+    failureCode: z.string().nullable(),
+    detail: z.string().nullable(),
+    checklist: networkCertificateReachabilityCheckSchema.nullable(),
+    certificateId: z.string().nullable(),
+    startedAt: z.string(),
+    finishedAt: z.string().nullable(),
+})
+export type NetworkCertificateRenewalAttempt = z.output<
+    typeof networkCertificateRenewalAttemptSchema
+>
+
+export const networkIssueCertificateInputSchema = z.object({
+    domain: z.string().min(1).max(253),
+    wildcard: z.boolean().optional(),
+    dnsProviderId: z.string().nullable().optional(),
+})
+export type NetworkIssueCertificateInput = z.output<
+    typeof networkIssueCertificateInputSchema
+>
+
+export const networkIssueCertificateOutputSchema = z.object({
+    attempt: networkCertificateRenewalAttemptSchema,
+    certificate: networkTlsCertificateSchema.nullable(),
+})
+export type NetworkIssueCertificateOutput = z.output<
+    typeof networkIssueCertificateOutputSchema
+>
+
+export const networkCheckCertificateReachabilityInputSchema = z.object({
+    domain: z.string().min(1).max(253),
+    dnsProviderId: z.string().nullable().optional(),
+})
+export type NetworkCheckCertificateReachabilityInput = z.output<
+    typeof networkCheckCertificateReachabilityInputSchema
+>
+
+export const networkCertificateRenewalAttemptsQuerySchema = z.object({
+    host: z.string().optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
+})
+export type NetworkCertificateRenewalAttemptsQuery = z.output<
+    typeof networkCertificateRenewalAttemptsQuerySchema
+>
+
+export const networkCertificateRenewalAttemptsSchema = z.object({
+    attempts: z.array(networkCertificateRenewalAttemptSchema),
+})
+export type NetworkCertificateRenewalAttempts = z.output<
+    typeof networkCertificateRenewalAttemptsSchema
+>
+
 // ─── Reachability console ─────────────────────────────────────────────────
 
 /**
@@ -771,6 +1017,46 @@ const certificatesOps = standard.zod(
     networkCertificatesSchema,
     'networkCertificates'
 )
+const managedCertificatesOps = standard.zod(
+    networkTlsCertificatesSchema,
+    'networkTlsCertificates'
+)
+const uploadCertificateOps = standard.zod(
+    networkTlsCertificateUploadResultSchema,
+    'networkTlsCertificateUploadResult'
+)
+const assignCertificateOps = standard.zod(
+    networkTlsCertificateAssignResultSchema,
+    'networkTlsCertificateAssignResult'
+)
+const revokeCertificateOps = standard.zod(
+    networkTlsCertificateRevokeResultSchema,
+    'networkTlsCertificateRevokeResult'
+)
+const certificateAssignmentsOps = standard.zod(
+    networkTlsCertificateAssignmentsSchema,
+    'networkTlsCertificateAssignments'
+)
+const tlsSettingsOps = standard.zod(
+    networkTlsSettingsSchema,
+    'networkTlsSettings'
+)
+const updateTlsSettingsOps = standard.zod(
+    networkTlsSettingsUpdateResultSchema,
+    'networkTlsSettingsUpdateResult'
+)
+const checkCertificateReachabilityOps = standard.zod(
+    networkCertificateReachabilityCheckSchema,
+    'networkCertificateReachabilityCheck'
+)
+const issueCertificateOps = standard.zod(
+    networkIssueCertificateOutputSchema,
+    'networkIssueCertificateOutput'
+)
+const certificateAttemptsOps = standard.zod(
+    networkCertificateRenewalAttemptsSchema,
+    'networkCertificateRenewalAttempts'
+)
 const reachabilityOps = standard.zod(
     networkReachabilitySchema,
     'networkReachability'
@@ -948,9 +1234,8 @@ export const networkCheckHostnameContract = hostnameCheckOps
 /**
  * Every certificate the fleet last probed, one row per verified domain.
  *
- * The inventory is a fact about the last handshake, not a claim that issuance or renewal exists:
- * the fleet contract has no upload, auto-renew or TLS-policy procedure, and this surface does not
- * pretend otherwise.
+ * The inventory is a fact about the last handshake; the managed certificate lifecycle
+ * (upload, assignment, revocation, issuance and renewal history) is below.
  */
 export const networkCertificatesContract = certificatesOps
     .list()
@@ -966,6 +1251,89 @@ export const networkRefreshCertificatesContract = certificatesOps
     .path('/network/certificates/refresh')
     .input((b) => b.body(networkEmptyInputSchema))
     .output(networkCertificatesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Managed certificates and TLS policy ──────────────────────────────────
+
+export const networkManagedCertificatesContract = managedCertificatesOps
+    .list()
+    .path('/network/certificates/managed')
+    .input(z.object({}).optional())
+    .output(networkTlsCertificatesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkUploadCertificateContract = uploadCertificateOps
+    .create()
+    .path('/network/certificates/managed/upload')
+    .input((b) => b.body(networkTlsCertificateUploadInputSchema))
+    .output(networkTlsCertificateUploadResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkAssignCertificateContract = assignCertificateOps
+    .create()
+    .path('/network/certificates/managed/assign')
+    .input((b) => b.body(networkTlsCertificateAssignInputSchema))
+    .output(networkTlsCertificateAssignResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkRevokeCertificateContract = revokeCertificateOps
+    .create()
+    .path('/network/certificates/managed/revoke')
+    .input((b) => b.body(networkTlsCertificateRevokeInputSchema))
+    .output(networkTlsCertificateRevokeResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkCertificateAssignmentsContract = certificateAssignmentsOps
+    .list()
+    .path('/network/certificates/managed/assignments')
+    .input(z.object({}).optional())
+    .output(networkTlsCertificateAssignmentsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkTlsSettingsContract = tlsSettingsOps
+    .list()
+    .path('/network/tls/settings')
+    .input(z.object({}).optional())
+    .output(networkTlsSettingsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkUpdateTlsSettingsContract = updateTlsSettingsOps
+    .create()
+    .path('/network/tls/settings')
+    .input((b) => b.body(networkTlsSettingsUpdateInputSchema))
+    .output(networkTlsSettingsUpdateResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkCheckCertificateReachabilityContract =
+    checkCertificateReachabilityOps
+        .create()
+        .path('/network/certificates/check')
+        .input((b) => b.body(networkCheckCertificateReachabilityInputSchema))
+        .output(networkCertificateReachabilityCheckSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const networkIssueCertificateContract = issueCertificateOps
+    .create()
+    .path('/network/certificates/issue')
+    .input((b) => b.body(networkIssueCertificateInputSchema))
+    .output(networkIssueCertificateOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkCertificateAttemptsContract = certificateAttemptsOps
+    .list()
+    .path('/network/certificates/attempts')
+    .input((b) => b.query(networkCertificateRenewalAttemptsQuerySchema))
+    .output(networkCertificateRenewalAttemptsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -1138,6 +1506,16 @@ export const networkContract = oc.router({
     createDnsRecord: networkCreateDnsRecordContract,
     updateDnsRecord: networkUpdateDnsRecordContract,
     removeDnsRecord: networkRemoveDnsRecordContract,
+    managedCertificates: networkManagedCertificatesContract,
+    uploadCertificate: networkUploadCertificateContract,
+    assignCertificate: networkAssignCertificateContract,
+    revokeCertificate: networkRevokeCertificateContract,
+    certificateAssignments: networkCertificateAssignmentsContract,
+    tlsSettings: networkTlsSettingsContract,
+    updateTlsSettings: networkUpdateTlsSettingsContract,
+    checkCertificateReachability: networkCheckCertificateReachabilityContract,
+    issueCertificate: networkIssueCertificateContract,
+    certificateAttempts: networkCertificateAttemptsContract,
 })
 
 /**

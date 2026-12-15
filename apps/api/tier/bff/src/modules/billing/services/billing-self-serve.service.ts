@@ -33,6 +33,9 @@ import type {
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { BillingClientsPort } from '@/modules/billing/billing.clients.port'
+import { BillingAccountService } from '@/modules/billing/services/billing-account/billing-account.service'
+
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
@@ -50,7 +53,6 @@ import {
     toInvoiceLine,
     toPlanChange,
 } from '../billing.mapper'
-import { BillingClientsPort } from '@/modules/billing/billing.clients.port'
 import { renderInvoicePdf, type InvoicePdfParty } from '../domain/invoice-pdf'
 import { budgetPeriodWindow, meteringWindowFor } from '../domain/period'
 import {
@@ -68,8 +70,6 @@ import { BillingAccountRepository } from '../repositories/billing-account.reposi
 import { CostAllocationRepository } from '../repositories/cost-allocation.repository'
 import { InvoiceRepository } from '../repositories/invoice.repository'
 import { BillingSelfServeRepository } from '../repositories/self-serve.repository'
-
-import { BillingAccountService } from '@/modules/billing/services/billing-account/billing-account.service'
 
 import type { PlatformAuditActor } from '../../platform-audit/services/platform-audit.service'
 

@@ -46,7 +46,6 @@ import {
     NodeNetworkConfigRepository,
     type NodeNetworkConfigRepositoryShape,
 } from '../../reachability/repositories/node-network-config.repository'
-
 import {
     AGENT_IMAGE_SETTING,
     agentImageSettingSchema,
@@ -55,6 +54,25 @@ import {
     ClusterSettings,
     type ClusterSettingsShape,
 } from '../cluster-settings/cluster-settings'
+
+function nodeAgentRuntimeOptions(): {
+    runtimeEnabled: boolean
+    runtimeSocketPath?: string
+    runtimeVolume?: string
+} {
+    const runtimeEnabled = ['true', '1'].includes(
+        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
+    )
+    const socket = process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? ''
+    const volume = process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? ''
+    const runtimeSocketPath = socket === '' ? undefined : socket
+    const runtimeVolume = volume === '' ? undefined : volume
+    return {
+        runtimeEnabled,
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeVolume === undefined ? {} : { runtimeVolume }),
+    }
+}
 
 export type NodeAgentBootstrapShape = ServiceLifecycleShape & {
     /** Ensure the node's agent once; resolves with what happened. Never fails: every step is best-effort and logged. */
@@ -296,6 +314,7 @@ export class NodeAgentBootstrap extends Context.Service<
                             {
                                 image,
                                 declaredAddress,
+                                ...nodeAgentRuntimeOptions(),
                             }
                         )
                     )

@@ -114,7 +114,11 @@ describe('SupervisorEventBus facade', () => {
                 // subscriber that is already attached.
                 const fiber = yield* bus.core.once({}).pipe(Effect.forkScoped)
                 yield* Effect.yieldNow
-                bus.emit({ type: 'state', supervisorId: 'x' } as never)
+                bus.emit({
+                    type: 'state-changed',
+                    supervisorId: 'x',
+                    at: new Date().toISOString(),
+                })
                 return yield* Fiber.join(fiber)
             }).pipe(Effect.scoped)
         )

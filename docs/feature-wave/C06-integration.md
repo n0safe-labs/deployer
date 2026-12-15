@@ -14,11 +14,11 @@ below are the wiring the primary applies.
 
 ## 1. Tables, owner and migration slots
 
-| Slot | Directory | Tables | Owner |
-|---|---|---|---|
+| Slot | Directory                                      | Tables                     | Owner   |
+| ---- | ---------------------------------------------- | -------------------------- | ------- |
 | 0164 | `20261213110000_0164_git_provider_connections` | `git_provider_connections` | `fleet` |
-| 0165 | `20261213111000_0165_pull_request_previews` | `pull_request_previews` | `fleet` |
-| 0166 | `20261213112000_0166_preview_status_checks` | `preview_status_checks` | `fleet` |
+| 0165 | `20261213111000_0165_pull_request_previews`    | `pull_request_previews`    | `fleet` |
+| 0166 | `20261213112000_0166_preview_status_checks`    | `preview_status_checks`    | `fleet` |
 
 - `git_provider_connections` is the credential-bearing record (one per provider
   account). Every credential column is `encryptedText`; no contract returns one.
@@ -248,7 +248,7 @@ Call it after `credential` is resolved and before `cloneRepository`:
 ```ts
 const connectionId = input.providerConfig?.providerConnectionId
 if (typeof connectionId === 'string' && connectionId !== '') {
-    yield* this.connectionRefusal(connectionId)
+    yield * this.connectionRefusal(connectionId)
 }
 ```
 
@@ -266,29 +266,29 @@ The platform publishes one check per preview and commit under the context
 place; the other three are addressed by `(commit, context/name)` and are re-posted
 with the same context when the state changes.
 
-| Platform state | GitHub Check Runs | GitLab Commit Statuses | Bitbucket Build Status | Gitea Commit Statuses |
-|---|---|---|---|---|
-| `queued` | `status: queued` | `state: pending` | `state: INPROGRESS` | `state: pending` |
-| `in_progress` | `status: in_progress` | `state: running` | `state: INPROGRESS` | `state: pending` (Gitea has no running) |
-| `success` | `conclusion: success` | `state: success` | `state: SUCCESSFUL` | `state: success` |
-| `failure` | `conclusion: failure` | `state: failed` | `state: FAILED` | `state: failure` |
-| `error` | `conclusion: failure` + the error in the check output | `state: failed` | `state: FAILED` | `state: error` |
+| Platform state | GitHub Check Runs                                     | GitLab Commit Statuses | Bitbucket Build Status | Gitea Commit Statuses                   |
+| -------------- | ----------------------------------------------------- | ---------------------- | ---------------------- | --------------------------------------- |
+| `queued`       | `status: queued`                                      | `state: pending`       | `state: INPROGRESS`    | `state: pending`                        |
+| `in_progress`  | `status: in_progress`                                 | `state: running`       | `state: INPROGRESS`    | `state: pending` (Gitea has no running) |
+| `success`      | `conclusion: success`                                 | `state: success`       | `state: SUCCESSFUL`    | `state: success`                        |
+| `failure`      | `conclusion: failure`                                 | `state: failed`        | `state: FAILED`        | `state: failure`                        |
+| `error`        | `conclusion: failure` + the error in the check output | `state: failed`        | `state: FAILED`        | `state: error`                          |
 
-| Provider | Create | Update | Credential need |
-|---|---|---|---|
-| GitHub | `POST /repos/{owner}/{repo}/check-runs` | `PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}` | App `checks: write` (or PAT with repo status scope). The id is stored as `external_check_id`. |
-| GitLab | `POST /projects/{id}/statuses/{sha}` | re-post the same `name` | token with `api`/`write_repository` status scope |
-| Bitbucket | `POST /repositories/{workspace}/{repo_slug}/commit/{sha}/statuses/build` | `PUT …/statuses/build/{key}` | app password/token with repository write |
-| Gitea | `POST /repos/{owner}/{repo}/statuses/{sha}` | re-post the same `context` | token with repository write |
+| Provider  | Create                                                                   | Update                                                  | Credential need                                                                               |
+| --------- | ------------------------------------------------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| GitHub    | `POST /repos/{owner}/{repo}/check-runs`                                  | `PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}` | App `checks: write` (or PAT with repo status scope). The id is stored as `external_check_id`. |
+| GitLab    | `POST /projects/{id}/statuses/{sha}`                                     | re-post the same `name`                                 | token with `api`/`write_repository` status scope                                              |
+| Bitbucket | `POST /repositories/{workspace}/{repo_slug}/commit/{sha}/statuses/build` | `PUT …/statuses/build/{key}`                            | app password/token with repository write                                                      |
+| Gitea     | `POST /repos/{owner}/{repo}/statuses/{sha}`                              | re-post the same `context`                              | token with repository write                                                                   |
 
 The refusal vocabulary is persisted (`preview_status_checks.refusal_reason`) and
 rendered by the dashboard with these words:
 
-| Reason | Screen wording | Meaning |
-|---|---|---|
-| `provider_not_connected` | “Provider not connected” | no usable connection row for the repository |
-| `provider_unauthorized` | “Provider refused the credential” | the provider answered 401/403 or the token lacks status scope |
-| `provider_unsupported` | “Provider cannot post this check” | the provider/credential kind has no status API for this repository |
+| Reason                   | Screen wording                    | Meaning                                                            |
+| ------------------------ | --------------------------------- | ------------------------------------------------------------------ |
+| `provider_not_connected` | “Provider not connected”          | no usable connection row for the repository                        |
+| `provider_unauthorized`  | “Provider refused the credential” | the provider answered 401/403 or the token lacks status scope      |
+| `provider_unsupported`   | “Provider cannot post this check” | the provider/credential kind has no status API for this repository |
 
 An unrecognised reason is shown verbatim: it is a server sentence, and replacing
 it with “refused” would hide what to fix. A refusal never changes the preview's
@@ -364,16 +364,16 @@ Sequential gates run fleet → BFF → dashboard (this workspace, branch
 type-checks do **not** pass — their failures are out-of-scope only, with zero
 errors in C06-owned paths.
 
-| Gate | Command | Result |
-|---|---|---|
-| fleet contracts | `cd packages/contracts/fleet && bun run build:types` | pass — `ok @deployer/fleet-contracts types 1 entries -> dist/types`; re-run after the `commitSha` schema change → pass, same output |
-| fleet | `cd apps/api/tier/fleet && bun check --no-script` | baseline **fail** — 23 errors in 8 files (all git-providers preview paths); after fixes **pass** — `✓ No type errors in 632 files` (re-run after `bun fmt` and again after the `commitSha` change → pass, 632 files) |
-| fleet | `cd apps/api/tier/fleet && bun x vitest run src/modules/git-providers` | pass — 8 test files, 77 tests (pre/post-fmt and post-`commitSha`) |
-| BFF | `cd apps/api/tier/bff && bun x vitest run src/modules/previews` | pass — 2 test files, 15 tests |
-| BFF contracts | `cd packages/contracts/bff && bun run build:types && bun check --no-script` | pass — `ok … types 6 entries`, `✓ No type errors in 92 files` (run early after the stale-types contingency, then the BFF check re-run) |
-| BFF | `cd apps/api/tier/bff && bun check --no-script` | **FAIL** — 3 errors in 906–907 checked files, all pre-existing out-of-scope in `src/modules/schedules/**`, zero previews/`commitSha` errors: `schedules.controller.ts:130` TS2345, `schedules.service.ts:194` TS2353, `schedules.service.ts:220` TS2353. Identical before/after the BFF contracts rebuild — not C06-caused |
-| dashboard | `cd apps/dashboard && bun x vitest run src/domains/previews` | pass — 3 files, 33 tests (earlier scoped model specs: 2 files, 17 tests pass) |
-| dashboard | `cd apps/dashboard && bun check --no-script` | **FAIL** dashboard-wide — first run 41 errors in 10 files including 1 owned error, `previews/[previewId]/page.tsx:106` TS2339 (fixed via retry capture at `:52-54`, used at `:94` and `:106`, no cast); re-run → 43 errors in 12 files, 0 in owned previews/domains/git-integration paths |
+| Gate            | Command                                                                     | Result                                                                                                                                                                                                                                                                                                                     |
+| --------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| fleet contracts | `cd packages/contracts/fleet && bun run build:types`                        | pass — `ok @deployer/fleet-contracts types 1 entries -> dist/types`; re-run after the `commitSha` schema change → pass, same output                                                                                                                                                                                        |
+| fleet           | `cd apps/api/tier/fleet && bun check --no-script`                           | baseline **fail** — 23 errors in 8 files (all git-providers preview paths); after fixes **pass** — `✓ No type errors in 632 files` (re-run after `bun fmt` and again after the `commitSha` change → pass, 632 files)                                                                                                       |
+| fleet           | `cd apps/api/tier/fleet && bun x vitest run src/modules/git-providers`      | pass — 8 test files, 77 tests (pre/post-fmt and post-`commitSha`)                                                                                                                                                                                                                                                          |
+| BFF             | `cd apps/api/tier/bff && bun x vitest run src/modules/previews`             | pass — 2 test files, 15 tests                                                                                                                                                                                                                                                                                              |
+| BFF contracts   | `cd packages/contracts/bff && bun run build:types && bun check --no-script` | pass — `ok … types 6 entries`, `✓ No type errors in 92 files` (run early after the stale-types contingency, then the BFF check re-run)                                                                                                                                                                                     |
+| BFF             | `cd apps/api/tier/bff && bun check --no-script`                             | **FAIL** — 3 errors in 906–907 checked files, all pre-existing out-of-scope in `src/modules/schedules/**`, zero previews/`commitSha` errors: `schedules.controller.ts:130` TS2345, `schedules.service.ts:194` TS2353, `schedules.service.ts:220` TS2353. Identical before/after the BFF contracts rebuild — not C06-caused |
+| dashboard       | `cd apps/dashboard && bun x vitest run src/domains/previews`                | pass — 3 files, 33 tests (earlier scoped model specs: 2 files, 17 tests pass)                                                                                                                                                                                                                                              |
+| dashboard       | `cd apps/dashboard && bun check --no-script`                                | **FAIL** dashboard-wide — first run 41 errors in 10 files including 1 owned error, `previews/[previewId]/page.tsx:106` TS2339 (fixed via retry capture at `:52-54`, used at `:94` and `:106`, no cast); re-run → 43 errors in 12 files, 0 in owned previews/domains/git-integration paths                                  |
 
 The `commitSha` check↔commit linkage landed fleet-side:
 `previewStatusCheckViewSchema` gains `commitSha: z.string()` at
@@ -455,10 +455,10 @@ condition:
 
 ```ts
 req.headers['x-hub-signature-256'] !== undefined ||
-req.headers['x-hub-signature'] !== undefined ||
-req.headers['x-gitea-signature'] !== undefined ||
-req.headers['x-forgejo-signature'] !== undefined ||
-req.headers['stripe-signature'] !== undefined
+    req.headers['x-hub-signature'] !== undefined ||
+    req.headers['x-gitea-signature'] !== undefined ||
+    req.headers['x-forgejo-signature'] !== undefined ||
+    req.headers['stripe-signature'] !== undefined
 ```
 
 ### 6.3 GitHub App manifest permissions are read-only for statuses/checks
@@ -525,10 +525,7 @@ const converted = new Map<string, AccessAudit>([
                 'gitProviders'
             ),
             auditController(new PreviewsController(), 'gitProviders'),
-            auditController(
-                new GitProviderWebhooksController(),
-                'gitProviders'
-            )
+            auditController(new GitProviderWebhooksController(), 'gitProviders')
         ),
     ],
 ])

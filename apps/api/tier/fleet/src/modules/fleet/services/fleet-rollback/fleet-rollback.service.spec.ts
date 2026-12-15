@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 
-import { FleetRollbackService } from './fleet-rollback.service'
 import { ServiceDagService } from '../service-dag/service-dag.service'
+
+import { FleetRollbackService } from './fleet-rollback.service'
 
 import type { ServiceDeploymentRef } from './fleet-rollback.service'
 

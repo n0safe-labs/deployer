@@ -1,6 +1,6 @@
 ---
 title: groups API
-description: "Operations in the groups namespace of the Deployer BFF API."
+description: 'Operations in the groups namespace of the Deployer BFF API.'
 order: 32
 ---
 
@@ -30,11 +30,11 @@ Create a new groupCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `parentId` | yes | string |
-| body | `name` | yes | string |
-| body | `description` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| body     | `parentId`    | yes      | string |
+| body     | `name`        | yes      | string |
+| body     | `description` | no       | string |
 
 ### Response
 
@@ -52,7 +52,11 @@ curl -X POST 'https://api.example.test/groups' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.create({ parentId: '<parentId>', name: '<name>', description: '<description>' })
+const result = await deployer.groups.create({
+    parentId: '<parentId>',
+    name: '<name>',
+    description: '<description>',
+})
 ```
 
 ## `groups.declareEnvironment`
@@ -64,13 +68,13 @@ Create a new groupEnvironment in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `groupId` | yes | string |
-| body | `name` | yes | string |
-| body | `kind` | yes | enum (production \| staging \| development \| custom) |
-| body | `order` | no | number |
-| body | `enforced` | no | boolean |
+| Location | Name       | Required | Type                                                  |
+| -------- | ---------- | -------- | ----------------------------------------------------- |
+| body     | `groupId`  | yes      | string                                                |
+| body     | `name`     | yes      | string                                                |
+| body     | `kind`     | yes      | enum (production \| staging \| development \| custom) |
+| body     | `order`    | no       | number                                                |
+| body     | `enforced` | no       | boolean                                               |
 
 ### Response
 
@@ -88,7 +92,13 @@ curl -X POST 'https://api.example.test/groups/environments' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.declareEnvironment({ groupId: '<groupId>', name: '<name>', kind: 'production', order: 0, enforced: true })
+const result = await deployer.groups.declareEnvironment({
+    groupId: '<groupId>',
+    name: '<name>',
+    kind: 'production',
+    order: 0,
+    enforced: true,
+})
 ```
 
 ## `groups.dependencies.add`
@@ -100,12 +110,12 @@ Create a new groupDependencyAdd in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| body | `dependsOnGroupId` | no | string |
-| body | `dependsOnServiceId` | no | string |
-| body | `isRequired` | no | boolean |
+| Location | Name                 | Required | Type    |
+| -------- | -------------------- | -------- | ------- |
+| params   | `groupId`            | yes      | string  |
+| body     | `dependsOnGroupId`   | no       | string  |
+| body     | `dependsOnServiceId` | no       | string  |
+| body     | `isRequired`         | no       | boolean |
 
 ### Response
 
@@ -123,7 +133,14 @@ curl -X POST 'https://api.example.test/groups/<groupId>/dependencies' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.dependencies.add({ params: { groupId: '<groupId>' }, body: { dependsOnGroupId: '<dependsOnGroupId>', dependsOnServiceId: '<dependsOnServiceId>', isRequired: true } })
+const result = await deployer.groups.dependencies.add({
+    params: { groupId: '<groupId>' },
+    body: {
+        dependsOnGroupId: '<dependsOnGroupId>',
+        dependsOnServiceId: '<dependsOnServiceId>',
+        isRequired: true,
+    },
+})
 ```
 
 ## `groups.dependencies.effective`
@@ -135,9 +152,9 @@ Retrieve a specific effectiveDependencies by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `serviceId` | yes      | string |
 
 ### Response
 
@@ -153,7 +170,9 @@ curl -X GET 'https://api.example.test/groups/dependencies/effective/<serviceId>'
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.dependencies.effective({ params: { serviceId: '<serviceId>' } })
+const result = await deployer.groups.dependencies.effective({
+    params: { serviceId: '<serviceId>' },
+})
 ```
 
 ## `groups.dependencies.list`
@@ -165,9 +184,9 @@ Retrieve a list of groupDependencys
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
 
 ### Response
 
@@ -183,7 +202,9 @@ curl -X GET 'https://api.example.test/groups/<groupId>/dependencies' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.dependencies.list({ params: { groupId: '<groupId>' } })
+const result = await deployer.groups.dependencies.list({
+    params: { groupId: '<groupId>' },
+})
 ```
 
 ## `groups.dependencies.remove`
@@ -195,10 +216,10 @@ Delete a groupDependencyRemove by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| params | `groupId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `id`      | yes      | string |
+| params   | `groupId` | yes      | string |
 
 ### Response
 
@@ -214,7 +235,9 @@ curl -X DELETE 'https://api.example.test/groups/<groupId>/dependencies/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.dependencies.remove({ params: { id: '<id>', groupId: '<groupId>' } })
+const result = await deployer.groups.dependencies.remove({
+    params: { id: '<id>', groupId: '<groupId>' },
+})
 ```
 
 ## `groups.domains`
@@ -226,9 +249,9 @@ Retrieve a specific groupDomains by their groupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
 
 ### Response
 
@@ -244,7 +267,9 @@ curl -X GET 'https://api.example.test/groups/<groupId>/domains' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.domains({ params: { groupId: '<groupId>' } })
+const result = await deployer.groups.domains({
+    params: { groupId: '<groupId>' },
+})
 ```
 
 ## `groups.moveService`
@@ -256,10 +281,10 @@ Create a new groupMoveService in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `serviceId` | yes | string |
-| body | `groupId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| body     | `serviceId` | yes      | string |
+| body     | `groupId`   | yes      | string |
 
 ### Response
 
@@ -277,7 +302,10 @@ curl -X POST 'https://api.example.test/groups/move-service' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.moveService({ serviceId: '<serviceId>', groupId: '<groupId>' })
+const result = await deployer.groups.moveService({
+    serviceId: '<serviceId>',
+    groupId: '<groupId>',
+})
 ```
 
 ## `groups.remove`
@@ -289,9 +317,9 @@ Delete a groupUpdate by groupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
 
 ### Response
 
@@ -307,7 +335,9 @@ curl -X DELETE 'https://api.example.test/groups/<groupId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.remove({ params: { groupId: '<groupId>' } })
+const result = await deployer.groups.remove({
+    params: { groupId: '<groupId>' },
+})
 ```
 
 ## `groups.removeEnvironment`
@@ -319,9 +349,9 @@ Delete a groupUpdate by environmentId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `environmentId` | yes | string |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| params   | `environmentId` | yes      | string |
 
 ### Response
 
@@ -337,7 +367,9 @@ curl -X DELETE 'https://api.example.test/groups/environments/<environmentId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.removeEnvironment({ params: { environmentId: '<environmentId>' } })
+const result = await deployer.groups.removeEnvironment({
+    params: { environmentId: '<environmentId>' },
+})
 ```
 
 ## `groups.resetSetting`
@@ -349,9 +381,9 @@ Delete a groupUpdate by settingId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `settingId` | yes | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| params   | `settingId` | yes      | string |
 
 ### Response
 
@@ -367,7 +399,9 @@ curl -X DELETE 'https://api.example.test/groups/settings/<settingId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.resetSetting({ params: { settingId: '<settingId>' } })
+const result = await deployer.groups.resetSetting({
+    params: { settingId: '<settingId>' },
+})
 ```
 
 ## `groups.save`
@@ -379,18 +413,18 @@ Create a new groupTree in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `groups` | yes | array |
-| body | `services` | yes | array |
-| body | `settings` | yes | array |
-| body | `allows` | no | array |
-| body | `environments` | yes | array |
-| body | `serviceEnvironments` | yes | array |
-| body | `blueprints` | yes | array |
-| body | `ports` | yes | array |
-| body | `bindings` | yes | array |
-| body | `policies` | yes | array |
+| Location | Name                  | Required | Type  |
+| -------- | --------------------- | -------- | ----- |
+| body     | `groups`              | yes      | array |
+| body     | `services`            | yes      | array |
+| body     | `settings`            | yes      | array |
+| body     | `allows`              | no       | array |
+| body     | `environments`        | yes      | array |
+| body     | `serviceEnvironments` | yes      | array |
+| body     | `blueprints`          | yes      | array |
+| body     | `ports`               | yes      | array |
+| body     | `bindings`            | yes      | array |
+| body     | `policies`            | yes      | array |
 
 ### Response
 
@@ -408,7 +442,18 @@ curl -X POST 'https://api.example.test/groups/apply' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.save({ groups: [], services: [], settings: [], allows: [], environments: [], serviceEnvironments: [], blueprints: [], ports: [], bindings: [], policies: [] })
+const result = await deployer.groups.save({
+    groups: [],
+    services: [],
+    settings: [],
+    allows: [],
+    environments: [],
+    serviceEnvironments: [],
+    blueprints: [],
+    ports: [],
+    bindings: [],
+    policies: [],
+})
 ```
 
 ## `groups.schema`
@@ -448,15 +493,15 @@ Create a new groupBlueprint in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `groupId` | yes | string |
-| body | `stack` | yes | string |
-| body | `primitive` | yes | string |
-| body | `builder` | yes | string |
-| body | `runnerKind` | yes | string |
-| body | `tier` | yes | string |
-| body | `owner` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| body     | `groupId`    | yes      | string |
+| body     | `stack`      | yes      | string |
+| body     | `primitive`  | yes      | string |
+| body     | `builder`    | yes      | string |
+| body     | `runnerKind` | yes      | string |
+| body     | `tier`       | yes      | string |
+| body     | `owner`      | yes      | string |
 
 ### Response
 
@@ -474,7 +519,15 @@ curl -X POST 'https://api.example.test/groups/blueprint' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.setBlueprint({ groupId: '<groupId>', stack: '<stack>', primitive: '<primitive>', builder: '<builder>', runnerKind: '<runnerKind>', tier: '<tier>', owner: '<owner>' })
+const result = await deployer.groups.setBlueprint({
+    groupId: '<groupId>',
+    stack: '<stack>',
+    primitive: '<primitive>',
+    builder: '<builder>',
+    runnerKind: '<runnerKind>',
+    tier: '<tier>',
+    owner: '<owner>',
+})
 ```
 
 ## `groups.setSetting`
@@ -486,13 +539,13 @@ Create a new groupSetting in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `groupId` | yes | string |
-| body | `key` | yes | string |
-| body | `value` | yes | union |
-| body | `enforced` | no | boolean |
-| body | `envKind` | no | enum (production \| staging \| development \| custom) |
+| Location | Name       | Required | Type                                                  |
+| -------- | ---------- | -------- | ----------------------------------------------------- |
+| body     | `groupId`  | yes      | string                                                |
+| body     | `key`      | yes      | string                                                |
+| body     | `value`    | yes      | union                                                 |
+| body     | `enforced` | no       | boolean                                               |
+| body     | `envKind`  | no       | enum (production \| staging \| development \| custom) |
 
 ### Response
 
@@ -510,7 +563,13 @@ curl -X POST 'https://api.example.test/groups/settings' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.setSetting({ groupId: '<groupId>', key: '<key>', value: {}, enforced: true, envKind: 'production' })
+const result = await deployer.groups.setSetting({
+    groupId: '<groupId>',
+    key: '<key>',
+    value: {},
+    enforced: true,
+    envKind: 'production',
+})
 ```
 
 ## `groups.settings.explain`
@@ -522,10 +581,10 @@ Retrieve a specific groupSettingsExplain by their groupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| query | `key` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
+| query    | `key`     | yes      | string |
 
 ### Response
 
@@ -541,7 +600,10 @@ curl -X GET 'https://api.example.test/groups/<groupId>/settings/explain?key=<key
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.settings.explain({ params: { groupId: '<groupId>' }, query: { key: '<key>' } })
+const result = await deployer.groups.settings.explain({
+    params: { groupId: '<groupId>' },
+    query: { key: '<key>' },
+})
 ```
 
 ## `groups.settings.patch`
@@ -553,14 +615,14 @@ Update specific fields of groupSettings
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| body | `set` | no | record |
-| body | `unset` | no | array |
-| body | `enforced` | no | boolean |
-| body | `envKind` | no | string |
-| body | `expectedEtag` | no | string |
+| Location | Name           | Required | Type    |
+| -------- | -------------- | -------- | ------- |
+| params   | `groupId`      | yes      | string  |
+| body     | `set`          | no       | record  |
+| body     | `unset`        | no       | array   |
+| body     | `enforced`     | no       | boolean |
+| body     | `envKind`      | no       | string  |
+| body     | `expectedEtag` | no       | string  |
 
 ### Response
 
@@ -578,7 +640,16 @@ curl -X PATCH 'https://api.example.test/groups/<groupId>/settings' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.settings.patch({ params: { groupId: '<groupId>' }, body: { set: {}, unset: [], enforced: true, envKind: '<envKind>', expectedEtag: '<expectedEtag>' } })
+const result = await deployer.groups.settings.patch({
+    params: { groupId: '<groupId>' },
+    body: {
+        set: {},
+        unset: [],
+        enforced: true,
+        envKind: '<envKind>',
+        expectedEtag: '<expectedEtag>',
+    },
+})
 ```
 
 ## `groups.settings.read`
@@ -590,10 +661,10 @@ Retrieve a specific groupSettings by their groupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| query | `envKind` | no | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
+| query    | `envKind` | no       | string |
 
 ### Response
 
@@ -609,7 +680,10 @@ curl -X GET 'https://api.example.test/groups/<groupId>/settings?envKind=<envKind
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.settings.read({ params: { groupId: '<groupId>' }, query: { envKind: '<envKind>' } })
+const result = await deployer.groups.settings.read({
+    params: { groupId: '<groupId>' },
+    query: { envKind: '<envKind>' },
+})
 ```
 
 ## `groups.sync`
@@ -677,12 +751,12 @@ Update specific fields of groupUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `parentId` | no | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| params   | `groupId`     | yes      | string |
+| body     | `name`        | no       | string |
+| body     | `description` | no       | string |
+| body     | `parentId`    | no       | string |
 
 ### Response
 
@@ -700,7 +774,14 @@ curl -X PATCH 'https://api.example.test/groups/<groupId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.update({ params: { groupId: '<groupId>' }, body: { name: '<name>', description: '<description>', parentId: '<parentId>' } })
+const result = await deployer.groups.update({
+    params: { groupId: '<groupId>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        parentId: '<parentId>',
+    },
+})
 ```
 
 ## `groups.updateEnvironment`
@@ -712,14 +793,14 @@ Update specific fields of groupUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `environmentId` | yes | string |
-| body | `groupId` | no | string |
-| body | `name` | yes | string |
-| body | `kind` | yes | enum (production \| staging \| development \| custom) |
-| body | `order` | no | number |
-| body | `enforced` | no | boolean |
+| Location | Name            | Required | Type                                                  |
+| -------- | --------------- | -------- | ----------------------------------------------------- |
+| params   | `environmentId` | yes      | string                                                |
+| body     | `groupId`       | no       | string                                                |
+| body     | `name`          | yes      | string                                                |
+| body     | `kind`          | yes      | enum (production \| staging \| development \| custom) |
+| body     | `order`         | no       | number                                                |
+| body     | `enforced`      | no       | boolean                                               |
 
 ### Response
 
@@ -737,5 +818,14 @@ curl -X PATCH 'https://api.example.test/groups/environments/<environmentId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groups.updateEnvironment({ params: { environmentId: '<environmentId>' }, body: { groupId: '<groupId>', name: '<name>', kind: 'production', order: 0, enforced: true } })
+const result = await deployer.groups.updateEnvironment({
+    params: { environmentId: '<environmentId>' },
+    body: {
+        groupId: '<groupId>',
+        name: '<name>',
+        kind: 'production',
+        order: 0,
+        enforced: true,
+    },
+})
 ```

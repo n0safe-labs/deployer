@@ -3,9 +3,9 @@ import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
     promotionPolicyAuditFacts,

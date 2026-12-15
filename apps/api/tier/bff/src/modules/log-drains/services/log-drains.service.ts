@@ -4,6 +4,7 @@ import type {
     LogDrain,
     LogDrainCreateBody,
     LogDrainDeliveries,
+    LogDrainFlushResult,
     LogDrainList,
     LogDrainStatus,
     LogDrainTestResult,
@@ -72,6 +73,13 @@ class LogDrainsServiceImpl {
             return (yield* runtime.test({
                 params: { id },
             })) satisfies LogDrainTestResult
+        })
+    }
+
+    flush() {
+        return Effect.gen({ self: this }, function* () {
+            const runtime = yield* this.runtime()
+            return (yield* runtime.flush({})) satisfies LogDrainFlushResult
         })
     }
 

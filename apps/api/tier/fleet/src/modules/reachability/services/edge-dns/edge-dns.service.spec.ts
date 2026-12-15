@@ -17,12 +17,13 @@ import {
     type DnsProviderRecord,
 } from '@/shared/dns/dns-provider.interface'
 
-import { EdgeDnsService } from './edge-dns.service'
 import {
     isPubliclyResolvable,
     planLaneDnsRecords,
     recordTypeForProvider,
 } from '../lane-dns-plan'
+
+import { EdgeDnsService } from './edge-dns.service'
 
 const tunnelRecord = {
     name: '*.apps.example.com',

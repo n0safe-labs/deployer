@@ -13,6 +13,11 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 import {
+    maintenanceWindowDefinitionOf,
+    type MaintenanceWindowRow,
+    type MaintenanceWindowWrite,
+} from '@deployer/shared/core/modules/notifications/index'
+import {
     MAINTENANCE_NEVER_SUPPRESSIBLE_EVENT_TYPES,
     MAINTENANCE_SUPPRESSIBLE_EVENT_TYPES,
     isMaintenanceWindowActive,
@@ -20,11 +25,6 @@ import {
     maintenanceWindowProblems,
     nextMaintenanceWindowEnd,
 } from '@deployer/shared/core/modules/notifications/maintenance-rules/maintenance-rules'
-import {
-    maintenanceWindowDefinitionOf,
-    type MaintenanceWindowRow,
-    type MaintenanceWindowWrite,
-} from '@deployer/shared/core/modules/notifications/index'
 
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../platform-audit/services/platform-audit.metadata'
@@ -290,6 +290,7 @@ export class AttentionMaintenanceService extends Context.Service<
                         invalid('a maintenance window must end after it starts')
                     )
 
+                const days: readonly number[] = []
                 const candidate = {
                     id: 'pending',
                     name,
@@ -300,7 +301,7 @@ export class AttentionMaintenanceService extends Context.Service<
                     scheduleKind: 'one_off' as const,
                     startsAt,
                     endsAt,
-                    days: [] as readonly number[],
+                    days,
                     from: '00:00',
                     to: '00:00',
                     timezone: 'UTC',

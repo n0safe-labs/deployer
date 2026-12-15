@@ -7,6 +7,7 @@ import {
     filterEvents,
     filterSummary,
     formatIp,
+    incompleteVulnerabilityScanners,
     parseCidr,
     parseConstraint,
     parseIp,
@@ -14,10 +15,12 @@ import {
     placementPreview,
     replicaPercent,
     replicaTone,
+    scannerOutcomeLine,
     toggleValue,
     usableHosts,
     validateNetworkName,
     validateSubnet,
+    vulnerabilityScannerCompleted,
     type EngineEventLike,
     type PlacementNode,
 } from './model'
@@ -306,6 +309,39 @@ describe('eventsToJson', () => {
         ) as { Type: string; Actor: { Attributes: Record<string, string> } }[]
         expect(parsed[0]?.Type).toBe('container')
         expect(parsed[0]?.Actor.Attributes.name).toBe('api-1')
+    })
+})
+
+describe('scanner outcome rules', () => {
+    it('requires a completed vulnerability scanner, not dive alone', () => {
+        expect(
+            vulnerabilityScannerCompleted([
+                { scanner: 'dive', status: 'completed', error: null },
+            ])
+        ).toBe(false)
+        expect(
+            vulnerabilityScannerCompleted([
+                { scanner: 'dive', status: 'completed', error: null },
+                { scanner: 'trivy', status: 'failed', error: 'boom' },
+            ])
+        ).toBe(false)
+        expect(
+            vulnerabilityScannerCompleted([
+                { scanner: 'grype', status: 'completed', error: null },
+            ])
+        ).toBe(true)
+    })
+
+    it('lists incomplete vulnerability scanners with their errors and ignores dive', () => {
+        const results = [
+            { scanner: 'trivy', status: 'unavailable', error: 'pull failed' },
+            { scanner: 'grype', status: 'completed', error: null },
+            { scanner: 'dive', status: 'failed', error: 'no layer data' },
+        ]
+        expect(incompleteVulnerabilityScanners(results)).toEqual([results[0]])
+        expect(scannerOutcomeLine([results[0]!])).toBe(
+            'trivy unavailable — pull failed'
+        )
     })
 })
 

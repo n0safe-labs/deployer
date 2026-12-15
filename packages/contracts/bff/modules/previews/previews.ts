@@ -3,6 +3,7 @@ import z from 'zod/v4'
 
 import {
     createGitProviderConnectionInputSchema,
+    extendPullRequestPreviewInputSchema,
     gitProviderBranchSchema,
     gitProviderConnectionSchema,
     gitProviderProbeSchema,
@@ -10,12 +11,30 @@ import {
     gitProviderWebhookRegistrationSchema,
     listGitProviderRepositoriesQuerySchema,
     listPullRequestPreviewsQuerySchema,
+    previewAccessOutputSchema,
+    previewApprovalDecisionSchema,
+    previewApprovalListSchema,
+    previewApprovalsQuerySchema,
+    previewDependencyBindingSchema,
+    previewDependencyBindingsOutputSchema,
+    previewExtendOutputSchema,
+    previewOperatorActionsOutputSchema,
+    previewOperatorActionsQuerySchema,
+    previewOperatorOutcomeSchema,
+    previewRemoveBindingOutputSchema,
+    previewSecretBindingSchema,
+    previewSecretBindingsOutputSchema,
     pullRequestPreviewSchema,
     pullRequestPreviewStatusSchema,
     registerGitProviderWebhookInputSchema,
+    rejectPreviewApprovalInputSchema,
     removeGitProviderConnectionInputSchema,
+    removePreviewBindingInputSchema,
     removePullRequestPreviewInputSchema,
+    triggerPullRequestPreviewInputSchema,
     updateGitProviderConnectionInputSchema,
+    upsertPreviewDependencyBindingInputSchema,
+    upsertPreviewSecretBindingInputSchema,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
@@ -40,6 +59,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 export {
     createGitProviderConnectionInputSchema,
+    extendPullRequestPreviewInputSchema,
     gitProviderBranchSchema,
     gitProviderConnectionSchema,
     gitProviderProbeSchema,
@@ -47,17 +67,45 @@ export {
     gitProviderWebhookRegistrationSchema,
     listGitProviderRepositoriesQuerySchema,
     listPullRequestPreviewsQuerySchema,
+    previewAccessModeSchema,
+    previewAccessOutputSchema,
+    previewAccessStateSchema,
+    previewAccessStatusSchema,
+    previewApprovalDecisionSchema,
+    previewApprovalListSchema,
+    previewApprovalSchema,
+    previewApprovalStatusSchema,
+    previewApprovalsQuerySchema,
+    previewDependencyBindingModeSchema,
+    previewDependencyBindingSchema,
+    previewDependencyBindingSeedSchema,
+    previewDependencyBindingsOutputSchema,
+    previewExtendOutputSchema,
+    previewOperatorActionSchema,
+    previewOperatorActionsOutputSchema,
+    previewOperatorActionsQuerySchema,
+    previewOperatorOutcomeSchema,
+    previewRemoveBindingOutputSchema,
+    previewSecretBindingSchema,
+    previewSecretBindingsOutputSchema,
+    previewSecretSourceSchema,
     previewStatusCheckViewSchema,
     previewStatusStateSchema,
     pullRequestPreviewSchema,
     pullRequestPreviewStatusSchema,
     registerGitProviderWebhookInputSchema,
+    rejectPreviewApprovalInputSchema,
     removeGitProviderConnectionInputSchema,
+    removePreviewBindingInputSchema,
     removePullRequestPreviewInputSchema,
+    triggerPullRequestPreviewInputSchema,
     updateGitProviderConnectionInputSchema,
+    upsertPreviewDependencyBindingInputSchema,
+    upsertPreviewSecretBindingInputSchema,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
 export type {
     CreateGitProviderConnectionInput,
+    ExtendPullRequestPreviewInput,
     GitConnectionAuthKind,
     GitConnectionStatus,
     GitProvider,
@@ -69,13 +117,40 @@ export type {
     GitProviderWebhookRegistrationView as GitProviderWebhookRegistration,
     ListGitProviderRepositoriesQuery,
     ListPullRequestPreviewsQuery,
+    PreviewAccessMode,
+    PreviewAccessOutput,
+    PreviewAccessState,
+    PreviewAccessStatus,
+    PreviewApproval,
+    PreviewApprovalDecision,
+    PreviewApprovalList,
+    PreviewApprovalStatus,
+    PreviewApprovalsQuery,
+    PreviewDependencyBinding,
+    PreviewDependencyBindingMode,
+    PreviewDependencyBindingSeed,
+    PreviewDependencyBindingsOutput,
+    PreviewExtendOutput,
+    PreviewOperatorAction,
+    PreviewOperatorActionsOutput,
+    PreviewOperatorActionsQuery,
+    PreviewOperatorOutcome,
+    PreviewRemoveBindingOutput,
+    PreviewSecretBinding,
+    PreviewSecretBindingsOutput,
+    PreviewSecretSource,
     PreviewStatusCheckView,
     PreviewStatusState,
     PullRequestPreviewStatus,
     PullRequestPreviewView as PullRequestPreview,
     RegisterGitProviderWebhookInput,
+    RejectPreviewApprovalInput,
+    RemovePreviewBindingInput,
     RemovePullRequestPreviewInput,
+    TriggerPullRequestPreviewInput,
     UpdateGitProviderConnectionInput,
+    UpsertPreviewDependencyBindingInput,
+    UpsertPreviewSecretBindingInput,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
 
 /** A connection write answers the saved row and the probe it ran. */
@@ -121,6 +196,9 @@ export type PreviewsConnectionRemoved = z.output<
 
 export const previewsListSchema = z.object({
     previews: z.array(pullRequestPreviewSchema),
+    total: z.number().int().nonnegative(),
+    limit: z.number().int(),
+    offset: z.number().int().nonnegative(),
 })
 export type PreviewsList = z.output<typeof previewsListSchema>
 
@@ -166,8 +244,54 @@ const webhookOps = standard.zod(
 const previewOps = standard.zod(pullRequestPreviewSchema, 'previewsPreview')
 const previewListOps = standard.zod(previewsListSchema, 'previewsList')
 const previewRemovedOps = standard.zod(previewsRemovedSchema, 'previewsRemoved')
+const previewExtendOps = standard.zod(
+    previewExtendOutputSchema,
+    'previewsExtend'
+)
+const previewOutcomeOps = standard.zod(
+    previewOperatorOutcomeSchema,
+    'previewsOperatorOutcome'
+)
+const previewApprovalListOps = standard.zod(
+    previewApprovalListSchema,
+    'previewsApprovals'
+)
+const previewApprovalDecisionOps = standard.zod(
+    previewApprovalDecisionSchema,
+    'previewsApprovalDecision'
+)
+const previewAccessOps = standard.zod(
+    previewAccessOutputSchema,
+    'previewsAccess'
+)
+const previewSecretBindingsOps = standard.zod(
+    previewSecretBindingsOutputSchema,
+    'previewsSecretBindings'
+)
+const previewSecretBindingOps = standard.zod(
+    previewSecretBindingSchema,
+    'previewsSecretBinding'
+)
+const previewDependencyBindingsOps = standard.zod(
+    previewDependencyBindingsOutputSchema,
+    'previewsDependencyBindings'
+)
+const previewDependencyBindingOps = standard.zod(
+    previewDependencyBindingSchema,
+    'previewsDependencyBinding'
+)
+const previewRemoveBindingOps = standard.zod(
+    previewRemoveBindingOutputSchema,
+    'previewsRemoveBinding'
+)
+const previewActionsOps = standard.zod(
+    previewOperatorActionsOutputSchema,
+    'previewsActions'
+)
 
 const connectionId = z.uuid()
+const previewId = z.uuid()
+const serviceBindingQuery = z.object({ serviceId: z.uuid() })
 
 // ─── Connections ────────────────────────────────────────────────────────────
 
@@ -327,11 +451,183 @@ export const previewsRemoveContract = previewRemovedOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const previewsExtendContract = previewExtendOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/previews/${p('id', previewId)}/extend`)
+            .body(extendPullRequestPreviewInputSchema)
+    )
+    .output(previewExtendOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsRetryContract = previewOutcomeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/previews/${p('id', previewId)}/retry`)
+            .body(z.object({}))
+    )
+    .output(previewOperatorOutcomeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsRedeployContract = previewOutcomeOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/previews/${p('id', previewId)}/redeploy`)
+            .body(z.object({}))
+    )
+    .output(previewOperatorOutcomeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsTriggerContract = previewOutcomeOps
+    .create()
+    .path('/previews/trigger/manual')
+    .input((b) => b.body(triggerPullRequestPreviewInputSchema))
+    .output(previewOperatorOutcomeSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsApprovalsListContract = previewApprovalListOps
+    .list()
+    .path('/previews/queue/approvals')
+    .input((b) => b.query(previewApprovalsQuerySchema))
+    .output(previewApprovalListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsApproveContract = previewApprovalDecisionOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/previews/queue/approvals/${p('approvalId', z.uuid())}/approve`
+            )
+            .body(z.object({}))
+    )
+    .output(previewApprovalDecisionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsRejectContract = previewApprovalDecisionOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/previews/queue/approvals/${p('approvalId', z.uuid())}/reject`
+            )
+            .body(rejectPreviewApprovalInputSchema)
+    )
+    .output(previewApprovalDecisionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsAccessContract = previewAccessOps
+    .read()
+    .input((b) => b.params((p) => p`/previews/${p('id', previewId)}/access`))
+    .output(previewAccessOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsSecretBindingsListContract = previewSecretBindingsOps
+    .list()
+    .path('/previews/bindings/secrets')
+    .input((b) => b.query(serviceBindingQuery))
+    .output(previewSecretBindingsOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsSecretBindingUpsertContract = previewSecretBindingOps
+    .create()
+    .path('/previews/bindings/secrets')
+    .input((b) => b.body(upsertPreviewSecretBindingInputSchema))
+    .output(previewSecretBindingSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsSecretBindingRemoveContract = previewRemoveBindingOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/previews/bindings/secrets/${p('id', previewId)}/remove`
+            )
+            .body(removePreviewBindingInputSchema)
+    )
+    .output(previewRemoveBindingOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsDependencyBindingsListContract =
+    previewDependencyBindingsOps
+        .list()
+        .path('/previews/bindings/dependencies')
+        .input((b) => b.query(serviceBindingQuery))
+        .output(previewDependencyBindingsOutputSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const previewsDependencyBindingUpsertContract =
+    previewDependencyBindingOps
+        .create()
+        .path('/previews/bindings/dependencies')
+        .input((b) => b.body(upsertPreviewDependencyBindingInputSchema))
+        .output(previewDependencyBindingSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const previewsDependencyBindingRemoveContract = previewRemoveBindingOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/previews/bindings/dependencies/${p('id', previewId)}/remove`
+            )
+            .body(removePreviewBindingInputSchema)
+    )
+    .output(previewRemoveBindingOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const previewsActionsContract = previewActionsOps
+    .list()
+    .input((b) =>
+        b
+            .params((p) => p`/previews/${p('id', previewId)}/actions`)
+            .query(previewOperatorActionsQuerySchema)
+    )
+    .output(previewOperatorActionsOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const previewsBffContract = oc.router({
     connections: previewsConnectionsContract,
     list: previewsListContract,
     get: previewsGetContract,
     remove: previewsRemoveContract,
+    extend: previewsExtendContract,
+    retry: previewsRetryContract,
+    redeploy: previewsRedeployContract,
+    trigger: previewsTriggerContract,
+    approvals: previewsApprovalsListContract,
+    approve: previewsApproveContract,
+    reject: previewsRejectContract,
+    access: previewsAccessContract,
+    secretBindings: previewsSecretBindingsListContract,
+    upsertSecretBinding: previewsSecretBindingUpsertContract,
+    removeSecretBinding: previewsSecretBindingRemoveContract,
+    dependencyBindings: previewsDependencyBindingsListContract,
+    upsertDependencyBinding: previewsDependencyBindingUpsertContract,
+    removeDependencyBinding: previewsDependencyBindingRemoveContract,
+    actions: previewsActionsContract,
 })
 
 export type PreviewsBffContract = typeof previewsBffContract

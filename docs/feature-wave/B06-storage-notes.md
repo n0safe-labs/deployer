@@ -5,13 +5,14 @@ for files this workstream does not own. No local-volume fallback exists: an
 unscoped/unready `s3` binding fails the deployment.
 
 New schema (owned here):
+
 - `storage_buckets` (0134) — `id, project_id, name, backend, endpoint, region,
-  bucket_name, prefix, force_path_style, access_key_id,
-  secret_access_key_sealed (encryptedText), revoked_access_key_ids, status,
-  cors, lifecycle, retention_days, size_bytes, object_count, last_measured_at,
-  last_error, created_at, updated_at`
+bucket_name, prefix, force_path_style, access_key_id,
+secret_access_key_sealed (encryptedText), revoked_access_key_ids, status,
+cors, lifecycle, retention_days, size_bytes, object_count, last_measured_at,
+last_error, created_at, updated_at`
 - `storage_bucket_usage_samples` (0136) — `bucket_id → storage_buckets(id) on
-  delete cascade`, `measured_at, size_bytes, object_count`
+delete cascade`, `measured_at, size_bytes, object_count`
 
 `revoked_access_key_ids` is a `jsonb string[]` rotation ledger. MinIO STS
 credentials expire on their own; the ledger is how the runtime durably refuses
@@ -124,12 +125,12 @@ In `docker-runtime-runner.service.ts`, compute the materialization BEFORE the
 environment is sanitized and merge it:
 
 ```ts
-const storageMaterialization: ReturnType<
-    typeof materializeStorageBinding
-> = yield* Effect.try({
-    try: () => materializeStorageBinding(storageBinding),
-    catch: (cause) => cause,
-})
+const storageMaterialization: ReturnType<typeof materializeStorageBinding> =
+    yield *
+    Effect.try({
+        try: () => materializeStorageBinding(storageBinding),
+        catch: (cause) => cause,
+    })
 const sanitizedEnvironmentVariables = sanitizeEnvironmentVariables({
     ...executorOptions?.environmentVariables,
     ...storageMaterialization.environment,
@@ -153,10 +154,10 @@ Add to the `// ── runtime` block of `TABLE_OWNERSHIP`:
 import { servicesStorageContract } from './modules/services-storage'
 
 // in the BffContract type:
-    storageBuckets: typeof servicesStorageContract
+storageBuckets: typeof servicesStorageContract
 
 // in the oc.router({ … }):
-    storageBuckets: servicesStorageContract
+storageBuckets: servicesStorageContract
 
 // at the bottom with the other re-exports:
 export * from './modules/services-storage'
@@ -206,38 +207,39 @@ New include file (suggested):
 
 ```yaml
 services:
-  minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-    command: server /data --console-address ":9001"
-    restart: unless-stopped
-    environment:
-      MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
-      MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
-    volumes:
-      - deployer-minio-data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
+    minio:
+        image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+        command: server /data --console-address ":9001"
+        restart: unless-stopped
+        environment:
+            MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
+            MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
+        volumes:
+            - deployer-minio-data:/data
+        healthcheck:
+            test:
+                ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
+            interval: 10s
+            timeout: 5s
+            retries: 10
+            start_period: 10s
 
 volumes:
-  deployer-minio-data:
+    deployer-minio-data:
 ```
 
 Add to the API env block (`common/api/docker-compose.config.yml`):
 
 ```yaml
-      # B06: managed buckets. MinIO is the default backend; external S3 uses the
-      # SAME variables with OBJECT_STORAGE_BACKEND=external-s3 and operator IAM keys.
-      OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-minio}
-      OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-http://minio:9000}
-      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
-      OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
-      OBJECT_STORAGE_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
-      OBJECT_STORAGE_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
-      OBJECT_STORAGE_FORCE_PATH_STYLE: ${OBJECT_STORAGE_FORCE_PATH_STYLE:-true}
+# B06: managed buckets. MinIO is the default backend; external S3 uses the
+# SAME variables with OBJECT_STORAGE_BACKEND=external-s3 and operator IAM keys.
+OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-minio}
+OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-http://minio:9000}
+OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
+OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
+OBJECT_STORAGE_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY_ID:-deployer}
+OBJECT_STORAGE_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-deployer-dev-secret}
+OBJECT_STORAGE_FORCE_PATH_STYLE: ${OBJECT_STORAGE_FORCE_PATH_STYLE:-true}
 ```
 
 No bootstrap `mc` step is needed: the runtime creates each bucket with SigV4
@@ -292,42 +294,48 @@ behaviour this feature removes. Its replacement:
 ```ts
 it('fails an s3 binding without object-store metadata', async () => {
     await expect(
-        run(service.executeRuntime({
+        run(
+            service.executeRuntime({
+                ...baseInput,
+                storageBinding: {
+                    storageType: 's3',
+                    autoRedeployOnUpdate: false,
+                    updateStrategy: 'manual_update_button',
+                    mountPath: '/workspace',
+                    metadata: {},
+                },
+            })
+        )
+    ).rejects.toBeInstanceOf(RuntimeInvalid)
+})
+
+it('delivers an object-store binding with no mount and the bucket env', async () => {
+    await run(
+        service.executeRuntime({
             ...baseInput,
             storageBinding: {
                 storageType: 's3',
                 autoRedeployOnUpdate: false,
                 updateStrategy: 'manual_update_button',
                 mountPath: '/workspace',
-                metadata: {},
+                metadata: {
+                    delivery: 'object-store',
+                    bucketId: '11111111-1111-4111-8111-111111111111',
+                    bucketName: 'tenant-bucket',
+                    endpoint: 'https://objects.example.com',
+                    region: 'eu-west-1',
+                    prefix: 'app',
+                    forcePathStyle: true,
+                    credentialAccessKeyId: 'ACCESSKEY',
+                },
             },
-        }))
-    ).rejects.toBeInstanceOf(RuntimeInvalid)
-})
-
-it('delivers an object-store binding with no mount and the bucket env', async () => {
-    await run(service.executeRuntime({
-        ...baseInput,
-        storageBinding: {
-            storageType: 's3',
-            autoRedeployOnUpdate: false,
-            updateStrategy: 'manual_update_button',
-            mountPath: '/workspace',
-            metadata: {
-                delivery: 'object-store',
-                bucketId: '11111111-1111-4111-8111-111111111111',
-                bucketName: 'tenant-bucket',
-                endpoint: 'https://objects.example.com',
-                region: 'eu-west-1',
-                prefix: 'app',
-                forcePathStyle: true,
-                credentialAccessKeyId: 'ACCESSKEY',
-            },
-        },
-    }))
+        })
+    )
     const spec = swarmServices.create.mock.calls.at(-1)?.[0]
     expect(JSON.stringify(spec)).not.toContain('deployer-storage-')
-    expect(JSON.stringify(spec)).toContain('DEPLOYER_STORAGE_BUCKET=tenant-bucket')
+    expect(JSON.stringify(spec)).toContain(
+        'DEPLOYER_STORAGE_BUCKET=tenant-bucket'
+    )
 })
 ```
 

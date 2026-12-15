@@ -1,4 +1,6 @@
 import {
+    previewDependencyModeSchema,
+    previewDependencySeedSchema,
     previewRunPlanSchema,
     type PreviewDependencyMode,
     type PreviewRunDependency,
@@ -154,4 +156,96 @@ export function injectPreviewLinks(input: {
         }
     }
     return merged
+}
+
+/** F05: one stored `preview_dependency_bindings` row, as the loader returns it. */
+export type PreviewDependencyBinding = {
+    readonly dependencyKey: string
+    readonly dependencyServiceId: string | null
+    readonly mode: string
+    readonly seed: string
+    readonly externalUrl: string | null
+    readonly linkConfig: Record<string, string> | null
+}
+
+/**
+ * F05: overlay stored dependency bindings on a resolved preview plan. A binding
+ * for a key the plan does not name is refused (never ignored); mode/seed are
+ * parsed with the plan's own schema, seeding stays restricted to owned modes,
+ * and `linkConfig` merges into the plan's links for that key.
+ */
+export function applyPreviewDependencyBindings(
+    plan: PreviewRunPlan,
+    bindings: readonly PreviewDependencyBinding[]
+): PreviewRunPlan {
+    if (bindings.length === 0) return plan
+    const byKey = new Map<string, PreviewDependencyBinding>()
+    for (const binding of bindings) {
+        if (byKey.has(binding.dependencyKey)) {
+            throw new RuntimeInvalid({
+                reason: `Duplicate preview dependency binding for '${binding.dependencyKey}'`,
+            })
+        }
+        byKey.set(binding.dependencyKey, binding)
+    }
+    const keys = new Set(plan.dependencies.map((dependency) => dependency.key))
+    for (const key of byKey.keys()) {
+        if (!keys.has(key)) {
+            throw new RuntimeInvalid({
+                reason: `Preview dependency binding targets unknown dependency '${key}'`,
+            })
+        }
+    }
+    const links: Record<string, Record<string, string>> = {
+        ...plan.links,
+    }
+    const dependencies = plan.dependencies.map((dependency) => {
+        const binding = byKey.get(dependency.key)
+        if (binding === undefined) return dependency
+        const mode = previewDependencyModeSchema.safeParse(binding.mode)
+        if (!mode.success) {
+            throw new RuntimeInvalid({
+                reason: `Preview dependency binding for '${dependency.key}' has invalid mode '${binding.mode}'`,
+            })
+        }
+        const seed = previewDependencySeedSchema.safeParse(binding.seed)
+        if (!seed.success) {
+            throw new RuntimeInvalid({
+                reason: `Preview dependency binding for '${dependency.key}' has invalid seed '${binding.seed}'`,
+            })
+        }
+        const owned = isOwnedPreviewMode(mode.data)
+        if (seed.data !== 'none' && !owned) {
+            throw new RuntimeInvalid({
+                reason: `Preview dependency binding for '${dependency.key}' seeds a '${mode.data}' resource this run does not own`,
+            })
+        }
+        const externalUrl =
+            binding.externalUrl ?? dependency.externalUrl ?? null
+        if (mode.data === 'external' && !externalUrl) {
+            throw new RuntimeInvalid({
+                reason: `Preview dependency binding for '${dependency.key}' is external but has no externalUrl`,
+            })
+        }
+        if (binding.linkConfig !== null) {
+            const existing = links[dependency.key] ?? {}
+            const merged: Record<string, string> = { ...existing }
+            for (const [name, value] of Object.entries(binding.linkConfig)) {
+                if (typeof value !== 'string') {
+                    throw new RuntimeInvalid({
+                        reason: `Preview dependency binding for '${dependency.key}' has a non-string link value for '${name}'`,
+                    })
+                }
+                merged[name] = value
+            }
+            links[dependency.key] = merged
+        }
+        return {
+            ...dependency,
+            mode: mode.data,
+            seed: seed.data,
+            externalUrl,
+        } satisfies PreviewRunDependency
+    })
+    return { ...plan, dependencies, links }
 }

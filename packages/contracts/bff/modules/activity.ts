@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     projectActivityListInputSchema,
     projectActivityEventSchema,
@@ -11,7 +12,6 @@ import {
     watchWatchInputSchema,
     watchWatchOutputSchema,
 } from '@deployer/project-contracts/modules/activity/index'
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
  * Activity — the browser's view of the project feed and watches (D05).

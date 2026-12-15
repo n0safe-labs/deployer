@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-type-arguments -- Effect's type defaults differ between the local and CI Bun linter; the explicit arguments are the contract. */
 import { Context, type Effect } from 'effect'
 
 /**

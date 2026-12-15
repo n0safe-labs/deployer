@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 
-import { FleetFailureContainmentService } from './fleet-failure-containment.service'
 import { ServiceDagService } from '../service-dag/service-dag.service'
+
+import { FleetFailureContainmentService } from './fleet-failure-containment.service'
 
 import type { FailureDomain } from './fleet-failure-containment.service'
 

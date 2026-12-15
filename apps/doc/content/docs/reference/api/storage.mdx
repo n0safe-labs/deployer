@@ -1,6 +1,6 @@
 ---
 title: storage API
-description: "Operations in the storage namespace of the Deployer BFF API."
+description: 'Operations in the storage namespace of the Deployer BFF API.'
 order: 68
 ---
 
@@ -31,9 +31,9 @@ Retrieve a list of bucketCredentials
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -49,7 +49,9 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/credentials' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storage.credentials.list({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storage.credentials.list({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storage.credentials.revoke`
@@ -62,10 +64,10 @@ Create a new bucketCredential in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `accessKeyId` | yes | string |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| params   | `bucketId`    | yes      | string |
+| body     | `accessKeyId` | yes      | string |
 
 ### Response
 
@@ -83,7 +85,10 @@ curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/credentials/re
 ### TypeScript
 
 ```ts
-const result = await deployer.storage.credentials.revoke({ params: { bucketId: '<bucketId>' }, body: { accessKeyId: '<accessKeyId>' } })
+const result = await deployer.storage.credentials.revoke({
+    params: { bucketId: '<bucketId>' },
+    body: { accessKeyId: '<accessKeyId>' },
+})
 ```
 
 ## `storage.credentials.rotate`
@@ -96,10 +101,10 @@ Create a new bucketCredential in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `expiresSeconds` | no | number |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| params   | `bucketId`       | yes      | string |
+| body     | `expiresSeconds` | no       | number |
 
 ### Response
 
@@ -117,7 +122,10 @@ curl -X POST 'https://api.example.test/storage/buckets/<bucketId>/credentials/ro
 ### TypeScript
 
 ```ts
-const result = await deployer.storage.credentials.rotate({ params: { bucketId: '<bucketId>' }, body: { expiresSeconds: 0 } })
+const result = await deployer.storage.credentials.rotate({
+    params: { bucketId: '<bucketId>' },
+    body: { expiresSeconds: 0 },
+})
 ```
 
 ## `storage.policy.delete`
@@ -130,9 +138,9 @@ Delete a bucketPolicy by bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -148,7 +156,9 @@ curl -X DELETE 'https://api.example.test/storage/buckets/<bucketId>/policy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storage.policy.delete({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storage.policy.delete({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storage.policy.get`
@@ -161,9 +171,9 @@ Retrieve a specific bucketPolicy by their bucketId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `bucketId` | yes      | string |
 
 ### Response
 
@@ -179,7 +189,9 @@ curl -X GET 'https://api.example.test/storage/buckets/<bucketId>/policy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storage.policy.get({ params: { bucketId: '<bucketId>' } })
+const result = await deployer.storage.policy.get({
+    params: { bucketId: '<bucketId>' },
+})
 ```
 
 ## `storage.policy.put`
@@ -192,11 +204,11 @@ Update an existing bucketPolicy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `bucketId` | yes | string |
-| body | `visibility` | yes | enum (private \| public-read) |
-| body | `policy` | no | record |
+| Location | Name         | Required | Type                          |
+| -------- | ------------ | -------- | ----------------------------- |
+| params   | `bucketId`   | yes      | string                        |
+| body     | `visibility` | yes      | enum (private \| public-read) |
+| body     | `policy`     | no       | record                        |
 
 ### Response
 
@@ -214,5 +226,8 @@ curl -X PUT 'https://api.example.test/storage/buckets/<bucketId>/policy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.storage.policy.put({ params: { bucketId: '<bucketId>' }, body: { visibility: 'private', policy: {} } })
+const result = await deployer.storage.policy.put({
+    params: { bucketId: '<bucketId>' },
+    body: { visibility: 'private', policy: {} },
+})
 ```

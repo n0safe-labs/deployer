@@ -70,6 +70,9 @@ export interface EffectiveExplainQuery {
     scope: RoleScope
     scopeId?: string | undefined
     permission?: string | undefined
+    /** Explicit preview facts; never inferred from the admin's own request. */
+    requestIp?: string | undefined
+    requestEnvironmentKind?: string | undefined
 }
 
 /** A hypothetical grant or revoke. Forwarded whole; identity answers and persists nothing. */
@@ -77,6 +80,9 @@ export interface SimulationDraft {
     subjectId: string
     scope: RoleScope
     scopeId?: string | undefined
+    /** Explicit preview facts; never inferred from the admin's own request. */
+    requestIp?: string | undefined
+    requestEnvironmentKind?: string | undefined
     change: {
         kind: 'grant' | 'revoke'
         roleId: string | null
@@ -420,6 +426,15 @@ class AccessRolesServiceImpl {
                     ...(query.permission === undefined
                         ? {}
                         : { permission: query.permission }),
+                    ...(query.requestIp === undefined
+                        ? {}
+                        : { requestIp: query.requestIp }),
+                    ...(query.requestEnvironmentKind === undefined
+                        ? {}
+                        : {
+                              requestEnvironmentKind:
+                                  query.requestEnvironmentKind,
+                          }),
                 },
                 body: undefined,
                 headers: undefined,
@@ -443,6 +458,14 @@ class AccessRolesServiceImpl {
                 ...(input.scopeId === undefined
                     ? {}
                     : { scopeId: input.scopeId }),
+                ...(input.requestIp === undefined
+                    ? {}
+                    : { requestIp: input.requestIp }),
+                ...(input.requestEnvironmentKind === undefined
+                    ? {}
+                    : {
+                          requestEnvironmentKind: input.requestEnvironmentKind,
+                      }),
                 change: input.change,
             })
             return toRoleSimulation(preview)

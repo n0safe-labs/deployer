@@ -1,0 +1,23 @@
+{
+    "name": "idempotency-different-body-conflict",
+    "category": "idempotency",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/idempotent",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-seed"
+        },
+        "body": "{\"value\":2}"
+    },
+    "expect": {
+        "status": 409,
+        "errorCode": "CONFLICT",
+        "json": {
+            "code": "CONFLICT"
+        }
+    },
+    "requires": "fake-agent"
+}

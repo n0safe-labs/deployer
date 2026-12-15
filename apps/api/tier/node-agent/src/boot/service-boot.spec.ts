@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createMeshClient } from '@deployer/mesh-client'
+import { agentLink, createMeshClient } from '@deployer/mesh-client'
 import {
     MESH_WEBSOCKET_PATH,
     type nodeAgentContract,
@@ -40,6 +40,7 @@ describe('node-agent service boot e2e', () => {
     let app: INestApplication
     let origin: string
     let ws: string
+    let localSocketPath: string
 
     beforeAll(async () => {
         process.env.NODE_AGENT_SECRET = SECRET
@@ -48,10 +49,13 @@ describe('node-agent service boot e2e', () => {
             join(tmpdir(), 'node-agent-boot-')
         )
         const { NodeAgentServiceModule } = await import('@/app.module')
+        const { MeshTransportService } =
+            await import('@/transport/mesh-transport.service')
         app = await createApiServerApp(NodeAgentServiceModule)
         await app.listen(0, '127.0.0.1')
         origin = await app.getUrl()
         ws = `${origin.replace(/^http/, 'ws')}${MESH_WEBSOCKET_PATH}`
+        localSocketPath = app.get(MeshTransportService).localSocketPath
     })
 
     afterAll(async () => {
@@ -102,12 +106,14 @@ describe('node-agent service boot e2e', () => {
         }
     })
 
-    it('registers a replica and resolves it for a peer that holds the credential', async () => {
+    it('registers a replica on the local service door and resolves it for a peer that holds the credential', async () => {
+        const local = createMeshClient<NodeAgentClient>(
+            agentLink(localSocketPath)
+        )
         const link = peerLink(ws, SECRET)
         try {
-            const mesh = createMeshClient<NodeAgentClient>(link)
             await Effect.runPromise(
-                mesh.directory.register({
+                local.directory.register({
                     service: 'runtime',
                     replicaId: 'runtime-1',
                     address: 'http://runtime-1',
@@ -117,7 +123,7 @@ describe('node-agent service boot e2e', () => {
 
             await expect(
                 Effect.runPromise(
-                    mesh.directory.resolve({
+                    createMeshClient<NodeAgentClient>(link).directory.resolve({
                         service: 'runtime',
                         key: 'stream-1',
                     })

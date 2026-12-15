@@ -34,14 +34,18 @@ import {
     roles,
     user,
 } from '@deployer/schema/global/identity/index'
+import { projectCollaborators } from '@deployer/schema/global/project/deployment'
 import { groupGrants, groups } from '@deployer/schema/global/project/group'
-
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
 
-import { conditionSummary, type GroupGrantRecord } from './effective-access'
+import {
+    conditionSummary,
+    type GrantConditionKind,
+    type GroupGrantRecord,
+} from './effective-access'
 
 /** One role, as the tables store it. `source` says which table answered. */
 export type RoleRow = {
@@ -100,6 +104,13 @@ export type RoleAssignmentCondition = {
     readonly summary: string
 }
 
+/** A condition as stored on a grant row; `unknown` preserves raw jsonb the writer did not type. */
+export type StoredGrantCondition = {
+    readonly kind: GrantConditionKind
+    readonly params: Readonly<Record<string, unknown>>
+    readonly reason: string | null
+}
+
 /** A live custom-role assignment. */
 export type RoleAssignmentRow = {
     readonly id: string
@@ -133,11 +144,7 @@ export type SubjectGrantRow = {
     readonly effect: 'allow' | 'deny'
     readonly expiresAt: Date | null
     readonly notBefore: Date | null
-    readonly condition: {
-        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
-        readonly params: Readonly<Record<string, unknown>>
-        readonly reason: string | null
-    } | null
+    readonly condition: StoredGrantCondition | null
     readonly createdAt: Date
 }
 
@@ -214,6 +221,32 @@ export type AssignmentInput = {
     readonly reason?: string | null
 }
 
+/**
+ * The next group id in a chain walk: a project root (`projectId !== null`)
+ * terminates the chain after being included, so a grant above the project
+ * boundary can never be folded into project-scope permissions.
+ */
+export function groupChainNextId(
+    row:
+        | {
+              readonly parentId: string | null
+              readonly projectId: string | null
+          }
+        | undefined
+): string | null {
+    if (row?.projectId !== null) return null
+    return row.parentId
+}
+
+/** Metadata of an external project/group grant revoked through `role.unassign`. */
+export type RevokedExternalGrant = {
+    readonly grantKind: 'project_collaborator' | 'group_grant'
+    readonly subjectId: string
+    readonly role: string
+    readonly projectId: string | null
+    readonly scopeId: string | null
+}
+
 export type RoleRepositoryShape = {
     readonly list: (
         scope?: ScopeKind
@@ -270,6 +303,24 @@ export type RoleRepositoryShape = {
     readonly unassign: (
         id: string
     ) => Effect.Effect<'revoked' | 'missing', never, DatabasePort>
+    /**
+     * Revoke a non-authz project grant by id: a `project_collaborators` row (the DB
+     * trigger removes its mirrored root group grant) or a `group_grants` row (a user
+     * grant on the project root also removes its mirrored collaborator row). Returns
+     * the metadata for the audit event, or null when neither table has the id.
+     */
+    readonly revokeExternalGrant: (
+        id: string
+    ) => Effect.Effect<RevokedExternalGrant | null, never, DatabasePort>
+    /** The group id chain from the group itself up to its root (capped at 8 nodes). */
+    readonly groupChain: (
+        groupId: string,
+        maxDepth?: number
+    ) => Effect.Effect<readonly string[], never, DatabasePort>
+    /** The root group row whose `projectId` is this project, or null. */
+    readonly projectRootGroupId: (
+        projectId: string
+    ) => Effect.Effect<string | null, never, DatabasePort>
     /** Role templates, optionally narrowed to one stored scope. */
     readonly listTemplates: (
         scope?: ScopeKind
@@ -448,41 +499,62 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-type ConditionColumns = {
+export type ConditionColumns = {
     readonly conditionJson: unknown
     readonly conditionKind: string | null
     readonly conditionParams: unknown
     readonly conditionReason: string | null
 }
 
-/** The typed condition of a joined grant row, from the sibling row or the JSONB fallback. */
-function typedConditionOf(row: ConditionColumns): {
-    readonly kind: 'owner' | 'environment' | 'time' | 'ip'
-    readonly params: Readonly<Record<string, unknown>>
-    readonly reason: string | null
-} | null {
-    if (isConditionKind(row.conditionKind)) {
+/**
+ * The typed condition of a joined grant row, from the sibling row or the JSONB fallback.
+ *
+ * An unrecognised jsonb condition is preserved as `unknown` (params carry the raw
+ * kind) so the evaluator can fail closed; dropping it would turn it into an
+ * unconditional allow. A deny carrying only `{ reason }` has no predicate and
+ * stays a plain deny (`null`), not an unknown condition.
+ */
+export function parseGrantCondition(
+    row: ConditionColumns
+): StoredGrantCondition | null {
+    if (typeof row.conditionKind === 'string' && row.conditionKind.length > 0) {
+        const params = isRecord(row.conditionParams) ? row.conditionParams : {}
+        if (isConditionKind(row.conditionKind)) {
+            return {
+                kind: row.conditionKind,
+                params,
+                reason: row.conditionReason,
+            }
+        }
         return {
-            kind: row.conditionKind,
-            params: isRecord(row.conditionParams) ? row.conditionParams : {},
+            kind: 'unknown',
+            params: { ...params, rawKind: row.conditionKind },
             reason: row.conditionReason,
         }
     }
     if (isRecord(row.conditionJson)) {
-        const kind = row.conditionJson.kind
-        if (isConditionKind(kind)) {
-            return {
-                kind,
-                params: Object.fromEntries(
-                    Object.entries(row.conditionJson).filter(
-                        ([key]) => key !== 'kind' && key !== 'reason'
-                    )
-                ),
-                reason:
-                    typeof row.conditionJson.reason === 'string'
-                        ? row.conditionJson.reason
-                        : null,
-            }
+        const rawKind = row.conditionJson.kind
+        const rest = Object.fromEntries(
+            Object.entries(row.conditionJson).filter(
+                ([key]) => key !== 'kind' && key !== 'reason'
+            )
+        )
+        const reason =
+            typeof row.conditionJson.reason === 'string'
+                ? row.conditionJson.reason
+                : null
+        if (isConditionKind(rawKind)) {
+            return { kind: rawKind, params: rest, reason }
+        }
+        // A deny with only `{reason}` carries no predicate: a plain deny.
+        if (rawKind === undefined && Object.keys(rest).length === 0) return null
+        return {
+            kind: 'unknown',
+            params: {
+                ...rest,
+                rawKind: typeof rawKind === 'string' ? rawKind : '(missing)',
+            },
+            reason,
         }
     }
     return null
@@ -490,8 +562,8 @@ function typedConditionOf(row: ConditionColumns): {
 
 /** The display form of a joined grant row's typed condition. */
 function conditionOf(row: ConditionColumns): RoleAssignmentCondition | null {
-    const typed = typedConditionOf(row)
-    if (typed === null) return null
+    const typed = parseGrantCondition(row)
+    if (typed === null || typed.kind === 'unknown') return null
     const condition = { kind: typed.kind, params: typed.params }
     return {
         ...condition,
@@ -1412,6 +1484,138 @@ export class RoleRepository extends Context.Service<
             })
         }
 
+        revokeExternalGrant(
+            id: string
+        ): ReturnType<RoleRepositoryShape['revokeExternalGrant']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(() =>
+                    database.db.transaction(async (tx) => {
+                        const [collaborator] = await tx
+                            .delete(projectCollaborators)
+                            .where(eq(projectCollaborators.id, id))
+                            .returning({
+                                projectId: projectCollaborators.projectId,
+                                userId: projectCollaborators.userId,
+                                role: projectCollaborators.role,
+                            })
+                        if (collaborator !== undefined) {
+                            return {
+                                grantKind: 'project_collaborator' as const,
+                                subjectId: collaborator.userId,
+                                role: collaborator.role,
+                                projectId: collaborator.projectId,
+                                scopeId: collaborator.projectId,
+                            }
+                        }
+
+                        const [grant] = await tx
+                            .select({
+                                id: groupGrants.id,
+                                groupId: groupGrants.groupId,
+                                subjectType: groupGrants.subjectType,
+                                subjectId: groupGrants.subjectId,
+                                role: groupGrants.role,
+                                projectId: groups.projectId,
+                            })
+                            .from(groupGrants)
+                            .innerJoin(
+                                groups,
+                                eq(groups.id, groupGrants.groupId)
+                            )
+                            .where(eq(groupGrants.id, id))
+                            .limit(1)
+                        if (grant === undefined) return null
+
+                        await tx
+                            .delete(groupGrants)
+                            .where(eq(groupGrants.id, id))
+
+                        // Same mirror cleanup as removing a project root group grant:
+                        // a user grant on the root also removes its legacy collaborator.
+                        if (
+                            grant.subjectType === 'user' &&
+                            grant.projectId !== null
+                        ) {
+                            await tx
+                                .delete(projectCollaborators)
+                                .where(
+                                    and(
+                                        eq(
+                                            projectCollaborators.projectId,
+                                            grant.projectId
+                                        ),
+                                        eq(
+                                            projectCollaborators.userId,
+                                            grant.subjectId
+                                        )
+                                    )
+                                )
+                        }
+
+                        return {
+                            grantKind: 'group_grant' as const,
+                            subjectId: grant.subjectId,
+                            role: grant.role,
+                            projectId: grant.projectId,
+                            scopeId: grant.groupId,
+                        }
+                    })
+                )
+            })
+        }
+
+        groupChain(
+            groupId: string,
+            maxDepth = 8
+        ): ReturnType<RoleRepositoryShape['groupChain']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const cap = Math.max(1, Math.min(maxDepth, 8))
+                    const ids: string[] = []
+                    const seen = new Set<string>()
+                    let cursor: string | null = groupId
+                    while (
+                        cursor !== null &&
+                        !seen.has(cursor) &&
+                        ids.length < cap
+                    ) {
+                        seen.add(cursor)
+                        ids.push(cursor)
+                        const [row] = await database.db
+                            .select({
+                                parentId: groups.parentId,
+                                projectId: groups.projectId,
+                            })
+                            .from(groups)
+                            .where(eq(groups.id, cursor))
+                            .limit(1)
+                        // The project root declares projectId; stop there and
+                        // never walk into a group above the project boundary.
+                        cursor = groupChainNextId(row)
+                    }
+                    return ids
+                })
+            })
+        }
+
+        projectRootGroupId(
+            projectId: string
+        ): ReturnType<RoleRepositoryShape['projectRootGroupId']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const [row] = await database.db
+                        .select({ id: groups.id })
+                        .from(groups)
+                        .where(eq(groups.projectId, projectId))
+                        .limit(1)
+                    return row?.id ?? null
+                })
+            })
+        }
+
         listTemplates(
             scope?: ScopeKind
         ): ReturnType<RoleRepositoryShape['listTemplates']> {
@@ -1502,7 +1706,7 @@ export class RoleRepository extends Context.Service<
                         .orderBy(desc(authzGrants.createdAt))
 
                     return rows.map((row): SubjectGrantRow => {
-                        const typed = typedConditionOf(row)
+                        const typed = parseGrantCondition(row)
                         return {
                             id: row.id,
                             roleId: row.roleId,

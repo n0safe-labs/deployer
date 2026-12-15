@@ -1,0 +1,23 @@
+{
+    "name": "error-conflict",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/CONFLICT",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 409,
+        "errorCode": "CONFLICT",
+        "json": {
+            "code": "CONFLICT"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

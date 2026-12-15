@@ -10,9 +10,9 @@ B04-owned paths (shared files, entry points, compose, navigation) and the reason
 for them, so a reviewer can check the wiring instead of re-deriving it.
 
 - Migration slots owned by B04: **0128, 0129, 0130 ONLY**.
-  - `20261210100000_0128_metric_timeseries`
-  - `20261210101000_0129_observability_dashboards`
-  - `20261210102000_0130_alerting_v2`
+    - `20261210100000_0128_metric_timeseries`
+    - `20261210101000_0129_observability_dashboards`
+    - `20261210102000_0130_alerting_v2`
 - Applied in-tree: the `bff` ownership entries, the platform barrel exports, the
   eight tier `main.ts` tracing imports, `serviceAuthHeaders`, the collector/Tempo
   compose include, the dashboard nav entries, the outbox trace carrier, the
@@ -28,17 +28,17 @@ for them, so a reviewer can check the wiring instead of re-deriving it.
 
 ## 1. New tables and ownership
 
-| Table | Owner | Migration | Written by |
-|---|---|---|---|
-| `metric_samples` | `bff` | 0128 | svc-bff metric sampler (one row per series per tick) |
-| `metric_rollups` | `bff` | 0128 | svc-bff sampler (5-minute buckets rebuilt from raw) |
-| `metric_ingest_state` | `bff` | 0128 | svc-bff sampler heartbeat + lease (one row) |
-| `observability_dashboards` | `bff` | 0129 | svc-bff dashboard CRUD |
-| `observability_dashboard_panels` | `bff` | 0129 | svc-bff dashboard CRUD |
-| `alert_rule_conditions` | `bff` | 0130 | svc-bff alert-rule CRUD (AND conditions) |
-| `alert_rule_escalation_bindings` | `bff` | 0130 | svc-bff alert-rule CRUD |
-| `alert_rule_condition_states` | `bff` | 0130 | svc-bff alert evaluator |
-| `alert_evaluator_state` | `bff` | 0130 | svc-bff alert evaluator heartbeat + lease (one row) |
+| Table                            | Owner | Migration | Written by                                           |
+| -------------------------------- | ----- | --------- | ---------------------------------------------------- |
+| `metric_samples`                 | `bff` | 0128      | svc-bff metric sampler (one row per series per tick) |
+| `metric_rollups`                 | `bff` | 0128      | svc-bff sampler (5-minute buckets rebuilt from raw)  |
+| `metric_ingest_state`            | `bff` | 0128      | svc-bff sampler heartbeat + lease (one row)          |
+| `observability_dashboards`       | `bff` | 0129      | svc-bff dashboard CRUD                               |
+| `observability_dashboard_panels` | `bff` | 0129      | svc-bff dashboard CRUD                               |
+| `alert_rule_conditions`          | `bff` | 0130      | svc-bff alert-rule CRUD (AND conditions)             |
+| `alert_rule_escalation_bindings` | `bff` | 0130      | svc-bff alert-rule CRUD                              |
+| `alert_rule_condition_states`    | `bff` | 0130      | svc-bff alert evaluator                              |
+| `alert_evaluator_state`          | `bff` | 0130      | svc-bff alert evaluator heartbeat + lease (one row)  |
 
 `bff` is the declared owner because the BFF is the process that owns these rows
 (it samples, evaluates, and serves the console). The tables are platform
@@ -280,94 +280,94 @@ New file `infra/docker/compose/common/observability/docker-compose.config.yml`:
 # Tempo is the trace store the explorer queries. Neither is required for the
 # platform to run: a tier with no endpoint starts no SDK.
 services:
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.115.1
-    restart: unless-stopped
-    command: ['--config=/etc/otelcol/config.yaml']
-    volumes:
-      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
-    ports:
-      - '127.0.0.1:${OTEL_COLLECTOR_HTTP_PORT:-4318}:4318'
-      - '127.0.0.1:${OTEL_COLLECTOR_GRPC_PORT:-4317}:4317'
-    networks:
-      - deployer_platform
+    otel-collector:
+        image: otel/opentelemetry-collector-contrib:0.115.1
+        restart: unless-stopped
+        command: ['--config=/etc/otelcol/config.yaml']
+        volumes:
+            - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+        ports:
+            - '127.0.0.1:${OTEL_COLLECTOR_HTTP_PORT:-4318}:4318'
+            - '127.0.0.1:${OTEL_COLLECTOR_GRPC_PORT:-4317}:4317'
+        networks:
+            - deployer_platform
 
-  tempo:
-    image: grafana/tempo:2.6.1
-    restart: unless-stopped
-    command: ['-config.file=/etc/tempo.yaml']
-    volumes:
-      - ./tempo.yaml:/etc/tempo.yaml:ro
-      - tempo_data:/var/tempo
-    ports:
-      - '127.0.0.1:${TEMPO_QUERY_PORT:-3200}:3200'
-    networks:
-      - deployer_platform
+    tempo:
+        image: grafana/tempo:2.6.1
+        restart: unless-stopped
+        command: ['-config.file=/etc/tempo.yaml']
+        volumes:
+            - ./tempo.yaml:/etc/tempo.yaml:ro
+            - tempo_data:/var/tempo
+        ports:
+            - '127.0.0.1:${TEMPO_QUERY_PORT:-3200}:3200'
+        networks:
+            - deployer_platform
 
 volumes:
-  tempo_data:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_tempo_data
+    tempo_data:
+        name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_tempo_data
 
 networks:
-  deployer_platform:
-    name: deployer-platform
-    driver: bridge
+    deployer_platform:
+        name: deployer-platform
+        driver: bridge
 ```
 
 `otel-collector.yaml` (same folder):
 
 ```yaml
 receivers:
-  otlp:
-    protocols:
-      http: { endpoint: 0.0.0.0:4318 }
-      grpc: { endpoint: 0.0.0.0:4317 }
+    otlp:
+        protocols:
+            http: { endpoint: 0.0.0.0:4318 }
+            grpc: { endpoint: 0.0.0.0:4317 }
 processors:
-  batch: {}
-  memory_limiter:
-    check_interval: 1s
-    limit_mib: 256
+    batch: {}
+    memory_limiter:
+        check_interval: 1s
+        limit_mib: 256
 exporters:
-  otlphttp/tempo:
-    endpoint: http://tempo:4318
-    tls: { insecure: true }
+    otlphttp/tempo:
+        endpoint: http://tempo:4318
+        tls: { insecure: true }
 service:
-  pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/tempo]
+    pipelines:
+        traces:
+            receivers: [otlp]
+            processors: [memory_limiter, batch]
+            exporters: [otlphttp/tempo]
 ```
 
 `tempo.yaml` (same folder):
 
 ```yaml
 server:
-  http_listen_port: 3200
+    http_listen_port: 3200
 distributor:
-  receivers:
-    otlp:
-      protocols:
-        http: { endpoint: 0.0.0.0:4318 }
-        grpc: { endpoint: 0.0.0.0:4317 }
+    receivers:
+        otlp:
+            protocols:
+                http: { endpoint: 0.0.0.0:4318 }
+                grpc: { endpoint: 0.0.0.0:4317 }
 storage:
-  trace:
-    backend: local
-    local: { path: /var/tempo/traces }
-    wal: { path: /var/tempo/wal }
+    trace:
+        backend: local
+        local: { path: /var/tempo/traces }
+        wal: { path: /var/tempo/wal }
 ```
 
 Then, in `infra/docker/compose/docker-compose.services.dev.yml`, add to
 `include:`:
 
 ```yaml
-  - path: ./common/observability/docker-compose.config.yml
+- path: ./common/observability/docker-compose.config.yml
 ```
 
 and declare the volume in the same file's `volumes:` block:
 
 ```yaml
-  tempo_data:
+tempo_data:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_tempo_data
 ```
 
@@ -375,8 +375,8 @@ Add to the shared env anchor (or each tier service) in
 `common/api/docker-compose.config.services.yml`:
 
 ```yaml
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OBSERVABILITY_TRACE_QUERY_URL: http://tempo:3200
+OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+OBSERVABILITY_TRACE_QUERY_URL: http://tempo:3200
 ```
 
 and set `OTEL_SERVICE_NAME` per tier block (or in the anchor with a
@@ -476,11 +476,11 @@ the incident has no rule or the rule has no binding. `OnCallRepository` gained
 // Anchor → delivery → rule → binding. A rule-bound policy wins over the
 // default; an unbound rule keeps the default.
 const boundPolicyId =
-    yield* repository.findRuleEscalationPolicyForIncident(anchor.incidentId)
+    yield * repository.findRuleEscalationPolicyForIncident(anchor.incidentId)
 const policy =
     boundPolicyId === null
-        ? yield* repository.findDefaultPolicyWithSteps()
-        : yield* repository.findPolicyWithSteps(boundPolicyId)
+        ? yield * repository.findDefaultPolicyWithSteps()
+        : yield * repository.findPolicyWithSteps(boundPolicyId)
 if (policy === null) continue
 ```
 
@@ -504,34 +504,34 @@ root, which is a broken link, not a lost job.
 
 ## 9. No-change checklist (verified)
 
-| File | Why no edit |
-|---|---|
-| `packages/nest/schema/src/index.ts` | it re-exports the `global` barrel; only the platform barrel changes (§1.2) |
-| `apps/api/tier/*/src/app.module.ts` | tracing starts at process import (`register`); there is no request-scoped tracer to inject and no module to import |
-| `apps/api/tier/bff/src/bff.module.ts` | `PlatformMetricsModule` and `AlertsModule` are already imported; the new controllers, providers and `serviceLifecycle` live inside them |
-| `packages/contracts/bff/index.ts` | the metric/trace procedures extend the existing `metricsContract`, and the alert fields extend `alertsContract`; both are already imported and mounted. No new namespace, no `BffContractShape` entry, no barrel export |
-| root `package.json`, `bun.lock`, `turbo.json` | no dependency or task changed; the OTel packages were already in `apps/api/shared/package.json` |
-| `infra/docker/builder/api/Dockerfile.api.prod` | the image runs the app from source (`bun run start`); the new modules are picked up by the existing pruned workspace, no preload seam is needed |
+| File                                           | Why no edit                                                                                                                                                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/nest/schema/src/index.ts`            | it re-exports the `global` barrel; only the platform barrel changes (§1.2)                                                                                                                                              |
+| `apps/api/tier/*/src/app.module.ts`            | tracing starts at process import (`register`); there is no request-scoped tracer to inject and no module to import                                                                                                      |
+| `apps/api/tier/bff/src/bff.module.ts`          | `PlatformMetricsModule` and `AlertsModule` are already imported; the new controllers, providers and `serviceLifecycle` live inside them                                                                                 |
+| `packages/contracts/bff/index.ts`              | the metric/trace procedures extend the existing `metricsContract`, and the alert fields extend `alertsContract`; both are already imported and mounted. No new namespace, no `BffContractShape` entry, no barrel export |
+| root `package.json`, `bun.lock`, `turbo.json`  | no dependency or task changed; the OTel packages were already in `apps/api/shared/package.json`                                                                                                                         |
+| `infra/docker/builder/api/Dockerfile.api.prod` | the image runs the app from source (`bun run start`); the new modules are picked up by the existing pruned workspace, no preload seam is needed                                                                         |
 
 ## 10. Validation performed (B04-owned work)
 
 Run from the worktree, one workspace at a time:
 
-| Command | Result |
-|---|---|
-| `cd apps/api/shared && bun check --no-script` | ✓ no type errors (580 files) |
-| `cd apps/api/shared && bun lint` | ✓ 0 errors |
-| `cd apps/api/shared && bun --bun x vitest run src/core/observability src/core/modules/notifications/alert-rules.spec.ts src/core/modules/notifications/on-call/escalation.service.spec.ts src/core/modules/events/outbox/local-event-outbox-dispatcher.service.spec.ts` | ✓ 6 files, 70 tests |
-| `cd packages/nest/schema && bun check --no-script` | ✓ no type errors (116 files) |
-| `cd packages/nest/schema && bun --bun x vitest run src/ownership/table-ownership.spec.ts src/__tests__/global-migrations.spec.ts` | ✓ 17 tests |
-| `cd packages/nest/schema && bun run build:types` | ✓ 105 entries |
-| `cd apps/api/tier/bff && bun check --no-script` | ✓ no type errors (743 files) |
-| `cd apps/api/tier/bff && bun lint` | B04 files clean; the workspace still exits 1 on **out-of-scope** pre-existing errors in `modules/access-review` / `modules/platform-audit` (11) |
-| `cd apps/api/tier/bff && bun --bun x vitest run src/modules/alerts src/modules/platform-metrics src/clients/service-registry.spec.ts` | ✓ 13 files, 116 tests |
-| `cd apps/dashboard && bun check --no-script` | ✓ no type errors (1,214 files) |
-| `cd apps/dashboard && bun lint` | ✓ 0 errors |
-| `cd apps/dashboard && bun --bun x vitest run src/domains/platform-metrics 'src/app/(app)/settings/alerts'` | ✓ 4 files, 45 tests |
-| `docker compose config -q` | ✓ valid after the collector/Tempo include |
+| Command                                                                                                                                                                                                                                                                 | Result                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cd apps/api/shared && bun check --no-script`                                                                                                                                                                                                                           | ✓ no type errors (580 files)                                                                                                                    |
+| `cd apps/api/shared && bun lint`                                                                                                                                                                                                                                        | ✓ 0 errors                                                                                                                                      |
+| `cd apps/api/shared && bun --bun x vitest run src/core/observability src/core/modules/notifications/alert-rules.spec.ts src/core/modules/notifications/on-call/escalation.service.spec.ts src/core/modules/events/outbox/local-event-outbox-dispatcher.service.spec.ts` | ✓ 6 files, 70 tests                                                                                                                             |
+| `cd packages/nest/schema && bun check --no-script`                                                                                                                                                                                                                      | ✓ no type errors (116 files)                                                                                                                    |
+| `cd packages/nest/schema && bun --bun x vitest run src/ownership/table-ownership.spec.ts src/__tests__/global-migrations.spec.ts`                                                                                                                                       | ✓ 17 tests                                                                                                                                      |
+| `cd packages/nest/schema && bun run build:types`                                                                                                                                                                                                                        | ✓ 105 entries                                                                                                                                   |
+| `cd apps/api/tier/bff && bun check --no-script`                                                                                                                                                                                                                         | ✓ no type errors (743 files)                                                                                                                    |
+| `cd apps/api/tier/bff && bun lint`                                                                                                                                                                                                                                      | B04 files clean; the workspace still exits 1 on **out-of-scope** pre-existing errors in `modules/access-review` / `modules/platform-audit` (11) |
+| `cd apps/api/tier/bff && bun --bun x vitest run src/modules/alerts src/modules/platform-metrics src/clients/service-registry.spec.ts`                                                                                                                                   | ✓ 13 files, 116 tests                                                                                                                           |
+| `cd apps/dashboard && bun check --no-script`                                                                                                                                                                                                                            | ✓ no type errors (1,214 files)                                                                                                                  |
+| `cd apps/dashboard && bun lint`                                                                                                                                                                                                                                         | ✓ 0 errors                                                                                                                                      |
+| `cd apps/dashboard && bun --bun x vitest run src/domains/platform-metrics 'src/app/(app)/settings/alerts'`                                                                                                                                                              | ✓ 4 files, 45 tests                                                                                                                             |
+| `docker compose config -q`                                                                                                                                                                                                                                              | ✓ valid after the collector/Tempo include                                                                                                       |
 
 Formatting: `bun fmt --check` clean on every B04-touched path.
 

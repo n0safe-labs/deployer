@@ -68,6 +68,12 @@ export type DockerRuntimeActivitiesShape = {
         now: Date,
         days?: number
     ) => Effect.Effect<number, DbError, DockerRuntimeActivitiesRequirements>
+    /** The configured retention window in days (default 7). */
+    readonly retentionDays: () => Effect.Effect<
+        number,
+        DbError,
+        DockerRuntimeActivitiesRequirements
+    >
 }
 
 /**
@@ -123,6 +129,15 @@ export class DockerRuntimeActivities extends Context.Service<
                 return yield* store.deleteOlderThan(
                     runtimeActivityRetentionCutoff(now, days)
                 )
+            })
+        }
+
+        retentionDays(): ReturnType<
+            DockerRuntimeActivitiesShape['retentionDays']
+        > {
+            return Effect.gen(function* () {
+                const store = yield* DockerRuntimeActivitiesStore
+                return yield* store.retentionDays()
             })
         }
     }

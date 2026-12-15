@@ -12,11 +12,11 @@ import {
     SwarmCredential,
     swarmCredentialFrom,
 } from '../../../local/swarm-credential/swarm-credential'
-import { WireguardTick } from '../../../network/wireguard-tick/wireguard-tick.service'
 import {
     WireguardDriver,
     type WireguardDriverShape,
 } from '../../../network/wireguard/wireguard.service'
+import { WireguardTick } from '../../../network/wireguard-tick/wireguard-tick.service'
 import { AgentMetrics } from '../../../observability/agent-metrics.service'
 import { NodeLabels } from '../../node/services/node-labels/node-labels.service'
 import { NodeState } from '../../node/services/node-state/node-state.service'
@@ -39,6 +39,7 @@ import { MeshDns } from '../services/mesh-dns/mesh-dns.service'
 import { NodeAgents } from '../services/node-agents/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
 import { PendingSeeds } from '../services/pending-seeds.service'
+import { MeshRelay } from '../services/relay/relay.service'
 import {
     RelayMetrics,
     type RelayMetricsShape,
@@ -47,7 +48,6 @@ import {
     RelaySettings,
     type RelaySettingsShape,
 } from '../services/relay-settings.service'
-import { MeshRelay } from '../services/relay/relay.service'
 import {
     ReplicaLinks,
     type ReplicaLinksShape,

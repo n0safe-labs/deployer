@@ -161,11 +161,29 @@ export function useEnforceRetention() {
     )
     return useMutationToast({
         label: 'Run retention enforcement',
-        success: 'Retention enforcement finished',
-        mutationFn: () => platformAuditEndpoints.retentionEnforce.call({}),
-        onSuccess: enhanced.retentionEnforce.withInvalidationOnSuccess(() => {
-            /* noop */
-        }),
+        success: (data) => {
+            const degraded = data.runs.filter(
+                (run) => run.status === 'degraded'
+            ).length
+            const failed = data.runs.filter(
+                (run) => run.status === 'failed'
+            ).length
+            if (degraded === 0 && failed === 0) {
+                return 'Retention enforcement finished'
+            }
+            return `Retention enforcement finished with ${String(failed)} failed and ${String(degraded)} degraded scope${failed + degraded === 1 ? '' : 's'}`
+        },
+        successWhen: (data) =>
+            data.runs.every(
+                (run) => run.status !== 'failed' && run.status !== 'degraded'
+            ),
+        failure: 'One or more retention scopes failed or could not be checked',
+        mutationFn: () => platformAuditEndpoints.retentionEnforceAll.call({}),
+        onSuccess: enhanced.retentionEnforceAll.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
+        ),
     })
 }
 

@@ -97,6 +97,31 @@ export type StoredAdmission = {
     readonly issuer: string
 }
 
+/** One workload credential projection entry (F01): hash and claims metadata only, never plaintext. */
+export type StoredWorkloadCredential = {
+    readonly credentialId: string
+    readonly tokenHash: string
+    readonly organizationId: string
+    readonly projectId: string
+    readonly workloadId: string
+    readonly serviceId: string
+    readonly deploymentId: string
+    readonly environment: string
+    readonly nodeId: string
+    readonly scopes: readonly string[]
+    readonly status: 'active' | 'retiring' | 'revoked'
+    readonly generation: number
+    /** Epoch ms. */
+    readonly issuedAt: number
+    /** Epoch ms. */
+    readonly expiresAt: number
+    readonly rotatedFrom: string | null
+    /** Epoch ms; set when rotation retires this credential. */
+    readonly overlapExpiresAt: number | null
+    /** Epoch ms. */
+    readonly revokedAt: number | null
+}
+
 export type AgentStoreShape = {
     /**
      * This node's id: generated on first boot and the same ever after.
@@ -283,6 +308,27 @@ export type AgentStoreShape = {
     readonly deleteSecret: (
         name: string
     ) => Effect.Effect<void, AgentStoreError>
+    /**
+     * Replaces the node's workload credential projection with one synced
+     * snapshot, transactionally, and records the sync instant. Rows a snapshot
+     * no longer names are dropped; revoked rows arrive explicitly as revoked.
+     */
+    readonly replaceWorkloadCredentials: (
+        credentials: readonly StoredWorkloadCredential[],
+        syncedAt: number
+    ) => Effect.Effect<void, AgentStoreError>
+    readonly workloadCredentials: () => Effect.Effect<
+        readonly StoredWorkloadCredential[],
+        AgentStoreError
+    >
+    readonly workloadCredential: (
+        credentialId: string
+    ) => Effect.Effect<StoredWorkloadCredential | null, AgentStoreError>
+    /** Null until the node has received its first credential projection snapshot. */
+    readonly workloadCredentialSyncState: () => Effect.Effect<
+        { readonly syncedAt: number } | null,
+        AgentStoreError
+    >
     /** A read that touches nothing: the readiness probe's "the file is open and answers". */
     readonly ping: () => Effect.Effect<void, AgentStoreError>
     readonly close: () => Effect.Effect<void>
@@ -339,6 +385,19 @@ const MIGRATIONS: readonly string[] = [
        jti TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('revoked', 'used')),
        expires_at INTEGER NOT NULL, recorded_at INTEGER NOT NULL);
    DROP TABLE IF EXISTS revoked_tokens;`,
+    // F01: workload credential projection synced from the runtime over the admin socket. Hashes and claims only, never
+    // the plaintext token. The sync-state row distinguishes "never synced" from "unknown credential".
+    `CREATE TABLE workload_credentials (
+       credential_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, organization_id TEXT NOT NULL,
+       project_id TEXT NOT NULL, workload_id TEXT NOT NULL, service_id TEXT NOT NULL,
+       deployment_id TEXT NOT NULL, environment TEXT NOT NULL, node_id TEXT NOT NULL,
+       scopes TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('active', 'retiring', 'revoked')),
+       generation INTEGER NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+       rotated_from TEXT, overlap_expires_at INTEGER, revoked_at INTEGER, synced_at INTEGER NOT NULL);
+   CREATE INDEX workload_credentials_token_hash_idx ON workload_credentials (token_hash);
+   CREATE INDEX workload_credentials_workload_idx ON workload_credentials (workload_id, status);
+   CREATE TABLE workload_credential_sync_state (
+       id INTEGER PRIMARY KEY CHECK (id = 1), synced_at INTEGER NOT NULL);`,
 ]
 
 function migrate(handle: SqliteHandle): void {
@@ -395,6 +454,70 @@ function nextBlockStamp(
         .prepare('SELECT updated_at FROM roster_blocks WHERE node_id = ?')
         .get(nodeId) as { updated_at: number } | undefined
     return Math.max(now(), (row?.updated_at ?? -1) + 1)
+}
+
+/** One workload credential projection row as SQLite holds it. */
+type WorkloadCredentialSqlRow = {
+    readonly credential_id: string
+    readonly token_hash: string
+    readonly organization_id: string
+    readonly project_id: string
+    readonly workload_id: string
+    readonly service_id: string
+    readonly deployment_id: string
+    readonly environment: string
+    readonly node_id: string
+    readonly scopes: string
+    readonly status: string
+    readonly generation: number
+    readonly issued_at: number
+    readonly expires_at: number
+    readonly rotated_from: string | null
+    readonly overlap_expires_at: number | null
+    readonly revoked_at: number | null
+}
+
+/** A damaged scopes value reads as none rather than admitting scopes the row does not hold. */
+function parseScopes(raw: string): readonly string[] {
+    try {
+        const value: unknown = JSON.parse(raw)
+        return Array.isArray(value)
+            ? value.filter(
+                  (scope): scope is string => typeof scope === 'string'
+              )
+            : []
+    } catch {
+        return []
+    }
+}
+
+function workloadCredentialFromRow(
+    row: WorkloadCredentialSqlRow
+): StoredWorkloadCredential {
+    return {
+        credentialId: row.credential_id,
+        tokenHash: row.token_hash,
+        organizationId: row.organization_id,
+        projectId: row.project_id,
+        workloadId: row.workload_id,
+        serviceId: row.service_id,
+        deploymentId: row.deployment_id,
+        environment: row.environment,
+        nodeId: row.node_id,
+        scopes: parseScopes(row.scopes),
+        status:
+            row.status === 'retiring'
+                ? 'retiring'
+                : row.status === 'revoked'
+                  ? 'revoked'
+                  : 'active',
+        generation: row.generation,
+        issuedAt: row.issued_at,
+        expiresAt: row.expires_at,
+        rotatedFrom: row.rotated_from,
+        overlapExpiresAt: row.overlap_expires_at,
+        revokedAt: row.revoked_at,
+    }
 }
 
 /** The cosigners a row carries. A damaged value reads as none rather than stopping the roster. */
@@ -1030,6 +1153,95 @@ export function agentStoreOver(
         deleteSecret: (name) =>
             attempt('deleteSecret', () => {
                 handle.prepare('DELETE FROM secrets WHERE name = ?').run(name)
+            }),
+
+        replaceWorkloadCredentials: (credentials, syncedAt) =>
+            attempt('replaceWorkloadCredentials', () => {
+                handle.exec('BEGIN')
+                try {
+                    handle.prepare('DELETE FROM workload_credentials').run()
+                    const insert = handle.prepare(
+                        `INSERT INTO workload_credentials
+             (credential_id, token_hash, organization_id, project_id, workload_id, service_id,
+              deployment_id, environment, node_id, scopes, status, generation, issued_at, expires_at,
+              rotated_from, overlap_expires_at, revoked_at, synced_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                    )
+                    for (const credential of credentials) {
+                        insert.run(
+                            credential.credentialId,
+                            credential.tokenHash,
+                            credential.organizationId,
+                            credential.projectId,
+                            credential.workloadId,
+                            credential.serviceId,
+                            credential.deploymentId,
+                            credential.environment,
+                            credential.nodeId,
+                            JSON.stringify(credential.scopes),
+                            credential.status,
+                            credential.generation,
+                            credential.issuedAt,
+                            credential.expiresAt,
+                            credential.rotatedFrom,
+                            credential.overlapExpiresAt,
+                            credential.revokedAt,
+                            syncedAt
+                        )
+                    }
+                    handle
+                        .prepare(
+                            `INSERT INTO workload_credential_sync_state (id, synced_at) VALUES (1, ?)
+             ON CONFLICT (id) DO UPDATE SET synced_at = excluded.synced_at`
+                        )
+                        .run(syncedAt)
+                    handle.exec('COMMIT')
+                } catch (error) {
+                    handle.exec('ROLLBACK')
+                    throw error
+                }
+            }),
+
+        workloadCredentials: () =>
+            attempt('workloadCredentials', () =>
+                (
+                    handle
+                        .prepare(
+                            `SELECT credential_id, token_hash, organization_id, project_id, workload_id, service_id,
+                deployment_id, environment, node_id, scopes, status, generation, issued_at, expires_at,
+                rotated_from, overlap_expires_at, revoked_at
+             FROM workload_credentials ORDER BY issued_at, credential_id`
+                        )
+                        .all() as WorkloadCredentialSqlRow[]
+                ).map(workloadCredentialFromRow)
+            ),
+
+        workloadCredential: (credentialId) =>
+            attempt('workloadCredential', () => {
+                const row = handle
+                    .prepare(
+                        `SELECT credential_id, token_hash, organization_id, project_id, workload_id, service_id,
+                deployment_id, environment, node_id, scopes, status, generation, issued_at, expires_at,
+                rotated_from, overlap_expires_at, revoked_at
+             FROM workload_credentials WHERE credential_id = ?`
+                    )
+                    .get(credentialId) as
+                    WorkloadCredentialSqlRow | null | undefined
+                return row === null || row === undefined
+                    ? null
+                    : workloadCredentialFromRow(row)
+            }),
+
+        workloadCredentialSyncState: () =>
+            attempt('workloadCredentialSyncState', () => {
+                const row = handle
+                    .prepare(
+                        'SELECT synced_at FROM workload_credential_sync_state WHERE id = 1'
+                    )
+                    .get() as { synced_at: number } | null | undefined
+                return row === null || row === undefined
+                    ? null
+                    : { syncedAt: row.synced_at }
             }),
 
         ping: () =>

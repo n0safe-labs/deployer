@@ -11,7 +11,6 @@ import type {
 } from '@deployer/bff-contracts'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-
 import {
     requireAuth,
     requirePlatformRole,

@@ -27,6 +27,7 @@ import {
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { DeploymentCoreModule } from '@deployer/shared/core/modules/deployment/deployment-core.module'
 import { PreviewCleanupPolicyService } from '@deployer/shared/core/modules/deployment/services/preview-cleanup-policy.service'
 import { PreviewNamingService } from '@deployer/shared/core/modules/deployment/services/preview-naming.service'
@@ -53,7 +54,6 @@ import { PublicAccessPointService } from '@deployer/shared/core/modules/reachabi
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { DomainRouting } from '@/core/ports/domain-routing.port'
 import { EdgeProviders } from '@/core/ports/edge-providers.port'
@@ -67,6 +67,10 @@ import {
 } from '@/core/ports/preview-policy.port'
 import { PublicAccessPoint } from '@/core/ports/public-access-point.port'
 import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
+
+import { DnsProvidersController } from '../../shared/dns/controllers/dns-providers.controller'
+import { DnsProviderRegistryService } from '../../shared/dns/dns-provider-registry.service'
+import { DnsProvidersStore } from '../../shared/dns/repositories/dns-providers.repository'
 
 import {
     BITBUCKET_CONTROLLERS,
@@ -118,9 +122,6 @@ import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudfla
 import { CloudflareDomainService } from './dns/cloudflare/services/cloudflare-domain/cloudflare-domain.service'
 import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel/cloudflare-tunnel.service'
 import { Route53DnsProviderService } from './dns/route53/services/route53-dns-provider.service'
-import { DnsProvidersController } from '../../shared/dns/controllers/dns-providers.controller'
-import { DnsProviderRegistryService } from '../../shared/dns/dns-provider-registry.service'
-import { DnsProvidersStore } from '../../shared/dns/repositories/dns-providers.repository'
 import { CloudflaredSettings } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
 import {
     CloudflareTunnelEdge,

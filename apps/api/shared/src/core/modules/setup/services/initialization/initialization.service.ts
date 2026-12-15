@@ -29,10 +29,10 @@ import type {
 import { DatabaseProbeRefused, SetupAlreadyComplete } from '../../setup.errors'
 import { SetupStepTracker } from '../../utils/setup-runner.utils'
 
+import type { EmitEvent } from '../../utils/setup-runner.utils'
 import type { LocalInitializationServiceShape } from '../local-initialization/local-initialization.service'
 import type { RemoteInitializationServiceShape } from '../remote-initialization/remote-initialization.service'
 import type { SetupEventService } from '../setup-event.service'
-import type { EmitEvent } from '../../utils/setup-runner.utils'
 
 export type SetupCompletionStatus = {
     nodeId: string

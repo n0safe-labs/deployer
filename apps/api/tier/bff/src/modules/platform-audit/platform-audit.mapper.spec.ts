@@ -106,6 +106,9 @@ describe('the request → audit event mapper', () => {
         expect(isExplicitlyRecorded('POST', '/audit/retention/enforce')).toBe(
             true
         )
+        expect(
+            isExplicitlyRecorded('POST', '/audit/retention/enforce-all')
+        ).toBe(true)
         expect(isExplicitlyRecorded('POST', '/audit/holds')).toBe(true)
         expect(
             isExplicitlyRecorded(

@@ -442,6 +442,40 @@ export function countBySeverity(
     return counts
 }
 
+export type ScannerOutcomeLike = {
+    scanner: string
+    status: string
+    error: string | null
+}
+
+/** A clean claim needs a real vulnerability scanner (Trivy or Grype) to have completed; Dive is layers only. */
+export function vulnerabilityScannerCompleted(
+    results: readonly ScannerOutcomeLike[]
+): boolean {
+    return results.some(
+        (result) => result.scanner !== 'dive' && result.status === 'completed'
+    )
+}
+
+export function incompleteVulnerabilityScanners(
+    results: readonly ScannerOutcomeLike[]
+): ScannerOutcomeLike[] {
+    return results.filter(
+        (result) => result.scanner !== 'dive' && result.status !== 'completed'
+    )
+}
+
+export function scannerOutcomeLine(
+    results: readonly ScannerOutcomeLike[]
+): string {
+    return results
+        .map(
+            (result) =>
+                `${result.scanner} ${result.status}${result.error === null ? '' : ` — ${result.error}`}`
+        )
+        .join(' · ')
+}
+
 export function severityMark(severity: Severity): { tone: Tone; word: string } {
     switch (severity) {
         case 'critical':

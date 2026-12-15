@@ -1,6 +1,6 @@
 ---
 title: backups API
-description: "Operations in the backups namespace of the Deployer BFF API."
+description: 'Operations in the backups namespace of the Deployer BFF API.'
 order: 7
 ---
 
@@ -31,9 +31,9 @@ Create a new backupsCopy in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `backupId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `backupId` | yes      | string |
 
 ### Response
 
@@ -49,7 +49,9 @@ curl -X POST 'https://api.example.test/backups/<backupId>/copy' \
 ### TypeScript
 
 ```ts
-const result = await deployer.backups.copy({ params: { backupId: '<backupId>' } })
+const result = await deployer.backups.copy({
+    params: { backupId: '<backupId>' },
+})
 ```
 
 ## `backups.create`
@@ -91,9 +93,9 @@ Delete a backupsDelete by backupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `backupId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `backupId` | yes      | string |
 
 ### Response
 
@@ -109,7 +111,9 @@ curl -X DELETE 'https://api.example.test/backups/<backupId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.backups.delete({ params: { backupId: '<backupId>' } })
+const result = await deployer.backups.delete({
+    params: { backupId: '<backupId>' },
+})
 ```
 
 ## `backups.download`
@@ -122,9 +126,9 @@ Retrieve a specific backupsDownload by their backupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `backupId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `backupId` | yes      | string |
 
 ### Response
 
@@ -140,7 +144,9 @@ curl -X GET 'https://api.example.test/backups/<backupId>/download' \
 ### TypeScript
 
 ```ts
-const result = await deployer.backups.download({ params: { backupId: '<backupId>' } })
+const result = await deployer.backups.download({
+    params: { backupId: '<backupId>' },
+})
 ```
 
 ## `backups.drill`
@@ -153,9 +159,9 @@ Create a new backupsDrill in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `backupId` | yes | string |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| params   | `backupId` | yes      | string |
 
 ### Response
 
@@ -171,7 +177,9 @@ curl -X POST 'https://api.example.test/backups/<backupId>/drill' \
 ### TypeScript
 
 ```ts
-const result = await deployer.backups.drill({ params: { backupId: '<backupId>' } })
+const result = await deployer.backups.drill({
+    params: { backupId: '<backupId>' },
+})
 ```
 
 ## `backups.list`
@@ -213,10 +221,10 @@ Create a new backupsRestore in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `backupId` | yes | string |
-| body | `confirm` | no | boolean |
+| Location | Name       | Required | Type    |
+| -------- | ---------- | -------- | ------- |
+| params   | `backupId` | yes      | string  |
+| body     | `confirm`  | no       | boolean |
 
 ### Response
 
@@ -234,7 +242,10 @@ curl -X POST 'https://api.example.test/backups/<backupId>/restore' \
 ### TypeScript
 
 ```ts
-const result = await deployer.backups.restore({ params: { backupId: '<backupId>' }, body: { confirm: true } })
+const result = await deployer.backups.restore({
+    params: { backupId: '<backupId>' },
+    body: { confirm: true },
+})
 ```
 
 ## `backups.runs`
@@ -247,9 +258,9 @@ Retrieve a list of backupsRunss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `limit` | no | number |
+| Location | Name    | Required | Type   |
+| -------- | ------- | -------- | ------ |
+| query    | `limit` | no       | number |
 
 ### Response
 
@@ -307,12 +318,12 @@ Create a new backupsScheduleUpdate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `enabled` | yes | boolean |
-| body | `intervalSeconds` | yes | number |
-| body | `retentionKeep` | yes | number |
-| body | `drillAfter` | yes | boolean |
+| Location | Name              | Required | Type    |
+| -------- | ----------------- | -------- | ------- |
+| body     | `enabled`         | yes      | boolean |
+| body     | `intervalSeconds` | yes      | number  |
+| body     | `retentionKeep`   | yes      | number  |
+| body     | `drillAfter`      | yes      | boolean |
 
 ### Response
 
@@ -330,5 +341,10 @@ curl -X POST 'https://api.example.test/backups/schedule' \
 ### TypeScript
 
 ```ts
-const result = await deployer.backups.updateSchedule({ enabled: true, intervalSeconds: 0, retentionKeep: 0, drillAfter: true })
+const result = await deployer.backups.updateSchedule({
+    enabled: true,
+    intervalSeconds: 0,
+    retentionKeep: 0,
+    drillAfter: true,
+})
 ```

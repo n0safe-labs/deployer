@@ -7,11 +7,11 @@ import {
     DockerEngineError,
 } from '../network/doors/docker-engine/docker-engine'
 import { HostCommands } from '../network/host-commands.port'
-import { WireguardPaths } from '../network/wireguard-paths.port'
 import {
     WireguardDriver,
     type WireguardDriverShape,
 } from '../network/wireguard/wireguard.service'
+import { WireguardPaths } from '../network/wireguard-paths.port'
 
 import { NodeReadiness } from './node-readiness.service'
 

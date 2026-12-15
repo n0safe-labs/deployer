@@ -63,7 +63,7 @@ class NodeAgentLauncherServiceImpl {
             // NET-057: no declared public address here on purpose. The operator's value lives in
             // `node_network_config`, which the wizard has not written yet; the API's bootstrap replaces this container
             // with it on its next supervision pass (they differ by one env entry).
-            { image }
+            { image, ...nodeAgentRuntimeOptions() }
         )
         if (outcome !== 'running') this.logger.log(`Mesh agent ${outcome}`)
         const status = await this.status(
@@ -125,6 +125,26 @@ class NodeAgentLauncherServiceImpl {
 }
 
 /** The tag: what a module provides and a consumer asks for (`NodeAgentLauncherService["Service"]` is its type). */
+
+function nodeAgentRuntimeOptions(): {
+    runtimeEnabled: boolean
+    runtimeSocketPath?: string
+    runtimeVolume?: string
+} {
+    const runtimeEnabled = ['true', '1'].includes(
+        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
+    )
+    const runtimeSocketPath =
+        process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? undefined
+    const runtimeVolume =
+        process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? undefined
+    return {
+        runtimeEnabled,
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeVolume === undefined ? {} : { runtimeVolume }),
+    }
+}
+
 export class NodeAgentLauncherService extends Context.Service<
     NodeAgentLauncherService,
     NodeAgentLauncherServiceImpl

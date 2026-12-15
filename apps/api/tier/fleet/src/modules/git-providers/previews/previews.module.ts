@@ -24,6 +24,7 @@ import {
     type EffectHostShape,
 } from '@deployer/nest-effect'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
@@ -39,7 +40,6 @@ import { PublicAccessPointService } from '@deployer/shared/core/modules/reachabi
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 import { ServiceClient } from '@deployer/shared/server'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
 import { DomainRouting } from '@/core/ports/domain-routing.port'
 import { GitHub, type GitHubShape } from '@/core/ports/github.port'
@@ -51,6 +51,12 @@ import {
     GitProviderClientRegistry,
     type GitProviderClientRegistryShape,
 } from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
+import { PreviewAdmissionGate } from '@/modules/previews/preview-admission.gate'
+import { PreviewAdmissionService } from '@/modules/previews/preview-admission.service'
+import { PreviewBindingService } from '@/modules/previews/preview-binding.service'
+import { PreviewOperatorService } from '@/modules/previews/preview-operator.service'
+import { PreviewPolicyResolver } from '@/modules/previews/preview-policy.service'
+import { PreviewProtectionService } from '@/modules/previews/preview-protection.service'
 import { PreviewEnvironmentStore } from '@/modules/providers/code/github/repositories/preview-environment.repository'
 import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
 import { ProvidersModule } from '@/modules/providers/providers.module'
@@ -174,6 +180,30 @@ export class PreviewsModule extends createModuleContext({
             useClass: PreviewLifecycleService.live,
         },
         { provide: PreviewTtlService, useClass: PreviewTtlService.live },
+        {
+            provide: PreviewPolicyResolver,
+            useValue: PreviewPolicyResolver.live,
+        },
+        {
+            provide: PreviewProtectionService,
+            useClass: PreviewProtectionService.live,
+        },
+        {
+            provide: PreviewAdmissionService,
+            useClass: PreviewAdmissionService.live,
+        },
+        {
+            provide: PreviewAdmissionGate,
+            useExisting: PreviewAdmissionService,
+        },
+        {
+            provide: PreviewBindingService,
+            useClass: PreviewBindingService.live,
+        },
+        {
+            provide: PreviewOperatorService,
+            useClass: PreviewOperatorService.live,
+        },
         // The outbox consumer, registered at module construction exactly like
         // the runtime's `service-deletion` consumer. Delivery is durable and
         // retried, so a failure here is not lost.

@@ -70,6 +70,12 @@ export const runtimeLogs = pgTable(
             table.occurredAt
         ),
         index('runtime_logs_occurred_idx').on(table.occurredAt),
+        // Explorer keyset page: service boundary + newest-first tie-broken order (0259).
+        index('runtime_logs_service_occurred_id_idx').on(
+            table.serviceId,
+            table.occurredAt.desc(),
+            table.id.desc()
+        ),
     ]
 )
 

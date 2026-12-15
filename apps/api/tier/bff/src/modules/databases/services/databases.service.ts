@@ -5,8 +5,8 @@ import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/c
 import { databaseContract } from '@deployer/runtime-contracts'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 
-import { DatabaseRevealStepUpRequired } from '../databases.errors'
 import { DatabasesClientsPort } from '../databases.clients.port'
+import { DatabaseRevealStepUpRequired } from '../databases.errors'
 
 import type { ContractRouterClient } from '@orpc/contract'
 
@@ -234,6 +234,41 @@ class DatabasesServiceImpl {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()
             return yield* runtime.backupScheduleCreate(input)
+        })
+    }
+
+    backupScheduleUpdate(input: DatabaseInput<'backupScheduleUpdate'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleUpdate(input)
+        })
+    }
+
+    backupSchedulePause(input: DatabaseInput<'backupSchedulePause'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupSchedulePause(input)
+        })
+    }
+
+    backupScheduleResume(input: DatabaseInput<'backupScheduleResume'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleResume(input)
+        })
+    }
+
+    backupScheduleEvents(input: DatabaseInput<'backupScheduleEvents'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupScheduleEvents(input)
+        })
+    }
+
+    backupDestinationStatus(input: DatabaseInput<'backupDestinationStatus'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.backupDestinationStatus(input)
         })
     }
 

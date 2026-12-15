@@ -12,13 +12,13 @@ import {
 } from '@/clients/service-clients.clients.port'
 
 import {
-    ProjectsReadService,
-    type ProjectsReadServiceShape,
-} from '../projects/services/projects-read.service'
-import {
     ScreenReadService,
     type ScreenReadServiceShape,
 } from '../../shared/screen-read/services/screen-read.service'
+import {
+    ProjectsReadService,
+    type ProjectsReadServiceShape,
+} from '../projects/services/projects-read.service'
 
 import { ServiceListService } from './service-list.service'
 

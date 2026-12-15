@@ -39,6 +39,7 @@ const policyRow = (
     scope: 'platform_audit',
     enabled: true,
     retentionDays: 30,
+    retentionHours: null,
     maxRows: null,
     updatedBy: null,
     createdAt: NOW,
@@ -59,6 +60,7 @@ const runRow = (
     blockedByHold: 0,
     checkpointId: null,
     error: null,
+    notChecked: [],
     startedAt: NOW,
     finishedAt: NOW,
     ...patch,
@@ -67,16 +69,42 @@ const runRow = (
 function doubles() {
     const runs: RetentionRunRecord[] = []
     const auditRows: PlatformAuditEventInput[] = []
+    const pruned: { scope: string; cutoff: Date }[] = []
+    const policies = new Map<string, RetentionPolicyRow | null>()
     let nextRun = 1
 
     const retention = {
-        policy: vi.fn((): Effect.Effect<RetentionPolicyRow, StorageFailure> =>
-            Effect.succeed(policyRow())
+        policy: vi.fn(
+            (
+                scope: RetentionPolicyRow['scope']
+            ): Effect.Effect<RetentionPolicyRow | null, StorageFailure> => {
+                if (policies.has(scope)) {
+                    return Effect.succeed(policies.get(scope) ?? null)
+                }
+                return Effect.succeed(
+                    scope === 'platform_audit' ? policyRow() : null
+                )
+            }
+        ),
+        pruneScope: vi.fn(
+            (input: {
+                readonly scope:
+                    | 'metric_samples'
+                    | 'metric_rollups'
+                    | 'docker_activity'
+                    | 'request_events'
+                    | 'log_drain_deliveries'
+                readonly cutoff: Date
+            }): Effect.Effect<{ deleted: number }, StorageFailure> => {
+                pruned.push({ scope: input.scope, cutoff: input.cutoff })
+                return Effect.succeed({ deleted: 3 })
+            }
         ),
         recordRun: vi.fn((input: RetentionRunRecord) => {
             runs.push(input)
             const row = runRow({
                 id: nextRun,
+                scope: input.scope,
                 trigger: input.trigger,
                 status: input.status,
                 cutoff: input.cutoff,
@@ -85,6 +113,7 @@ function doubles() {
                 blockedByHold: input.blockedByHold,
                 checkpointId: input.checkpointId,
                 error: input.error,
+                notChecked: [...(input.notChecked ?? [])],
                 startedAt: input.startedAt,
                 finishedAt: input.finishedAt,
             })
@@ -131,7 +160,16 @@ function doubles() {
             )
         )
 
-    return { runs, auditRows, retention, audit, provide }
+    return {
+        runs,
+        auditRows,
+        retention,
+        audit,
+        pruneScope: retention.pruneScope,
+        policies,
+        pruned,
+        provide,
+    }
 }
 
 describe('the platform audit enforcement worker', () => {
@@ -332,6 +370,212 @@ describe('the platform audit enforcement worker', () => {
         expect(runs[0]).toMatchObject({ status: 'failed' })
         expect(runs[0]?.error).toContain('at least 7 days')
         expect(audit.prune).not.toHaveBeenCalled()
+    })
+})
+
+describe('BFF-owned retention scope enforcement', () => {
+    it('prunes each store with the documented default when no row exists', async () => {
+        const { runs, pruneScope, auditRows, provide } = doubles()
+        const enforcement = new PlatformAuditRetentionEnforcement.live({
+            now: () => NOW,
+        })
+        const run = await provide(
+            enforcement.enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'docker_activity',
+            })
+        )
+        expect(run).toMatchObject({
+            scope: 'docker_activity',
+            status: 'succeeded',
+            deleted: 3,
+            eligible: 3,
+            notChecked: [],
+        })
+        expect(pruneScope).toHaveBeenCalledWith({
+            scope: 'docker_activity',
+            cutoff: new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000),
+        })
+        expect(runs[0]).toMatchObject({
+            scope: 'docker_activity',
+            status: 'succeeded',
+            deleted: 3,
+        })
+        expect(auditRows.at(-1)?.action).toBe('retention.enforced')
+    })
+
+    it('parks a disabled scope as a successful zero-delete run', async () => {
+        const { runs, policies, pruneScope, provide } = doubles()
+        policies.set(
+            'metric_samples',
+            policyRow({
+                scope: 'metric_samples',
+                enabled: false,
+                retentionDays: 2,
+                retentionHours: 24,
+            })
+        )
+        const run = await provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'metric_samples',
+            })
+        )
+        expect(run).toMatchObject({
+            scope: 'metric_samples',
+            status: 'succeeded',
+            cutoff: null,
+            deleted: 0,
+        })
+        expect(pruneScope).not.toHaveBeenCalled()
+        expect(runs[0]?.status).toBe('succeeded')
+    })
+
+    it('fails an out-of-bounds metric policy with a typed error and ledger row', async () => {
+        const { runs, policies, pruneScope, provide } = doubles()
+        policies.set(
+            'metric_rollups',
+            policyRow({
+                scope: 'metric_rollups',
+                retentionDays: 0,
+            })
+        )
+        await expect(
+            provide(
+                new PlatformAuditRetentionEnforcement.live({
+                    now: () => NOW,
+                }).enforce({
+                    trigger: 'manual',
+                    actor: ACTOR,
+                    scope: 'metric_rollups',
+                })
+            )
+        ).rejects.toBeInstanceOf(PlatformAuditEnforcementFailedError)
+        expect(pruneScope).not.toHaveBeenCalled()
+        expect(runs.at(-1)).toMatchObject({
+            scope: 'metric_rollups',
+            status: 'failed',
+            notChecked: [],
+        })
+        expect(runs.at(-1)?.error).toContain(
+            'retention_policies.metric_rollups'
+        )
+    })
+
+    it('records a missing target table as degraded with notChecked', async () => {
+        const fixture = doubles()
+        fixture.policies.set('metric_samples', null)
+        fixture.pruneScope.mockReturnValue(
+            Effect.fail(
+                new StorageFailure({
+                    cause: Object.assign(
+                        new Error('relation "metric_samples" does not exist'),
+                        { code: '42P01' }
+                    ),
+                })
+            )
+        )
+        const run = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'metric_samples',
+            })
+        )
+        expect(run).toMatchObject({
+            scope: 'metric_samples',
+            status: 'degraded',
+            deleted: null,
+            notChecked: ['metric_samples:metric_samples'],
+        })
+        expect(run?.error).toContain('metric_samples')
+        expect(run?.error).toContain('missing')
+        expect(fixture.runs.at(-1)).toMatchObject({
+            status: 'degraded',
+            notChecked: ['metric_samples:metric_samples'],
+        })
+        expect(fixture.auditRows.at(-1)?.action).toBe(
+            'retention.enforcement-degraded'
+        )
+    })
+
+    it('enforceAll runs every BFF-owned scope and never the identity/runtime scopes', async () => {
+        const fixture = doubles()
+        fixture.audit.prune.mockReturnValue(
+            Effect.succeed({
+                dryRun: false,
+                retentionDays: 30,
+                cutoff: NOW.toISOString(),
+                deleted: 1,
+                eligible: 1,
+                blockedByHold: 0,
+                truncated: false,
+                skippedByLock: false,
+                checkpoint: null,
+                generatedAt: NOW.toISOString(),
+            })
+        )
+        const result = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforceAll({ trigger: 'manual', actor: ACTOR })
+        )
+        expect(result.runs.map((run) => run.scope)).toEqual([
+            'platform_audit',
+            'metric_samples',
+            'metric_rollups',
+            'docker_activity',
+            'request_events',
+            'log_drain_deliveries',
+        ])
+        expect(
+            result.runs.some(
+                (run) =>
+                    run.scope === 'auth_audit' || run.scope === 'runtime_logs'
+            )
+        ).toBe(false)
+        expect(fixture.runs).toHaveLength(6)
+        expect(fixture.pruneScope).toHaveBeenCalledTimes(5)
+    })
+
+    it('enforceAll continues past a failed scope and returns its failed run', async () => {
+        const fixture = doubles()
+        fixture.audit.prune.mockReturnValue(
+            Effect.succeed({
+                dryRun: false,
+                retentionDays: 30,
+                cutoff: NOW.toISOString(),
+                deleted: 0,
+                eligible: 0,
+                blockedByHold: 0,
+                truncated: false,
+                skippedByLock: false,
+                checkpoint: null,
+                generatedAt: NOW.toISOString(),
+            })
+        )
+        fixture.policies.set(
+            'metric_samples',
+            policyRow({
+                scope: 'metric_samples',
+                retentionDays: 0,
+            })
+        )
+        const result = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforceAll({ trigger: 'manual', actor: ACTOR })
+        )
+        expect(result.runs).toHaveLength(6)
+        expect(
+            result.runs.find((run) => run.scope === 'metric_samples')
+        ).toMatchObject({ status: 'failed' })
     })
 })
 

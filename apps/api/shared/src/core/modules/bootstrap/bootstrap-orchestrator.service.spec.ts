@@ -6,6 +6,8 @@ import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../supervisors/platform/swarm-ap
 
 import { BootstrapOrchestratorService } from './bootstrap-orchestrator.service'
 
+import type { EnvService } from '../../../config/env/env.module'
+
 /**
  * The API tier boots BEHIND setup. Until the operator's decision has been executed (`setup_done`), the boot pipeline
  * must start NOTHING: no overlay wiring, no database supervisor, no migration, no default admin. Each of those is a
@@ -33,7 +35,7 @@ function makeOrchestrator(
         orchestrator: { convergeNow } as never,
         managed: new ManagedServices.live({
             get: () => undefined,
-        } as never),
+        } as unknown as EnvService),
     })
     /** The boot pipeline is the service's `onApplicationBootstrap` lifecycle step: it runs once every module has initialised. */
     const boot = () => Effect.runPromise(service.onApplicationBootstrap())

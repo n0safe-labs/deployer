@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { AgentStore, agentStoreOver } from '../agent-store/agent-store'
+
 import { swarmCredentialFrom } from './swarm-credential'
 
 const store = () => agentStoreOver(new DatabaseSync(':memory:') as never)

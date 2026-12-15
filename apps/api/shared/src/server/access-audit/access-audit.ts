@@ -109,8 +109,15 @@ export function enforceAccessAudit(
         readonly mode?: AccessAuditMode
     } = {}
 ): void {
-    const mode = options.mode ?? 'report'
-    if (mode === 'off') return
+    const mode = options.mode ?? 'strict'
+    if (mode === 'off' || mode === 'report') {
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error(
+                `access-audit mode '${mode}' is refused in production; use 'strict'`
+            )
+        }
+        if (mode === 'off') return
+    }
     const { audit, unauditable } = auditModules(modules)
     const verdict = assertAccessDeclared(audit, options.ledger ?? [])
     const log = logger.scope('access-audit')

@@ -1,0 +1,16 @@
+{
+    "extends": "@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "module": "ES2022",
+        "moduleResolution": "bundler",
+        "types": ["node"]
+    },
+    "include": [
+        "pkg-build.config.ts",
+        "vitest.config.mts",
+        "src/**/*",
+        "scripts/**/*",
+        "index.ts"
+    ],
+    "exclude": ["node_modules", "dist", ".turbo"]
+}

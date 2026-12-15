@@ -8,11 +8,11 @@ import {
     agentStoreOver,
 } from '../../../../local/agent-store/agent-store'
 import { NodeState } from '../../../node/services/node-state/node-state.service'
-
 import { NodeAgents } from '../node-agents/node-agents.service'
 import { NodeIdentity } from '../node-identity.service'
-import { PlatformSecretSync } from './platform-secret-sync.service'
 import { GossipSettings } from '../roster-gossip/roster-gossip.service'
+
+import { PlatformSecretSync } from './platform-secret-sync.service'
 
 const NODE_ID = '0192f5c1-8f3b-4f2e-9a4d-2b7c1d3e5f60'
 

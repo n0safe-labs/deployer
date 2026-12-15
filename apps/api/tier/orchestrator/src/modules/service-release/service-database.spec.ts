@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { LocalDatabaseError, type NodeConfigRow } from '@deployer/node-state'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
@@ -278,7 +279,33 @@ describe('ServiceDatabaseProvisioner.adminDatabaseUrl', () => {
         get: () => undefined,
     } as unknown as EnvService
 
-    const provisioner = (row: unknown) =>
+    const rowFixture = (
+        overrides: Partial<NodeConfigRow> = {}
+    ): NodeConfigRow => ({
+        id: 1,
+        nodeId: 'n1',
+        strategy: 'local',
+        setupState: 'setup_done',
+        deployerVersion: null,
+        upgradedAtVersion: null,
+        meshUrlsSnapshot: null,
+        databaseUrl: null,
+        databaseProvisioning: null,
+        configuredAt: null,
+        peerServiceToken: null,
+        peerServiceTokenExpiresAt: null,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        platformSecret: null,
+        platformSecretUpdatedAt: null,
+        platformSecretGeneration: 1,
+        platformSecretPrevious: null,
+        scanConfig: null,
+        postSetupFlags: null,
+        swarmConfig: null,
+        ...overrides,
+    })
+
+    const provisioner = (row: NodeConfigRow | null) =>
         new ServiceDatabaseProvisioner.live(environment, {
             find: () => Effect.succeed(row),
         } as unknown as LocalNodeConfig['Service'])
@@ -293,17 +320,25 @@ describe('ServiceDatabaseProvisioner.adminDatabaseUrl', () => {
         const url = 'postgresql://admin:secret@db:5432/deployer'
         await expect(
             Effect.runPromise(
-                provisioner({
-                    databaseProvisioning: 'external',
-                    databaseUrl: url,
-                }).adminDatabaseUrl()
+                provisioner(
+                    rowFixture({
+                        databaseProvisioning: 'external',
+                        databaseUrl: url,
+                    })
+                ).adminDatabaseUrl()
             )
         ).resolves.toBe(url)
     })
 
     it('is null when reading the row fails', async () => {
         const failing = new ServiceDatabaseProvisioner.live(environment, {
-            find: () => Effect.fail(new Error('local database is locked')),
+            find: () =>
+                Effect.fail(
+                    new LocalDatabaseError({
+                        operation: 'find node_config',
+                        reason: 'local database is locked',
+                    })
+                ),
         } as unknown as LocalNodeConfig['Service'])
 
         await expect(

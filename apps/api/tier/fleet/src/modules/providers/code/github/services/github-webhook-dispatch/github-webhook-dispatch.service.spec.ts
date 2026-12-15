@@ -22,7 +22,6 @@ import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
 } from '../../repositories/preview-environment.repository'
-
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
@@ -32,13 +31,14 @@ import {
     type GithubDeploymentRuleServiceShape,
 } from '../github-deployment-rule/github-deployment-rule.service'
 import {
-    GithubWebhookDispatchService,
-    type GithubPrEvent,
-} from './github-webhook-dispatch.service'
-import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
 } from '../preview-provisioning/preview-provisioning.service'
+
+import {
+    GithubWebhookDispatchService,
+    type GithubPrEvent,
+} from './github-webhook-dispatch.service'
 
 const event: GithubPrEvent = {
     action: 'opened',

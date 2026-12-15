@@ -1,0 +1,25 @@
+{
+    "name": "version-missing-header",
+    "category": "version",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta",
+        "headers": {}
+    },
+    "expect": {
+        "status": 426,
+        "headers": {
+            "x-deployer-runtime-version": "1",
+            "x-deployer-runtime-version-min": "1",
+            "x-deployer-runtime-version-max": "1"
+        },
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "minVersion": 1,
+            "maxVersion": 1
+        },
+        "bodyContains": "\"requestId\""
+    },
+    "requires": "live-socket"
+}

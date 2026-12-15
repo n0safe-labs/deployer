@@ -349,6 +349,75 @@ describe('SavedViewsService.createView', () => {
         expect(view.filters).toEqual({ q: 'api', bogus: 'x' })
     })
 
+    it('stores logs and audit views with their own URL filter keys', async () => {
+        const { service, run } = makeService()
+
+        const logs = await run(
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Production errors',
+                    scope: 'user',
+                    screen: 'logs',
+                    filters: {
+                        project: 'proj-1',
+                        service: 'svc-1',
+                        environment: 'production',
+                        deployment: 'dep-1',
+                        level: 'error',
+                        stream: 'stderr',
+                        q: 'level:error -timeout',
+                        range: '1h',
+                    },
+                })
+            )
+        )
+        expect(logs.stale).toBe(false)
+        expect(logs.staleKeys).toEqual([])
+
+        const audit = await run(
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Deploys this week',
+                    scope: 'user',
+                    screen: 'audit',
+                    filters: {
+                        q: 'deploy',
+                        action: 'service.create',
+                        actor: 'user-1',
+                        resource: 'service',
+                        project: 'proj-1',
+                        service: 'svc-1',
+                        from: '2026-12-01',
+                        to: '2026-12-09',
+                    },
+                })
+            )
+        )
+        expect(audit.stale).toBe(false)
+        expect(audit.staleKeys).toEqual([])
+
+        const logsWithAuditKey = await run(
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Logs with a stale key',
+                    scope: 'user',
+                    screen: 'logs',
+                    filters: { q: 'boom', range: '24h', from: '2026-12-01' },
+                })
+            )
+        )
+        expect(logsWithAuditKey.stale).toBe(true)
+        expect(logsWithAuditKey.staleKeys).toEqual(['from'])
+
+        const listed = await run(
+            serviceEffect(service.listViews('user-1', { screen: 'logs' }))
+        )
+        expect(listed.items.map((view) => view.name).sort()).toEqual([
+            'Logs with a stale key',
+            'Production errors',
+        ])
+    })
+
     it('refuses a project view for a project the caller cannot read', async () => {
         const { service, run, views } = makeService(new Set())
 

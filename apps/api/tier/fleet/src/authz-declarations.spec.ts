@@ -28,11 +28,11 @@ import { PreviewController } from './modules/providers/code/github/controllers/p
 import { GitlabAppsController } from './modules/providers/code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './modules/providers/code/gitlab/controllers/gitlab.webhooks.controller'
 import { CloudflareController } from './modules/providers/dns/cloudflare/controllers/cloudflare.controller'
-import { DnsProvidersController } from './shared/dns/controllers/dns-providers.controller'
 import { RegistriesController } from './modules/providers/registry/controllers/registries.controller'
 import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
 import { StatusChecksController } from './modules/status-checks/controllers/status-checks.controller'
+import { DnsProvidersController } from './shared/dns/controllers/dns-providers.controller'
 
 /**
  * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
@@ -158,7 +158,7 @@ describe('fleet authz declarations', () => {
         expect(
             [...converted].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['cluster', 33],
+            ['cluster', 36],
             ['cloud', 13],
             ['nodes', 14],
             ['previews', 3],
@@ -170,7 +170,7 @@ describe('fleet authz declarations', () => {
             ['ingress', 25],
             ['statusChecks', 4],
             // 9 connection procedures + 3 previews + 1 public webhook.
-            ['gitProviders', 13],
+            ['gitProviders', 28],
         ])
     })
 

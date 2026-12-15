@@ -1,6 +1,6 @@
 ---
 title: registries API
-description: "Operations in the registries namespace of the Deployer BFF API."
+description: 'Operations in the registries namespace of the Deployer BFF API.'
 order: 55
 ---
 
@@ -30,9 +30,9 @@ Retrieve a specific registryCheck by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -60,13 +60,13 @@ Create a new registry in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `host` | yes | string |
-| body | `username` | yes | string |
-| body | `password` | yes | string |
-| body | `isActive` | no | boolean |
+| Location | Name       | Required | Type    |
+| -------- | ---------- | -------- | ------- |
+| body     | `name`     | yes      | string  |
+| body     | `host`     | yes      | string  |
+| body     | `username` | yes      | string  |
+| body     | `password` | yes      | string  |
+| body     | `isActive` | no       | boolean |
 
 ### Response
 
@@ -84,7 +84,13 @@ curl -X POST 'https://api.example.test/settings/registries' \
 ### TypeScript
 
 ```ts
-const result = await deployer.registries.create({ name: '<name>', host: '<host>', username: '<username>', password: '<password>', isActive: true })
+const result = await deployer.registries.create({
+    name: '<name>',
+    host: '<host>',
+    username: '<username>',
+    password: '<password>',
+    isActive: true,
+})
 ```
 
 ## `registries.dependants`
@@ -96,9 +102,9 @@ Retrieve a specific registryDependants by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -294,11 +300,11 @@ Retrieve a list of registryManifests
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
-| query | `repository` | yes | string |
-| query | `reference` | yes | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `id`         | yes      | string |
+| query    | `repository` | yes      | string |
+| query    | `reference`  | yes      | string |
 
 ### Response
 
@@ -314,7 +320,9 @@ curl -X GET 'https://api.example.test/settings/registries/manifest?id=<id>&repos
 ### TypeScript
 
 ```ts
-const result = await deployer.registries.manifest({ query: { id: '<id>', repository: '<repository>', reference: '<reference>' } })
+const result = await deployer.registries.manifest({
+    query: { id: '<id>', repository: '<repository>', reference: '<reference>' },
+})
 ```
 
 ## `registries.remove`
@@ -326,9 +334,9 @@ Delete a registryRemove by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -356,12 +364,12 @@ Retrieve a list of registryRepositoriess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
-| query | `q` | no | string |
-| query | `cursor` | no | string |
-| query | `limit` | no | number |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `id`     | yes      | string |
+| query    | `q`      | no       | string |
+| query    | `cursor` | no       | string |
+| query    | `limit`  | no       | number |
 
 ### Response
 
@@ -377,7 +385,9 @@ curl -X GET 'https://api.example.test/settings/registries/repositories?id=<id>&q
 ### TypeScript
 
 ```ts
-const result = await deployer.registries.repositories({ query: { id: '<id>', q: '<q>', cursor: '<cursor>', limit: 0 } })
+const result = await deployer.registries.repositories({
+    query: { id: '<id>', q: '<q>', cursor: '<cursor>', limit: 0 },
+})
 ```
 
 ## `registries.tags`
@@ -389,12 +399,12 @@ Retrieve a list of registryTagss
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `id` | yes | string |
-| query | `repository` | yes | string |
-| query | `cursor` | no | string |
-| query | `limit` | no | number |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| query    | `id`         | yes      | string |
+| query    | `repository` | yes      | string |
+| query    | `cursor`     | no       | string |
+| query    | `limit`      | no       | number |
 
 ### Response
 
@@ -410,7 +420,14 @@ curl -X GET 'https://api.example.test/settings/registries/tags?id=<id>&repositor
 ### TypeScript
 
 ```ts
-const result = await deployer.registries.tags({ query: { id: '<id>', repository: '<repository>', cursor: '<cursor>', limit: 0 } })
+const result = await deployer.registries.tags({
+    query: {
+        id: '<id>',
+        repository: '<repository>',
+        cursor: '<cursor>',
+        limit: 0,
+    },
+})
 ```
 
 ## `registries.update`
@@ -422,14 +439,14 @@ Update specific fields of registryRow
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `host` | no | string |
-| body | `username` | no | string |
-| body | `password` | no | string |
-| body | `isActive` | no | boolean |
+| Location | Name       | Required | Type    |
+| -------- | ---------- | -------- | ------- |
+| params   | `id`       | yes      | string  |
+| body     | `name`     | no       | string  |
+| body     | `host`     | no       | string  |
+| body     | `username` | no       | string  |
+| body     | `password` | no       | string  |
+| body     | `isActive` | no       | boolean |
 
 ### Response
 
@@ -447,5 +464,14 @@ curl -X PATCH 'https://api.example.test/settings/registries/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.registries.update({ params: { id: '<id>' }, body: { name: '<name>', host: '<host>', username: '<username>', password: '<password>', isActive: true } })
+const result = await deployer.registries.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        host: '<host>',
+        username: '<username>',
+        password: '<password>',
+        isActive: true,
+    },
+})
 ```

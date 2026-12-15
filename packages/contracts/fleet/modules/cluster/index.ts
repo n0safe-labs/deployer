@@ -358,6 +358,117 @@ export type ClusterServiceRollbackResult = z.infer<
     typeof clusterServiceRollbackResultSchema
 >
 
+export const clusterForceUpdateServiceInputSchema = z.object({
+    serviceId: z.string().min(1),
+})
+export type ClusterForceUpdateServiceInput = z.infer<
+    typeof clusterForceUpdateServiceInputSchema
+>
+
+export const clusterForceUpdateResultSchema = z.object({
+    serviceId: z.string(),
+    forceUpdate: z.number().int().nonnegative(),
+})
+export type ClusterForceUpdateResult = z.infer<
+    typeof clusterForceUpdateResultSchema
+>
+
+// ─── Fleet task history and service operation provenance (F04) ──────────────
+// Persisted task state observations (with the previous state on a transition)
+// and the operator/system operations applied to swarm services.
+
+export const clusterTaskHistoryEventKindSchema = z.enum([
+    'observed',
+    'state-change',
+])
+export type ClusterTaskHistoryEventKind = z.infer<
+    typeof clusterTaskHistoryEventKindSchema
+>
+
+export const clusterTaskHistoryItemSchema = z.object({
+    id: z.string(),
+    taskId: z.string(),
+    serviceId: z.string().nullable(),
+    serviceName: z.string().nullable(),
+    nodeId: z.string().nullable(),
+    slot: z.number().int().nullable(),
+    state: z.string(),
+    desiredState: z.string().nullable(),
+    previousState: z.string().nullable(),
+    eventKind: clusterTaskHistoryEventKindSchema,
+    error: z.string().nullable(),
+    image: z.string().nullable(),
+    containerId: z.string().nullable(),
+    occurredAt: z.string(),
+    observedAt: z.string(),
+})
+export type ClusterTaskHistoryItem = z.infer<
+    typeof clusterTaskHistoryItemSchema
+>
+
+export const clusterTaskHistoryQuerySchema = z.object({
+    limit: z.number().int().min(1).max(200).optional(),
+    offset: z.number().int().min(0).optional(),
+    nodeId: z.string().min(1).optional(),
+    serviceId: z.string().min(1).optional(),
+    taskId: z.string().min(1).optional(),
+    state: z.string().min(1).optional(),
+    eventKind: clusterTaskHistoryEventKindSchema.optional(),
+    q: z.string().min(1).optional(),
+    since: z.iso.datetime().optional(),
+})
+export type ClusterTaskHistoryQuery = z.infer<
+    typeof clusterTaskHistoryQuerySchema
+>
+
+export const clusterTaskHistoryPageSchema = z.object({
+    items: z.array(clusterTaskHistoryItemSchema),
+    total: z.number().int().nonnegative(),
+    limit: z.number().int().min(1),
+    offset: z.number().int().min(0),
+})
+export type ClusterTaskHistoryPage = z.infer<
+    typeof clusterTaskHistoryPageSchema
+>
+
+export const clusterServiceOperationSchema = z.object({
+    id: z.string(),
+    serviceId: z.string(),
+    serviceName: z.string().nullable(),
+    nodeId: z.string().nullable(),
+    action: z.string(),
+    source: z.string(),
+    actorId: z.string().nullable(),
+    actorName: z.string().nullable(),
+    reason: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()).nullable(),
+    occurredAt: z.string(),
+})
+export type ClusterServiceOperation = z.infer<
+    typeof clusterServiceOperationSchema
+>
+
+export const clusterServiceOperationQuerySchema = z.object({
+    limit: z.number().int().min(1).max(200).optional(),
+    offset: z.number().int().min(0).optional(),
+    serviceId: z.string().min(1).optional(),
+    action: z.string().min(1).optional(),
+    nodeId: z.string().min(1).optional(),
+})
+export type ClusterServiceOperationQuery = z.infer<
+    typeof clusterServiceOperationQuerySchema
+>
+
+export const clusterServiceOperationPageSchema = z.object({
+    items: z.array(clusterServiceOperationSchema),
+    total: z.number().int().nonnegative(),
+    limit: z.number().int().min(1),
+    offset: z.number().int().min(0),
+})
+export type ClusterServiceOperationPage = z.infer<
+    typeof clusterServiceOperationPageSchema
+>
+
 // ─── Local image cleanup (CLUSTER-057) ──────────────────────────────────────
 
 export const clusterImagePruneInputSchema = z.object({
@@ -791,6 +902,46 @@ export const clusterRollbackServiceContract = serviceRollbackOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const taskHistoryOps = standard.zod(
+    clusterTaskHistoryPageSchema,
+    'clusterTaskHistory'
+)
+const serviceOperationsOps = standard.zod(
+    clusterServiceOperationPageSchema,
+    'clusterServiceOperations'
+)
+const serviceForceUpdateOps = standard.zod(
+    clusterForceUpdateResultSchema,
+    'clusterServiceForceUpdate'
+)
+
+/** Persisted task state observations, newest first, with filters and paging. */
+export const clusterListTaskHistoryContract = taskHistoryOps
+    .list()
+    .path('/tasks/history')
+    .input((b) => b.query(clusterTaskHistoryQuerySchema))
+    .output(clusterTaskHistoryPageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Persisted service operations (operator + system provenance), newest first. */
+export const clusterListServiceOperationsContract = serviceOperationsOps
+    .list()
+    .path('/services/operations')
+    .input((b) => b.query(clusterServiceOperationQuerySchema))
+    .output(clusterServiceOperationPageSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Bump TaskTemplate.ForceUpdate so the scheduler starts fresh tasks. */
+export const clusterForceUpdateServiceContract = serviceForceUpdateOps
+    .create()
+    .path('/services/force-update')
+    .input((b) => b.body(clusterForceUpdateServiceInputSchema))
+    .output(clusterForceUpdateResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** Prune unused images on THIS engine and report what was freed. */
 export const clusterPruneImagesContract = imagePruneOps
     .create()
@@ -940,11 +1091,14 @@ export const clusterContract = oc
         scaleService: clusterScaleServiceContract,
         removeService: clusterRemoveServiceContract,
         rollbackService: clusterRollbackServiceContract,
+        forceUpdateService: clusterForceUpdateServiceContract,
         pruneImages: clusterPruneImagesContract,
         pullImage: clusterPullImageContract,
         removeVolume: clusterRemoveVolumeContract,
         listTasks: clusterListTasksContract,
         streamTasks: clusterStreamTasksContract,
+        listTaskHistory: clusterListTaskHistoryContract,
+        listServiceOperations: clusterListServiceOperationsContract,
         getNodeResources: clusterGetNodeResourcesContract,
         streamNodeResources: clusterStreamNodeResourcesContract,
         getSwarmConfig: clusterGetSwarmConfigContract,

@@ -3,6 +3,7 @@ import { Context, Effect } from 'effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -18,7 +19,6 @@ import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
 } from '../../repositories/preview-environment.repository'
-
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,

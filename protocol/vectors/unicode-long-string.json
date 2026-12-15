@@ -1,0 +1,26 @@
+{
+    "name": "unicode-long-string",
+    "category": "unicode",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/length",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/octet-stream"
+        },
+        "body": {
+            "repeat": {
+                "char": "a",
+                "bytes": 65536
+            }
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "bytes": 65536
+        }
+    },
+    "requires": "fake-agent"
+}

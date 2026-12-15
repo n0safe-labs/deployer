@@ -15,7 +15,6 @@ import { resolveRuntimeSocketPath } from '../../../config/node-agent.env'
  * the constructor explicitly.
  */
 function socketPathFromEnv(): string {
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime socket path, not a build variable
     const socket = process.env.NODE_AGENT_RUNTIME_SOCKET
     return resolveRuntimeSocketPath({ NODE_AGENT_RUNTIME_SOCKET: socket })
 }

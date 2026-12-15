@@ -15,6 +15,7 @@ import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { notificationOrpc } from './client'
+import { digestCopy, digestFlushOutcome } from './model'
 
 const DIGESTS = notificationOrpc.digests.key()
 
@@ -141,27 +142,19 @@ export function useFlushDigests() {
         ...notificationOrpc.digestFlush.mutationOptions(),
         onSuccess: (result) => {
             void queryClient.invalidateQueries({ queryKey: DIGESTS })
-            const parts: string[] = []
-            if (result.flushedCount > 0)
-                parts.push(`${String(result.flushedCount)} sent`)
-            if (result.failedCount > 0)
-                parts.push(`${String(result.failedCount)} failed`)
-            if (result.notConfiguredCount > 0)
-                parts.push(`${String(result.notConfiguredCount)} needs setup`)
-            if (result.suppressedCount > 0)
-                parts.push(`${String(result.suppressedCount)} suppressed`)
-            if (result.results.length === 0) {
-                notify.info('Nothing is due')
+            const outcome = digestFlushOutcome(result)
+            if (outcome.kind === 'none') {
+                notify.info(digestCopy.toasts.nothingDue)
                 return
             }
-            if (result.failedCount > 0 || result.notConfiguredCount > 0) {
+            if (outcome.kind === 'failure') {
                 notify.failure(
-                    'flush every digest',
-                    new Error(parts.join(', '))
+                    digestCopy.toasts.flushFailureLabel,
+                    new Error(outcome.detail)
                 )
                 return
             }
-            notify.success(`Flushed ${parts.join(', ')}`)
+            notify.success(digestCopy.toasts.flushSuccess(outcome.detail))
         },
         onError: (error) => {
             notify.failure('flush the digests', error)

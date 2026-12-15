@@ -1,6 +1,6 @@
 ---
 title: serviceObservability API
-description: "Operations in the serviceObservability namespace of the Deployer BFF API."
+description: 'Operations in the serviceObservability namespace of the Deployer BFF API.'
 order: 63
 ---
 
@@ -30,13 +30,13 @@ Retrieve a specific serviceObservabilityLogs by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `deploymentId` | no | string |
-| query | `containers` | no | array |
-| query | `since` | no | date |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `serviceId`    | yes      | string |
+| query    | `deploymentId` | no       | string |
+| query    | `containers`   | no       | array  |
+| query    | `since`        | no       | date   |
+| query    | `limit`        | no       | number |
 
 ### Response
 
@@ -52,7 +52,15 @@ curl -X GET 'https://api.example.test/services/<serviceId>/logs?deploymentId=<de
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceObservability.logs({ params: { serviceId: '<serviceId>' }, query: { deploymentId: '<deploymentId>', containers: [], since: '<since>', limit: 0 } })
+const result = await deployer.serviceObservability.logs({
+    params: { serviceId: '<serviceId>' },
+    query: {
+        deploymentId: '<deploymentId>',
+        containers: [],
+        since: '<since>',
+        limit: 0,
+    },
+})
 ```
 
 ## `serviceObservability.logsHistory`
@@ -64,18 +72,18 @@ Retrieve a specific serviceObservabilityLogsHistory by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `deploymentId` | no | string |
-| query | `environment` | no | string |
-| query | `containers` | no | array |
-| query | `levels` | no | array |
-| query | `search` | no | string |
-| query | `since` | no | date |
-| query | `until` | no | date |
-| query | `before` | no | date |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `serviceId`    | yes      | string |
+| query    | `deploymentId` | no       | string |
+| query    | `environment`  | no       | string |
+| query    | `containers`   | no       | array  |
+| query    | `levels`       | no       | array  |
+| query    | `search`       | no       | string |
+| query    | `since`        | no       | date   |
+| query    | `until`        | no       | date   |
+| query    | `before`       | no       | date   |
+| query    | `limit`        | no       | number |
 
 ### Response
 
@@ -91,7 +99,20 @@ curl -X GET 'https://api.example.test/services/<serviceId>/logs/history?deployme
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceObservability.logsHistory({ params: { serviceId: '<serviceId>' }, query: { deploymentId: '<deploymentId>', environment: '<environment>', containers: [], levels: [], search: '<search>', since: '<since>', until: '<until>', before: '<before>', limit: 0 } })
+const result = await deployer.serviceObservability.logsHistory({
+    params: { serviceId: '<serviceId>' },
+    query: {
+        deploymentId: '<deploymentId>',
+        environment: '<environment>',
+        containers: [],
+        levels: [],
+        search: '<search>',
+        since: '<since>',
+        until: '<until>',
+        before: '<before>',
+        limit: 0,
+    },
+})
 ```
 
 ## `serviceObservability.logsStream`
@@ -103,11 +124,11 @@ Retrieve a list of serviceObservabilityLogsStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `deploymentId` | no | string |
-| query | `containers` | no | array |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `serviceId`    | yes      | string |
+| query    | `deploymentId` | no       | string |
+| query    | `containers`   | no       | array  |
 
 ### Response
 
@@ -123,7 +144,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/logs/stream?deploymen
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceObservability.logsStream({ params: { serviceId: '<serviceId>' }, query: { deploymentId: '<deploymentId>', containers: [] } })
+const result = await deployer.serviceObservability.logsStream({
+    params: { serviceId: '<serviceId>' },
+    query: { deploymentId: '<deploymentId>', containers: [] },
+})
 ```
 
 This procedure streams; iterate the result instead of awaiting a single value.
@@ -137,11 +161,11 @@ Retrieve a specific serviceObservabilityMetrics by their serviceId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `deploymentId` | no | string |
-| query | `containers` | no | array |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `serviceId`    | yes      | string |
+| query    | `deploymentId` | no       | string |
+| query    | `containers`   | no       | array  |
 
 ### Response
 
@@ -157,7 +181,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/metrics?deploymentId=
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceObservability.metrics({ params: { serviceId: '<serviceId>' }, query: { deploymentId: '<deploymentId>', containers: [] } })
+const result = await deployer.serviceObservability.metrics({
+    params: { serviceId: '<serviceId>' },
+    query: { deploymentId: '<deploymentId>', containers: [] },
+})
 ```
 
 ## `serviceObservability.metricsStream`
@@ -169,11 +196,11 @@ Retrieve a list of serviceObservabilityMetricsStreams
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `serviceId` | yes | string |
-| query | `deploymentId` | no | string |
-| query | `containers` | no | array |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| params   | `serviceId`    | yes      | string |
+| query    | `deploymentId` | no       | string |
+| query    | `containers`   | no       | array  |
 
 ### Response
 
@@ -189,7 +216,10 @@ curl -X GET 'https://api.example.test/services/<serviceId>/metrics/stream?deploy
 ### TypeScript
 
 ```ts
-const result = await deployer.serviceObservability.metricsStream({ params: { serviceId: '<serviceId>' }, query: { deploymentId: '<deploymentId>', containers: [] } })
+const result = await deployer.serviceObservability.metricsStream({
+    params: { serviceId: '<serviceId>' },
+    query: { deploymentId: '<deploymentId>', containers: [] },
+})
 ```
 
 This procedure streams; iterate the result instead of awaiting a single value.

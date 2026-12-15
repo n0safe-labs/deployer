@@ -9,20 +9,20 @@ import { CurrentActor } from '@n0safe-labs/effect-core'
 import { procedure, type RequiredBy } from '@deployer/nest-effect'
 
 import { signSystemActorClaim, SYSTEM_ACTOR_HEADER } from '../../system-actor'
-
 import { AuthUtils, AuthUtilsEmpty } from '../auth-utils/auth-utils'
-import {
-    publicAccess,
-    requireAuth,
-    requirePlatformRole,
-    requireSystemActor,
-} from './middlewares'
 import { PlatformSecret, type PlatformSecretShape } from '../secrets'
 import {
     SessionResolver,
     type SessionResolverShape,
 } from '../session-resolver/session-resolver'
 import { assertAuthenticated } from '../types/types'
+
+import {
+    publicAccess,
+    requireAuth,
+    requirePlatformRole,
+    requireSystemActor,
+} from './middlewares'
 
 import type { UserSession } from '../auth-utils/auth-utils'
 

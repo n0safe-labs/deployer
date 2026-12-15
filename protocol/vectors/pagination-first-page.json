@@ -1,0 +1,29 @@
+{
+    "name": "pagination-first-page",
+    "category": "pagination",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/items?limit=2",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "items": [
+                {
+                    "id": "item-1",
+                    "position": 1
+                },
+                {
+                    "id": "item-2",
+                    "position": 2
+                }
+            ],
+            "nextCursor": "cpage_2"
+        }
+    },
+    "requires": "fake-agent"
+}

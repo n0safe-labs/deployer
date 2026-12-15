@@ -1,4 +1,5 @@
 import type { LogsExplorerLine } from '@deployer/bff-contracts/modules/logs'
+import type { SavedViewFilters } from '@deployer/bff-contracts/modules/saved-views'
 
 /**
  * The windows the explorer offers.
@@ -66,6 +67,47 @@ export function logLineText(line: LogsExplorerLine): string {
     return `[${source}/${line.containerName}] ${line.message}`
 }
 
+/**
+ * One positive term to highlight in the viewer for the structured search.
+ * Skips negations and `field:value` predicates (including unknown keys) and
+ * returns the first quoted phrase or bare word; an unclosed quote reads to
+ * the end like the server parser. Empty when the query has no positive term.
+ */
+export function logHighlightTerm(search: string): string {
+    let index = 0
+    const isSpace = (char: string) => /\s/.test(char)
+    while (index < search.length) {
+        while (index < search.length && isSpace(search[index] ?? '')) {
+            index += 1
+        }
+        if (index >= search.length) break
+        let negated = false
+        if (
+            search[index] === '-' &&
+            index + 1 < search.length &&
+            !isSpace(search[index + 1] ?? '')
+        ) {
+            negated = true
+            index += 1
+        }
+        if (search[index] === '"') {
+            let end = index + 1
+            while (end < search.length && search[end] !== '"') end += 1
+            const value = search.slice(index + 1, end)
+            index = end < search.length ? end + 1 : search.length
+            if (!negated && value.trim() !== '') return value
+            continue
+        }
+        let end = index
+        while (end < search.length && !isSpace(search[end] ?? '')) end += 1
+        const token = search.slice(index, end)
+        index = end
+        if (negated || token === '' || token.includes(':')) continue
+        return token
+    }
+    return ''
+}
+
 /** A screen-readable clock: the date is included because a window can span days. */
 export function logClock(at: string): string {
     const date = new Date(at)
@@ -86,23 +128,45 @@ export function logLinesToText(lines: readonly LogsExplorerLine[]): string {
 
 // ── Saved views ──────────────────────────────────────────────────────────────
 
-/**
- * A named combination of search, filters and window.
- *
- * These live in this browser only (localStorage): the platform has no per-user
- * saved-view table yet, and a screen that silently wrote one to the shared audit
- * store would be the wrong home for a UI preference.
- */
-export interface SavedLogView {
-    name: string
-    projectId: string
-    serviceIds: string[]
+export const LOG_LEVEL_FILTERS = ['all', 'info', 'warn', 'error'] as const
+export type LogLevelFilter = (typeof LOG_LEVEL_FILTERS)[number]
+
+export const LOG_STREAM_FILTERS = ['all', 'stdout', 'stderr'] as const
+export type LogStreamFilter = (typeof LOG_STREAM_FILTERS)[number]
+
+/** The `/logs` URL filters a saved view stores (mirrors `savedViewAllowedFilterKeys.logs`). */
+export const LOG_VIEW_FILTER_KEYS = [
+    'project',
+    'service',
+    'environment',
+    'deployment',
+    'level',
+    'stream',
+    'q',
+    'range',
+] as const
+
+/** The explorer's URL filter state; also the shape persisted in saved-view filters. */
+export interface LogViewState {
+    project: string
+    service: string
     environment: string
-    deploymentId: string
-    levels: string
-    streams: string
-    search: string
+    deployment: string
+    level: LogLevelFilter
+    stream: LogStreamFilter
+    q: string
     range: LogRange
+}
+
+export const DEFAULT_LOG_VIEW_STATE: LogViewState = {
+    project: '',
+    service: '',
+    environment: '',
+    deployment: '',
+    level: 'all',
+    stream: 'all',
+    q: '',
+    range: '24h',
 }
 
 function isRange(value: unknown): value is LogRange {
@@ -112,61 +176,85 @@ function isRange(value: unknown): value is LogRange {
     )
 }
 
-function listOf(value: unknown): string[] {
-    if (Array.isArray(value)) {
-        return value.filter(
-            (entry): entry is string => typeof entry === 'string'
-        )
-    }
-    if (typeof value === 'string' && value !== '') return value.split(',')
-    return []
-}
-
-/** Parse what localStorage holds; anything malformed is dropped rather than thrown. */
-export function parseSavedLogViews(raw: string | null): SavedLogView[] {
-    if (raw === null) return []
-    let data: unknown
-    try {
-        data = JSON.parse(raw)
-    } catch {
-        return []
-    }
-    if (!Array.isArray(data)) return []
-    const views: SavedLogView[] = []
-    for (const item of data) {
-        if (typeof item !== 'object' || item === null) continue
-        const value = item as Record<string, unknown>
-        if (typeof value.name !== 'string' || value.name.trim() === '') continue
-        views.push({
-            name: value.name.trim(),
-            projectId:
-                typeof value.projectId === 'string' ? value.projectId : '',
-            serviceIds: listOf(value.serviceIds),
-            environment:
-                typeof value.environment === 'string' ? value.environment : '',
-            deploymentId:
-                typeof value.deploymentId === 'string'
-                    ? value.deploymentId
-                    : '',
-            levels: typeof value.levels === 'string' ? value.levels : '',
-            streams: typeof value.streams === 'string' ? value.streams : '',
-            search: typeof value.search === 'string' ? value.search : '',
-            range: isRange(value.range) ? value.range : '24h',
-        })
-    }
-    return views
-}
-
-/** Add a view, replacing one with the same name (case-insensitive). */
-export function upsertLogView(
-    views: readonly SavedLogView[],
-    view: SavedLogView
-): SavedLogView[] {
-    const name = view.name.trim()
-    const rest = views.filter(
-        (entry) => entry.name.toLowerCase() !== name.toLowerCase()
+function isLevelFilter(value: unknown): value is LogLevelFilter {
+    return (
+        typeof value === 'string' &&
+        (LOG_LEVEL_FILTERS as readonly string[]).includes(value)
     )
-    return [...rest, { ...view, name }]
+}
+
+function isStreamFilter(value: unknown): value is LogStreamFilter {
+    return (
+        typeof value === 'string' &&
+        (LOG_STREAM_FILTERS as readonly string[]).includes(value)
+    )
+}
+
+/** Serialise the explorer's URL state to the flat saved-view filter map. */
+export function toLogViewFilters(state: LogViewState): SavedViewFilters {
+    return {
+        project: state.project,
+        service: state.service,
+        environment: state.environment,
+        deployment: state.deployment,
+        level: state.level,
+        stream: state.stream,
+        q: state.q,
+        range: state.range,
+    }
+}
+
+/**
+ * Map a stored saved-view filter map back to URL state. Only recognised keys
+ * with valid values are applied; stale or malformed keys are named in
+ * `ignoredKeys` so the screen can say what was skipped instead of throwing
+ * away the rest of the view.
+ */
+export function fromLogViewFilters(
+    filters: Readonly<Record<string, unknown>>
+): {
+    state: LogViewState
+    ignoredKeys: string[]
+} {
+    const allowed = new Set<string>(LOG_VIEW_FILTER_KEYS)
+    const ignored = new Set<string>()
+    const state: LogViewState = { ...DEFAULT_LOG_VIEW_STATE }
+    for (const [key, value] of Object.entries(filters)) {
+        if (!allowed.has(key)) {
+            ignored.add(key)
+            continue
+        }
+        switch (key) {
+            case 'level':
+                if (isLevelFilter(value)) state.level = value
+                else ignored.add(key)
+                break
+            case 'stream':
+                if (isStreamFilter(value)) state.stream = value
+                else ignored.add(key)
+                break
+            case 'range':
+                if (isRange(value)) state.range = value
+                else ignored.add(key)
+                break
+            default: {
+                if (typeof value === 'string') {
+                    state[
+                        key as
+                            | 'project'
+                            | 'service'
+                            | 'environment'
+                            | 'deployment'
+                            | 'q'
+                    ] = value
+                } else {
+                    ignored.add(key)
+                }
+                break
+            }
+        }
+    }
+    return { state, ignoredKeys: [...ignored].sort() }
 }
 
 /** The screen's filter state, as the explorer query expects it. */

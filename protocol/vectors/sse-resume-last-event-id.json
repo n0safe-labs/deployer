@@ -1,0 +1,54 @@
+{
+    "name": "sse-resume-last-event-id",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/sse/resume",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream",
+            "last-event-id": "cur_2"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "cur_3",
+                    "data": {
+                        "id": "cur_3",
+                        "containerId": "cid_conformance",
+                        "containerName": "web",
+                        "at": "2026-01-01T00:00:03.000Z",
+                        "stream": "stderr",
+                        "level": "error",
+                        "text": "error line"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "cur_4",
+                    "data": {
+                        "id": "cur_4",
+                        "containerId": "cid_conformance",
+                        "containerName": "web",
+                        "at": "2026-01-01T00:00:04.000Z",
+                        "stream": "stdout",
+                        "level": "info",
+                        "text": "second info"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

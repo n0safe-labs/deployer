@@ -1,0 +1,23 @@
+{
+    "name": "error-unauthenticated",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/errors/UNAUTHENTICATED",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 401,
+        "errorCode": "UNAUTHENTICATED",
+        "json": {
+            "code": "UNAUTHENTICATED"
+        },
+        "headers": {
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

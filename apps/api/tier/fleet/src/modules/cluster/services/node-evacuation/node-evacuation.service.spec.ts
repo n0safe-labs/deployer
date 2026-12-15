@@ -7,12 +7,17 @@ import type {
     DockerodeTaskSummary,
 } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     NodeEventPort,
     NodeInventoryPort,
     SwarmClusterPort,
 } from '../../cluster.ports'
+import {
+    FleetHistoryRepository,
+    type NewServiceOperation,
+} from '../../repositories/fleet-history.repository'
 
 import {
     NodeEvacuationService,
@@ -168,7 +173,7 @@ function fakeSwarm(options: SwarmOptions = {}) {
                 if (current === undefined) {
                     return Effect.fail(new Error(`service ${id} missing`))
                 }
-                const captured = spec as unknown as Record<string, unknown>
+                const captured = spec as Record<string, unknown>
                 updates.push({ id, version, spec: captured })
                 services.set(id, {
                     ...current,
@@ -551,6 +556,56 @@ describe('NodeEvacuationService', () => {
                 reason: 'replacement-running',
             }),
         ])
+    })
+
+    it('records force-update provenance for an evacuated service', async () => {
+        const harness = fakeSwarm()
+        const reconciler = serviceOver()
+        const recorded: NewServiceOperation[] = []
+        const repo = {
+            recordServiceOperation: (input: NewServiceOperation) =>
+                Effect.sync(() => {
+                    recorded.push(input)
+                }),
+        }
+
+        await Effect.runPromise(
+            reconciler
+                .sweepOnce()
+                .pipe(
+                    Effect.provideService(
+                        SwarmClusterPort,
+                        harness.cluster as never
+                    ),
+                    Effect.provideService(DockerEngine, harness.engine),
+                    Effect.provideService(
+                        NodeInventoryPort,
+                        harness.inventory as never
+                    ),
+                    Effect.provideService(
+                        NodeEventPort,
+                        harness.events as never
+                    ),
+                    Effect.provideService(
+                        FleetHistoryRepository,
+                        repo as never
+                    ),
+                    Effect.provideService(DatabasePort, {} as never)
+                )
+        )
+
+        expect(recorded).toHaveLength(1)
+        expect(recorded[0]).toMatchObject({
+            serviceId: 'svc-a',
+            serviceName: 'svc-a',
+            nodeId: BAD,
+            action: 'force-update',
+            source: 'fleet.node-evacuation',
+            actorId: null,
+            actorName: 'node-evacuation',
+            reason: 'unhealthy-node-evacuation',
+            detail: { forceUpdate: 5 },
+        })
     })
 
     it('honours a manual dry-run override and a single-node scope', async () => {

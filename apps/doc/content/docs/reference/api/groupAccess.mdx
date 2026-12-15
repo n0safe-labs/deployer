@@ -1,6 +1,6 @@
 ---
 title: groupAccess API
-description: "Operations in the groupAccess namespace of the Deployer BFF API."
+description: 'Operations in the groupAccess namespace of the Deployer BFF API.'
 order: 31
 ---
 
@@ -30,12 +30,12 @@ Create a new groupGrant in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `groupId` | yes | string |
-| body | `subjectType` | yes | enum (user \| role) |
-| body | `subjectId` | yes | string |
-| body | `role` | yes | enum (viewer \| developer \| maintainer \| owner) |
+| Location | Name          | Required | Type                                              |
+| -------- | ------------- | -------- | ------------------------------------------------- |
+| body     | `groupId`     | yes      | string                                            |
+| body     | `subjectType` | yes      | enum (user \| role)                               |
+| body     | `subjectId`   | yes      | string                                            |
+| body     | `role`        | yes      | enum (viewer \| developer \| maintainer \| owner) |
 
 ### Response
 
@@ -53,7 +53,12 @@ curl -X POST 'https://api.example.test/groups/access/grants' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groupAccess.create({ groupId: '<groupId>', subjectType: 'user', subjectId: '<subjectId>', role: 'viewer' })
+const result = await deployer.groupAccess.create({
+    groupId: '<groupId>',
+    subjectType: 'user',
+    subjectId: '<subjectId>',
+    role: 'viewer',
+})
 ```
 
 ## `groupAccess.effective`
@@ -65,10 +70,10 @@ Retrieve a specific groupEffectiveAccess by their groupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
-| query | `userId` | no | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
+| query    | `userId`  | no       | string |
 
 ### Response
 
@@ -84,7 +89,10 @@ curl -X GET 'https://api.example.test/groups/<groupId>/access/effective?userId=<
 ### TypeScript
 
 ```ts
-const result = await deployer.groupAccess.effective({ params: { groupId: '<groupId>' }, query: { userId: '<userId>' } })
+const result = await deployer.groupAccess.effective({
+    params: { groupId: '<groupId>' },
+    query: { userId: '<userId>' },
+})
 ```
 
 ## `groupAccess.list`
@@ -96,9 +104,9 @@ Retrieve a specific groupGrantList by their groupId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `groupId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `groupId` | yes      | string |
 
 ### Response
 
@@ -114,7 +122,9 @@ curl -X GET 'https://api.example.test/groups/<groupId>/access/grants' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groupAccess.list({ params: { groupId: '<groupId>' } })
+const result = await deployer.groupAccess.list({
+    params: { groupId: '<groupId>' },
+})
 ```
 
 ## `groupAccess.remove`
@@ -126,9 +136,9 @@ Delete a groupGrantAck by grantId
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `grantId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `grantId` | yes      | string |
 
 ### Response
 
@@ -144,7 +154,9 @@ curl -X DELETE 'https://api.example.test/groups/access/grants/<grantId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groupAccess.remove({ params: { grantId: '<grantId>' } })
+const result = await deployer.groupAccess.remove({
+    params: { grantId: '<grantId>' },
+})
 ```
 
 ## `groupAccess.update`
@@ -156,10 +168,10 @@ Update specific fields of groupGrantAck
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `grantId` | yes | string |
-| body | `role` | no | enum (viewer \| developer \| maintainer \| owner) |
+| Location | Name      | Required | Type                                              |
+| -------- | --------- | -------- | ------------------------------------------------- |
+| params   | `grantId` | yes      | string                                            |
+| body     | `role`    | no       | enum (viewer \| developer \| maintainer \| owner) |
 
 ### Response
 
@@ -177,5 +189,8 @@ curl -X PATCH 'https://api.example.test/groups/access/grants/<grantId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.groupAccess.update({ params: { grantId: '<grantId>' }, body: { role: 'viewer' } })
+const result = await deployer.groupAccess.update({
+    params: { grantId: '<grantId>' },
+    body: { role: 'viewer' },
+})
 ```

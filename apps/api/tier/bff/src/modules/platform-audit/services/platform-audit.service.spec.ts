@@ -405,6 +405,7 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
                 scope: input.scope,
                 enabled: input.enabled,
                 retentionDays: input.retentionDays,
+                retentionHours: input.retentionHours ?? null,
                 maxRows: input.maxRows,
                 updatedBy: input.updatedBy,
                 createdAt: this.policyRow?.createdAt ?? now,
@@ -492,8 +493,28 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
         })
     }
 
+    pruneScope(_input: {
+        readonly scope:
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
+        readonly cutoff: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['pruneScope']> {
+        return Effect.succeed({ deleted: 0 })
+    }
+
     latestRun(
-        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
     ): ReturnType<PlatformAuditRetentionRepositoryShape['latestRun']> {
         return Effect.sync(
             () =>
@@ -502,7 +523,15 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
     }
 
     latestFailedRun(
-        scope: 'platform_audit' | 'auth_audit' | 'runtime_logs'
+        scope:
+            | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
     ): ReturnType<PlatformAuditRetentionRepositoryShape['latestFailedRun']> {
         return Effect.sync(
             () =>
@@ -529,6 +558,7 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
                 blockedByHold: input.blockedByHold,
                 checkpointId: input.checkpointId,
                 error: input.error,
+                notChecked: [...(input.notChecked ?? [])],
                 startedAt: input.startedAt,
                 finishedAt: input.finishedAt,
             }
@@ -1629,6 +1659,7 @@ describe('the platform audit retention policy row', () => {
             scope: 'platform_audit' as const,
             enabled: true,
             retentionDays: 30,
+            retentionHours: null,
             maxRows: null,
             updatedBy: null,
             createdAt: now,
@@ -1696,6 +1727,44 @@ describe('the platform audit retention policy row', () => {
             source: 'policy',
             retentionDays: 45,
         })
+    })
+
+    it('persists retentionHours for metric_samples and rejects it elsewhere', async () => {
+        const { retention, service, provide } = harness()
+        const actor = { userId: 'admin-1', label: 'Ada Lovelace' }
+
+        const written = await provide(
+            service.updateRetention(
+                {
+                    scope: 'metric_samples',
+                    enabled: true,
+                    retentionDays: 2,
+                    retentionHours: 12,
+                },
+                actor
+            )
+        )
+        expect(written).toMatchObject({
+            scope: 'metric_samples',
+            retentionDays: 2,
+            retentionHours: 12,
+            maxRows: null,
+        })
+        expect(retention.policyRow?.retentionHours).toBe(12)
+
+        await expect(
+            provide(
+                service.updateRetention(
+                    {
+                        scope: 'metric_rollups',
+                        enabled: true,
+                        retentionDays: 30,
+                        retentionHours: 12,
+                    },
+                    actor
+                )
+            )
+        ).rejects.toThrow('retentionHours is only configurable')
     })
 
     it('creates and releases a hold, recording both decisions', async () => {

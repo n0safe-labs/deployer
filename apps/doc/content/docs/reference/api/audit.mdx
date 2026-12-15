@@ -1,6 +1,6 @@
 ---
 title: audit API
-description: "Operations in the audit namespace of the Deployer BFF API."
+description: 'Operations in the audit namespace of the Deployer BFF API.'
 order: 5
 ---
 
@@ -30,12 +30,12 @@ Create a new dsarRequest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `organizationId` | no | string |
-| body | `subjectUserId` | no | string |
-| body | `subjectEmail` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| body     | `organizationId` | no       | string |
+| body     | `subjectUserId`  | no       | string |
+| body     | `subjectEmail`   | yes      | string |
+| body     | `reason`         | yes      | string |
 
 ### Response
 
@@ -53,7 +53,12 @@ curl -X POST 'https://api.example.test/audit/dsar/erasure' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.dsar.erasure({ organizationId: '<organizationId>', subjectUserId: '<subjectUserId>', subjectEmail: '<subjectEmail>', reason: '<reason>' })
+const result = await deployer.audit.dsar.erasure({
+    organizationId: '<organizationId>',
+    subjectUserId: '<subjectUserId>',
+    subjectEmail: '<subjectEmail>',
+    reason: '<reason>',
+})
 ```
 
 ## `audit.dsar.export`
@@ -65,11 +70,11 @@ Create a new dsarRequest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `organizationId` | no | string |
-| body | `subjectUserId` | no | string |
-| body | `subjectEmail` | yes | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| body     | `organizationId` | no       | string |
+| body     | `subjectUserId`  | no       | string |
+| body     | `subjectEmail`   | yes      | string |
 
 ### Response
 
@@ -87,7 +92,11 @@ curl -X POST 'https://api.example.test/audit/dsar/export' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.dsar.export({ organizationId: '<organizationId>', subjectUserId: '<subjectUserId>', subjectEmail: '<subjectEmail>' })
+const result = await deployer.audit.dsar.export({
+    organizationId: '<organizationId>',
+    subjectUserId: '<subjectUserId>',
+    subjectEmail: '<subjectEmail>',
+})
 ```
 
 ## `audit.dsar.get`
@@ -99,9 +108,9 @@ Retrieve a specific dsarRequest by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -129,12 +138,12 @@ Retrieve a list of dsarRequests
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `beforeId` | no | string |
-| query | `limit` | no | number |
-| query | `status` | no | enum (completed \| refused \| failed) |
-| query | `kind` | no | enum (export \| erasure) |
+| Location | Name       | Required | Type                                  |
+| -------- | ---------- | -------- | ------------------------------------- |
+| query    | `beforeId` | no       | string                                |
+| query    | `limit`    | no       | number                                |
+| query    | `status`   | no       | enum (completed \| refused \| failed) |
+| query    | `kind`     | no       | enum (export \| erasure)              |
 
 ### Response
 
@@ -150,7 +159,14 @@ curl -X GET 'https://api.example.test/audit/dsar?beforeId=<beforeId>&limit=0&sta
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.dsar.list({ query: { beforeId: '<beforeId>', limit: 0, status: 'completed', kind: 'export' } })
+const result = await deployer.audit.dsar.list({
+    query: {
+        beforeId: '<beforeId>',
+        limit: 0,
+        status: 'completed',
+        kind: 'export',
+    },
+})
 ```
 
 ## `audit.evidence.generate`
@@ -162,11 +178,11 @@ Create a new complianceEvidenceBundle in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `organizationId` | no | string |
-| body | `from` | yes | string |
-| body | `to` | yes | string |
+| Location | Name             | Required | Type   |
+| -------- | ---------------- | -------- | ------ |
+| body     | `organizationId` | no       | string |
+| body     | `from`           | yes      | string |
+| body     | `to`             | yes      | string |
 
 ### Response
 
@@ -184,7 +200,11 @@ curl -X POST 'https://api.example.test/audit/evidence' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.evidence.generate({ organizationId: '<organizationId>', from: '<from>', to: '<to>' })
+const result = await deployer.audit.evidence.generate({
+    organizationId: '<organizationId>',
+    from: '<from>',
+    to: '<to>',
+})
 ```
 
 ## `audit.evidence.get`
@@ -196,9 +216,9 @@ Retrieve a specific complianceEvidenceBundle by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -226,10 +246,10 @@ Retrieve a list of complianceEvidenceBundles
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `beforeId` | no | string |
-| query | `limit` | no | number |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| query    | `beforeId` | no       | string |
+| query    | `limit`    | no       | number |
 
 ### Response
 
@@ -245,7 +265,9 @@ curl -X GET 'https://api.example.test/audit/evidence?beforeId=<beforeId>&limit=0
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.evidence.list({ query: { beforeId: '<beforeId>', limit: 0 } })
+const result = await deployer.audit.evidence.list({
+    query: { beforeId: '<beforeId>', limit: 0 },
+})
 ```
 
 ## `audit.evidence.verify`
@@ -257,9 +279,9 @@ Create a new complianceEvidenceBundle in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -287,19 +309,19 @@ Retrieve a list of platformAuditExports
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `from` | no | string |
-| query | `to` | no | string |
-| query | `actorUserId` | no | string |
-| query | `action` | no | string |
-| query | `resourceType` | no | string |
-| query | `resourceId` | no | string |
-| query | `projectId` | no | string |
-| query | `serviceId` | no | string |
-| query | `text` | no | string |
-| query | `format` | no | enum (ndjson \| csv) |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type                 |
+| -------- | -------------- | -------- | -------------------- |
+| query    | `from`         | no       | string               |
+| query    | `to`           | no       | string               |
+| query    | `actorUserId`  | no       | string               |
+| query    | `action`       | no       | string               |
+| query    | `resourceType` | no       | string               |
+| query    | `resourceId`   | no       | string               |
+| query    | `projectId`    | no       | string               |
+| query    | `serviceId`    | no       | string               |
+| query    | `text`         | no       | string               |
+| query    | `format`       | no       | enum (ndjson \| csv) |
+| query    | `limit`        | no       | number               |
 
 ### Response
 
@@ -315,7 +337,21 @@ curl -X GET 'https://api.example.test/audit/export?from=<from>&to=<to>&actorUser
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.export({ query: { from: '<from>', to: '<to>', actorUserId: '<actorUserId>', action: '<action>', resourceType: '<resourceType>', resourceId: '<resourceId>', projectId: '<projectId>', serviceId: '<serviceId>', text: '<text>', format: 'ndjson', limit: 0 } })
+const result = await deployer.audit.export({
+    query: {
+        from: '<from>',
+        to: '<to>',
+        actorUserId: '<actorUserId>',
+        action: '<action>',
+        resourceType: '<resourceType>',
+        resourceId: '<resourceId>',
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        text: '<text>',
+        format: 'ndjson',
+        limit: 0,
+    },
+})
 ```
 
 ## `audit.holdCreate`
@@ -327,16 +363,16 @@ Create a new platformAuditLegalHold in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `scope` | yes | enum (platform_audit \| auth_audit) |
-| body | `actorUserId` | no | string |
-| body | `resourceType` | no | string |
-| body | `resourceId` | no | string |
-| body | `projectId` | no | string |
-| body | `windowFrom` | no | string |
-| body | `windowTo` | no | string |
-| body | `reason` | yes | string |
+| Location | Name           | Required | Type                                |
+| -------- | -------------- | -------- | ----------------------------------- |
+| body     | `scope`        | yes      | enum (platform_audit \| auth_audit) |
+| body     | `actorUserId`  | no       | string                              |
+| body     | `resourceType` | no       | string                              |
+| body     | `resourceId`   | no       | string                              |
+| body     | `projectId`    | no       | string                              |
+| body     | `windowFrom`   | no       | string                              |
+| body     | `windowTo`     | no       | string                              |
+| body     | `reason`       | yes      | string                              |
 
 ### Response
 
@@ -354,7 +390,16 @@ curl -X POST 'https://api.example.test/audit/holds' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.holdCreate({ scope: 'platform_audit', actorUserId: '<actorUserId>', resourceType: '<resourceType>', resourceId: '<resourceId>', projectId: '<projectId>', windowFrom: '<windowFrom>', windowTo: '<windowTo>', reason: '<reason>' })
+const result = await deployer.audit.holdCreate({
+    scope: 'platform_audit',
+    actorUserId: '<actorUserId>',
+    resourceType: '<resourceType>',
+    resourceId: '<resourceId>',
+    projectId: '<projectId>',
+    windowFrom: '<windowFrom>',
+    windowTo: '<windowTo>',
+    reason: '<reason>',
+})
 ```
 
 ## `audit.holdRelease`
@@ -366,10 +411,10 @@ Create a new platformAuditLegalHold in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `reason` | yes      | string |
 
 ### Response
 
@@ -387,7 +432,10 @@ curl -X POST 'https://api.example.test/audit/holds/<id>/release' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.holdRelease({ params: { id: '<id>' }, body: { reason: '<reason>' } })
+const result = await deployer.audit.holdRelease({
+    params: { id: '<id>' },
+    body: { reason: '<reason>' },
+})
 ```
 
 ## `audit.holds`
@@ -399,10 +447,10 @@ Retrieve a list of platformAuditLegalHolds
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `scope` | no | enum (platform_audit \| auth_audit) |
-| query | `active` | no | pipe |
+| Location | Name     | Required | Type                                |
+| -------- | -------- | -------- | ----------------------------------- |
+| query    | `scope`  | no       | enum (platform_audit \| auth_audit) |
+| query    | `active` | no       | pipe                                |
 
 ### Response
 
@@ -418,7 +466,9 @@ curl -X GET 'https://api.example.test/audit/holds?scope=platform_audit&active=<a
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.holds({ query: { scope: 'platform_audit', active: '<active>' } })
+const result = await deployer.audit.holds({
+    query: { scope: 'platform_audit', active: '<active>' },
+})
 ```
 
 ## `audit.list`
@@ -430,19 +480,19 @@ Retrieve a list of platformAudits
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `from` | no | string |
-| query | `to` | no | string |
-| query | `actorUserId` | no | string |
-| query | `action` | no | string |
-| query | `resourceType` | no | string |
-| query | `resourceId` | no | string |
-| query | `projectId` | no | string |
-| query | `serviceId` | no | string |
-| query | `text` | no | string |
-| query | `beforeId` | no | number |
-| query | `limit` | no | number |
+| Location | Name           | Required | Type   |
+| -------- | -------------- | -------- | ------ |
+| query    | `from`         | no       | string |
+| query    | `to`           | no       | string |
+| query    | `actorUserId`  | no       | string |
+| query    | `action`       | no       | string |
+| query    | `resourceType` | no       | string |
+| query    | `resourceId`   | no       | string |
+| query    | `projectId`    | no       | string |
+| query    | `serviceId`    | no       | string |
+| query    | `text`         | no       | string |
+| query    | `beforeId`     | no       | number |
+| query    | `limit`        | no       | number |
 
 ### Response
 
@@ -458,7 +508,21 @@ curl -X GET 'https://api.example.test/audit?from=<from>&to=<to>&actorUserId=<act
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.list({ query: { from: '<from>', to: '<to>', actorUserId: '<actorUserId>', action: '<action>', resourceType: '<resourceType>', resourceId: '<resourceId>', projectId: '<projectId>', serviceId: '<serviceId>', text: '<text>', beforeId: 0, limit: 0 } })
+const result = await deployer.audit.list({
+    query: {
+        from: '<from>',
+        to: '<to>',
+        actorUserId: '<actorUserId>',
+        action: '<action>',
+        resourceType: '<resourceType>',
+        resourceId: '<resourceId>',
+        projectId: '<projectId>',
+        serviceId: '<serviceId>',
+        text: '<text>',
+        beforeId: 0,
+        limit: 0,
+    },
+})
 ```
 
 ## `audit.prune`
@@ -470,10 +534,10 @@ Create a new platformAuditPrune in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `dryRun` | no | boolean |
-| body | `confirm` | no | boolean |
+| Location | Name      | Required | Type    |
+| -------- | --------- | -------- | ------- |
+| body     | `dryRun`  | no       | boolean |
+| body     | `confirm` | no       | boolean |
 
 ### Response
 
@@ -585,12 +649,12 @@ const result = await deployer.audit.retentionPolicies({})
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `scope` | yes | enum (platform_audit \| auth_audit \| runtime_logs) |
-| body | `enabled` | yes | boolean |
-| body | `retentionDays` | yes | number |
-| body | `maxRows` | no | number |
+| Location | Name            | Required | Type                                                |
+| -------- | --------------- | -------- | --------------------------------------------------- |
+| body     | `scope`         | yes      | enum (platform_audit \| auth_audit \| runtime_logs) |
+| body     | `enabled`       | yes      | boolean                                             |
+| body     | `retentionDays` | yes      | number                                              |
+| body     | `maxRows`       | no       | number                                              |
 
 ### Response
 
@@ -608,7 +672,12 @@ curl -X PUT 'https://api.example.test/audit/retention' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.retentionUpdate({ scope: 'platform_audit', enabled: true, retentionDays: 0, maxRows: 0 })
+const result = await deployer.audit.retentionUpdate({
+    scope: 'platform_audit',
+    enabled: true,
+    retentionDays: 0,
+    maxRows: 0,
+})
 ```
 
 ## `audit.verify`
@@ -620,11 +689,11 @@ Retrieve a list of platformAuditVerifys
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `fromId` | no | number |
-| query | `toId` | no | number |
-| query | `limit` | no | number |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| query    | `fromId` | no       | number |
+| query    | `toId`   | no       | number |
+| query    | `limit`  | no       | number |
 
 ### Response
 
@@ -640,5 +709,7 @@ curl -X GET 'https://api.example.test/audit/verify?fromId=0&toId=0&limit=0' \
 ### TypeScript
 
 ```ts
-const result = await deployer.audit.verify({ query: { fromId: 0, toId: 0, limit: 0 } })
+const result = await deployer.audit.verify({
+    query: { fromId: 0, toId: 0, limit: 0 },
+})
 ```

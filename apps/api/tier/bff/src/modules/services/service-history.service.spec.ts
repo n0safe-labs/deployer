@@ -9,15 +9,14 @@ import {
     RuntimeReadsPort,
 } from '@/clients/service-clients.clients.port'
 import {
-    ScreenReadService,
-    type ScreenReadServiceShape,
-} from '@/shared/screen-read/services/screen-read.service'
-
-import {
     ServiceManifestInvalidError,
     ServiceManifestStaleError,
     ServiceRevisionMissingError,
 } from '@/modules/services/services.errors'
+import {
+    ScreenReadService,
+    type ScreenReadServiceShape,
+} from '@/shared/screen-read/services/screen-read.service'
 
 import { ServiceHistoryService } from './service-history.service'
 
@@ -101,14 +100,27 @@ const REPOSITORY_DRIFT_PLAN = {
 }
 
 /** PROJ-030's answer for one environment, as the runtime returns it. */
-const REDEPLOY_STATUS = {
+type RedeployStatus = {
+    serviceId: string
+    environment: string
+    environmentId: string
+    needed: boolean
+    currentHash: string
+    deployedHash: string
+    changes: { kind: 'config' | 'environment'; key: string }[]
+    truncated: boolean
+    deployedDeploymentId: string
+    deployedAt: string
+    reason: string
+}
+const REDEPLOY_STATUS: RedeployStatus = {
     serviceId: SERVICE_ID,
     environment: 'production',
     environmentId: ENVIRONMENT_ID,
     needed: false,
     currentHash: 'current-hash',
     deployedHash: 'deployed-hash',
-    changes: [] as { kind: 'config' | 'environment'; key: string }[],
+    changes: [],
     truncated: false,
     deployedDeploymentId: DEPLOYMENT_ID,
     deployedAt: '2026-12-01T00:00:00.000Z',
@@ -148,7 +160,7 @@ const RESTORE_PREVIEW = {
 }
 
 type MakeServiceOptions = {
-    status?: Omit<typeof REDEPLOY_STATUS, 'needed'> & {
+    status?: Omit<RedeployStatus, 'needed'> & {
         needed: boolean | null
     }
     deployment?: {

@@ -1,6 +1,6 @@
 ---
 title: webhooks API
-description: "Operations in the webhooks namespace of the Deployer BFF API."
+description: 'Operations in the webhooks namespace of the Deployer BFF API.'
 order: 75
 ---
 
@@ -31,17 +31,17 @@ Create a new webhookCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `url` | yes | string |
-| body | `eventTypes` | yes | array |
-| body | `enabled` | no | boolean |
-| body | `active` | no | boolean |
-| body | `headers` | no | record |
-| body | `secret` | no | string |
-| body | `timeoutMs` | no | number |
-| body | `retry` | no | object |
+| Location | Name         | Required | Type    |
+| -------- | ------------ | -------- | ------- |
+| body     | `name`       | yes      | string  |
+| body     | `url`        | yes      | string  |
+| body     | `eventTypes` | yes      | array   |
+| body     | `enabled`    | no       | boolean |
+| body     | `active`     | no       | boolean |
+| body     | `headers`    | no       | record  |
+| body     | `secret`     | no       | string  |
+| body     | `timeoutMs`  | no       | number  |
+| body     | `retry`      | no       | object  |
 
 ### Response
 
@@ -59,7 +59,17 @@ curl -X POST 'https://api.example.test/webhooks' \
 ### TypeScript
 
 ```ts
-const result = await deployer.webhooks.create({ name: '<name>', url: '<url>', eventTypes: [], enabled: true, active: true, headers: {}, secret: '<secret>', timeoutMs: 0, retry: {} })
+const result = await deployer.webhooks.create({
+    name: '<name>',
+    url: '<url>',
+    eventTypes: [],
+    enabled: true,
+    active: true,
+    headers: {},
+    secret: '<secret>',
+    timeoutMs: 0,
+    retry: {},
+})
 ```
 
 ## `webhooks.delete`
@@ -72,9 +82,9 @@ Delete a webhookDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -103,13 +113,13 @@ Retrieve a list of webhookDeliveriess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `subscriptionId` | no | string |
-| query | `status` | no | enum (pending \| delivering \| retrying \| delivered \| failed \| dead-letter) |
-| query | `cursor` | no | string |
-| query | `search` | no | string |
-| query | `limit` | no | number |
+| Location | Name             | Required | Type                                                                           |
+| -------- | ---------------- | -------- | ------------------------------------------------------------------------------ |
+| query    | `subscriptionId` | no       | string                                                                         |
+| query    | `status`         | no       | enum (pending \| delivering \| retrying \| delivered \| failed \| dead-letter) |
+| query    | `cursor`         | no       | string                                                                         |
+| query    | `search`         | no       | string                                                                         |
+| query    | `limit`          | no       | number                                                                         |
 
 ### Response
 
@@ -125,7 +135,15 @@ curl -X GET 'https://api.example.test/webhooks/deliveries?subscriptionId=<subscr
 ### TypeScript
 
 ```ts
-const result = await deployer.webhooks.deliveries({ query: { subscriptionId: '<subscriptionId>', status: 'pending', cursor: '<cursor>', search: '<search>', limit: 0 } })
+const result = await deployer.webhooks.deliveries({
+    query: {
+        subscriptionId: '<subscriptionId>',
+        status: 'pending',
+        cursor: '<cursor>',
+        search: '<search>',
+        limit: 0,
+    },
+})
 ```
 
 ## `webhooks.delivery`
@@ -138,9 +156,9 @@ Retrieve a specific webhookDelivery by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -198,9 +216,9 @@ Create a new webhookRedeliver in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -229,10 +247,10 @@ Create a new webhookRotateSecret in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `secret` | no | string |
+| Location | Name     | Required | Type   |
+| -------- | -------- | -------- | ------ |
+| params   | `id`     | yes      | string |
+| body     | `secret` | no       | string |
 
 ### Response
 
@@ -250,7 +268,10 @@ curl -X POST 'https://api.example.test/webhooks/<id>/secret' \
 ### TypeScript
 
 ```ts
-const result = await deployer.webhooks.rotateSecret({ params: { id: '<id>' }, body: { secret: '<secret>' } })
+const result = await deployer.webhooks.rotateSecret({
+    params: { id: '<id>' },
+    body: { secret: '<secret>' },
+})
 ```
 
 ## `webhooks.test`
@@ -263,9 +284,9 @@ Create a new webhookTest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -294,18 +315,18 @@ Update specific fields of webhookUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `url` | no | string |
-| body | `eventTypes` | no | array |
-| body | `enabled` | no | boolean |
-| body | `active` | no | boolean |
-| body | `headers` | no | record |
-| body | `secret` | no | string |
-| body | `timeoutMs` | no | number |
-| body | `retry` | no | object |
+| Location | Name         | Required | Type    |
+| -------- | ------------ | -------- | ------- |
+| params   | `id`         | yes      | string  |
+| body     | `name`       | no       | string  |
+| body     | `url`        | no       | string  |
+| body     | `eventTypes` | no       | array   |
+| body     | `enabled`    | no       | boolean |
+| body     | `active`     | no       | boolean |
+| body     | `headers`    | no       | record  |
+| body     | `secret`     | no       | string  |
+| body     | `timeoutMs`  | no       | number  |
+| body     | `retry`      | no       | object  |
 
 ### Response
 
@@ -323,5 +344,18 @@ curl -X PATCH 'https://api.example.test/webhooks/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.webhooks.update({ params: { id: '<id>' }, body: { name: '<name>', url: '<url>', eventTypes: [], enabled: true, active: true, headers: {}, secret: '<secret>', timeoutMs: 0, retry: {} } })
+const result = await deployer.webhooks.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        url: '<url>',
+        eventTypes: [],
+        enabled: true,
+        active: true,
+        headers: {},
+        secret: '<secret>',
+        timeoutMs: 0,
+        retry: {},
+    },
+})
 ```

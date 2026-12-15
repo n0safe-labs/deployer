@@ -18,13 +18,14 @@ import type {
 } from '@deployer/fleet-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ClusterNodesRow } from '@deployer/schema/local'
-
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+
 import {
     NodeEventPort,
     NodeInventoryPort,
     SwarmClusterPort,
 } from '../../cluster.ports'
+import { recordServiceOperationBestEffort } from '../service-operations/record-service-operation'
 
 import {
     decideServiceEvacuation,
@@ -529,6 +530,21 @@ export class NodeEvacuationService extends Context.Service<
                             started += 1
                             action.action = 'force-update'
                             action.forceUpdate = forceUpdate.value
+                            const trimmedServiceName = action.serviceName.trim()
+                            yield* recordServiceOperationBestEffort({
+                                serviceId,
+                                serviceName:
+                                    trimmedServiceName === ''
+                                        ? null
+                                        : trimmedServiceName,
+                                nodeId: action.nodeId,
+                                action: 'force-update',
+                                source: 'fleet.node-evacuation',
+                                actorId: null,
+                                actorName: 'node-evacuation',
+                                reason: 'unhealthy-node-evacuation',
+                                detail: { forceUpdate: forceUpdate.value },
+                            })
 
                             const verification = yield* capture(
                                 this.awaitReplacement(
@@ -696,9 +712,7 @@ export class NodeEvacuationService extends Context.Service<
                         ...template,
                         ForceUpdate: next,
                     },
-                } as unknown as Parameters<
-                    DockerEngineShape['swarmServices']['update']
-                >[2]
+                } as Parameters<DockerEngineShape['swarmServices']['update']>[2]
                 yield* engine.swarmServices.update(
                     current.ID,
                     current.Version.Index,

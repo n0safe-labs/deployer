@@ -170,6 +170,9 @@ export class RoleController {
                     scope: input.query.scope,
                     scopeId: input.query.scopeId ?? null,
                     permission: input.query.permission ?? null,
+                    requestIp: input.query.requestIp ?? null,
+                    requestEnvironmentKind:
+                        input.query.requestEnvironmentKind ?? null,
                 })
             })
     }
@@ -186,6 +189,9 @@ export class RoleController {
                     scope: input.scope,
                     scopeId: input.scopeId,
                     change: input.change,
+                    requestIp: input.requestIp ?? null,
+                    requestEnvironmentKind:
+                        input.requestEnvironmentKind ?? null,
                 })
             })
     }

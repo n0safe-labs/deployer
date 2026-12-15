@@ -41,7 +41,6 @@ import {
     uptimeWindow,
     uptimeWindowStart,
 } from '../../status-checks.model'
-
 import {
     StatusCheckProbe,
     type StatusCheckProbeShape,

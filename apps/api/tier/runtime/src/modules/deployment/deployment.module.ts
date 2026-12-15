@@ -979,5 +979,6 @@ export class DeploymentDomainModule extends createModuleContext({
         DeploymentEventService,
         DeploymentReadModelProjectorService,
         PreviewEnvOverlayService,
+        LogDrainDispatcher,
     ],
 }) {}

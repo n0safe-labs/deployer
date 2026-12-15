@@ -1,0 +1,20 @@
+{
+    "name": "unary-empty-body",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/empty-body",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "x-deployer-runtime-version": "1",
+            "content-length": "0"
+        }
+    },
+    "requires": "fake-agent"
+}

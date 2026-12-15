@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-
 import {
     requireAuth,
     requirePlatformRole,
@@ -97,6 +96,18 @@ export class LogDrainsController {
             .effect(function* ({ input }) {
                 const drains = yield* LogDrainsService
                 return yield* drains.test(input.params.id)
+            })
+    }
+
+    @Implement(contract.flush)
+    flush() {
+        return procedure(contract.flush)
+            .use(requireAuth())
+            .use(requirePlatformRole([...LOG_DRAIN_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const drains = yield* LogDrainsService
+                return yield* drains.flush()
             })
     }
 

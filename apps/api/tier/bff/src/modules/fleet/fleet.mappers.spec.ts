@@ -17,6 +17,9 @@ import {
     toFleetImageScanEvent,
     toFleetImageScanUnavailableEvent,
     toFleetNetwork,
+    toFleetServiceOperation,
+    toFleetTaskHistoryItem,
+    resolveNodeFields,
     type EngineNode,
     type RegistryServer,
     type ScanEventSource,
@@ -479,7 +482,12 @@ describe('toFleetNetwork', () => {
 })
 
 describe('toFleetEngineEvent', () => {
-    it('names the actor and keeps the attributes', () => {
+    const nodes = [
+        { nodeId: 'node-1', hostname: 'alpha', state: 'active' as const },
+        { nodeId: 'node-2', hostname: '', state: 'down' as const },
+    ]
+
+    it('names the actor, keeps attributes and keeps old rows untagged', () => {
         const event = toFleetEngineEvent({
             id: 'e1',
             source: 'container',
@@ -494,6 +502,142 @@ describe('toFleetEngineEvent', () => {
         expect(event.actorName).toBe('api.1')
         expect(event.attributes.exitCode).toBe('0')
         expect(event.at).toBe('2026-01-01T00:00:00.000Z')
+        expect(event.nodeId).toBeNull()
+        expect(event.nodeName).toBeNull()
+        expect(event.nodeStatus).toBeNull()
+    })
+
+    it('resolves node names and states, marking an unknown id without fabricating', () => {
+        const base = {
+            id: 'e2',
+            source: 'surprising-source',
+            action: 'start',
+            actorId: null,
+            status: 'info',
+            severity: 'info' as const,
+            message: 'started',
+            actorAttributes: {},
+            occurredAt: '2026-01-01T00:00:00.000Z',
+        }
+        expect(
+            toFleetEngineEvent({ ...base, nodeId: 'node-1' }, nodes)
+        ).toMatchObject({
+            source: 'unknown',
+            nodeId: 'node-1',
+            nodeName: 'alpha',
+            nodeStatus: 'active',
+        })
+        expect(
+            toFleetEngineEvent({ ...base, nodeId: 'node-2' }, nodes)
+        ).toMatchObject({
+            nodeName: 'node-2'.slice(0, 8),
+            nodeStatus: 'down',
+        })
+        expect(
+            toFleetEngineEvent({ ...base, nodeId: 'gone' }, nodes)
+        ).toMatchObject({
+            nodeId: 'gone',
+            nodeName: null,
+            nodeStatus: 'unknown',
+        })
+        expect(
+            toFleetEngineEvent({ ...base, nodeId: 'node-1' }, null)
+        ).toMatchObject({
+            nodeId: 'node-1',
+            nodeName: null,
+            nodeStatus: 'unknown',
+        })
+    })
+})
+
+describe('resolveNodeFields', () => {
+    it('distinguishes not recorded from an unresolved record', () => {
+        expect(resolveNodeFields(null, [])).toEqual({
+            nodeName: null,
+            nodeStatus: null,
+        })
+        expect(resolveNodeFields('missing', [])).toEqual({
+            nodeName: null,
+            nodeStatus: 'unknown',
+        })
+    })
+})
+
+describe('task history and service operation mappers', () => {
+    const nodes = [
+        { nodeId: 'node-1', hostname: 'alpha', state: 'active' as const },
+        { nodeId: 'node-down', hostname: 'beta', state: 'down' as const },
+    ]
+
+    it('adds node fields to task history rows, including legacy null node ids', () => {
+        const source = {
+            id: 'h1',
+            taskId: 'task-1',
+            serviceId: 'svc-1',
+            serviceName: 'api',
+            nodeId: 'node-1',
+            slot: 2,
+            state: 'failed',
+            desiredState: 'running',
+            previousState: 'running',
+            eventKind: 'state-change' as const,
+            error: 'exited',
+            image: 'repo/api:1',
+            containerId: 'c1',
+            occurredAt: '2026-01-01T00:00:00.000Z',
+            observedAt: '2026-01-01T00:00:01.000Z',
+        }
+        expect(toFleetTaskHistoryItem(source, nodes)).toMatchObject({
+            id: 'h1',
+            nodeId: 'node-1',
+            nodeName: 'alpha',
+            nodeStatus: 'active',
+        })
+        expect(
+            toFleetTaskHistoryItem({ ...source, nodeId: null }, nodes)
+        ).toMatchObject({
+            nodeId: null,
+            nodeName: null,
+            nodeStatus: null,
+        })
+        expect(
+            toFleetTaskHistoryItem({ ...source, nodeId: 'gone' }, nodes)
+        ).toMatchObject({
+            nodeId: 'gone',
+            nodeName: null,
+            nodeStatus: 'unknown',
+        })
+        expect(
+            toFleetTaskHistoryItem({ ...source, nodeId: 'node-down' }, nodes)
+        ).toMatchObject({
+            nodeName: 'beta',
+            nodeStatus: 'down',
+        })
+    })
+
+    it('adds node fields to service operations', () => {
+        const operation = toFleetServiceOperation(
+            {
+                id: 'op1',
+                serviceId: 'svc-1',
+                serviceName: 'api',
+                nodeId: 'node-down',
+                action: 'force-update',
+                source: 'operator',
+                actorId: 'u1',
+                actorName: 'Ada',
+                reason: 'stuck task',
+                detail: { forceUpdate: 2 },
+                occurredAt: '2026-01-01T00:00:00.000Z',
+            },
+            nodes
+        )
+        expect(operation).toMatchObject({
+            nodeId: 'node-down',
+            nodeName: 'beta',
+            nodeStatus: 'down',
+            detail: { forceUpdate: 2 },
+        })
     })
 })
 

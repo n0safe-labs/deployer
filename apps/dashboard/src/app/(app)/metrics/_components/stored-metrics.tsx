@@ -30,6 +30,7 @@ import {
     coverageWords,
     rangeOfPreset,
     rangePreset,
+    retentionSourceWords,
     storeStatusWords,
     type RangePreset,
 } from '@/domains/platform-metrics/models/observability.model'
@@ -154,6 +155,15 @@ export function StoredMetricsPanel() {
                         </span>
                     </p>
                 )}
+                {store.data?.configurationError ? (
+                    <InlineAlert
+                        tone="warn"
+                        title="Metric retention policy needs attention"
+                    >
+                        {store.data.configurationError} The safe default window
+                        is in use until the policy row is fixed.
+                    </InlineAlert>
+                ) : null}
 
                 {catalog.isError && isForbiddenError(catalog.error) ? (
                     <EmptyState
@@ -280,7 +290,7 @@ export function StoredMetricsPanel() {
                             The sampler keeps{' '}
                             {store.data === undefined
                                 ? 'a bounded raw window'
-                                : `${String(store.data.rawRetentionHours)} h of raw samples and ${String(store.data.rollupRetentionDays)} d of rollups`}
+                                : `${String(store.data.rawRetentionHours)} h of raw samples (${retentionSourceWords(store.data.rawRetentionSource)}) and ${String(store.data.rollupRetentionDays)} d of rollups (${retentionSourceWords(store.data.rollupRetentionSource)})`}
                             .
                         </p>
                     </>

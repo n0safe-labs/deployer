@@ -437,9 +437,22 @@ export const metricCatalogSchema = z.object({
 })
 export type MetricCatalog = z.output<typeof metricCatalogSchema>
 
+/** Where the effective metric retention value came from. */
+export const metricRetentionSourceSchema = z.enum([
+    'policy',
+    'environment',
+    'default',
+])
+export type MetricRetentionSource = z.output<typeof metricRetentionSourceSchema>
+
 /**
  * The sampler's heartbeat, exposed so a chart can say "the collector is down"
  * instead of "there is no data". A stale `lastSuccessAt` is the difference.
+ *
+ * `rawRetentionHours` and `rollupRetentionDays` are the EFFECTIVE values: a
+ * stored retention_policies row wins; the environment is a fallback only when
+ * no row exists. `configurationError` reports an invalid stored row that kept
+ * the safe fallback instead of being silently clamped.
  */
 export const metricStoreStatusSchema = z.object({
     /** True while the ingest lease is held and has not expired. */
@@ -454,8 +467,12 @@ export const metricStoreStatusSchema = z.object({
     oldestSampleAt: z.iso.datetime().nullable(),
     newestSampleAt: z.iso.datetime().nullable(),
     rawRetentionHours: z.number(),
+    rawRetentionSource: metricRetentionSourceSchema,
     rollupBucketSeconds: z.number().int().positive(),
     rollupRetentionDays: z.number(),
+    rollupRetentionSource: metricRetentionSourceSchema,
+    /** Why a stored metric retention row is unusable, or null when valid. */
+    configurationError: z.string().nullable(),
     generatedAt: z.iso.datetime(),
 })
 export type MetricStoreStatus = z.output<typeof metricStoreStatusSchema>

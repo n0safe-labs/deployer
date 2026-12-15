@@ -8,12 +8,11 @@ import type {
     UpgradePreflight,
     UpgradeStatus,
 } from '@deployer/bff-contracts'
-
+import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 import {
     AuthUtilsEmpty,
     type UserSession,
 } from '@deployer/shared/core/modules/auth/utils/auth-utils'
-import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 
 import { UpgradeService } from '../services/upgrade.service'
 

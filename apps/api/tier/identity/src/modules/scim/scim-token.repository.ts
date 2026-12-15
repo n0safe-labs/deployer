@@ -9,7 +9,6 @@ import {
     scimTokens,
     type ScimTokenRow,
 } from '@deployer/schema/global/identity/scim'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ScimRepositoryFailure } from './scim.errors'

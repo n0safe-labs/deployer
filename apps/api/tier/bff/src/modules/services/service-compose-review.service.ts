@@ -7,8 +7,8 @@ import type {
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
-import { ProjectServiceNotFoundError } from '../projects/projects.errors'
 import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
+import { ProjectServiceNotFoundError } from '../projects/projects.errors'
 
 /**
  * The console's compose-review surface, delegated to the project service.

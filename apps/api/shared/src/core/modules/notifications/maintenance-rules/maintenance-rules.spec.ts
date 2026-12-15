@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { mergeReleaseGuards } from '../release-guard'
+
 import {
     MAINTENANCE_NEVER_SUPPRESSIBLE_EVENT_TYPES,
     MAINTENANCE_SUPPRESSIBLE_FAULT_EVENT_TYPES,
@@ -12,7 +14,6 @@ import {
     maintenanceWindowOverlapProblems,
     maintenanceWindowProblems,
 } from './maintenance-rules'
-import { mergeReleaseGuards } from '../release-guard'
 
 import type { MaintenanceWindowDefinition } from './maintenance-rules'
 

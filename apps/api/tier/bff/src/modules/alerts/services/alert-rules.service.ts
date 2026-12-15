@@ -1,11 +1,17 @@
 import { Context, Effect } from 'effect'
 
-import type {
-    AlertRule,
-    AlertRuleConditionInput,
-    AlertRuleCreate,
-    AlertRuleUpdate,
-    AlertRulesOverview,
+import {
+    alertRuleDryRunEvaluationSchema,
+    type AlertRule,
+    type AlertRuleConditionInput,
+    type AlertRuleCreate,
+    type AlertRuleDryRunEvaluation,
+    type AlertRuleDryRunInput,
+    type AlertRuleDryRunResult,
+    type AlertRuleHistory,
+    type AlertRuleHistoryQuery,
+    type AlertRuleUpdate,
+    type AlertRulesOverview,
 } from '@deployer/bff-contracts/modules/alerts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
@@ -32,6 +38,7 @@ import { requestAuditMetadata } from '../../platform-audit/services/platform-aud
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { AlertRuleInvalidError, AlertRuleNotFoundError } from '../alerts.errors'
 import {
+    PLATFORM_ALERT_METRIC_PREFIX,
     alertRuleMatchViewOfSnapshot,
     toAlertRuleView,
     toAlertSilenceView,
@@ -42,9 +49,16 @@ import {
     type AlertRuleWithConditions,
 } from '../repositories/alert-evaluator.repository'
 
-import { AlertEvaluationService } from './alert-evaluation.service'
+import {
+    AlertEvaluationService,
+    type AlertRulePreviewResult,
+} from './alert-evaluation.service'
+import { notCheckedEntries } from './alert-rule-signals'
 
 import type { NotificationSettingsActor } from '../../notifications/services/notification-settings.service'
+import type { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
+import type { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
+import type { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
 
 /** A condition as submitted by the screen, before the store assigns ids. */
 type SubmittedCondition = AlertRuleConditionInput
@@ -95,6 +109,29 @@ export type AlertRulesServiceShape = {
         | PlatformAuditService
         | PlatformAuditRepository
         | DatabasePort
+    >
+    /** Evaluate a saved/draft rule against current signals without side effects. */
+    readonly dryRun: (
+        actor: NotificationSettingsActor,
+        input: AlertRuleDryRunInput
+    ) => Effect.Effect<
+        AlertRuleDryRunResult,
+        StorageFailure | AlertRuleInvalidError | AlertRuleNotFoundError,
+        | AlertRuleRepository
+        | AlertEvaluatorRepository
+        | AlertEvaluationService
+        | PlatformMetricsService
+        | PlatformMetricsClientsPort
+        | PlatformMetricsRepository
+        | DatabasePort
+    >
+    /** Persisted match history + recent dry-run/test runs + evaluator health. */
+    readonly history: (
+        query: AlertRuleHistoryQuery
+    ) => Effect.Effect<
+        AlertRuleHistory,
+        StorageFailure,
+        AlertEvaluatorRepository | AlertEvaluationService | DatabasePort
     >
 }
 
@@ -181,11 +218,79 @@ function legacyConditionOf(
     }
 }
 
+/**
+ * Synthesize the single AND-condition row for a legacy signal rule.
+ *
+ * Older rules store only the flat condition columns. A non-event derived rule
+ * with a metric key (not platform-derived `platform.alert.*`) and a numeric
+ * comparator/threshold becomes one adapter-evaluated condition row; event and
+ * platform-derived rules intentionally keep zero rows so they stay on the
+ * event/platform legacy pass.
+ */
+function legacyConditionInputs(
+    write: AlertRuleWrite
+): readonly SubmittedCondition[] {
+    if (write.conditionKind === 'event') return []
+    if (write.metric === null || write.metric.trim() === '') return []
+    if (write.comparator === null || write.threshold === null) return []
+    if (write.metric.startsWith(PLATFORM_ALERT_METRIC_PREFIX)) return []
+    return [
+        {
+            kind: write.conditionKind,
+            metric: write.metric,
+            comparator: write.comparator,
+            threshold: write.threshold,
+            durationSeconds: write.durationSeconds,
+            enabled: true,
+        },
+    ]
+}
+
+/** The flat legacy summary columns mirrored from the condition list. */
+function legacySummaryOf(
+    conditions: readonly SubmittedCondition[]
+): Pick<
+    AlertRuleWrite,
+    | 'conditionKind'
+    | 'eventType'
+    | 'metric'
+    | 'comparator'
+    | 'threshold'
+    | 'durationSeconds'
+> {
+    const legacy = legacyConditionOf(conditions)
+    return {
+        conditionKind: legacy.kind,
+        eventType: legacy.eventType,
+        metric: legacy.metric,
+        comparator: legacy.comparator,
+        threshold: legacy.threshold,
+        durationSeconds: legacy.durationSeconds,
+    }
+}
+
+function conditionRowMatchesWrite(
+    row: AlertRuleConditionRow,
+    write: AlertRuleWrite
+): boolean {
+    return (
+        row.enabled &&
+        row.kind === write.conditionKind &&
+        row.metric === write.metric &&
+        row.comparator === write.comparator &&
+        row.threshold === write.threshold &&
+        row.durationSeconds === write.durationSeconds
+    )
+}
+
 function writeOf(
     input: AlertRuleCreate,
     createdBy: string | null
 ): AlertRuleWrite {
-    const condition = input.condition ?? legacyConditionOf(input.conditions)
+    const condition =
+        input.conditions !== undefined && input.conditions.length > 0
+            ? legacyConditionOf(input.conditions)
+            : (input.condition ?? legacyConditionOf(input.conditions))
     return {
         name: input.name,
         description: input.description,
@@ -296,23 +401,6 @@ function conditionsForValidation(
 }
 
 /**
- * Refuse a metric-condition rule that is not service-scoped.
- *
- * Conditions read `metric_samples` by service id. A project or platform rule
- * would have no single series to read, so it is refused instead of matching
- * nothing forever.
- */
-function conditionScopeProblems(
-    write: AlertRuleWrite,
-    conditions: readonly unknown[]
-): readonly string[] {
-    if (conditions.length === 0) return []
-    if (write.scope !== 'service' || write.serviceId === null)
-        return ['a metric-condition rule must be scoped to a service']
-    return []
-}
-
-/**
  * Whether the persisted state proves this rule is firing right now.
  *
  * The page never evaluates. A legacy rule fires when its state row has held for
@@ -324,7 +412,7 @@ function isFiring(
     entry: AlertRuleWithConditions,
     at: Date,
     statesByRule: ReadonlyMap<string, readonly AlertRuleStateRow[]>,
-    statesByCondition: ReadonlyMap<string, { readonly conditionSince: Date }>
+    statesByCondition: ReadonlyMap<string, ReadonlyMap<string, Date>>
 ): boolean {
     if (!entry.rule.enabled) return false
     const enabled = entry.conditions.filter((condition) => condition.enabled)
@@ -336,14 +424,20 @@ function isFiring(
                 entry.rule.durationSeconds * 1000
         )
     }
-    return enabled.every((condition) => {
-        const state = statesByCondition.get(condition.id)
-        if (state === undefined) return false
-        return (
-            at.getTime() - state.conditionSince.getTime() >=
-            condition.durationSeconds * 1000
-        )
-    })
+    const first = enabled[0]
+    if (first === undefined) return false
+    const firstStates = statesByCondition.get(first.id)
+    if (firstStates === undefined) return false
+    return [...firstStates.entries()].some(([subjectKey]) =>
+        enabled.every((condition) => {
+            const since = statesByCondition.get(condition.id)?.get(subjectKey)
+            if (since === undefined) return false
+            return (
+                at.getTime() - since.getTime() >=
+                condition.durationSeconds * 1000
+            )
+        })
+    )
 }
 
 function lastMatchesOf(
@@ -356,6 +450,63 @@ function lastMatchesOf(
         if (match !== null) matches.push(match)
     }
     return matches
+}
+
+function dryRunEvaluationOf(input: {
+    readonly rule: AlertRuleRow
+    readonly preview: AlertRulePreviewResult
+    readonly saved: boolean
+    readonly at: Date
+}): AlertRuleDryRunEvaluation {
+    const ruleId = input.saved ? input.rule.id : null
+    return {
+        mode: input.saved ? 'saved' : 'draft',
+        ruleId,
+        ruleName: input.rule.name,
+        ruleScope: input.rule.scope,
+        projectId: input.rule.projectId,
+        serviceId: input.rule.serviceId,
+        ruleEnabled: input.rule.enabled,
+        evaluatedAt: input.at.toISOString(),
+        subjects: input.preview.subjects.map(({ subject, evaluation }) => ({
+            subjectKey: subject.subjectKey,
+            serviceId: subject.serviceId,
+            projectId: subject.projectId,
+            held: evaluation.held,
+            firing: evaluation.firing,
+            conditionSince: evaluation.conditionSince?.toISOString() ?? null,
+            missing: [...evaluation.missing],
+            notChecked: notCheckedEntries({
+                ruleId,
+                subjectKey: subject.subjectKey,
+                evaluation,
+            }).map((entry) => ({ ...entry })),
+            conditions: evaluation.evaluations.map((entry) => ({
+                conditionId: entry.condition.id,
+                position: entry.condition.position,
+                kind: entry.condition.kind,
+                metric: entry.condition.metric,
+                comparator: entry.condition.comparator,
+                threshold: entry.condition.threshold,
+                durationSeconds: entry.condition.durationSeconds,
+                enabled: entry.condition.enabled,
+                lastValue: entry.lastValue,
+                held: entry.held,
+                firing: entry.firing,
+                missing: entry.missing,
+                notChecked: entry.notChecked,
+                conditionSince: entry.conditionSince?.toISOString() ?? null,
+            })),
+        })),
+        held: input.preview.held,
+        firing: input.preview.firing,
+        conditionSince: input.preview.conditionSince?.toISOString() ?? null,
+        wouldFire: input.rule.enabled && input.preview.firing,
+        missing: [...input.preview.missing],
+        notChecked: input.preview.notChecked.map((entry) => ({
+            ...entry,
+        })),
+    }
 }
 
 /**
@@ -414,15 +565,16 @@ export class AlertRulesService extends Context.Service<
                         statesByRule.set(state.ruleId, [state])
                     else list.push(state)
                 }
-                const statesByCondition = new Map<
-                    string,
-                    { readonly conditionSince: Date }
-                >(
-                    conditionStates.map((state) => [
-                        state.conditionId,
-                        { conditionSince: state.conditionSince },
-                    ])
-                )
+                const statesByCondition = new Map<string, Map<string, Date>>()
+                for (const state of conditionStates) {
+                    const bySubject = statesByCondition.get(state.conditionId)
+                    if (bySubject === undefined)
+                        statesByCondition.set(
+                            state.conditionId,
+                            new Map([[state.subjectKey, state.conditionSince]])
+                        )
+                    else bySubject.set(state.subjectKey, state.conditionSince)
+                }
                 const firing = new Set<string>()
                 for (const entry of ruleEntries) {
                     if (isFiring(entry, at, statesByRule, statesByCondition))
@@ -483,12 +635,13 @@ export class AlertRulesService extends Context.Service<
                 const evaluator = yield* AlertEvaluatorRepository
                 const audit = yield* PlatformAuditService
                 const write = writeOf(input, actor.label)
-                const conditions = input.conditions ?? []
+                const submitted = input.conditions ?? []
+                const conditions =
+                    submitted.length > 0
+                        ? submitted
+                        : legacyConditionInputs(write)
                 const escalationPolicyId = input.escalationPolicyId ?? null
-                const problems = [
-                    ...ruleProblems(write),
-                    ...conditionScopeProblems(write, conditions),
-                ]
+                const problems = [...ruleProblems(write)]
                 if (conditions.length > 0)
                     problems.push(
                         ...metricConditionProblems(
@@ -552,32 +705,68 @@ export class AlertRulesService extends Context.Service<
                     (yield* evaluator.listRulesWithConditions()).find(
                         (entry) => entry.rule.id === id
                     )
-                const conditions =
-                    input.conditions ??
-                    (current?.conditions ?? []).map((condition) => ({
-                        kind: condition.kind,
-                        metric: condition.metric,
-                        comparator: condition.comparator,
-                        threshold: condition.threshold,
-                        durationSeconds: condition.durationSeconds,
-                        enabled: condition.enabled,
-                    }))
+                const currentConditions: SubmittedCondition[] = (
+                    current?.conditions ?? []
+                ).map((condition) => ({
+                    kind: condition.kind,
+                    metric: condition.metric,
+                    comparator: condition.comparator,
+                    threshold: condition.threshold,
+                    durationSeconds: condition.durationSeconds,
+                    enabled: condition.enabled,
+                }))
                 const escalationPolicyId =
                     input.escalationPolicyId === undefined
                         ? (current?.escalationPolicyId ?? null)
                         : input.escalationPolicyId
 
-                const merged = mergeWrite(existing, input)
-                const problems = [
-                    ...ruleProblems(merged),
-                    ...conditionScopeProblems(merged, conditions),
-                ]
-                if (conditions.length > 0)
+                let merged = mergeWrite(existing, input)
+                let conditionsToPersist: readonly SubmittedCondition[] =
+                    currentConditions
+                let persistConditions = false
+                if (
+                    input.conditions !== undefined &&
+                    input.conditions.length > 0
+                ) {
+                    // The AND list is authoritative when supplied; mirror its
+                    // first enabled condition into the legacy summary columns.
+                    conditionsToPersist = input.conditions
+                    persistConditions = true
+                    merged = {
+                        ...merged,
+                        ...legacySummaryOf(input.conditions),
+                    }
+                } else if (input.conditions !== undefined) {
+                    conditionsToPersist = legacyConditionInputs(merged)
+                    persistConditions = true
+                } else if (
+                    input.condition !== undefined &&
+                    currentConditions.length <= 1
+                ) {
+                    const next = legacyConditionInputs(merged)
+                    const currentRow = current?.conditions[0]
+                    const unchanged =
+                        currentConditions.length === 1 &&
+                        currentRow !== undefined &&
+                        next.length === 1 &&
+                        conditionRowMatchesWrite(currentRow, merged)
+                    if (!unchanged) {
+                        conditionsToPersist = next
+                        persistConditions = true
+                    }
+                } else if (currentConditions.length === 0) {
+                    const next = legacyConditionInputs(merged)
+                    if (next.length > 0) {
+                        conditionsToPersist = next
+                        persistConditions = true
+                    }
+                }
+
+                const problems = [...ruleProblems(merged)]
+                if (conditionsToPersist.length > 0)
                     problems.push(
                         ...metricConditionProblems(
-                            conditionsForValidation(
-                                input.conditions ?? conditions
-                            )
+                            conditionsForValidation(conditionsToPersist)
                         )
                     )
                 if (problems.length > 0)
@@ -589,17 +778,16 @@ export class AlertRulesService extends Context.Service<
                 if (row === null)
                     return yield* new AlertRuleNotFoundError({ id })
 
-                if (input.conditions !== undefined)
-                    yield* evaluator.replaceConditions(id, input.conditions)
+                if (persistConditions)
+                    yield* evaluator.replaceConditions(id, conditionsToPersist)
                 if (input.escalationPolicyId !== undefined)
                     yield* evaluator.setEscalationBinding(
                         id,
                         input.escalationPolicyId
                     )
-                const savedConditions =
-                    input.conditions === undefined
-                        ? (current?.conditions ?? [])
-                        : yield* evaluator.listConditionsFor(id)
+                const savedConditions = persistConditions
+                    ? yield* evaluator.listConditionsFor(id)
+                    : (current?.conditions ?? [])
 
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
@@ -623,6 +811,299 @@ export class AlertRulesService extends Context.Service<
                     savedConditions,
                     escalationPolicyId
                 )
+            })
+        }
+
+        dryRun(
+            actor: NotificationSettingsActor,
+            input: AlertRuleDryRunInput
+        ): ReturnType<AlertRulesServiceShape['dryRun']> {
+            return Effect.gen(function* () {
+                const repository = yield* AlertRuleRepository
+                const evaluator = yield* AlertEvaluatorRepository
+                const evaluation = yield* AlertEvaluationService
+                const at = new Date()
+
+                if (input.ruleId === undefined && input.rule === undefined)
+                    return yield* Effect.fail(
+                        invalid('provide either ruleId or rule')
+                    )
+
+                let rule: AlertRuleRow
+                let conditions: AlertRuleConditionRow[]
+                let saved: boolean
+                let mode: 'saved' | 'draft'
+                let storedInput: Record<string, unknown>
+
+                if (input.ruleId !== undefined) {
+                    const found = yield* repository.findAlertRule(input.ruleId)
+                    if (found === null)
+                        return yield* new AlertRuleNotFoundError({
+                            id: input.ruleId,
+                        })
+                    rule = found
+                    saved = true
+                    mode = 'saved'
+                    storedInput = { ruleId: input.ruleId }
+                    const stored = yield* evaluator.listConditionsFor(found.id)
+                    if (stored.length > 0) {
+                        conditions = [...stored]
+                    } else {
+                        const kind = found.conditionKind
+                        if (kind === 'event')
+                            return yield* Effect.fail(
+                                invalid(
+                                    'event rules are delivered from events and cannot be dry-run against signal sources'
+                                )
+                            )
+                        if (found.metric === null || found.metric.trim() === '')
+                            return yield* Effect.fail(
+                                invalid(
+                                    'the saved rule has no signal key to preview'
+                                )
+                            )
+                        if (
+                            found.comparator === null ||
+                            found.threshold === null
+                        )
+                            return yield* Effect.fail(
+                                invalid(
+                                    'a dry-run needs both a comparator and a threshold'
+                                )
+                            )
+                        conditions = [
+                            {
+                                id: 'legacy',
+                                ruleId: found.id,
+                                position: 0,
+                                kind,
+                                metric: found.metric,
+                                comparator: found.comparator,
+                                threshold: found.threshold,
+                                durationSeconds: found.durationSeconds,
+                                enabled: true,
+                                createdAt: found.createdAt,
+                            },
+                        ]
+                    }
+                } else {
+                    const draft = input.rule
+                    if (draft === undefined)
+                        return yield* Effect.fail(
+                            invalid('provide either ruleId or rule')
+                        )
+                    saved = false
+                    mode = 'draft'
+                    storedInput = { rule: draft }
+                    const write = writeOf(draft, actor.label)
+                    if (write.conditionKind === 'event')
+                        return yield* Effect.fail(
+                            invalid(
+                                'event rules are delivered from events and cannot be dry-run against signal sources'
+                            )
+                        )
+                    const problems = [...ruleProblems(write)]
+                    if (
+                        draft.conditions !== undefined &&
+                        draft.conditions.length > 0
+                    ) {
+                        problems.push(
+                            ...metricConditionProblems(
+                                conditionsForValidation(draft.conditions)
+                            )
+                        )
+                        if (problems.length > 0)
+                            return yield* Effect.fail(
+                                invalid(problems[0] ?? 'invalid alert rule')
+                            )
+                        conditions = draft.conditions.map(
+                            (condition, position) => ({
+                                id: `draft-${String(position)}`,
+                                ruleId: 'draft',
+                                position,
+                                kind: condition.kind,
+                                metric: condition.metric,
+                                comparator: condition.comparator,
+                                threshold: condition.threshold,
+                                durationSeconds: condition.durationSeconds,
+                                enabled: condition.enabled,
+                                createdAt: at,
+                            })
+                        )
+                    } else {
+                        const legacy = draft.condition
+                        if (legacy === undefined)
+                            return yield* Effect.fail(
+                                invalid(
+                                    'a rule needs a condition or at least one conditions entry'
+                                )
+                            )
+                        if (legacy.kind === 'event')
+                            return yield* Effect.fail(
+                                invalid(
+                                    'event rules are delivered from events and cannot be dry-run against signal sources'
+                                )
+                            )
+                        if (
+                            legacy.metric === null ||
+                            legacy.metric.trim() === ''
+                        )
+                            return yield* Effect.fail(
+                                invalid(
+                                    'a signal rule needs a metric or signal key'
+                                )
+                            )
+                        if (
+                            legacy.comparator === null ||
+                            legacy.threshold === null
+                        )
+                            return yield* Effect.fail(
+                                invalid(
+                                    'a dry-run needs both a comparator and a threshold'
+                                )
+                            )
+                        if (problems.length > 0)
+                            return yield* Effect.fail(
+                                invalid(problems[0] ?? 'invalid alert rule')
+                            )
+                        conditions = [
+                            {
+                                id: 'draft-0',
+                                ruleId: 'draft',
+                                position: 0,
+                                kind: legacy.kind,
+                                metric: legacy.metric,
+                                comparator: legacy.comparator,
+                                threshold: legacy.threshold,
+                                durationSeconds: legacy.durationSeconds,
+                                enabled: true,
+                                createdAt: at,
+                            },
+                        ]
+                    }
+                    rule = {
+                        id: 'draft',
+                        name: write.name,
+                        description: write.description,
+                        scope: write.scope,
+                        projectId: write.projectId,
+                        serviceId: write.serviceId,
+                        environmentId: write.environmentId,
+                        conditionKind: write.conditionKind,
+                        eventType: write.eventType,
+                        metric: write.metric,
+                        comparator: write.comparator,
+                        threshold: write.threshold,
+                        durationSeconds: write.durationSeconds,
+                        severity: write.severity,
+                        routing: write.routing,
+                        labels: { ...write.labels },
+                        cooldownSeconds: write.cooldownSeconds,
+                        enabled: write.enabled,
+                        createdBy: actor.label,
+                        createdAt: at,
+                        updatedAt: at,
+                    }
+                }
+
+                const preview = yield* evaluation.preview({
+                    rule,
+                    conditions,
+                    saved,
+                    at,
+                })
+                const result = dryRunEvaluationOf({
+                    rule,
+                    preview,
+                    saved,
+                    at,
+                })
+                const { id } = yield* evaluator.recordTestRun({
+                    ruleId: saved ? rule.id : null,
+                    ruleName: rule.name,
+                    mode,
+                    actorUserId: actor.userId,
+                    actorLabel: actor.label,
+                    input: storedInput,
+                    result: result,
+                    notChecked: result.notChecked,
+                    evaluatedAt: at,
+                })
+                return { ...result, testRunId: id }
+            })
+        }
+
+        history(
+            query: AlertRuleHistoryQuery
+        ): ReturnType<AlertRulesServiceShape['history']> {
+            return Effect.gen(function* () {
+                const evaluator = yield* AlertEvaluatorRepository
+                const evaluation = yield* AlertEvaluationService
+                const [matchRows, testRunRows, evaluatorStatus] =
+                    yield* Effect.all(
+                        [
+                            evaluator.listMatchHistory({
+                                limit: query.limit,
+                                ruleId: query.ruleId,
+                                source: query.source,
+                            }),
+                            evaluator.listTestRuns({
+                                limit: query.limit,
+                                ruleId: query.ruleId,
+                            }),
+                            evaluation.status(),
+                        ],
+                        { concurrency: 3 }
+                    )
+                const at = new Date()
+                const testRuns = testRunRows.flatMap((row) => {
+                    const parsed = alertRuleDryRunEvaluationSchema.safeParse(
+                        row.result
+                    )
+                    if (!parsed.success) return []
+                    return [
+                        {
+                            id: row.id,
+                            ruleId: row.ruleId,
+                            ruleName: row.ruleName,
+                            mode: row.mode,
+                            actorUserId: row.actorUserId,
+                            actorLabel: row.actorLabel,
+                            input: row.input,
+                            result: parsed.data,
+                            notChecked: row.notChecked.map((entry) => ({
+                                source: entry.source,
+                                reason: entry.reason,
+                                ruleId: entry.ruleId,
+                                conditionId: entry.conditionId,
+                                subjectKey: entry.subjectKey,
+                                kind: entry.kind,
+                            })),
+                            evaluatedAt: row.evaluatedAt.toISOString(),
+                        },
+                    ]
+                })
+                return {
+                    matches: matchRows.map((row) => ({
+                        id: row.id,
+                        ruleId: row.ruleId,
+                        ruleName: row.ruleName,
+                        ruleScope: row.ruleScope,
+                        severity: row.severity,
+                        source: row.source,
+                        condition: row.condition,
+                        subjectKey: row.subjectKey,
+                        resourceKey: row.resourceKey,
+                        title: row.title,
+                        message: row.message,
+                        since: row.since?.toISOString() ?? null,
+                        fired: row.fired,
+                        evaluatedAt: row.evaluatedAt.toISOString(),
+                    })),
+                    testRuns,
+                    evaluator: evaluatorStatus,
+                    generatedAt: at.toISOString(),
+                }
             })
         }
 

@@ -39,10 +39,15 @@ import {
 import { ClusterController } from './controllers/cluster.controller'
 import { ClusterEvents } from './events/cluster-events'
 import { NodeTransitionSubscriber } from './events/node-transition-subscriber'
+import {
+    FleetHistoryRepository,
+    type FleetHistoryRepositoryShape,
+} from './repositories/fleet-history.repository'
 import { RegionFailoverDecisionRepository } from './repositories/region-failover-decision.repository'
 import { ClusterService } from './services/cluster/cluster.service'
 import { NodeEvacuationService } from './services/node-evacuation/node-evacuation.service'
 import { RegionFailoverService } from './services/region-failover/region-failover.service'
+import { FleetTaskHistoryRecorder } from './services/task-history/fleet-task-history-recorder.service'
 
 /**
  * `ClusterService` is a constant over the swarm ports. `ClusterEvents` is the live-state hub: stateful, so built once by a
@@ -133,6 +138,19 @@ export class ClusterModule extends createModuleContext({
         // B05: the failover ledger and the decision service. The repository yields the fleet DB
         // handle when a method runs, so the module provides both tags.
         { provide: FleetDb, useValue: FleetDb.live },
+        {
+            provide: FleetHistoryRepository,
+            useClass: FleetHistoryRepository.live,
+        },
+        {
+            provide: FleetTaskHistoryRecorder,
+            useFactory: (
+                fleet: SwarmFleetShape,
+                repo: FleetHistoryRepositoryShape
+            ) => new FleetTaskHistoryRecorder.live({ fleet, repo }),
+            inject: [SwarmFleet, FleetHistoryRepository],
+        },
+        serviceLifecycle(FleetTaskHistoryRecorder),
         {
             provide: RegionFailoverDecisionRepository,
             useClass: RegionFailoverDecisionRepository.live,

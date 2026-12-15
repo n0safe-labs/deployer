@@ -190,8 +190,11 @@ import {
     UnresolvedBuiltinVariable,
 } from '../environment-url-references/environment-url-references'
 import {
+    assertDeploymentPreviewPolicyAllowed,
     assertPreviewForkAllowed,
+    assertPreviewRunPolicy,
     previewEnvironmentOverlay,
+    resolveDeploymentPreviewPolicy,
     resolvePreviewEnvironmentPolicy,
 } from '../preview-environment/preview-environment.policy'
 import {
@@ -199,6 +202,7 @@ import {
     type PreviewDatabaseResource,
 } from '../preview-run/preview-run.database'
 import {
+    applyPreviewDependencyBindings,
     assertPreviewRunSafe,
     injectPreviewLinks,
     isOwnedPreviewMode,
@@ -2632,6 +2636,19 @@ export class DeploymentServiceImpl {
         const sourceIsFork =
             settings.source.sourceType === 'github' &&
             settings.source.isFork === true
+        // F05: enforce the canonical group `previews.*` policy (enabled,
+        // production write/secrets refusal, malformed documents) before anything
+        // is resolved or created; non-preview environments are a no-op.
+        const deploymentPreviewPolicy = resolveDeploymentPreviewPolicy({
+            settings: runtimeConfigurationSeed.settings ?? null,
+            projectSettings: runtimeConfigurationSeed.projectSettings ?? null,
+        })
+        assertDeploymentPreviewPolicyAllowed({
+            policy: deploymentPreviewPolicy,
+            environment: requestedEnvironment,
+            isFork: pullRequestIsFork || sourceIsFork,
+            rawSettings: runtimeConfigurationSeed.settings ?? null,
+        })
         assertPreviewForkAllowed({
             policy: previewPolicy,
             environment: requestedEnvironment,
@@ -2697,6 +2714,55 @@ export class DeploymentServiceImpl {
             // DEPLOY-105: the preview environment's OWN variables (encrypted at rest) are
             // the overlay. A fork preview replaces the base with nothing, so no production
             // value (secret or not) reaches untrusted code.
+            // F05: preview-scoped secret bindings resolve from literals or the
+            // service's effective environment; an unavailable binding refuses the
+            // deploy instead of injecting a blank value.
+            const previewIsFork = pullRequestIsFork || sourceIsFork
+            const bindingValues: Record<string, string> = {}
+            if (!previewIsFork) {
+                const previewSecretRows =
+                    typeof this.deploymentRepository
+                        .getPreviewSecretBindings === 'function'
+                        ? await this.deploymentRepository.getPreviewSecretBindings(
+                              input.serviceId
+                          )
+                        : []
+                for (const binding of previewSecretRows) {
+                    if (binding.source === 'literal') {
+                        if (binding.value === null || binding.value === '') {
+                            if (binding.required) {
+                                throw new RuntimeForbidden({
+                                    reason: `preview secret config (literal binding '${binding.key}') has no stored value`,
+                                })
+                            }
+                            continue
+                        }
+                        bindingValues[binding.key] = binding.value
+                        continue
+                    }
+                    if (binding.source === 'environment-variable') {
+                        const ref = binding.secretRef
+                        const value =
+                            ref === null || ref === ''
+                                ? undefined
+                                : resolvedRuntimeConfiguration.effective
+                                      .environment[ref]
+                        if (value === undefined || value === '') {
+                            if (binding.required) {
+                                throw new RuntimeForbidden({
+                                    reason: `preview secret config (environment variable '${ref ?? ''}' for preview binding '${binding.key}') is unavailable`,
+                                })
+                            }
+                            continue
+                        }
+                        bindingValues[binding.key] = value
+                        continue
+                    }
+                    throw new RuntimeForbidden({
+                        reason: `platform secret store (source platform-secret for preview binding '${binding.key}') is unavailable; use a literal or environment-variable binding`,
+                    })
+                }
+            }
             const applied = previewEnvironmentOverlay({
                 base: resolvedRuntimeConfiguration.effective.environment,
                 overlay: dynamicEnvironmentValues(
@@ -2705,7 +2771,9 @@ export class DeploymentServiceImpl {
                         input.serviceId
                     )
                 ),
-                isFork: pullRequestIsFork || sourceIsFork,
+                isFork: previewIsFork,
+                secretsPolicy: deploymentPreviewPolicy.secrets,
+                bindingValues,
             })
             const overlaidEnvironment: Record<string, string> =
                 await this.host.runUnwrapped(
@@ -3799,7 +3867,92 @@ export class DeploymentServiceImpl {
         systemActor: string | null = null
     ) {
         return attempt(async () => {
-            const plan = parsePreviewRunPlan(input.plan)
+            let plan = parsePreviewRunPlan(input.plan)
+            // F05: bind stored dependency overrides and enforce the preview policy
+            // before anything is created. The policy comes from the root service's
+            // effective settings (group settings already merged).
+            const policyRoot = plan.dependencies.find(
+                (dependency) => dependency.key === plan.rootKey
+            )
+            if (policyRoot?.serviceId) {
+                const seed =
+                    await this.deploymentRepository.getRuntimeConfigurationSeed(
+                        policyRoot.serviceId
+                    )
+                if (seed) {
+                    const previewPolicy = resolveDeploymentPreviewPolicy({
+                        settings: seed.settings ?? null,
+                        projectSettings: seed.projectSettings ?? null,
+                    })
+                    assertDeploymentPreviewPolicyAllowed({
+                        policy: previewPolicy,
+                        environment: 'preview',
+                        isFork: input.isFork === true,
+                        rawSettings: seed.settings ?? null,
+                    })
+                    const bindings =
+                        typeof this.deploymentRepository
+                            .getPreviewDependencyBindings === 'function'
+                            ? await this.deploymentRepository.getPreviewDependencyBindings(
+                                  policyRoot.serviceId
+                              )
+                            : []
+                    plan = applyPreviewDependencyBindings(plan, bindings)
+                    // Backward compatibility: only an explicit group previews.*
+                    // policy enforces dependency access; projects without one keep
+                    // their pre-F05 preview runs.
+                    if (previewPolicy.source === 'group') {
+                        const dependencyProvides: Array<{
+                            serviceId: string | null
+                            provides: Record<string, unknown> | null
+                        }> = []
+                        for (const dependency of plan.dependencies) {
+                            if (!dependency.serviceId) continue
+                            const settings =
+                                typeof this.deploymentRepository
+                                    .getPreviewSettingsForService === 'function'
+                                    ? await this.deploymentRepository.getPreviewSettingsForService(
+                                          dependency.serviceId
+                                      )
+                                    : {}
+                            const raw = settings['previews.provides']
+                            let provides: Record<string, unknown> | null = null
+                            if (
+                                raw !== undefined &&
+                                raw !== null &&
+                                raw !== ''
+                            ) {
+                                try {
+                                    const parsed: unknown =
+                                        typeof raw === 'string'
+                                            ? JSON.parse(raw)
+                                            : raw
+                                    provides =
+                                        parsed !== null &&
+                                        typeof parsed === 'object' &&
+                                        !Array.isArray(parsed)
+                                            ? (parsed as Record<
+                                                  string,
+                                                  unknown
+                                              >)
+                                            : { invalid: true }
+                                } catch {
+                                    provides = { invalid: true }
+                                }
+                            }
+                            dependencyProvides.push({
+                                serviceId: dependency.serviceId,
+                                provides,
+                            })
+                        }
+                        assertPreviewRunPolicy({
+                            policy: previewPolicy,
+                            plan,
+                            dependencyProvides,
+                        })
+                    }
+                }
+            }
             assertPreviewRunSafe(plan)
             const system =
                 systemActor === null

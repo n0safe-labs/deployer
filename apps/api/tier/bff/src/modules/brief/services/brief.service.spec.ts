@@ -4,14 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
-
 import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
-import type {
-    ActivityDeltaRecord,
-    AttentionDeltaRecord,
-    BriefMarkRecord,
-    DeploymentDeltaRecord,
-} from '../brief.model'
+
 import {
     BriefRepository,
     type BriefActivityQuery,
@@ -20,6 +14,13 @@ import {
 } from '../repositories/brief.repository'
 
 import { BriefService, type BriefServiceReads } from './brief.service'
+
+import type {
+    ActivityDeltaRecord,
+    AttentionDeltaRecord,
+    BriefMarkRecord,
+    DeploymentDeltaRecord,
+} from '../brief.model'
 
 /**
  * In-memory stand-ins keyed like the SQL: the half-open window filters with

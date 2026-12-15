@@ -9,7 +9,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  *
  * ── WHY THE SCREEN VOCABULARY IS CLOSED HERE ────────────────────────────────
  * A saved view is a named filter map for one list screen. The screens are a
- * product list (`services`, `releases`, `incidents`), and
+ * product list (`services`, `releases`, `incidents`, `logs`, `audit`), and
  * `savedViewAllowedFilterKeys` names the URL parameters each screen actually
  * reads, extracted from the dashboard list pages:
  *
@@ -26,6 +26,13 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * - `incidents` — `state`, `severity`, `service`, `window`
  *   (`apps/dashboard/src/app/(app)/inbox/incidents/page.tsx`, `LIST`). The
  *   screen has no `sort` parameter, and `offset`/`limit` are pagination.
+ * - `logs` — `project`, `service`, `environment`, `deployment`, `level`,
+ *   `stream`, `q`, `range` (`apps/dashboard/src/app/(app)/logs/page.tsx`,
+ *   `FILTERS`). The URL filter names feed the explorer query through the logs
+ *   domain mapping; saved views store those filter names, not the query body.
+ * - `audit` — `q`, `action`, `actor`, `resource`, `project`, `service`,
+ *   `from`, `to` (`apps/dashboard/src/app/(app)/audit/page.tsx`, `FILTERS`).
+ *   The page has no sort or pagination URL parameters.
  *
  * ── WHY A STORED VIEW CAN BE `stale` ────────────────────────────────────────
  * Filters outlive the screens that read them: a screen drops a parameter in
@@ -50,7 +57,13 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 export const savedViewScopes = ['user', 'project'] as const
 export type SavedViewScope = (typeof savedViewScopes)[number]
 
-export const savedViewScreens = ['services', 'releases', 'incidents'] as const
+export const savedViewScreens = [
+    'services',
+    'releases',
+    'incidents',
+    'logs',
+    'audit',
+] as const
 export type SavedViewScreen = (typeof savedViewScreens)[number]
 
 /**
@@ -66,6 +79,26 @@ export const savedViewAllowedFilterKeys: Record<
     services: ['q', 'under', 'kind', 'status', 'group', 'sort'],
     releases: ['q', 'status', 'env', 'service', 'sort'],
     incidents: ['state', 'severity', 'service', 'window'],
+    logs: [
+        'project',
+        'service',
+        'environment',
+        'deployment',
+        'level',
+        'stream',
+        'q',
+        'range',
+    ],
+    audit: [
+        'q',
+        'action',
+        'actor',
+        'resource',
+        'project',
+        'service',
+        'from',
+        'to',
+    ],
 }
 
 export const savedViewScopeSchema = z.enum(savedViewScopes)

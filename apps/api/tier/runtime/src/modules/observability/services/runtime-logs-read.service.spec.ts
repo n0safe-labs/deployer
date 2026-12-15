@@ -36,6 +36,7 @@ function repository(
         explore,
         latestByContainer: vi.fn(),
         insertLogs: vi.fn(),
+        insertLogsNew: vi.fn(),
         readRetentionPolicy: vi.fn(),
         prune: vi.fn(),
     }

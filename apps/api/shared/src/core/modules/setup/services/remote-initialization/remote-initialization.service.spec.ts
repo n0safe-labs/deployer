@@ -19,9 +19,9 @@ import {
 } from '@deployer/swarm'
 
 import { ApiEnvironment } from '../../../../../config/env/env.module'
+import { SetupStepTracker } from '../setup-step-tracker/setup-step-tracker'
 
 import { RemoteInitializationService } from './remote-initialization.service'
-import { SetupStepTracker } from '../setup-step-tracker/setup-step-tracker'
 
 import type { EnvService } from '../../../../../config/env/env.module'
 import type { ClientContext, ClientLink } from '@orpc/client'

@@ -5,10 +5,21 @@ import { useMemo } from 'react'
 
 import type { LogsExplorerQuery } from '@deployer/bff-contracts/modules/logs'
 
-import { useInfiniteQuery } from '@/lib/query/tanstack'
+import { useInfiniteQuery, useQuery } from '@/lib/query/tanstack'
 
 import { logsEndpoints } from './endpoints'
 import { explorerQuery, logRangeSince, type LogRange } from './model'
+
+/** The visible projects for the project filter and project-scoped saved views. */
+export function useLogProjects() {
+    return useQuery({
+        ...logsEndpoints.projectsList.queryOptions({
+            input: { query: { limit: 100, offset: 0 } },
+        }),
+        placeholderData: keepPreviousData,
+        staleTime: 30_000,
+    })
+}
 
 export interface LogExplorerFilters {
     projectId: string

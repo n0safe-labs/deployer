@@ -15,19 +15,19 @@ import {
     ScreenReadService,
     type Section,
 } from '@/shared/screen-read/services/screen-read.service'
+
+import { AttentionClientsPort } from '../../attention.clients.port'
 import {
     AttentionAssigneeInvalidError,
     AttentionRowBlockingError,
     AttentionRowNotFoundError,
     AttentionSnoozeInvalidError,
 } from '../../attention.errors'
-import { AttentionClientsPort } from '../../attention.clients.port'
 import { deriveAttentionItems } from '../../derive-attention-items/derive-attention-items'
 import {
     AttentionItemRepository,
     type AttentionItemRepositoryShape,
 } from '../../repositories/attention-item.repository'
-
 import {
     AttentionStateService,
     type AttentionState,

@@ -12,7 +12,6 @@ import {
 } from '@deployer/nest-effect'
 
 import { SYSTEM_ACTOR_HEADER, verifySystemActorClaim } from '../../system-actor'
-
 import { AuthUtils, AuthUtilsEmpty } from '../auth-utils/auth-utils'
 import { PlatformSecret } from '../secrets'
 import { SessionResolver } from '../session-resolver/session-resolver'

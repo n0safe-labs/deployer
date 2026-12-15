@@ -1082,7 +1082,11 @@ function selectedServiceObservable<
                 typeof mapEventName === 'function'
                     ? mapEventName(eventName)
                     : (mapEventName ?? eventName)
-            const payload = mapPayload ? mapPayload(value.output) : value.output
+            const payload: EventOutput<ContractsOf<TService>[K]> = mapPayload
+                ? (mapPayload(value.output) as EventOutput<
+                      ContractsOf<TService>[K]
+                  >)
+                : value.output
 
             return {
                 streamId: randomUUID(),
@@ -1093,7 +1097,7 @@ function selectedServiceObservable<
                 sequence: index + 1,
                 replayed: false,
                 emittedAt: new Date().toISOString(),
-            } as SelectedServiceEnvelope<TService, K>
+            }
         })
     )
 }

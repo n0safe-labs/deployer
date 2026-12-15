@@ -44,6 +44,7 @@ export {
     NotificationDispatcher,
     DEFAULT_COOLDOWN_MS,
     NotificationDispatchFailed,
+    type RunbookIncidentTrigger,
 } from './dispatcher/dispatcher'
 export {
     CHANNEL_TEST_BUDGET_MS,

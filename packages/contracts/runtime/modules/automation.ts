@@ -342,6 +342,43 @@ export const runbookTriggerContract = runbookRunOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const runbookSystemDispatchBodySchema = z
+    .object({
+        trigger: z.enum(['alert', 'incident']),
+        dedupeKey: z.string().min(1).max(200),
+        reason: z.string().min(1).max(2_000),
+        eventType: z.string().min(1).max(200).optional(),
+        projectId: z.string().min(1).max(64).optional(),
+        serviceId: z.uuid().optional(),
+        organizationId: z.string().min(1).max(64).optional(),
+    })
+    .strict()
+
+export const runbookSystemDispatchResultSchema = z.object({
+    matched: z.number().int().nonnegative(),
+    runs: z.array(runbookRunSchema),
+    failures: z.array(
+        z.object({
+            runbookId: z.uuid(),
+            reason: z.string(),
+        })
+    ),
+})
+
+/**
+ * Fan-out dispatch for the alert/incident dispatcher: matches every enabled
+ * runbook whose stored trigger config names this dedupe key. A zero-match
+ * answer is an honest no-op, not a fabricated run.
+ */
+export const runbookSystemDispatchContract = runbookRunOps
+    .create()
+    .path('/runbooks/system-dispatch')
+    .input((b) => b.body(runbookSystemDispatchBodySchema))
+    .output(runbookSystemDispatchResultSchema)
+    .tags('Runbooks')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /**
  * The system-actor door for the alert/incident dispatcher. The trigger config
  * an operator stored is the match; this endpoint is the dispatch.
@@ -441,6 +478,7 @@ export const runbookContract = oc
         replaceActions: runbookReplaceActionsContract,
         trigger: runbookTriggerContract,
         systemTrigger: runbookSystemTriggerContract,
+        dispatchSystem: runbookSystemDispatchContract,
         approve: runbookApproveContract,
         reject: runbookRejectContract,
         listRuns: runbookListRunsContract,

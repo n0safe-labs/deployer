@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MeshFleetSecrets } from '@deployer/node-agent-contracts'
 
 import { NodeState } from '../../../node/services/node-state/node-state.service'
-
 import { FleetSecrets } from '../fleet-secrets/fleet-secrets.service'
 import { NodeAgents } from '../node-agents/node-agents.service'
-import { PlatformSecretOps } from './platform-secret-ops.service'
 import { GossipSettings } from '../roster-gossip/roster-gossip.service'
+
+import { PlatformSecretOps } from './platform-secret-ops.service'
 
 const picture = (
     generations: Record<string, number | null>

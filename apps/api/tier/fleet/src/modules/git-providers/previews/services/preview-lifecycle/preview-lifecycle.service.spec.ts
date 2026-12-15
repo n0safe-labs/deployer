@@ -1,26 +1,29 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
 import type { PullRequestPreviewRow } from '@deployer/schema/global/platform/preview-environment'
 
-import { FleetUnauthorized } from '@/core/fleet.errors'
+import { FleetConflict, FleetUnauthorized } from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
 import { GitProviderSignatureService } from '@/modules/git-providers/services/git-provider-signature/git-provider-signature.service'
 import type {
     GitProviderConnectionSecrets,
     GitProviderStatusState,
 } from '@/modules/git-providers/services/git-provider.types'
+import { PreviewAdmissionGate } from '@/modules/previews/preview-admission.gate'
+import { PreviewPolicyResolver } from '@/modules/previews/preview-policy.service'
 import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
 import { PreviewProvisioningService } from '@/modules/providers/code/github/services/preview-provisioning/preview-provisioning.service'
 
 import { PullRequestPreviewsStore } from '../../repositories/pull-request-previews.repository'
+import { PreviewStatusService } from '../preview-status/preview-status.service'
 
 import {
     connectionCoversRepository,
     PreviewLifecycleService,
     previewNameFor,
 } from './preview-lifecycle.service'
-import { PreviewStatusService } from '../preview-status/preview-status.service'
 
 import type { ParsedPullRequestEvent } from '../preview-event/preview-event.parser'
 import type { PreviewStatusTransitionInput } from '../preview-status/preview-status.service'
@@ -141,6 +144,9 @@ const removals: string[] = []
 
 const store = {
     findServicesByRepository: vi.fn(() => Effect.succeed(services)),
+    findServiceById: vi.fn((id: string) =>
+        Effect.succeed(services.find((service) => service.id === id) ?? null)
+    ),
     findByPullRequest: vi.fn((connectionId, repo, prNumber) =>
         Effect.succeed(
             rows.filter(
@@ -326,26 +332,47 @@ const signature = {
     verify: vi.fn(() => Effect.succeed(connection)),
 }
 
+let policyResolver: {
+    forService: ReturnType<typeof vi.fn>
+} | null = null
+let admissionGate: {
+    evaluate: ReturnType<typeof vi.fn>
+} | null = null
+
 function run<A>(effect: Effect.Effect<A, unknown, any>): Promise<A> {
-    return Effect.runPromise(
-        effect.pipe(
-            Effect.provideService(PullRequestPreviewsStore, store as never),
-            Effect.provideService(PreviewStatusService, statusService as never),
-            Effect.provideService(
-                PreviewProvisioningService,
-                provisioning as never
-            ),
-            Effect.provideService(DeploymentTriggerGateway, gateway as never),
-            Effect.provideService(
-                GitProviderConnectionsStore,
-                connections as never
-            ),
-            Effect.provideService(
-                GitProviderSignatureService,
-                signature as never
-            )
-        ) as Effect.Effect<A>
+    const base = effect.pipe(
+        Effect.provideService(PullRequestPreviewsStore, store as never),
+        Effect.provideService(PreviewStatusService, statusService as never),
+        Effect.provideService(
+            PreviewProvisioningService,
+            provisioning as never
+        ),
+        Effect.provideService(DeploymentTriggerGateway, gateway as never),
+        Effect.provideService(
+            GitProviderConnectionsStore,
+            connections as never
+        ),
+        Effect.provideService(GitProviderSignatureService, signature as never)
     )
+    const withPolicy =
+        policyResolver === null
+            ? base
+            : base.pipe(
+                  Effect.provideService(
+                      PreviewPolicyResolver,
+                      policyResolver as never
+                  )
+              )
+    const withGate =
+        admissionGate === null
+            ? withPolicy
+            : withPolicy.pipe(
+                  Effect.provideService(
+                      PreviewAdmissionGate,
+                      admissionGate as never
+                  )
+              )
+    return Effect.runPromise(withGate as Effect.Effect<A>)
 }
 
 function service() {
@@ -367,6 +394,8 @@ beforeEach(() => {
     }
     transitions.length = 0
     removals.length = 0
+    policyResolver = null
+    admissionGate = null
     gateway.triggerDeployment.mockImplementation(() =>
         Effect.succeed({ deploymentId: 'deployment-9', status: 'queued' })
     )
@@ -646,6 +675,291 @@ describe('PreviewLifecycleService', () => {
         expect(previewNameFor(42, 'FFFF1111-3456-7890')).not.toBe(
             previewNameFor(42, 'ABCDEF12-3456-7890')
         )
+    })
+
+    it('refuses a preview when the resolved policy disables previews', async () => {
+        policyResolver = {
+            forService: vi.fn(() =>
+                Effect.succeed({
+                    policy: resolvePreviewPolicy({
+                        groupSettings: { 'previews.enabled': false },
+                    }),
+                    groupRows: [],
+                    rawGroupSettings: { 'previews.enabled': false },
+                })
+            ),
+        }
+
+        const result = await run(service().handleEvent(connection, opened))
+
+        expect(result.previews[0]).toMatchObject({
+            status: 'skipped',
+            reason: 'previews_disabled',
+        })
+        expect(gateway.triggerDeployment).not.toHaveBeenCalled()
+        expect(store.markSkipped).toHaveBeenCalledWith(
+            'preview-1',
+            'previews_disabled'
+        )
+    })
+
+    it('applies the resolved TTL to the preview row', async () => {
+        policyResolver = {
+            forService: vi.fn(() =>
+                Effect.succeed({
+                    policy: resolvePreviewPolicy({
+                        groupSettings: { 'previews.ttl': '6h' },
+                    }),
+                    groupRows: [],
+                    rawGroupSettings: { 'previews.ttl': '6h' },
+                })
+            ),
+        }
+        const before = Date.now()
+
+        const result = await run(service().handleEvent(connection, opened))
+
+        expect(result.previews[0]?.status).toBe('ready')
+        const upsertInput = store.upsert.mock.calls.at(-1)?.[0] as {
+            ttlAt: Date | null
+        }
+        expect(upsertInput.ttlAt).not.toBeNull()
+        const delta = upsertInput.ttlAt!.getTime() - before
+        expect(delta).toBeGreaterThanOrEqual(6 * 3_600_000 - 5_000)
+        expect(delta).toBeLessThanOrEqual(6 * 3_600_000 + 5_000)
+    })
+
+    it('skips a PR when no trigger rule matches and retains on close', async () => {
+        const triggers = [
+            {
+                id: 'label-only',
+                name: 'label only',
+                on: ['pr_labeled'],
+                action: 'create',
+                when: { type: 'always' },
+            },
+            {
+                id: 'merged-only',
+                name: 'merged only',
+                on: ['pr_merged'],
+                action: 'destroy',
+                when: { type: 'always' },
+            },
+        ]
+        policyResolver = {
+            forService: vi.fn(() =>
+                Effect.succeed({
+                    policy: resolvePreviewPolicy({
+                        groupSettings: {
+                            'previews.triggers': JSON.stringify(triggers),
+                        },
+                    }),
+                    groupRows: [],
+                    rawGroupSettings: {
+                        'previews.triggers': JSON.stringify(triggers),
+                    },
+                })
+            ),
+        }
+
+        const openedResult = await run(
+            service().handleEvent(connection, opened)
+        )
+        expect(openedResult.previews[0]).toMatchObject({
+            status: 'skipped',
+        })
+        expect(openedResult.previews[0]?.reason).toContain(
+            'preview_policy_trigger_not_matched'
+        )
+
+        rows = [
+            makeRow({
+                status: 'ready',
+                lastDeliveryId: 'delivery-old',
+            }),
+        ]
+        const closedResult = await run(
+            service().handleEvent(connection, { ...opened, action: 'closed' })
+        )
+        expect(closedResult.previews[0]).toMatchObject({
+            status: 'ready',
+            reason: 'preview_policy_trigger_not_matched',
+        })
+        expect(provisioning.cleanupPreview).not.toHaveBeenCalled()
+    })
+
+    it('queues a preview awaiting approval and never deploys it yet', async () => {
+        admissionGate = {
+            evaluate: vi.fn(() =>
+                Effect.succeed({
+                    decision: 'awaiting_approval',
+                    approvalId: 'approval-1',
+                    reason: 'approval_required',
+                })
+            ),
+        }
+
+        const result = await run(service().handleEvent(connection, opened))
+
+        expect(result.previews[0]).toMatchObject({
+            status: 'queued',
+            reason: 'awaiting_approval',
+        })
+        expect(gateway.triggerDeployment).not.toHaveBeenCalled()
+        expect(store.markProvisioning).toHaveBeenCalledWith(
+            'preview-1',
+            expect.objectContaining({
+                status: 'queued',
+                detail: 'awaiting_approval',
+            })
+        )
+        expect(transitions.at(-1)?.input.description).toBe(
+            'Preview awaiting approval'
+        )
+    })
+
+    it('marks a preview skipped when the admission gate refuses it', async () => {
+        admissionGate = {
+            evaluate: vi.fn(() =>
+                Effect.succeed({
+                    decision: 'refuse',
+                    reason: 'preview_protection_refused',
+                })
+            ),
+        }
+
+        const result = await run(service().handleEvent(connection, opened))
+
+        expect(result.previews[0]).toMatchObject({
+            status: 'skipped',
+            reason: 'preview_protection_refused',
+        })
+        expect(store.markSkipped).toHaveBeenCalledWith(
+            'preview-1',
+            'preview_protection_refused'
+        )
+        expect(gateway.triggerDeployment).not.toHaveBeenCalled()
+    })
+})
+
+describe('PreviewLifecycleService operator controls (F05)', () => {
+    it('retries a failed preview from its stored row', async () => {
+        rows = [
+            makeRow({
+                id: 'preview-1',
+                status: 'failed',
+                lastDeliveryId: 'delivery-old',
+            }),
+        ]
+
+        const outcome = await run(
+            service().retryPreview('preview-1', 'actor-1')
+        )
+
+        expect(outcome).toMatchObject({
+            id: 'preview-1',
+            serviceId: linkedService.id,
+            status: 'ready',
+            reason: null,
+            deploymentId: 'deployment-9',
+        })
+        expect(gateway.triggerDeployment).toHaveBeenCalledWith(
+            expect.objectContaining({
+                branch: 'refs/pull/7/head',
+                commitSha: 'head-sha',
+                environment: 'preview',
+            })
+        )
+    })
+
+    it('refuses retry for a destroyed preview and missing connection', async () => {
+        rows = [makeRow({ id: 'preview-1', status: 'destroyed' })]
+        await expect(
+            run(service().retryPreview('preview-1', 'actor-1'))
+        ).rejects.toBeInstanceOf(FleetConflict)
+
+        rows = [makeRow({ id: 'preview-1', status: 'failed' })]
+        connections.findById.mockReturnValueOnce(Effect.succeed(null as never))
+        await expect(
+            run(service().retryPreview('preview-1', 'actor-1'))
+        ).rejects.toThrow(/is not configured/)
+    })
+
+    it('redeploys and resumes a preview through the same lifecycle path', async () => {
+        rows = [makeRow({ id: 'preview-1', status: 'ready' })]
+        const redeployed = await run(
+            service().redeployPreview('preview-1', 'actor-1')
+        )
+        expect(redeployed.status).toBe('ready')
+        expect(gateway.triggerDeployment).toHaveBeenCalledTimes(1)
+
+        rows = [makeRow({ id: 'preview-1', status: 'queued' })]
+        const resumed = await run(
+            service().resumePreviewAfterApproval(
+                'preview-1',
+                'approval-1',
+                'actor-1'
+            )
+        )
+        expect(resumed.status).toBe('ready')
+        expect(gateway.triggerDeployment).toHaveBeenLastCalledWith(
+            expect.objectContaining({ deliveryId: 'approval-approval-1' })
+        )
+    })
+
+    it('triggers a preview by hand for a connected service', async () => {
+        const outcome = await run(
+            service().triggerPreview({
+                serviceId: linkedService.id,
+                connectionId: 'connection-1',
+                pullRequestNumber: 9,
+                headSha: 'new-sha',
+                headBranch: 'feat/manual',
+                baseBranch: 'main',
+                actorId: 'actor-1',
+            })
+        )
+
+        expect(outcome).toMatchObject({
+            serviceId: linkedService.id,
+            status: 'ready',
+            deploymentId: 'deployment-9',
+        })
+        expect(gateway.triggerDeployment).toHaveBeenCalledWith(
+            expect.objectContaining({
+                serviceId: linkedService.id,
+                commitSha: 'new-sha',
+                environment: 'preview',
+            })
+        )
+        expect(store.findServiceById).toHaveBeenCalledWith(linkedService.id)
+    })
+
+    it('extends a live preview TTL and refuses invalid or destroyed previews', async () => {
+        rows = [
+            makeRow({
+                id: 'preview-1',
+                status: 'ready',
+                ttlAt: new Date('2030-01-08T00:00:00Z'),
+            }),
+        ]
+        const extended = await run(service().extendPreview('preview-1', 24))
+        expect(extended).toEqual({
+            id: 'preview-1',
+            ttlAt: new Date(
+                new Date('2030-01-08T00:00:00Z').getTime() + 24 * 3_600_000
+            ).toISOString(),
+            previousTtlAt: '2030-01-08T00:00:00.000Z',
+            extendedHours: 24,
+        })
+        await expect(
+            run(service().extendPreview('preview-1', 0))
+        ).rejects.toThrow(/between 1 and 2160/)
+
+        rows = [makeRow({ id: 'preview-1', status: 'destroyed' })]
+        await expect(
+            run(service().extendPreview('preview-1', 24))
+        ).rejects.toBeInstanceOf(FleetConflict)
     })
 })
 

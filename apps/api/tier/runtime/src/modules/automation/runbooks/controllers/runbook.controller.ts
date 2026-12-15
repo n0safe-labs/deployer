@@ -15,6 +15,7 @@ import {
     runbookListRunsContract,
     runbookRejectContract,
     runbookReplaceActionsContract,
+    runbookSystemDispatchContract,
     runbookSystemTriggerContract,
     runbookTriggerContract,
     runbookUpdateContract,
@@ -178,6 +179,34 @@ export class RunbookController {
                     id: input.params.id,
                     requesterId: callerId(context),
                     ...(dryRun === undefined ? {} : { dryRun }),
+                })
+            })
+    }
+
+    /** Fan-out from the signed alert/incident dispatcher; a peer only. */
+    @Implement(runbookSystemDispatchContract)
+    dispatchSystem() {
+        return procedure(runbookSystemDispatchContract)
+            .use(requireSystemActor('runtime'))
+            .use(accessDelegated(PEER_REASON))
+            .effect(function* ({ input }) {
+                const runbooks = yield* RunbookService
+                return yield* runbooks.dispatchSystem({
+                    trigger: input.trigger,
+                    dedupeKey: input.dedupeKey,
+                    reason: input.reason,
+                    ...(input.eventType === undefined
+                        ? {}
+                        : { eventType: input.eventType }),
+                    ...(input.projectId === undefined
+                        ? {}
+                        : { projectId: input.projectId }),
+                    ...(input.serviceId === undefined
+                        ? {}
+                        : { serviceId: input.serviceId }),
+                    ...(input.organizationId === undefined
+                        ? {}
+                        : { organizationId: input.organizationId }),
                 })
             })
     }

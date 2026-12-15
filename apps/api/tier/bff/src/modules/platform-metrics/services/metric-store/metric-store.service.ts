@@ -13,6 +13,12 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import {
+    METRIC_RAW_RETENTION_ENV,
+    METRIC_ROLLUP_RETENTION_ENV,
+    metricRetentionCutoff,
+    resolveMetricRetention,
+} from '../../observability/metric-retention'
+import {
     readObservabilityEnv,
     type ObservabilityEnv,
 } from '../../observability/observability.env'
@@ -79,6 +85,16 @@ class MetricStoreServiceImpl implements MetricStoreServiceShape {
         return this.options.env ?? readObservabilityEnv()
     }
 
+    /** Injected test env values are treated as the environment fallback source. */
+    private retentionEnv(): Readonly<Record<string, string | undefined>> {
+        if (this.options.env === undefined) return process.env
+        const env = this.options.env
+        return {
+            [METRIC_RAW_RETENTION_ENV]: String(env.rawRetentionHours),
+            [METRIC_ROLLUP_RETENTION_ENV]: String(env.rollupRetentionDays),
+        }
+    }
+
     private now(): Date {
         return this.options.now?.() ?? new Date()
     }
@@ -122,15 +138,22 @@ class MetricStoreServiceImpl implements MetricStoreServiceShape {
             } satisfies MetricSeries)
         }
 
-        const rawCutoff = new Date(
-            now.getTime() - env.rawRetentionHours * 60 * 60 * 1_000
-        )
-        const useRaw =
-            to.getTime() >= rawCutoff.getTime() &&
-            stepSeconds < env.rollupBucketSeconds
-
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const repository = yield* MetricStoreRepository
+            const policies = yield* repository.readRetentionPolicies()
+            const retention = resolveMetricRetention({
+                samplePolicy:
+                    policies.find((row) => row.scope === 'metric_samples') ??
+                    null,
+                rollupPolicy:
+                    policies.find((row) => row.scope === 'metric_rollups') ??
+                    null,
+                env: this.retentionEnv(),
+            })
+            const rawCutoff = metricRetentionCutoff(retention.raw, now)
+            const useRaw =
+                to.getTime() >= rawCutoff.getTime() &&
+                stepSeconds < env.rollupBucketSeconds
             const retentionFrom = useRaw
                 ? yield* repository.oldestSampleAt()
                 : yield* repository.oldestRollupAt()
@@ -199,16 +222,26 @@ class MetricStoreServiceImpl implements MetricStoreServiceShape {
     status(): ReturnType<MetricStoreServiceShape['status']> {
         const now = this.now()
         const env = this.env()
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const repository = yield* MetricStoreRepository
-            const [state, oldest, newest] = yield* Effect.all(
+            const [state, oldest, newest, policies] = yield* Effect.all(
                 [
                     repository.readIngestState(),
                     repository.oldestSampleAt(),
                     repository.newestSampleAt(),
+                    repository.readRetentionPolicies(),
                 ] as const,
                 { concurrency: 'unbounded' }
             )
+            const retention = resolveMetricRetention({
+                samplePolicy:
+                    policies.find((row) => row.scope === 'metric_samples') ??
+                    null,
+                rollupPolicy:
+                    policies.find((row) => row.scope === 'metric_rollups') ??
+                    null,
+                env: this.retentionEnv(),
+            })
             const leaseExpiresAt = state?.leaseExpiresAt ?? null
             return {
                 running:
@@ -222,9 +255,12 @@ class MetricStoreServiceImpl implements MetricStoreServiceShape {
                 writtenSamples: state?.writtenSamples ?? 0,
                 oldestSampleAt: oldest?.toISOString() ?? null,
                 newestSampleAt: newest?.toISOString() ?? null,
-                rawRetentionHours: env.rawRetentionHours,
+                rawRetentionHours: retention.raw.value,
+                rawRetentionSource: retention.raw.source,
                 rollupBucketSeconds: env.rollupBucketSeconds,
-                rollupRetentionDays: env.rollupRetentionDays,
+                rollupRetentionDays: retention.rollup.value,
+                rollupRetentionSource: retention.rollup.source,
+                configurationError: retention.configurationError,
                 generatedAt: now.toISOString(),
             } satisfies MetricStoreStatus
         })
@@ -251,6 +287,16 @@ class MetricStoreServiceImpl implements MetricStoreServiceShape {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* MetricStoreRepository
             const env = this.env()
+            const policies = yield* repository.readRetentionPolicies()
+            const retention = resolveMetricRetention({
+                samplePolicy:
+                    policies.find((row) => row.scope === 'metric_samples') ??
+                    null,
+                rollupPolicy:
+                    policies.find((row) => row.scope === 'metric_rollups') ??
+                    null,
+                env: this.retentionEnv(),
+            })
             const tailMs = env.rollupBucketSeconds * 1_000 * ROLLUP_TAIL_BUCKETS
             const from = new Date(now.getTime() - ROLLUP_REFRESH_WINDOW_MS)
             const to = new Date(now.getTime() - tailMs)
@@ -261,17 +307,16 @@ class MetricStoreServiceImpl implements MetricStoreServiceShape {
                     to,
                 })
             }
-            yield* repository.pruneSamples(
-                new Date(
-                    now.getTime() - env.rawRetentionHours * 60 * 60 * 1_000
+            if (retention.raw.enabled) {
+                yield* repository.pruneSamples(
+                    metricRetentionCutoff(retention.raw, now)
                 )
-            )
-            yield* repository.pruneRollups(
-                new Date(
-                    now.getTime() -
-                        env.rollupRetentionDays * 24 * 60 * 60 * 1_000
+            }
+            if (retention.rollup.enabled) {
+                yield* repository.pruneRollups(
+                    metricRetentionCutoff(retention.rollup, now)
                 )
-            )
+            }
         })
     }
 }

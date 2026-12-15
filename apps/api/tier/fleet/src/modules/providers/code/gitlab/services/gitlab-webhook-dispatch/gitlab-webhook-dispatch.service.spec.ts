@@ -30,11 +30,11 @@ import {
     PreviewProvisioningService,
     type PreviewProvisioningServiceShape,
 } from '../../../github/services/preview-provisioning/preview-provisioning.service'
-
 import {
     GitlabPreviewReporter,
     type GitlabPreviewReporterShape,
 } from '../gitlab-preview-reporter/gitlab-preview-reporter.service'
+
 import {
     GitlabWebhookDispatchService,
     type GitlabMergeRequestEvent,

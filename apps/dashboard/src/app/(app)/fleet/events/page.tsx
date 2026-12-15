@@ -20,24 +20,29 @@ import {
     PopoverTrigger,
     ReadError,
     SearchInput,
+    Select,
     Sheet,
     SheetContent,
     Time,
 } from '@deployer/ui/dashboard'
 
+import { useFleetOverview } from '@/domains/fleet/hooks'
 import {
     useFleetSwarmEvents,
     type FleetEngineEvent,
 } from '@/domains/fleet/hooks/swarm-hooks'
+import { eventNodeLabel } from '@/domains/fleet/models/task-history-model'
 import { EVENT_TYPES, filterSummary, toggleValue } from '@/domains/swarm/model'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
+import { EventRetentionPanel } from './_components/event-retention-panel'
 
 const LIST = {
     q: param.string(),
     types: param.list(),
+    nodeId: param.string(),
     offset: param.int(0, { min: 0 }),
     limit: param.int(50, { min: 1, max: 100 }),
 }
@@ -154,19 +159,45 @@ export default function FleetEventsPage() {
     const query = useFleetSwarmEvents({
         sources: state.types,
         q: state.q,
+        nodeId: state.nodeId,
         limit: state.limit,
         offset: state.offset,
     })
+    const overview = useFleetOverview()
     const [open, setOpen] = useState<FleetEngineEvent | null>(null)
     const data = query.data
     const rows = data?.items ?? []
-    const filtering = state.q.trim() !== '' || state.types.length > 0
+    const filtering =
+        state.q.trim() !== '' || state.types.length > 0 || state.nodeId !== ''
+    const nodeOptions = Array.from(
+        new Map(
+            (overview.data?.nodes ?? [])
+                .filter((node) => node.swarmNodeId !== null)
+                .map((node) => [
+                    node.swarmNodeId ?? node.id,
+                    `${node.name}${node.engineState === 'down' ? ' (down)' : ''}`,
+                ])
+        ).entries()
+    ).map(([value, label]) => ({ value, label }))
+    if (
+        state.nodeId !== '' &&
+        !nodeOptions.some((option) => option.value === state.nodeId)
+    ) {
+        nodeOptions.push({
+            value: state.nodeId,
+            label: `${state.nodeId} (not listed)`,
+        })
+    }
+    const nodeSelectOptions = [
+        { value: 'all', label: 'All nodes' },
+        ...nodeOptions,
+    ]
 
     return (
         <PageFrame>
             <PageHeader
                 title="Events"
-                description="What this node's Docker engine reported: containers starting and dying, images pulled, networks and services changing. This is a snapshot; Refresh to read it again."
+                description="Persisted engine events recorded fleet-wide by the runtime from node-tagged streams. Older events may lack a node tag. This is a snapshot; Refresh to read it again."
                 actions={
                     <>
                         <Button
@@ -194,8 +225,9 @@ export default function FleetEventsPage() {
                 }
             />
             <FleetTabs />
+            <EventRetentionPanel />
             <DataTable
-                caption="Engine events, newest first"
+                caption="Persisted engine events, newest first"
                 rows={rows}
                 getRowId={(event) => event.id}
                 onRowClick={(event) => {
@@ -219,6 +251,11 @@ export default function FleetEventsPage() {
                                 <Time value={event.at} />
                             </button>
                         ),
+                    },
+                    {
+                        id: 'node',
+                        header: 'Node',
+                        cell: (event) => eventNodeLabel(event),
                     },
                     {
                         id: 'type',
@@ -256,12 +293,21 @@ export default function FleetEventsPage() {
                         <SearchInput
                             className="max-w-xs"
                             aria-label="Search events"
-                            placeholder="Search by action"
+                            placeholder="Search action or message"
                             value={state.q}
                             onValueChange={(q) => {
                                 set({ q })
                             }}
                             debounceMs={200}
+                        />
+                        <Select
+                            aria-label="Filter events by node"
+                            className="w-56"
+                            value={state.nodeId === '' ? 'all' : state.nodeId}
+                            onValueChange={(value) => {
+                                set({ nodeId: value === 'all' ? '' : value })
+                            }}
+                            options={nodeSelectOptions}
                         />
                         <FilterPopover
                             noun="type"
@@ -276,7 +322,10 @@ export default function FleetEventsPage() {
                 loading={query.isPending}
                 notChecked={
                     data?.notChecked.includes('events') ? (
-                        <NotChecked sources={["this node's engine events"]} />
+                        <NotChecked
+                            sources={['the persisted engine events']}
+                            onRetry={() => void query.refetch()}
+                        />
                     ) : undefined
                 }
                 error={
@@ -291,7 +340,7 @@ export default function FleetEventsPage() {
                     filtering ? (
                         <EmptyState
                             title="No event matches"
-                            hint="Widen the type filters, or clear the search. New events appear as the engine reports them."
+                            hint="Widen the type or node filters, or clear the search."
                             action={
                                 <Button variant="secondary" onClick={reset}>
                                     Clear filters
@@ -301,7 +350,7 @@ export default function FleetEventsPage() {
                     ) : (
                         <EmptyState
                             title="No events yet"
-                            hint="Events appear here as soon as the engine reports one."
+                            hint="Persisted engine events appear here as the runtime records them."
                         />
                     )
                 }
@@ -321,8 +370,10 @@ export default function FleetEventsPage() {
                             }}
                         />
                         <p className="text-muted-foreground px-4 pb-3 text-sm">
-                            Events are this node&apos;s engine only: fleet-wide,
-                            node-tagged collection is not served yet.
+                            Events are stored fleet-wide by the runtime from
+                            node-tagged streams. Rows recorded before node
+                            tagging show Not recorded; an unresolved node id
+                            shows Node record unavailable.
                         </p>
                     </div>
                 }
@@ -356,6 +407,15 @@ export default function FleetEventsPage() {
                                     },
                                     { label: 'Source', value: open.source },
                                     { label: 'Action', value: open.action },
+                                    {
+                                        label: 'Node',
+                                        value: eventNodeLabel(open),
+                                    },
+                                    {
+                                        label: 'Node id',
+                                        value: open.nodeId,
+                                        mono: true,
+                                    },
                                     {
                                         label: 'Status',
                                         value: statusLabel(open.status),

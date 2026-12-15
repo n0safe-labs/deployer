@@ -11,8 +11,8 @@ import {
 import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { capabilitiesOfRole, platformRoleRank } from '@deployer/auth/authz'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'

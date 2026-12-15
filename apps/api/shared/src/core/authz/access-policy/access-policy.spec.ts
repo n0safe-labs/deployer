@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+    clearRoleSnapshot,
+    installRoleSnapshot,
+} from '../role-catalog/role-catalog'
+
+import {
     accessPolicy,
     actorCeilingStore,
     armAuthzEnforce,
@@ -8,10 +13,6 @@ import {
     installMfaPolicy,
     roleTableStore,
 } from './access-policy'
-import {
-    clearRoleSnapshot,
-    installRoleSnapshot,
-} from '../role-catalog/role-catalog'
 
 /**
  * The gate's capability source (`SEC-062`), which is where an enforcement flip actually gets its answers.

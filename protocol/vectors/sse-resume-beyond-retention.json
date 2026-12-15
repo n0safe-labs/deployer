@@ -1,0 +1,22 @@
+{
+    "name": "sse-resume-beyond-retention",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/stream?after=cur_0",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "cursor_expired"
+        }
+    },
+    "requires": "fake-agent"
+}

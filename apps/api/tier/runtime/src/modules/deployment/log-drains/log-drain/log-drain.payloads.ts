@@ -35,6 +35,8 @@ function toWebhookBody(
         drain: { id: drain.id, name: drain.name },
         records: records.map((record) => ({
             id: record.id,
+            // Absent deployment/environment metadata is explicit JSON null, never
+            // a fabricated value or the string "null".
             deploymentId: record.deploymentId,
             serviceId: record.serviceId,
             projectId: record.projectId,
@@ -87,19 +89,23 @@ function toLokiBody(records: readonly OutboundRecord[]): unknown {
     }
     const streams = new Map<string, LokiStream>()
     for (const record of records) {
-        const stream = {
+        // Labels are strings only: absent environment/deployment metadata is
+        // omitted, never rendered as "null"/"undefined". The key is the JSON of
+        // the exact label set, so a mixed batch keeps stable low-cardinality groups.
+        const stream: Record<string, string> = {
             service: serviceNameOf(record),
-            environment: record.environment,
             level: LEVEL_LABEL[record.level],
         }
+        if (record.environment !== null && record.environment !== '')
+            stream.environment = record.environment
         const key = JSON.stringify(stream)
         const entry: LokiStream = streams.get(key) ?? {
             stream,
             values: [],
         }
-        const metadata: Record<string, string> = {
-            deployment_id: record.deploymentId,
-        }
+        const metadata: Record<string, string> = {}
+        if (record.deploymentId !== null && record.deploymentId !== '')
+            metadata.deployment_id = record.deploymentId
         if (record.phase !== null) metadata.phase = record.phase
         if (record.step !== null) metadata.step = record.step
         if (record.stage !== null) metadata.stage = record.stage
@@ -123,11 +129,16 @@ function stringAttribute(key: string, value: string) {
 function toOtlpBody(records: readonly OutboundRecord[]): unknown {
     const groups = new Map<
         string,
-        { service: string; environment: string; records: OutboundRecord[] }
+        {
+            service: string
+            environment: string | null
+            records: OutboundRecord[]
+        }
     >()
     for (const record of records) {
         const service = serviceNameOf(record)
-        const key = `${service}\u0000${record.environment}`
+        // A stable key for the (service, nullable environment) pair.
+        const key = JSON.stringify([service, record.environment])
         const group = groups.get(key) ?? {
             service,
             environment: record.environment,
@@ -140,10 +151,14 @@ function toOtlpBody(records: readonly OutboundRecord[]): unknown {
         resourceLogs: [...groups.values()].map((group) => {
             const resourceAttributes = [
                 stringAttribute('service.name', group.service),
-                stringAttribute(
-                    'deployment.environment.name',
-                    group.environment
-                ),
+                ...(group.environment === null || group.environment === ''
+                    ? []
+                    : [
+                          stringAttribute(
+                              'deployment.environment.name',
+                              group.environment
+                          ),
+                      ]),
             ]
             return {
                 resource: { attributes: resourceAttributes },
@@ -156,10 +171,15 @@ function toOtlpBody(records: readonly OutboundRecord[]): unknown {
                         logRecords: group.records.map((record) => {
                             const severity = OTLP_SEVERITY[record.level]
                             const attributes = [
-                                stringAttribute(
-                                    'deployment.id',
-                                    record.deploymentId
-                                ),
+                                ...(record.deploymentId === null ||
+                                record.deploymentId === ''
+                                    ? []
+                                    : [
+                                          stringAttribute(
+                                              'deployment.id',
+                                              record.deploymentId
+                                          ),
+                                      ]),
                                 ...(record.serviceId === null
                                     ? []
                                     : [

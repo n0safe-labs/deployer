@@ -25,16 +25,16 @@ that connects the three features. Nothing here is committed or pushed.
 
 ## 1. New tables, columns and ownership
 
-| Table / column                                                                 | Owner     | Migration | Written by                                              |
-| ------------------------------------------------------------------------------ | --------- | --------- | ------------------------------------------------------- |
-| `database_operations`                                                          | `runtime` | `0170`    | runtime managed-database lifecycle service              |
-| `managed_databases.cpu_limit_millicores`, `.memory_limit_mb` (additive)         | `runtime` | `0170`    | runtime resize operation                                |
-| `bucket_policies`                                                              | `runtime` | `0171`    | runtime storage-product policy service                  |
-| `bucket_credentials`                                                           | `runtime` | `0171`    | runtime storage-product credential service              |
-| `schedule_run_logs`                                                            | `runtime` | `0172`    | runtime schedule executor                               |
-| `schedule_run_attempts`                                                        | `runtime` | `0172`    | runtime schedule executor                               |
-| `service_schedules.paused_at`, `.paused_by`, `.missed_run_policy`, `.retry_backoff_seconds` (additive) | `runtime` | `0172` | runtime schedule pause/resume + form save |
-| `service_schedule_runs.actor`, `.scheduled_for`, `.attempt`, `.log_excerpt` (additive) | `runtime` | `0172` | runtime schedule runner/executor |
+| Table / column                                                                                         | Owner     | Migration | Written by                                 |
+| ------------------------------------------------------------------------------------------------------ | --------- | --------- | ------------------------------------------ |
+| `database_operations`                                                                                  | `runtime` | `0170`    | runtime managed-database lifecycle service |
+| `managed_databases.cpu_limit_millicores`, `.memory_limit_mb` (additive)                                | `runtime` | `0170`    | runtime resize operation                   |
+| `bucket_policies`                                                                                      | `runtime` | `0171`    | runtime storage-product policy service     |
+| `bucket_credentials`                                                                                   | `runtime` | `0171`    | runtime storage-product credential service |
+| `schedule_run_logs`                                                                                    | `runtime` | `0172`    | runtime schedule executor                  |
+| `schedule_run_attempts`                                                                                | `runtime` | `0172`    | runtime schedule executor                  |
+| `service_schedules.paused_at`, `.paused_by`, `.missed_run_policy`, `.retry_backoff_seconds` (additive) | `runtime` | `0172`    | runtime schedule pause/resume + form save  |
+| `service_schedule_runs.actor`, `.scheduled_for`, `.attempt`, `.log_excerpt` (additive)                 | `runtime` | `0172`    | runtime schedule runner/executor           |
 
 Semantics that must survive integration:
 
@@ -275,7 +275,7 @@ The BFF storage-products controller imports `storageContract` by subpath
 import { ScheduleRunsPanel } from '@/domains/schedules/components/schedule-runs-panel'
 
 // beside the existing runs panel:
-<ScheduleRunsPanel serviceId={serviceId} schedule={selectedSchedule} />
+;<ScheduleRunsPanel serviceId={serviceId} schedule={selectedSchedule} />
 ```
 
 ### 5.2 Nav / i18n / perf budget (shared; storage applied by primary 2026-12-13, schedules pending route)
@@ -384,14 +384,15 @@ NOT B09 runbook triggers and NOT `database_backup_schedules`. C08 adds no shared
    internal origin), so a presigned URL is unusable outside the cluster. The view and
    the deployment resolver already substitute `config.publicEndpoint`. Exact fix:
 
-   ```ts
-   // bucketClient(record, config): sign with the public origin, keep the
-   // internal origin for provisioning/metering.
-   endpoint: config.publicEndpoint ?? record.endpoint,
-   ```
+    ```ts
+    // bucketClient(record, config): sign with the public origin, keep the
+    // internal origin for provisioning/metering.
+    endpoint: config.publicEndpoint ?? record.endpoint,
+    ```
 
-   C08's storage-product module is new code and uses the internal endpoint for policy
-   application only; it does not duplicate presigning.
+    C08's storage-product module is new code and uses the internal endpoint for policy
+    application only; it does not duplicate presigning.
+
 2. **A stuck `provisioning` bucket row cannot be deleted/measured/rotated/probed**
    (`storage-bucket.service.ts` status guards). A repair path (fail-stale or allow
    delete of a stale `provisioning` row) is a follow-up in the B06-owned file.
@@ -413,23 +414,23 @@ NOT B09 runbook triggers and NOT `database_backup_schedules`. C08 adds no shared
 
 ## 8. Degraded / refused paths (honest, not silent)
 
-| Case | Outcome |
-| --- | --- |
+| Case                                              | Outcome                                                                                                                                               |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Docker provider missing / service never scheduled | `database_operations.status='failed'`, `error_code='provider_unavailable'` or `'database_not_ready'`; create reports the failure instead of `running` |
-| Major engine upgrade requested | `error_code='engine_upgrade_requires_restore'` + manual path: backup → new managed database of the target major → restore → switch the connection |
-| Redis restore | `error_code='restore_unsupported'`; no pretend logical restore |
-| Redis credential rotation | `error_code='engine_unsupported'` |
-| Delete with active branches / running backup | `error_code='dependent_branches'` / `'operation_in_progress'`; nothing is removed |
-| Delete confirmation token missing/expired/unknown | `confirmation_required` / `confirmation_expired` / `confirmation_invalid`; nothing is removed |
-| Database health | `ready` only when the in-container probe answers; otherwise `starting`/`unreachable`/`stopped`/`failed` with the recorded status separately |
-| `OBJECT_STORAGE_*` missing | typed `ObjectStorageUnavailable` (424) on every bucket/policy/credential read or write that needs the backend |
-| External S3 credentials | policy application uses the operator's root credentials; per-key rotation stays operator-managed (refused, no fabricated key) |
-| MinIO/STS per-key revoke | credential row becomes `revoked` and the response says `backend_revocation: 'recorded-only'`; the credential expires on its own |
-| Bucket policy write rejected by the backend | row `bucket_policies.status='failed'` + bounded `last_error`; the procedure fails, no `applied` |
-| Schedule paused | excluded from the due scan; no skipped-row noise; manual run refused with `schedule_paused` |
-| Missed run with `skip` | one `skipped` run row for that slot with `missed_run` in `error`; with `run_once` the latest slot fires once |
-| Schedule logs unavailable | exactly one `system` log line says no output was retrievable; never invented output |
-| Swarm one-shot removed before log capture | partial/absent logs are stated; `log_excerpt` still carries the failure tail |
+| Major engine upgrade requested                    | `error_code='engine_upgrade_requires_restore'` + manual path: backup → new managed database of the target major → restore → switch the connection     |
+| Redis restore                                     | `error_code='restore_unsupported'`; no pretend logical restore                                                                                        |
+| Redis credential rotation                         | `error_code='engine_unsupported'`                                                                                                                     |
+| Delete with active branches / running backup      | `error_code='dependent_branches'` / `'operation_in_progress'`; nothing is removed                                                                     |
+| Delete confirmation token missing/expired/unknown | `confirmation_required` / `confirmation_expired` / `confirmation_invalid`; nothing is removed                                                         |
+| Database health                                   | `ready` only when the in-container probe answers; otherwise `starting`/`unreachable`/`stopped`/`failed` with the recorded status separately           |
+| `OBJECT_STORAGE_*` missing                        | typed `ObjectStorageUnavailable` (424) on every bucket/policy/credential read or write that needs the backend                                         |
+| External S3 credentials                           | policy application uses the operator's root credentials; per-key rotation stays operator-managed (refused, no fabricated key)                         |
+| MinIO/STS per-key revoke                          | credential row becomes `revoked` and the response says `backend_revocation: 'recorded-only'`; the credential expires on its own                       |
+| Bucket policy write rejected by the backend       | row `bucket_policies.status='failed'` + bounded `last_error`; the procedure fails, no `applied`                                                       |
+| Schedule paused                                   | excluded from the due scan; no skipped-row noise; manual run refused with `schedule_paused`                                                           |
+| Missed run with `skip`                            | one `skipped` run row for that slot with `missed_run` in `error`; with `run_once` the latest slot fires once                                          |
+| Schedule logs unavailable                         | exactly one `system` log line says no output was retrievable; never invented output                                                                   |
+| Swarm one-shot removed before log capture         | partial/absent logs are stated; `log_excerpt` still carries the failure tail                                                                          |
 
 ---
 
@@ -440,19 +441,19 @@ time (`bun check --no-script`), sequentially, plus `bun fmt`. Manager-run on
 `rewrite-v3` @ `c8115fd04` + C08 working tree, 2026-12-13. Docker down throughout;
 all proofs are unit tests/mocks.
 
-| Gate | Command (cwd) | Result |
-| --- | --- | --- |
-| Schema | `bun check --no-script` (`packages/schema`) | ✅ `✓ No type errors in 157 files` |
-| Schema fmt | `bun fmt --check src/global/runtime/{database-operation,bucket-policy,schedule-run}.ts` | ✅ clean |
-| Runtime scoped (final, post-fmt) | `bun --bun x vitest run` 9 C08 spec files (`apps/api/tier/runtime`) | ✅ **9 files, 115/115 tests passed** (first run: 14 failed/103 → fixes: executor `{self:this}` binding, `finishAttempt(started.id)`, `Cause.squash` spec extraction, bucket-policy `yield*`-in-async syntax, lifecycle-contract route pins) |
-| Runtime full | `bun check --no-script` (`apps/api/tier/runtime`) | ❌ **1 error remains**: TS2307 `@deployer/runtime-contracts/modules/storage` at `contract-surface.spec.ts:34` — missing `package.json` exports entry (§2.3 primary snippet). All 30 other errors (31 total initially) fixed by C08 workers. Manager built `@deployer/runtime-contracts` types first (`bun run build:types` → 12 entries incl. `modules/storage/index.d.ts`) |
-| Contracts/runtime full | `bun check --no-script` (`packages/contracts/runtime`) | ✅ `✓ No type errors in 126 files` |
-| Contracts fmt | `bun fmt` scoped `modules/{database,schedule,storage}` + bff `modules/{databases,schedules,storage}.ts` | ✅ 6 files formatted, re-check clean |
-| BFF scoped | `bun --bun x vitest run` databases + storage-products specs (`apps/api/tier/bff`; no schedules BFF spec exists) | ✅ **2 files, 15/15 tests passed** (pre- and post-fmt) |
-| BFF full | `bun check --no-script` (`apps/api/tier/bff`) | ❌ 49 errors / 15 files — **zero in C08** (`databases`/`storage-buckets`/`schedules` controllers+services clean after fixes: pause `?? {}`, flat `validate(input)`, params-only `resume`). Remaining errors are sister-bundle `chatops`/`status-page` breakage in the shared dirty tree, outside C08 ownership |
-| Dashboard targeted | `bun check <C08 dashboard paths>` (`apps/dashboard`) | ✅ **0 errors** in C08 paths (databases/storage/schedules domains+routes). Fixes applied: DB hook `unknown` cast, storage `ZERO_UUID` params + params-only measure, schedules params-only resume + 6× optional `withInvalidationOnSuccess?.`. Manager rebuilt `@deployer/bff-contracts` types first (`bun run build:types` → 6 entries) |
-| Dashboard full | `bun check --no-script` (`apps/dashboard`) | ❌ 324 errors / 54 files — all in non-C08 domains (sister bundles' in-flight work in the shared dirty tree) |
-| Runtime/BFF/dashboard fmt | `bun fmt` scoped to C08-owned dirs only | ✅ runtime 12 files, BFF 3, contracts 6, dashboard 8 formatted; re-checks clean. (`route.info.ts` generated files excluded from dashboard fmt) |
+| Gate                             | Command (cwd)                                                                                                   | Result                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schema                           | `bun check --no-script` (`packages/schema`)                                                                     | ✅ `✓ No type errors in 157 files`                                                                                                                                                                                                                                                                                                                                          |
+| Schema fmt                       | `bun fmt --check src/global/runtime/{database-operation,bucket-policy,schedule-run}.ts`                         | ✅ clean                                                                                                                                                                                                                                                                                                                                                                    |
+| Runtime scoped (final, post-fmt) | `bun --bun x vitest run` 9 C08 spec files (`apps/api/tier/runtime`)                                             | ✅ **9 files, 115/115 tests passed** (first run: 14 failed/103 → fixes: executor `{self:this}` binding, `finishAttempt(started.id)`, `Cause.squash` spec extraction, bucket-policy `yield*`-in-async syntax, lifecycle-contract route pins)                                                                                                                                 |
+| Runtime full                     | `bun check --no-script` (`apps/api/tier/runtime`)                                                               | ❌ **1 error remains**: TS2307 `@deployer/runtime-contracts/modules/storage` at `contract-surface.spec.ts:34` — missing `package.json` exports entry (§2.3 primary snippet). All 30 other errors (31 total initially) fixed by C08 workers. Manager built `@deployer/runtime-contracts` types first (`bun run build:types` → 12 entries incl. `modules/storage/index.d.ts`) |
+| Contracts/runtime full           | `bun check --no-script` (`packages/contracts/runtime`)                                                          | ✅ `✓ No type errors in 126 files`                                                                                                                                                                                                                                                                                                                                          |
+| Contracts fmt                    | `bun fmt` scoped `modules/{database,schedule,storage}` + bff `modules/{databases,schedules,storage}.ts`         | ✅ 6 files formatted, re-check clean                                                                                                                                                                                                                                                                                                                                        |
+| BFF scoped                       | `bun --bun x vitest run` databases + storage-products specs (`apps/api/tier/bff`; no schedules BFF spec exists) | ✅ **2 files, 15/15 tests passed** (pre- and post-fmt)                                                                                                                                                                                                                                                                                                                      |
+| BFF full                         | `bun check --no-script` (`apps/api/tier/bff`)                                                                   | ❌ 49 errors / 15 files — **zero in C08** (`databases`/`storage-buckets`/`schedules` controllers+services clean after fixes: pause `?? {}`, flat `validate(input)`, params-only `resume`). Remaining errors are sister-bundle `chatops`/`status-page` breakage in the shared dirty tree, outside C08 ownership                                                              |
+| Dashboard targeted               | `bun check <C08 dashboard paths>` (`apps/dashboard`)                                                            | ✅ **0 errors** in C08 paths (databases/storage/schedules domains+routes). Fixes applied: DB hook `unknown` cast, storage `ZERO_UUID` params + params-only measure, schedules params-only resume + 6× optional `withInvalidationOnSuccess?.`. Manager rebuilt `@deployer/bff-contracts` types first (`bun run build:types` → 6 entries)                                     |
+| Dashboard full                   | `bun check --no-script` (`apps/dashboard`)                                                                      | ❌ 324 errors / 54 files — all in non-C08 domains (sister bundles' in-flight work in the shared dirty tree)                                                                                                                                                                                                                                                                 |
+| Runtime/BFF/dashboard fmt        | `bun fmt` scoped to C08-owned dirs only                                                                         | ✅ runtime 12 files, BFF 3, contracts 6, dashboard 8 formatted; re-checks clean. (`route.info.ts` generated files excluded from dashboard fmt)                                                                                                                                                                                                                              |
 
 Gate-fix rounds by the three stream workers (each diff-check clean, no gates run
 by workers): storage `yield*`-in-async-callback restructure (3 sites,

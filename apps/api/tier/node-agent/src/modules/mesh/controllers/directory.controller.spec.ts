@@ -9,7 +9,9 @@ import { callProcedure } from '@deployer/orpc-utils/testing'
 import { MeshDirectoryRepository } from '../repositories/directory.repository'
 import { MeshDirectory } from '../services/directory/directory.service'
 import { MeshClock } from '../services/mesh-clock.service'
+import { NodeAgents } from '../services/node-agents/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
+import { AdvertisedAddress } from '../services/roster-gossip/roster-gossip.service'
 
 import { DirectoryController } from './directory.controller'
 
@@ -32,17 +34,33 @@ describe('DirectoryController', () => {
                     new MeshDirectoryRepository.live()
                 ),
                 Context.add(NodeIdentity, { nodeId: 'A' }),
-                Context.add(MeshClock, { now: () => 1_000 })
+                Context.add(MeshClock, { now: () => 1_000 }),
+                Context.add(NodeAgents, new NodeAgents.live()),
+                Context.add(AdvertisedAddress, {
+                    address: 'ws://agent-a:3106/mesh/ws',
+                })
             )
         )
 
     beforeEach(() => {
-        context = contextFor()
+        context = { ...contextFor(), door: 'service' } as ReturnType<
+            typeof contextFor
+        > & { door: string }
         procedures = new DirectoryController()
     })
 
     const call = <TOutput>(implementation: unknown, input: unknown = {}) =>
         callProcedure<TOutput>(implementation, input, context)
+
+    const callAs = <TOutput>(
+        door: string,
+        implementation: unknown,
+        input: unknown = {}
+    ) =>
+        callProcedure<TOutput>(implementation, input, {
+            ...contextFor(),
+            door,
+        })
 
     const registration = {
         service: 'runtime',
@@ -64,6 +82,23 @@ describe('DirectoryController', () => {
                 expiresAt: 6_000,
                 keys: ['stream-1'],
             })
+        })
+
+        it('refuses registration and unregistration from the remote peer door', async () => {
+            await expect(
+                callAs('peer', procedures.register(), registration)
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+            await expect(
+                callAs('peer', procedures.unregister(), {
+                    replicaId: 'runtime-1',
+                })
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        })
+
+        it('allows the admin socket as a local door too', async () => {
+            await expect(
+                callAs('admin', procedures.register(), registration)
+            ).resolves.toMatchObject({ replicaId: 'runtime-1' })
         })
     })
 

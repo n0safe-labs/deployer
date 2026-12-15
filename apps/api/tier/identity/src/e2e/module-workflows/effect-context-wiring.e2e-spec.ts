@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { EffectRuntime } from '@deployer/nest-effect'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     getSharedApiRuntimeContext,
@@ -13,8 +14,6 @@ import { PushController } from '@/modules/push/controllers/push.controller'
 import { PushService } from '@/modules/push/services/push.service'
 import { UserController } from '@/modules/user/controllers/user.controller'
 import { UserService } from '@/modules/user/services/user.service'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /**
  * `effect/context` is WIRED, not merely declared.

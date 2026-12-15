@@ -2,8 +2,14 @@ import { createModuleContext } from '@deployer/nest-effect'
 
 import { AgentLocalModule } from '../../local/agent-local.module'
 import { MeshDomainModule } from '../mesh/mesh.module'
+
 import { RuntimeController } from './controllers/runtime.controller'
-import { RuntimeService } from './services/runtime.service'
+import { WorkloadCredentialsController } from './controllers/workload-credentials.controller'
+import {
+    resolveRuntimeFeatures,
+    RuntimeService,
+} from './services/runtime.service'
+import { WorkloadCredentialSync } from './services/workload-credential-sync.service'
 
 /**
  * The runtime domain: the Unix-socket controller and the service it yields,
@@ -36,14 +42,27 @@ import { RuntimeService } from './services/runtime.service'
  */
 export class RuntimeModule extends createModuleContext({
     imports: [MeshDomainModule, AgentLocalModule],
-    controllers: [RuntimeController],
+    controllers: [RuntimeController, WorkloadCredentialsController],
     // Nest requires an exported token to be a provider of the module; the
     // controller is stateless (procedures resolve RuntimeService via
     // Effect/context at request time), so a provider instance beside the
-    // controller registration is harmless.
+    // controller registration is harmless. WorkloadCredentialsController is a
+    // MeshController and therefore only a controller, never a provider.
     providers: [
-        { provide: RuntimeService, useClass: RuntimeService.live },
+        {
+            provide: RuntimeService,
+            useFactory: (): RuntimeService['Service'] =>
+                new RuntimeService.live({
+                    features: resolveRuntimeFeatures(
+                        process.env.NODE_AGENT_RUNTIME_FEATURES
+                    ),
+                }),
+        },
+        {
+            provide: WorkloadCredentialSync,
+            useClass: WorkloadCredentialSync.live,
+        },
         RuntimeController,
     ],
-    exports: [RuntimeService, RuntimeController],
+    exports: [RuntimeService, RuntimeController, WorkloadCredentialSync],
 }) {}

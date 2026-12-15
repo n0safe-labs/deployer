@@ -4,7 +4,6 @@ import { Implement } from '@orpc/nest'
 import { apiKeyFromHeaders } from '@deployer/auth/server'
 import { bffContract } from '@deployer/bff-contracts'
 import { accessSelf, procedure } from '@deployer/nest-effect'
-
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { AuthSessionService } from '../services/auth-session.service'

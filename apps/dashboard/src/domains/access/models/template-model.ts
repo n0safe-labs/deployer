@@ -280,6 +280,28 @@ export function explainSummary(explain: AccessEffectiveExplain): string {
     return `${String(explain.permissions.length)} allowed · ${String(explain.denied.length)} denied · ${plural(explain.grants.length, 'grant')}`
 }
 
+/**
+ * What an unattributed permission source is called. In `simulate`, folded group grants already
+ * contribute permissions; a residual `group` entry is a grant the ladder could not fold.
+ */
+export function unattributedSourceLabel(
+    source: string,
+    context: 'explain' | 'simulate' = 'explain'
+): string {
+    switch (source) {
+        case 'group':
+            return context === 'simulate'
+                ? 'Group grant (not folded)'
+                : 'Group grant'
+        case 'undeclared':
+            return 'Undeclared capability'
+        case 'unresolved-role':
+            return 'Missing role'
+        default:
+            return source
+    }
+}
+
 // ── Grant terms ──────────────────────────────────────────────────────────────
 
 /** The typed condition kinds the identity evaluator accepts. */
@@ -355,7 +377,7 @@ export const GRANT_CONDITION_HINT: Readonly<
 > = {
     owner: 'The owner account id, sent as `ownerId`; the grant only applies to that owner.',
     environment:
-        'The environment kind, sent as `kind`, such as staging or production. A preview cannot evaluate it without the target environment; the stored grant can.',
+        'The environment kind, sent as `kind`, such as staging or production. The preview evaluates it against the environment kind request fact above; when that fact is missing the server refuses rather than allowing.',
     time: '`notBefore` / `notAfter` ISO timestamps; either may be blank. The evaluator applies both.',
-    ip: 'Sent as `ip`. A preview has no request facts, so the server answers that the condition needs them; the stored grant is evaluated against the real caller.',
+    ip: 'Sent as `ip`. The preview evaluates it against the request IP fact above; when that fact is missing the server refuses rather than allowing.',
 }

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiServicePort } from '@deployer/env'
 
 import {
+    DEFAULT_RUNTIME_SOCKET,
     MAX_RELAY_MAX_HOPS,
     dataplaneWarning,
     doorImageWarning,
@@ -12,8 +13,10 @@ import {
     resolveDataplane,
     resolveDoorImage,
     resolveRelaySettings,
+    resolveRuntimeSocketPath,
     resolveSocketOwnership,
     resolveStunServers,
+    runtimeEnabled,
 } from './node-agent.env'
 
 import type { NetworkInterfaceInfo } from 'node:os'
@@ -74,6 +77,34 @@ describe('resolveAdvertisedAddress', () => {
         expect(resolveAdvertisedAddress({})).toBe(
             `ws://container-id:${String(port)}/mesh/ws`
         )
+    })
+})
+
+describe('workload runtime door env (F01.2)', () => {
+    it('is disabled by default and accepts only an explicit true/1', () => {
+        expect(runtimeEnabled({})).toBe(false)
+        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'false' })).toBe(
+            false
+        )
+        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'yes' })).toBe(
+            false
+        )
+        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'true' })).toBe(
+            true
+        )
+        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: '1' })).toBe(true)
+    })
+
+    it('defaults to the dedicated runtime socket and validates a deployment override', () => {
+        expect(resolveRuntimeSocketPath({})).toBe(DEFAULT_RUNTIME_SOCKET)
+        expect(resolveRuntimeSocketPath({})).toBe(
+            '/run/deployer-runtime/runtime.sock'
+        )
+        expect(
+            resolveRuntimeSocketPath({
+                NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/custom.sock',
+            })
+        ).toBe('/run/deployer-runtime/custom.sock')
     })
 })
 

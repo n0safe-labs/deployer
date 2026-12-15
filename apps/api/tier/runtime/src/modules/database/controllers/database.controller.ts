@@ -410,6 +410,112 @@ export class DatabaseController {
             })
     }
 
+    @Implement(databaseContract.backupScheduleUpdate)
+    backupScheduleUpdate() {
+        return procedure(databaseContract.backupScheduleUpdate)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const store = yield* ManagedDatabaseStore
+                const schedule = yield* store.findScheduleById(input.params.id)
+                if (schedule === null)
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Backup schedule "${input.params.id}" was not found`,
+                        })
+                    )
+                yield* assertManageAccess(schedule.databaseId, context)
+                const backups = yield* DatabaseBackupService
+                return yield* backups.updateSchedule(
+                    schedule.id,
+                    input.body ?? {},
+                    callerId(context)
+                )
+            })
+    }
+
+    @Implement(databaseContract.backupSchedulePause)
+    backupSchedulePause() {
+        return procedure(databaseContract.backupSchedulePause)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const store = yield* ManagedDatabaseStore
+                const schedule = yield* store.findScheduleById(input.params.id)
+                if (schedule === null)
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Backup schedule "${input.params.id}" was not found`,
+                        })
+                    )
+                yield* assertManageAccess(schedule.databaseId, context)
+                const backups = yield* DatabaseBackupService
+                return yield* backups.pauseSchedule(
+                    schedule.id,
+                    callerId(context),
+                    input.body.reason
+                )
+            })
+    }
+
+    @Implement(databaseContract.backupScheduleResume)
+    backupScheduleResume() {
+        return procedure(databaseContract.backupScheduleResume)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const store = yield* ManagedDatabaseStore
+                const schedule = yield* store.findScheduleById(input.params.id)
+                if (schedule === null)
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Backup schedule "${input.params.id}" was not found`,
+                        })
+                    )
+                yield* assertManageAccess(schedule.databaseId, context)
+                const backups = yield* DatabaseBackupService
+                return yield* backups.resumeSchedule(
+                    schedule.id,
+                    callerId(context)
+                )
+            })
+    }
+
+    @Implement(databaseContract.backupScheduleEvents)
+    backupScheduleEvents() {
+        return procedure(databaseContract.backupScheduleEvents)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseListAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const backups = yield* DatabaseBackupService
+                return yield* backups.scheduleEvents(
+                    input.params.id,
+                    input.query.limit
+                )
+            })
+    }
+
+    @Implement(databaseContract.backupDestinationStatus)
+    backupDestinationStatus() {
+        return procedure(databaseContract.backupDestinationStatus)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertDatabaseListAccess(
+                    input.params.id,
+                    context,
+                    READ_ROLES
+                )
+                const backups = yield* DatabaseBackupService
+                return yield* backups.destinationStatus(input.params.id)
+            })
+    }
+
     @Implement(databaseContract.backupScheduleDelete)
     backupScheduleDelete() {
         return procedure(databaseContract.backupScheduleDelete)
@@ -426,7 +532,7 @@ export class DatabaseController {
                     )
                 yield* assertManageAccess(schedule.databaseId, context)
                 const backups = yield* DatabaseBackupService
-                yield* backups.deleteSchedule(schedule.id)
+                yield* backups.deleteSchedule(schedule.id, callerId(context))
                 return {
                     success: true,
                     message: 'Backup schedule deleted',
@@ -482,6 +588,7 @@ export class DatabaseController {
                 return yield* lifecycle.backup({
                     databaseId: input.params.id,
                     scheduleId: input.body.scheduleId,
+                    destination: input.body.destination,
                     actor: callerId(context),
                 })
             })

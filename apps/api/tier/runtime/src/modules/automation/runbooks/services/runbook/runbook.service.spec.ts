@@ -44,18 +44,61 @@ const runbookRow = (overrides: Partial<RunbookRow> = {}): RunbookRow => ({
     ...overrides,
 })
 
-function harness(input: { readonly runbook?: RunbookRow } = {}) {
-    let runbook = input.runbook ?? runbookRow()
+function harness(
+    input: {
+        readonly runbook?: RunbookRow
+        readonly runbooks?: readonly RunbookRow[]
+    } = {}
+) {
+    const books: RunbookRow[] = [
+        ...(input.runbooks ?? [input.runbook ?? runbookRow()]),
+    ]
+    let runbook = books[0] ?? runbookRow()
     const runs: RunbookRunRow[] = []
     const approvals: RunbookApprovalRow[] = []
-    const events: { kind: string; detail: Record<string, unknown> }[] = []
+    const events: {
+        runId: string | null
+        runbookId: string
+        kind: string
+        actor: string | null
+        detail: Record<string, unknown>
+    }[] = []
     const dispatched: string[] = []
     let consumedSlot: string | null = null
     let activeDedupe: RunbookRunRow | null = null
 
+    const findBook = (id: string): RunbookRow | null =>
+        books.find((book) => book.id === id) ?? null
+
     const repository = {
-        find: vi.fn(() => Effect.succeed(runbook)),
-        findAny: vi.fn(() => Effect.succeed(runbook)),
+        find: vi.fn((id: string) => Effect.succeed(findBook(id))),
+        findAny: vi.fn((id: string) => Effect.succeed(findBook(id))),
+        listEnabledByTriggerDedupe: vi.fn(
+            (filter: {
+                readonly triggerKind: RunbookRow['triggerKind']
+                readonly dedupeKey: string
+                readonly organizationId?: string
+            }) =>
+                Effect.succeed(
+                    books
+                        .filter(
+                            (book) =>
+                                book.enabled &&
+                                book.triggerKind === filter.triggerKind &&
+                                book.triggerConfig.dedupeKey ===
+                                    filter.dedupeKey &&
+                                (filter.organizationId === undefined ||
+                                    book.organizationId ===
+                                        filter.organizationId)
+                        )
+                        .sort(
+                            (left, right) =>
+                                left.createdAt.getTime() -
+                                right.createdAt.getTime()
+                        )
+                        .slice(0, 50)
+                )
+        ),
         createRun: vi.fn((row: Omit<RunbookRunRow, 'id' | 'createdAt'>) => {
             const created: RunbookRunRow = {
                 ...row,
@@ -99,15 +142,17 @@ function harness(input: { readonly runbook?: RunbookRow } = {}) {
             return Effect.succeed(updated)
         }),
         appendEvent: vi.fn(
-            (event: { kind: string; detail: Record<string, unknown> }) => {
+            (event: {
+                runId: string | null
+                runbookId: string
+                kind: string
+                actor: string | null
+                detail: Record<string, unknown>
+            }) => {
                 events.push(event)
                 return Effect.succeed({
                     id: events.length,
-                    runId: runs.at(-1)?.id ?? null,
-                    runbookId: runbook.id,
-                    kind: event.kind,
-                    actor: null,
-                    detail: event.detail,
+                    ...event,
                     createdAt: new Date(),
                 })
             }
@@ -195,6 +240,9 @@ function harness(input: { readonly runbook?: RunbookRow } = {}) {
             },
             setRunbook(next: RunbookRow) {
                 runbook = next
+                const index = books.findIndex((book) => book.id === next.id)
+                if (index >= 0) books[index] = next
+                else books.push(next)
             },
             runs,
             approvals,
@@ -550,5 +598,223 @@ describe('RunbookService triggers', () => {
         expect(result.id).toBe('run-existing')
         expect(h.state.runs).toHaveLength(0)
         expect(h.state.dispatched).toEqual([])
+    })
+})
+
+describe('RunbookService system dispatch', () => {
+    it('matches only enabled runbooks with the trigger kind and configured dedupe key', async () => {
+        const h = harness({
+            runbooks: [
+                runbookRow({
+                    id: 'runbook-match',
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'metric-rule:r1' },
+                }),
+                runbookRow({
+                    id: 'runbook-disabled',
+                    enabled: false,
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'metric-rule:r1' },
+                }),
+                runbookRow({
+                    id: 'runbook-incident',
+                    triggerKind: 'incident',
+                    triggerConfig: { dedupeKey: 'metric-rule:r1' },
+                }),
+                runbookRow({
+                    id: 'runbook-unconfigured',
+                    triggerKind: 'alert',
+                    triggerConfig: {},
+                }),
+                runbookRow({
+                    id: 'runbook-other-key',
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'other-key' },
+                }),
+            ],
+        })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'metric-rule:r1',
+                    reason: 'cpu high',
+                    eventType: 'platform.health.down',
+                })
+            })
+        )
+
+        expect(result.matched).toBe(1)
+        expect(result.runs.map((entry) => entry.runbookId)).toEqual([
+            'runbook-match',
+        ])
+        expect(result.failures).toEqual([])
+        expect(h.state.dispatched).toEqual(['run-1'])
+        expect(
+            h.state.events.find((event) => event.kind === 'runbook.triggered')
+                ?.detail
+        ).toMatchObject({ dedupeKey: 'metric-rule:r1', trigger: 'alert' })
+    })
+
+    it('filters candidate books by organization when one is supplied', async () => {
+        const otherOrg = '00000000-0000-0000-0000-000000000002'
+        const h = harness({
+            runbooks: [
+                runbookRow({
+                    id: 'runbook-org-a',
+                    organizationId: ORG,
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'shared-key' },
+                }),
+                runbookRow({
+                    id: 'runbook-org-b',
+                    organizationId: otherOrg,
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'shared-key' },
+                }),
+            ],
+        })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'shared-key',
+                    reason: 'service down',
+                    organizationId: otherOrg,
+                })
+            })
+        )
+
+        expect(result.matched).toBe(1)
+        expect(result.runs.map((entry) => entry.runbookId)).toEqual([
+            'runbook-org-b',
+        ])
+        expect(h.state.dispatched).toEqual(['run-1'])
+    })
+
+    it('returns the existing active run and appends a deduped audit event', async () => {
+        const h = harness({
+            runbooks: [
+                runbookRow({
+                    id: 'runbook-1',
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'cpu-high' },
+                }),
+            ],
+        })
+        const existing: RunbookRunRow = {
+            id: 'run-existing',
+            runbookId: 'runbook-1',
+            organizationId: ORG,
+            status: 'running',
+            trigger: 'alert',
+            dryRun: false,
+            actor: { systemActor: 'system:alert-dispatcher' },
+            approvalId: null,
+            startedAt: AT,
+            finishedAt: null,
+            error: null,
+            summary: {
+                total: 0,
+                succeeded: 0,
+                failed: 0,
+                skipped: 0,
+                unsupported: 0,
+                dryRun: 0,
+                dedupeKey: 'cpu-high',
+            },
+            createdAt: AT,
+        }
+        h.state.setActiveDedupe(existing)
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'cpu-high',
+                    reason: 'cpu high',
+                })
+            })
+        )
+
+        expect(result.matched).toBe(1)
+        expect(result.runs.map((entry) => entry.id)).toEqual(['run-existing'])
+        expect(result.failures).toEqual([])
+        expect(h.state.runs).toHaveLength(0)
+        expect(h.state.dispatched).toEqual([])
+        expect(h.state.events).toContainEqual(
+            expect.objectContaining({
+                kind: 'runbook.trigger-deduped',
+                runId: 'run-existing',
+                actor: 'system:alert-dispatcher',
+                detail: { dedupeKey: 'cpu-high', trigger: 'alert' },
+            })
+        )
+    })
+
+    it('is an honest zero-match no-op when no book matches', async () => {
+        const h = harness({
+            runbook: runbookRow({ triggerKind: 'manual' }),
+        })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'unmatched',
+                    reason: 'cpu high',
+                })
+            })
+        )
+
+        expect(result).toEqual({ matched: 0, runs: [], failures: [] })
+        expect(h.state.runs).toHaveLength(0)
+        expect(h.state.events).toHaveLength(0)
+        expect(h.state.dispatched).toEqual([])
+    })
+
+    it('isolates one candidate refusal and reports it beside the successful run', async () => {
+        const good = runbookRow({
+            id: 'runbook-good',
+            triggerKind: 'alert',
+            triggerConfig: { dedupeKey: 'iso' },
+        })
+        const bad = runbookRow({
+            id: 'runbook-bad',
+            enabled: false,
+            triggerKind: 'alert',
+            triggerConfig: { dedupeKey: 'iso' },
+        })
+        const h = harness({ runbooks: [good, bad] })
+        vi.spyOn(h.repository, 'listEnabledByTriggerDedupe').mockImplementation(
+            () => Effect.succeed([good, bad])
+        )
+
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'iso',
+                    reason: 'cpu high',
+                })
+            })
+        )
+
+        expect(result.matched).toBe(2)
+        expect(result.runs.map((entry) => entry.runbookId)).toEqual([
+            'runbook-good',
+        ])
+        expect(result.failures).toHaveLength(1)
+        expect(result.failures[0]).toMatchObject({ runbookId: 'runbook-bad' })
+        expect(result.failures[0]?.reason).toContain('disabled')
+        expect(h.state.dispatched).toEqual(['run-1'])
     })
 })

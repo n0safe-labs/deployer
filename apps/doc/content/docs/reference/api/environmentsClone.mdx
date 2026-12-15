@@ -1,6 +1,6 @@
 ---
 title: environmentsClone API
-description: "Operations in the environmentsClone namespace of the Deployer BFF API."
+description: 'Operations in the environmentsClone namespace of the Deployer BFF API.'
 order: 25
 ---
 
@@ -30,13 +30,13 @@ Create a new environmentCloneManifest in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `projectId` | yes | string |
-| params | `environmentId` | yes | string |
-| body | `name` | yes | string |
-| body | `kind` | no | enum (stable \| preview \| ephemeral) |
-| body | `include` | no | object |
+| Location | Name            | Required | Type                                  |
+| -------- | --------------- | -------- | ------------------------------------- |
+| params   | `projectId`     | yes      | string                                |
+| params   | `environmentId` | yes      | string                                |
+| body     | `name`          | yes      | string                                |
+| body     | `kind`          | no       | enum (stable \| preview \| ephemeral) |
+| body     | `include`       | no       | object                                |
 
 ### Response
 
@@ -54,5 +54,8 @@ curl -X POST 'https://api.example.test/projects/<projectId>/environments/<enviro
 ### TypeScript
 
 ```ts
-const result = await deployer.environmentsClone.cloneManifest({ params: { projectId: '<projectId>', environmentId: '<environmentId>' }, body: { name: '<name>', kind: 'stable', include: {} } })
+const result = await deployer.environmentsClone.cloneManifest({
+    params: { projectId: '<projectId>', environmentId: '<environmentId>' },
+    body: { name: '<name>', kind: 'stable', include: {} },
+})
 ```

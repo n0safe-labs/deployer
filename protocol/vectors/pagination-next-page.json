@@ -1,0 +1,29 @@
+{
+    "name": "pagination-next-page",
+    "category": "pagination",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/items?limit=2&cursor=cpage_2",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "items": [
+                {
+                    "id": "item-3",
+                    "position": 3
+                },
+                {
+                    "id": "item-4",
+                    "position": 4
+                }
+            ],
+            "nextCursor": "cpage_4"
+        }
+    },
+    "requires": "fake-agent"
+}

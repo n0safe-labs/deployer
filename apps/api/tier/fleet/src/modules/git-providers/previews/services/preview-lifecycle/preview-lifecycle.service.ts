@@ -20,17 +20,34 @@
  * a new commit touches the row without redeploying, and a destroyed row is a
  * new lifecycle only when an explicit synchronize/reopen names it again.
  */
-import { Context, Effect } from 'effect'
+import { randomUUID } from 'node:crypto'
+
+import { Context, Effect, Option } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
+import {
+    evaluatePreviewTriggerRules,
+    previewPolicyProblems,
+    previewPolicyTtlAt,
+    resolvePreviewPolicy,
+    type PreviewPolicy,
+    type PreviewTriggerEvent,
+} from '@deployer/runtime-contracts'
 import type {
     PullRequestPreviewRow,
     PullRequestPreviewStatus,
 } from '@deployer/schema/global/platform/preview-environment'
-
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { describeFailure } from '@deployer/shared/core/utils/effects'
-import { FleetInvalid, FleetUnauthorized } from '@/core/fleet.errors'
+
+import { FleetDb } from '@/core/database/fleet-db'
+import {
+    FleetConflict,
+    FleetInvalid,
+    FleetNotFound,
+    FleetUnauthorized,
+} from '@/core/fleet.errors'
 import { GitProviderConnectionsStore } from '@/modules/git-providers/repositories/git-provider-connections.repository'
 import {
     GitProviderSignatureService,
@@ -41,6 +58,11 @@ import type {
     GitProviderName,
     GitProviderStatusState,
 } from '@/modules/git-providers/services/git-provider.types'
+import { PreviewAdmissionGate } from '@/modules/previews/preview-admission.gate'
+import {
+    PreviewPolicyResolver,
+    type PreviewPolicyResolution,
+} from '@/modules/previews/preview-policy.service'
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
@@ -55,7 +77,6 @@ import {
     type LinkedServiceRow,
     type PullRequestPreviewsStoreShape,
 } from '../../repositories/pull-request-previews.repository'
-
 import {
     parsePreviewEvent,
     previewDeliveryId,
@@ -71,9 +92,6 @@ import type { ParsedPullRequestEvent } from '../preview-event/preview-event.pars
 
 /** The environment a PR preview runs in. A constant, never caller input. */
 export const PREVIEW_ENVIRONMENT = 'preview'
-
-/** A preview nobody touches expires; the project's legacy policy may shorten it. */
-const PREVIEW_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 const GIT_PROVIDERS: readonly GitProviderName[] = [
     'github',
@@ -106,6 +124,42 @@ export type PreviewTeardownOutcome = {
     status: PullRequestPreviewStatus
 }
 
+export type PreviewOperatorOutcome = {
+    id: string
+    serviceId: string
+    status: PullRequestPreviewStatus
+    reason: string | null
+    deploymentId: string | null
+}
+
+export type PreviewTriggerInput = {
+    serviceId: string
+    connectionId: string
+    pullRequestNumber: number
+    headSha: string
+    headBranch: string
+    baseBranch: string
+    pullRequestUrl?: string | null
+    actorId: string
+}
+
+export type PreviewExtendOutcome = {
+    id: string
+    ttlAt: string | null
+    previousTtlAt: string | null
+    extendedHours: number
+}
+
+const PREVIEW_TRIGGER_EVENT_BY_ACTION: Partial<
+    Record<ParsedPullRequestEvent['action'], PreviewTriggerEvent>
+> = {
+    opened: 'pr_opened',
+    synchronize: 'pr_updated',
+    reopened: 'pr_opened',
+    closed: 'pr_closed',
+    merged: 'pr_merged',
+}
+
 type StoreRequirements =
     PullRequestPreviewsStore | RequirementsOf<PullRequestPreviewsStoreShape>
 type StatusRequirements =
@@ -119,6 +173,8 @@ type ConnectionsRequirements =
     | RequirementsOf<Context.Service.Shape<typeof GitProviderConnectionsStore>>
 
 export type PreviewLifecycleRequirements =
+    | FleetDb
+    | DatabasePort
     | StoreRequirements
     | StatusRequirements
     | ProvisioningRequirements
@@ -354,6 +410,84 @@ export class PreviewLifecycleService extends Context.Service<
             })
         }
 
+        /** Resolve the canonical policy when the resolver service is wired; absent = safe default. */
+        private policyResolution(
+            serviceId: string
+        ): Effect.Effect<
+            PreviewPolicyResolution | null,
+            unknown,
+            FleetDb | DatabasePort
+        > {
+            return Effect.gen(function* () {
+                const option = yield* Effect.serviceOption(
+                    PreviewPolicyResolver
+                )
+                if (Option.isNone(option)) return null
+                return yield* option.value.forService(serviceId)
+            })
+        }
+
+        private effectivePolicy(resolution: PreviewPolicyResolution | null): {
+            policy: PreviewPolicy
+            problems: readonly string[]
+        } {
+            if (resolution === null) {
+                const policy = resolvePreviewPolicy({})
+                return { policy, problems: previewPolicyProblems(policy) }
+            }
+            return {
+                policy: resolution.policy,
+                problems: previewPolicyProblems(resolution.policy, {
+                    groupSettings: resolution.rawGroupSettings,
+                }),
+            }
+        }
+
+        private refusePreview(
+            row: PullRequestPreviewRow,
+            serviceId: string,
+            event: Pick<ParsedPullRequestEvent, 'deliveryId'>,
+            reason: string,
+            description = `Preview not provisioned: ${reason}`
+        ): Effect.Effect<
+            PreviewLifecycleOutcome,
+            unknown,
+            StoreRequirements | StatusRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const previews = yield* PullRequestPreviewsStore
+                const skipped = yield* previews.markSkipped(row.id, reason)
+                yield* this.publish(skipped ?? row, 'failure', {
+                    description,
+                    targetUrl: null,
+                    deliveryId: event.deliveryId,
+                })
+                return {
+                    id: row.id,
+                    serviceId,
+                    status: 'skipped',
+                    reason,
+                } satisfies PreviewLifecycleOutcome
+            })
+        }
+
+        private operatorOutcome(
+            previews: PullRequestPreviewsStoreShape,
+            outcome: PreviewLifecycleOutcome,
+            fallbackDeploymentId: string | null
+        ): Effect.Effect<PreviewOperatorOutcome, unknown, StoreRequirements> {
+            return Effect.gen(function* () {
+                const latest = yield* previews.findById(outcome.id)
+                return {
+                    id: outcome.id,
+                    serviceId: outcome.serviceId,
+                    status: outcome.status,
+                    reason: outcome.reason,
+                    deploymentId: latest?.deploymentId ?? fallbackDeploymentId,
+                } satisfies PreviewOperatorOutcome
+            })
+        }
+
         /**
          * One service's preview. Admission and the fork guard run before any
          * deployment; the row is written first so a later step failure has
@@ -363,7 +497,8 @@ export class PreviewLifecycleService extends Context.Service<
             connection: GitProviderConnectionSecrets,
             event: ParsedPullRequestEvent,
             service: LinkedServiceRow,
-            existing: PullRequestPreviewRow | null
+            existing: PullRequestPreviewRow | null,
+            options: { force?: boolean } = {}
         ): Effect.Effect<
             PreviewLifecycleOutcome,
             unknown,
@@ -380,6 +515,7 @@ export class PreviewLifecycleService extends Context.Service<
                 )
 
                 if (
+                    !options.force &&
                     existing !== null &&
                     existing.lastDeliveryId === event.deliveryId
                 ) {
@@ -391,6 +527,7 @@ export class PreviewLifecycleService extends Context.Service<
                     } satisfies PreviewLifecycleOutcome
                 }
                 if (
+                    !options.force &&
                     existing !== null &&
                     existing.headSha === event.headSha &&
                     (existing.status === 'ready' ||
@@ -411,7 +548,9 @@ export class PreviewLifecycleService extends Context.Service<
                     } satisfies PreviewLifecycleOutcome
                 }
 
-                const ttlAt = new Date(Date.now() + PREVIEW_TTL_MS)
+                const resolution = yield* this.policyResolution(service.id)
+                const { policy, problems } = this.effectivePolicy(resolution)
+                const ttlAt = previewPolicyTtlAt(policy, new Date())
                 const { row } = yield* previews.upsert({
                     connectionId: connection.id,
                     provider: event.provider,
@@ -431,6 +570,94 @@ export class PreviewLifecycleService extends Context.Service<
                     ttlAt,
                 })
 
+                if (!policy.enabled) {
+                    return yield* this.refusePreview(
+                        row,
+                        service.id,
+                        event,
+                        'previews_disabled'
+                    )
+                }
+                if (problems.length > 0) {
+                    return yield* this.refusePreview(
+                        row,
+                        service.id,
+                        event,
+                        problems[0] ?? 'preview_policy_invalid'
+                    )
+                }
+                if (policy.triggers !== null && policy.triggers.length > 0) {
+                    const triggerEvent =
+                        PREVIEW_TRIGGER_EVENT_BY_ACTION[event.action] ??
+                        'pr_updated'
+                    const verdict = evaluatePreviewTriggerRules(
+                        policy.triggers,
+                        {
+                            event: triggerEvent,
+                            branch: event.headBranch,
+                            baseBranch: event.baseBranch,
+                            fork: event.isFork,
+                            repo: event.repositoryFullName,
+                            prNumber: event.pullRequestNumber,
+                            commit: event.headSha,
+                            action: 'create',
+                        }
+                    )
+                    if (!verdict.matched) {
+                        return yield* this.refusePreview(
+                            row,
+                            service.id,
+                            event,
+                            `preview_policy_trigger_not_matched: ${verdict.reason ?? 'no_rule'}`
+                        )
+                    }
+                }
+
+                const gateOption =
+                    yield* Effect.serviceOption(PreviewAdmissionGate)
+                if (Option.isSome(gateOption)) {
+                    const decision = yield* gateOption.value
+                        .evaluate({
+                            policy,
+                            preview: row,
+                            service,
+                            event,
+                        })
+                        .pipe(
+                            Effect.catch((error) =>
+                                Effect.succeed({
+                                    decision: 'refuse' as const,
+                                    reason: `preview_admission_failed: ${describeFailure(error)}`,
+                                })
+                            )
+                        )
+                    if (decision.decision === 'refuse') {
+                        return yield* this.refusePreview(
+                            row,
+                            service.id,
+                            event,
+                            decision.reason
+                        )
+                    }
+                    if (decision.decision === 'awaiting_approval') {
+                        yield* previews.markProvisioning(row.id, {
+                            status: 'queued',
+                            detail: 'awaiting_approval',
+                        })
+                        yield* this.publish(row, 'queued', {
+                            description: 'Preview awaiting approval',
+                            targetUrl: null,
+                            deliveryId: event.deliveryId,
+                        })
+                        return {
+                            id: row.id,
+                            serviceId: service.id,
+                            status: 'queued',
+                            reason: 'awaiting_approval',
+                        } satisfies PreviewLifecycleOutcome
+                    }
+                }
+
                 yield* this.publish(row, 'queued', {
                     description: 'Preview queued',
                     targetUrl: null,
@@ -441,7 +668,8 @@ export class PreviewLifecycleService extends Context.Service<
                     row,
                     previewName,
                     service,
-                    event
+                    event,
+                    policy
                 ).pipe(
                     Effect.catch((error) =>
                         Effect.gen({ self: this }, function* () {
@@ -479,7 +707,8 @@ export class PreviewLifecycleService extends Context.Service<
             row: PullRequestPreviewRow,
             previewName: string,
             service: LinkedServiceRow,
-            event: ParsedPullRequestEvent
+            event: ParsedPullRequestEvent,
+            policy: PreviewPolicy
         ): Effect.Effect<
             PreviewLifecycleOutcome,
             unknown,
@@ -491,7 +720,8 @@ export class PreviewLifecycleService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const previews = yield* PullRequestPreviewsStore
                 const provisioning = yield* PreviewProvisioningService
-                const ttlAt = row.ttlAt ?? new Date(Date.now() + PREVIEW_TTL_MS)
+                const ttlAt =
+                    row.ttlAt ?? previewPolicyTtlAt(policy, new Date())
 
                 const admission = yield* provisioning.canProvisionPreview({
                     serviceId: service.id,
@@ -739,6 +969,39 @@ export class PreviewLifecycleService extends Context.Service<
                                     reason: 'already_destroyed',
                                 } satisfies PreviewLifecycleOutcome
                             }
+                            const resolution = yield* this.policyResolution(
+                                row.serviceId
+                            )
+                            const { policy } = this.effectivePolicy(resolution)
+                            if (
+                                policy.triggers !== null &&
+                                policy.triggers.length > 0
+                            ) {
+                                const verdict = evaluatePreviewTriggerRules(
+                                    policy.triggers,
+                                    {
+                                        event:
+                                            event.action === 'merged'
+                                                ? 'pr_merged'
+                                                : 'pr_closed',
+                                        branch: event.headBranch,
+                                        baseBranch: event.baseBranch,
+                                        fork: event.isFork,
+                                        repo: event.repositoryFullName,
+                                        prNumber: event.pullRequestNumber,
+                                        commit: event.headSha,
+                                        action: 'destroy',
+                                    }
+                                )
+                                if (!verdict.matched) {
+                                    return {
+                                        id: row.id,
+                                        serviceId: row.serviceId,
+                                        status: row.status,
+                                        reason: 'preview_policy_trigger_not_matched',
+                                    } satisfies PreviewLifecycleOutcome
+                                }
+                            }
                             yield* previews.markProvisioning(row.id, {
                                 status: 'destroying',
                                 detail: null,
@@ -943,6 +1206,278 @@ export class PreviewLifecycleService extends Context.Service<
                 } satisfies PreviewTeardownOutcome
             })
         }
+
+        /** F05: retry a preview from its stored row (optionally as an approval resume). */
+        retryPreview(
+            id: string,
+            _actorId: string,
+            options?: { deliveryId?: string; reason?: string }
+        ): Effect.Effect<
+            PreviewOperatorOutcome,
+            unknown,
+            PreviewLifecycleRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const previews = yield* PullRequestPreviewsStore
+                const connections = yield* GitProviderConnectionsStore
+                const row = yield* previews.findById(id)
+                if (row === null) {
+                    return yield* new FleetNotFound({
+                        reason: `No pull-request preview '${id}'`,
+                    })
+                }
+                if (row.status === 'destroyed' || row.status === 'destroying') {
+                    return yield* new FleetConflict({
+                        reason: 'preview_not_retryable',
+                    })
+                }
+                const connection = yield* connections.findById(row.connectionId)
+                if (connection === null) {
+                    return yield* new FleetConflict({
+                        reason: `git provider connection '${row.connectionId}' is not configured`,
+                    })
+                }
+                const hasCredential = [
+                    connection.privateKey,
+                    connection.clientSecret,
+                    connection.accessToken,
+                ].some((value) => typeof value === 'string' && value.length > 0)
+                if (!hasCredential) {
+                    return yield* new FleetConflict({
+                        reason: `git provider connection '${row.connectionId}' is not configured`,
+                    })
+                }
+                const provider = providerOf(row.provider)
+                if (provider === null) {
+                    return yield* new FleetInvalid({
+                        reason: `git provider '${row.provider}' is not supported`,
+                    })
+                }
+                const services = yield* previews.findServicesByRepository(
+                    provider,
+                    row.repositoryUrl
+                )
+                const service =
+                    services.find((entry) => entry.id === row.serviceId) ?? null
+                if (service === null) {
+                    return yield* new FleetNotFound({
+                        reason: `No service '${row.serviceId}' is linked to repository '${row.repositoryUrl}'`,
+                    })
+                }
+                const metadata =
+                    row.metadata !== null && typeof row.metadata === 'object'
+                        ? row.metadata
+                        : {}
+                const event: ParsedPullRequestEvent = {
+                    provider,
+                    action: 'synchronize',
+                    repositoryFullName: row.repositoryFullName,
+                    repositoryUrl: row.repositoryUrl,
+                    repositoryExternalId: row.repositoryExternalId,
+                    pullRequestNumber: row.pullRequestNumber,
+                    headSha: row.headSha,
+                    headBranch: row.headBranch,
+                    baseBranch: row.baseBranch,
+                    baseSha: row.baseSha,
+                    pullRequestUrl:
+                        typeof metadata.pullRequestUrl === 'string'
+                            ? metadata.pullRequestUrl
+                            : null,
+                    isFork: metadata.isFork === true,
+                    deliveryId:
+                        options?.deliveryId ?? `operator-retry-${randomUUID()}`,
+                }
+                const outcome = yield* this.provisionService(
+                    connection,
+                    event,
+                    service,
+                    row,
+                    { force: true }
+                )
+                return yield* this.operatorOutcome(
+                    previews,
+                    outcome,
+                    row.deploymentId
+                )
+            })
+        }
+
+        /** F05: redeploy an existing preview regardless of head equality. */
+        redeployPreview(
+            id: string,
+            actorId: string
+        ): Effect.Effect<
+            PreviewOperatorOutcome,
+            unknown,
+            PreviewLifecycleRequirements
+        > {
+            return this.retryPreview(id, actorId, {
+                reason: 'operator_redeploy',
+                deliveryId: `operator-redeploy-${randomUUID()}`,
+            })
+        }
+
+        /** F05: resume a preview after its approval was granted. */
+        resumePreviewAfterApproval(
+            id: string,
+            approvalId: string,
+            actorId: string
+        ): Effect.Effect<
+            PreviewOperatorOutcome,
+            unknown,
+            PreviewLifecycleRequirements
+        > {
+            return this.retryPreview(id, actorId, {
+                deliveryId: `approval-${approvalId}`,
+                reason: 'approval',
+            })
+        }
+
+        /** F05: trigger a preview by hand for a service and connection. */
+        triggerPreview(
+            input: PreviewTriggerInput
+        ): Effect.Effect<
+            PreviewOperatorOutcome,
+            unknown,
+            PreviewLifecycleRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const previews = yield* PullRequestPreviewsStore
+                const connections = yield* GitProviderConnectionsStore
+                const connection = yield* connections.findById(
+                    input.connectionId
+                )
+                if (connection === null) {
+                    return yield* new FleetConflict({
+                        reason: `git provider connection '${input.connectionId}' is not configured`,
+                    })
+                }
+                const provider = providerOf(connection.provider)
+                if (provider === null) {
+                    return yield* new FleetInvalid({
+                        reason: `git provider '${connection.provider}' is not supported`,
+                    })
+                }
+                const lookup = previews as unknown as {
+                    findServiceById?: (
+                        serviceId: string
+                    ) => Effect.Effect<LinkedServiceRow | null, unknown>
+                }
+                const service =
+                    typeof lookup.findServiceById === 'function'
+                        ? yield* lookup.findServiceById(input.serviceId)
+                        : null
+                if (service === null) {
+                    return yield* new FleetNotFound({
+                        reason: `No service '${input.serviceId}' for preview trigger`,
+                    })
+                }
+                const segments = service.repositoryUrl
+                    .replace(/\.git$/, '')
+                    .split('/')
+                    .filter((segment) => segment.length > 0)
+                const repositoryFullName =
+                    segments.length >= 2
+                        ? segments.slice(-2).join('/')
+                        : service.name
+                const event: ParsedPullRequestEvent = {
+                    provider,
+                    action: 'opened',
+                    repositoryFullName,
+                    repositoryUrl: service.repositoryUrl,
+                    repositoryExternalId: null,
+                    pullRequestNumber: input.pullRequestNumber,
+                    headSha: input.headSha,
+                    headBranch: input.headBranch,
+                    baseBranch: input.baseBranch,
+                    baseSha: null,
+                    pullRequestUrl: input.pullRequestUrl ?? null,
+                    isFork: false,
+                    deliveryId: `operator-trigger-${randomUUID()}`,
+                }
+                const coverage = connectionCoversRepository(connection, event)
+                if (!coverage.covered) {
+                    return yield* new FleetUnauthorized({
+                        reason: `git provider connection '${connection.id}' does not cover repository '${service.repositoryUrl}': ${coverage.reason}`,
+                    })
+                }
+                const rows = yield* previews.findByPullRequest(
+                    connection.id,
+                    event.repositoryFullName,
+                    event.pullRequestNumber
+                )
+                const existing =
+                    rows.find((entry) => entry.serviceId === service.id) ?? null
+                const outcome = yield* this.provisionService(
+                    connection,
+                    event,
+                    service,
+                    existing
+                )
+                return yield* this.operatorOutcome(
+                    previews,
+                    outcome,
+                    existing?.deploymentId ?? null
+                )
+            })
+        }
+
+        /** F05: extend a live preview's TTL (1..2160 hours). */
+        extendPreview(
+            id: string,
+            hours: number
+        ): Effect.Effect<
+            PreviewExtendOutcome,
+            unknown,
+            PreviewLifecycleRequirements
+        > {
+            return Effect.gen(function* () {
+                if (!Number.isInteger(hours) || hours < 1 || hours > 2160) {
+                    return yield* new FleetInvalid({
+                        reason: 'Preview extension must be between 1 and 2160 hours',
+                    })
+                }
+                const previews = yield* PullRequestPreviewsStore
+                const row = yield* previews.findById(id)
+                if (row === null) {
+                    return yield* new FleetNotFound({
+                        reason: `No pull-request preview '${id}'`,
+                    })
+                }
+                if (
+                    row.status === 'destroyed' ||
+                    row.status === 'destroying' ||
+                    row.status === 'skipped'
+                ) {
+                    return yield* new FleetConflict({
+                        reason: 'preview_not_extendable',
+                    })
+                }
+                const previousTtlAt = row.ttlAt?.toISOString() ?? null
+                const now = new Date()
+                const base =
+                    row.ttlAt !== null && row.ttlAt.getTime() > now.getTime()
+                        ? row.ttlAt
+                        : now
+                const ttlAt = new Date(base.getTime() + hours * 3_600_000)
+                const updated = yield* previews.markProvisioning(id, {
+                    status: row.status,
+                    detail: row.statusDetail ?? null,
+                    ttlAt,
+                })
+                if (updated === null) {
+                    return yield* new FleetNotFound({
+                        reason: `No pull-request preview '${id}'`,
+                    })
+                }
+                return {
+                    id,
+                    ttlAt: updated.ttlAt?.toISOString() ?? null,
+                    previousTtlAt,
+                    extendedHours: hours,
+                } satisfies PreviewExtendOutcome
+            })
+        }
     }
 }
 
@@ -966,6 +1501,47 @@ export type PreviewLifecycleServiceShape = {
         reason: string
     ) => Effect.Effect<
         PreviewTeardownOutcome,
+        unknown,
+        PreviewLifecycleRequirements
+    >
+    readonly retryPreview: (
+        id: string,
+        actorId: string,
+        options?: { deliveryId?: string; reason?: string }
+    ) => Effect.Effect<
+        PreviewOperatorOutcome,
+        unknown,
+        PreviewLifecycleRequirements
+    >
+    readonly redeployPreview: (
+        id: string,
+        actorId: string
+    ) => Effect.Effect<
+        PreviewOperatorOutcome,
+        unknown,
+        PreviewLifecycleRequirements
+    >
+    readonly resumePreviewAfterApproval: (
+        id: string,
+        approvalId: string,
+        actorId: string
+    ) => Effect.Effect<
+        PreviewOperatorOutcome,
+        unknown,
+        PreviewLifecycleRequirements
+    >
+    readonly triggerPreview: (
+        input: PreviewTriggerInput
+    ) => Effect.Effect<
+        PreviewOperatorOutcome,
+        unknown,
+        PreviewLifecycleRequirements
+    >
+    readonly extendPreview: (
+        id: string,
+        hours: number
+    ) => Effect.Effect<
+        PreviewExtendOutcome,
         unknown,
         PreviewLifecycleRequirements
     >

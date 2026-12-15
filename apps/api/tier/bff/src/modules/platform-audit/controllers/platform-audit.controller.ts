@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-
 import {
     requireAuth,
     requirePlatformRole,
@@ -116,11 +115,14 @@ export class PlatformAuditController {
             .use(requireAuth())
             .use(requirePlatformRole([...ADMIN_ROLES]))
             .use(accessRequired(PlatformAudit.can('export')))
-            .effect(function* ({ context }) {
+            .effect(function* ({ context, input }) {
                 const enforcement = yield* PlatformAuditRetentionEnforcement
                 const run = yield* enforcement.enforce({
                     trigger: 'manual',
                     actor: platformAuditActor(context.auth.requireAuth().user),
+                    ...(input.scope === undefined
+                        ? {}
+                        : { scope: input.scope }),
                 })
                 // Manual enforcement takes the blocking lock, so a null here
                 // means the guard above changed; refusing beats a null body.
@@ -131,6 +133,21 @@ export class PlatformAuditController {
                     })
                 }
                 return run
+            })
+    }
+
+    @Implement(contract.retentionEnforceAll)
+    enforceAllRetention() {
+        return procedure(contract.retentionEnforceAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(PlatformAudit.can('export')))
+            .effect(function* ({ context }) {
+                const enforcement = yield* PlatformAuditRetentionEnforcement
+                return yield* enforcement.enforceAll({
+                    trigger: 'manual',
+                    actor: platformAuditActor(context.auth.requireAuth().user),
+                })
             })
     }
 

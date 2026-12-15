@@ -37,13 +37,26 @@ const AUTO_SCAN_CAPACITY_RETRY_MS = 30_000
  */
 const AUTO_SCAN_JOB_TIMEOUT_MS = 15 * 60 * 1_000
 
-/** Scans the images of started containers in the background while the service is started. It has no methods, only a lifetime. */
+export type ImageScanRescanPolicy = {
+    readonly rescanMaxAgeHours: number
+}
+
+export type RescanPolicyPassResult = {
+    readonly checked: number
+    readonly queued: number
+}
+
+/** Scans the images of started containers in the background while the service is started. */
 export type DockerImageAutoScanListenerShape = {
     readonly onModuleInit: () => Effect.Effect<void>
     readonly onModuleDestroy: () => Effect.Effect<void>
+    /** Age-based rescan pass: enqueues tracked images whose scan is older than the policy age. */
+    readonly runRescanPolicyPass: (
+        policy: ImageScanRescanPolicy
+    ) => Promise<RescanPolicyPassResult>
 }
 
-/** The tag's one implementation: it owns the queue and exposes only start / stop. */
+/** The tag's one implementation: it owns the queue and exposes its lifecycle plus the policy pass. */
 class DockerImageAutoScanListenerImpl implements DockerImageAutoScanListenerShape {
     private readonly queue: AutoScanQueue
 
@@ -61,6 +74,12 @@ class DockerImageAutoScanListenerImpl implements DockerImageAutoScanListenerShap
         return Effect.sync(() => {
             this.queue.stop()
         })
+    }
+
+    runRescanPolicyPass(
+        policy: ImageScanRescanPolicy
+    ): Promise<RescanPolicyPassResult> {
+        return this.queue.runRescanPolicyPass(policy)
     }
 }
 
@@ -90,6 +109,8 @@ class AutoScanQueue {
     private readonly queuedByImage = new Set<string>()
     private readonly pendingImageQueue: string[] = []
     private readonly lastTriggeredAtByImage = new Map<string, number>()
+    /** Policy age for images queued by the age-based rescan pass; absent means the auto-scan cache age. */
+    private readonly rescanMaxAgeMsByImage = new Map<string, number>()
     private isProcessingQueue = false
     /** Background scans that hold a claim right now (see tryClaimNextImage). */
     private activeAutoScanJobs = 0
@@ -174,6 +195,7 @@ class AutoScanQueue {
         this.queuedByImage.clear()
         this.pendingImageQueue.length = 0
         this.lastTriggeredAtByImage.clear()
+        this.rescanMaxAgeMsByImage.clear()
         this.isProcessingQueue = false
         this.activeAutoScanJobs = 0
         this.isBootstrapRunning = false
@@ -278,21 +300,99 @@ class AutoScanQueue {
         return imageIds
     }
 
+    /**
+     * Age-based rescan pass (F04): for every tracked image whose current generation was never
+     * scanned or whose last scan is older than the policy age, enqueue a scan through the same
+     * dedupe/capacity-gated queue as runtime events. One broken image does not stop the pass.
+     */
+    async runRescanPolicyPass(
+        policy: ImageScanRescanPolicy
+    ): Promise<RescanPolicyPassResult> {
+        if (this.isAutoScanDisabled()) {
+            return { checked: 0, queued: 0 }
+        }
+
+        const maxAgeMs =
+            Math.max(1, Math.trunc(policy.rescanMaxAgeHours)) * 3_600_000
+        let activeImageIds: string[]
+        try {
+            activeImageIds = await this.collectActiveImageIdentifiers()
+        } catch (error: unknown) {
+            this.debug('runRescanPolicyPass', {
+                phase: 'candidate_collection_failed',
+                message: error instanceof Error ? error.message : String(error),
+            })
+            return { checked: 0, queued: 0 }
+        }
+
+        let queued = 0
+        for (const imageId of activeImageIds) {
+            const normalizedImageId = imageId.trim()
+            try {
+                if (
+                    this.inFlightByImage.has(normalizedImageId) ||
+                    this.queuedByImage.has(normalizedImageId)
+                ) {
+                    continue
+                }
+
+                const eligibility =
+                    await this.dockerImageSecurityRepository.ensureImageAutoScanEligibility(
+                        normalizedImageId,
+                        { maxAgeMs }
+                    )
+                if (!eligibility.shouldScan) {
+                    continue
+                }
+
+                this.rescanMaxAgeMsByImage.set(normalizedImageId, maxAgeMs)
+                if (
+                    this.enqueueImageForAutoScan(
+                        normalizedImageId,
+                        'rescan_policy',
+                        { ignoreCooldown: true }
+                    )
+                ) {
+                    queued += 1
+                } else {
+                    this.rescanMaxAgeMsByImage.delete(normalizedImageId)
+                }
+            } catch (error: unknown) {
+                // One broken image must not stop the policy pass.
+                this.rescanMaxAgeMsByImage.delete(normalizedImageId)
+                this.debug('runRescanPolicyPass', {
+                    phase: 'candidate_failed',
+                    imageId: normalizedImageId,
+                    message:
+                        error instanceof Error ? error.message : String(error),
+                })
+            }
+        }
+
+        this.debug('runRescanPolicyPass', {
+            phase: 'completed',
+            checked: activeImageIds.length,
+            queued,
+            maxAgeMs,
+        })
+        return { checked: activeImageIds.length, queued }
+    }
+
     private enqueueImageForAutoScan(
         imageId: string,
-        source: 'runtime_event' | 'startup_bootstrap',
+        source: 'runtime_event' | 'startup_bootstrap' | 'rescan_policy',
         options: { ignoreCooldown?: boolean } = {}
-    ): void {
+    ): boolean {
         const normalizedImageId = imageId.trim()
         if (normalizedImageId.length === 0) {
-            return
+            return false
         }
 
         if (
             this.inFlightByImage.has(normalizedImageId) ||
             this.queuedByImage.has(normalizedImageId)
         ) {
-            return
+            return false
         }
 
         const now = Date.now()
@@ -302,7 +402,7 @@ class AutoScanQueue {
             !options.ignoreCooldown &&
             now - lastTriggeredAt < AUTO_SCAN_TRIGGER_COOLDOWN_MS
         ) {
-            return
+            return false
         }
 
         this.lastTriggeredAtByImage.set(normalizedImageId, now)
@@ -327,6 +427,7 @@ class AutoScanQueue {
         })
 
         this.processQueue()
+        return true
     }
 
     private processQueue(): void {
@@ -380,6 +481,7 @@ class AutoScanQueue {
                         this.inFlightByImage.delete(imageId)
                         this.reportScanFailure(imageId, error)
                     } finally {
+                        this.rescanMaxAgeMsByImage.delete(imageId)
                         this.activeAutoScanJobs -= 1
                     }
                 }
@@ -471,13 +573,16 @@ class AutoScanQueue {
         }
 
         this.inFlightByImage.add(imageId)
+        const maxAgeMs =
+            this.rescanMaxAgeMsByImage.get(imageId) ??
+            AUTO_SCAN_CACHE_MAX_AGE_MS
 
         try {
             const eligibility =
                 await this.dockerImageSecurityRepository.ensureImageAutoScanEligibility(
                     imageId,
                     {
-                        maxAgeMs: AUTO_SCAN_CACHE_MAX_AGE_MS,
+                        maxAgeMs,
                     }
                 )
             if (!eligibility.shouldScan) {
@@ -506,7 +611,7 @@ class AutoScanQueue {
                     {
                         imageId,
                         forceScan: false,
-                        maxCacheAgeMs: AUTO_SCAN_CACHE_MAX_AGE_MS,
+                        maxCacheAgeMs: maxAgeMs,
                     },
                     {
                         waitForCompletion: true,
@@ -536,6 +641,7 @@ class AutoScanQueue {
             this.reportScanFailure(imageId, error)
         } finally {
             this.inFlightByImage.delete(imageId)
+            this.rescanMaxAgeMsByImage.delete(imageId)
         }
     }
 
@@ -624,7 +730,7 @@ class AutoScanQueue {
             state: string
             cached: boolean
             queueDepth?: string
-            source: 'runtime_event' | 'startup_bootstrap'
+            source: 'runtime_event' | 'startup_bootstrap' | 'rescan_policy'
             progress?: number
             error?: string
         }

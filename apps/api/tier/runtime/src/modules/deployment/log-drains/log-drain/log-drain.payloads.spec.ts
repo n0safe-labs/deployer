@@ -88,6 +88,102 @@ describe('Loki payload', () => {
     })
 })
 
+describe('nullable runtime log metadata', () => {
+    const runtimeRecord = () =>
+        record({
+            deploymentId: null,
+            environment: null,
+            serviceId: null,
+            projectId: null,
+            serviceName: 'container-api-1',
+            phase: null,
+            step: null,
+            stage: null,
+        })
+
+    it('omits absent Loki labels and metadata instead of emitting null strings', () => {
+        const payload = buildLogDrainPayload('loki', drain({ kind: 'loki' }), [
+            runtimeRecord(),
+            record({ id: 'log-2', environment: 'production' }),
+        ])
+        const body = JSON.parse(payload.body) as {
+            streams: {
+                stream: Record<string, string>
+                values: [string, string, Record<string, string>][]
+            }[]
+        }
+        expect(body.streams).toHaveLength(2)
+        const unlabelled = body.streams.find(
+            (entry) => entry.stream.environment === undefined
+        )
+        expect(unlabelled?.stream).toEqual({
+            service: 'container-api-1',
+            level: 'warn',
+        })
+        expect(unlabelled?.values[0]?.[2]).toEqual({})
+        expect(JSON.stringify(body)).not.toContain('"null"')
+        expect(JSON.stringify(body)).not.toContain('"undefined"')
+    })
+
+    it('omits absent OTLP resource and record attributes instead of emitting null strings', () => {
+        const payload = buildLogDrainPayload('otlp', drain({ kind: 'otlp' }), [
+            runtimeRecord(),
+            record({ id: 'log-2', environment: 'production' }),
+        ])
+        const body = JSON.parse(payload.body) as {
+            resourceLogs: {
+                resource: {
+                    attributes: {
+                        key: string
+                        value: { stringValue: string }
+                    }[]
+                }
+                scopeLogs: {
+                    logRecords: {
+                        attributes: {
+                            key: string
+                            value: { stringValue: string }
+                        }[]
+                    }[]
+                }[]
+            }[]
+        }
+        expect(body.resourceLogs).toHaveLength(2)
+        const unlabelled = body.resourceLogs.find((group) =>
+            group.resource.attributes.some(
+                (attribute) => attribute.value.stringValue === 'container-api-1'
+            )
+        )
+        expect(
+            unlabelled?.resource.attributes.map((attribute) => attribute.key)
+        ).toEqual(['service.name'])
+        const recordAttributes =
+            unlabelled?.scopeLogs[0]?.logRecords[0]?.attributes ?? []
+        expect(
+            recordAttributes.map((attribute) => attribute.key)
+        ).not.toContain('deployment.id')
+        expect(
+            body.resourceLogs.flatMap((group) =>
+                group.resource.attributes.map(
+                    (attribute) => attribute.value.stringValue
+                )
+            )
+        ).not.toContain('null')
+        expect(JSON.stringify(body)).not.toContain('"null"')
+    })
+
+    it('keeps null metadata as JSON null in webhook records', () => {
+        const payload = buildLogDrainPayload('webhook', drain(), [
+            runtimeRecord(),
+        ])
+        const body = JSON.parse(payload.body) as {
+            records: { deploymentId: unknown; environment: unknown }[]
+        }
+        expect(body.records[0]?.deploymentId).toBeNull()
+        expect(body.records[0]?.environment).toBeNull()
+    })
+})
+
 describe('OTLP payload', () => {
     it('renders one resource per service and the OTLP severity', () => {
         const payload = buildLogDrainPayload('otlp', drain({ kind: 'otlp' }), [

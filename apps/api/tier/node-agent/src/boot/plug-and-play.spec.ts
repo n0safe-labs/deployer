@@ -1,11 +1,14 @@
 import { Effect } from 'effect'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
+import { agentLink, createMeshClient } from '@deployer/mesh-client'
+
 import { openAgentStore } from '@/local/agent-store/agent-store'
 
 import {
     adminClient,
     type BootedAgent,
+    type NodeAgentClient,
     bootAgent,
     peerClient,
     removeDataDir,
@@ -45,6 +48,11 @@ describe('plug and play over real sockets', () => {
         return secret
     }
 
+    const localClient = (agent: BootedAgent) =>
+        createMeshClient<NodeAgentClient>(
+            agentLink(agent.transport.localSocketPath)
+        )
+
     const stopAndForget = async (agent: BootedAgent) => {
         await agent.stop()
         running.splice(running.indexOf(agent), 1)
@@ -54,7 +62,7 @@ describe('plug and play over real sockets', () => {
         const first = await boot()
         const secretBefore = await credentialOf(first)
         const registered = await Effect.runPromise(
-            peerClient(first, secretBefore).directory.register({
+            localClient(first).directory.register({
                 service: 'runtime',
                 replicaId: 'runtime-1',
                 address: 'ws://x',
@@ -65,7 +73,7 @@ describe('plug and play over real sockets', () => {
 
         const again = await boot(first.dataDir)
         const registeredAgain = await Effect.runPromise(
-            peerClient(again, secretBefore).directory.register({
+            localClient(again).directory.register({
                 service: 'runtime',
                 replicaId: 'runtime-1',
                 address: 'ws://x',
@@ -103,7 +111,7 @@ describe('plug and play over real sockets', () => {
 
         const aAsPeer = peerClient(a, secretA)
         await Effect.runPromise(
-            aAsPeer.directory.register({
+            localClient(a).directory.register({
                 service: 'runtime',
                 replicaId: 'runtime-a',
                 address: 'ws://ra',

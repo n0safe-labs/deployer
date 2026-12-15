@@ -11,6 +11,10 @@ import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { resolveContainerImage } from '../../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../../base/pod-guard/pod-guard'
 import {
+    resolveWorkloadRuntimeProvisioning,
+    workloadRuntimeEnvironment,
+} from '../../base/workload-runtime.guard'
+import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
 } from '../../base/service-healthcheck/service-healthcheck'
@@ -332,6 +336,22 @@ export class NomadRuntimeRunner extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const env = yield* RunnerEnvPort
+                const runtimeProvisioning = yield* Effect.try({
+                    try: () => resolveWorkloadRuntimeProvisioning(env),
+                    catch: (cause) =>
+                        cause instanceof RuntimeInvalid
+                            ? cause
+                            : new RuntimeInvalid({
+                                  reason: `Invalid workload runtime door configuration: ${String(cause)}`,
+                              }),
+                })
+                if (runtimeProvisioning.enabled) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: 'The nomad runner cannot mount the node-local workload runtime socket volume; disable NODE_AGENT_RUNTIME_ENABLED or deploy this service with docker_compose',
+                        })
+                    )
+                }
                 yield* Effect.try({
                     try: () => {
                         assertSingleContainerRunnerSupportsPod(
@@ -411,7 +431,14 @@ export class NomadRuntimeRunner extends Context.Service<
                 })
                 const environment = envRecord(
                     sanitizeEnvironmentVariables(
-                        input.executorOptions?.environmentVariables
+                        yield* Effect.try({
+                            try: () =>
+                                workloadRuntimeEnvironment(
+                                    runtimeProvisioning,
+                                    input.executorOptions?.environmentVariables
+                                ),
+                            catch: (cause) => cause,
+                        })
                     )
                 )
                 const labels = {

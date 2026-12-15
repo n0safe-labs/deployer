@@ -14,6 +14,10 @@ import {
     type DashboardPanelAggregation,
     type DashboardPanelKind,
 } from '@deployer/schema/global/platform/observability-dashboard'
+import {
+    retentionPolicies,
+    type RetentionPolicyRow,
+} from '@deployer/schema/global/platform/retention'
 import { services } from '@deployer/schema/global/project/deployment'
 import {
     DatabasePort,
@@ -357,6 +361,18 @@ class MetricStoreRepositoryImpl implements MetricStoreRepositoryShape {
                     .limit(1)
                 return rows[0]?.at ?? null
             })
+        })
+    }
+
+    /** Stored retention policy rows; metric scopes are picked by the resolver. */
+    readRetentionPolicies(): ReturnType<
+        MetricStoreRepositoryShape['readRetentionPolicies']
+    > {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                db.select().from(retentionPolicies)
+            )
         })
     }
 
@@ -921,6 +937,11 @@ export type MetricStoreRepositoryShape = {
     >
     readonly oldestRollupAt: () => Effect.Effect<
         Date | null,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly readRetentionPolicies: () => Effect.Effect<
+        readonly RetentionPolicyRow[],
         StorageFailure,
         DatabasePort
     >

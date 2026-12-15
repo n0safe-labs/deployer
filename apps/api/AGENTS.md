@@ -43,13 +43,13 @@ belongs to the UI (fix it here) or the rule belongs to a service (move it there)
 
 `shared/` is `@deployer/shared`, reached with the app's own aliases:
 
-| Specifier | Resolves to |
-|---|---|
-| `@/*` | the app's own `src/*` — never outside the app |
-| `@deployer/shared/core/*` | `shared/src/core/*` |
-| `@deployer/shared/config/*` | `shared/src/config/*` |
-| `@deployer/shared/auth` | `shared/src/auth.ts` |
-| `@deployer/shared/e2e-harness/*` | `shared/src/e2e-harness/*` |
+| Specifier                        | Resolves to                                   |
+| -------------------------------- | --------------------------------------------- |
+| `@/*`                            | the app's own `src/*` — never outside the app |
+| `@deployer/shared/core/*`        | `shared/src/core/*`                           |
+| `@deployer/shared/config/*`      | `shared/src/config/*`                         |
+| `@deployer/shared/auth`          | `shared/src/auth.ts`                          |
+| `@deployer/shared/e2e-harness/*` | `shared/src/e2e-harness/*`                    |
 
 Shared is consumed as a package, by name. An app's `tsconfig.json` has
 `rootDir: "./"` and no `paths` entry that reaches into `../shared/src`; a path
@@ -69,19 +69,19 @@ is a layering bug.
 
 Each service has its own contract package, and a service imports **only its own**:
 
-| Package | Owner |
-|---|---|
-| `@deployer/contracts-entities` | shared entity schemas |
-| `@deployer/contracts-common` | schemas shared across domains |
-| `@deployer/identity-contracts` | `svc-identity` |
-| `@deployer/project-contracts` | `svc-project` |
-| `@deployer/runtime-contracts` | `svc-runtime` |
-| `@deployer/fleet-contracts` | `svc-fleet` |
-| `@deployer/health-contracts` | `svc-health` |
-| `@deployer/node-agent-contracts` | `svc-node-agent` |
-| `@deployer/orchestrator-contracts` | `svc-orchestrator` |
-| `@deployer/setup-contracts` | `svc-orchestrator` (setup session/relay) |
-| `@deployer/bff-contracts` | the BFF's own procedures (setup/test), screens, and the template SCREEN contract (composed reads + gated writes); the full template contract is owned by `@deployer/project-contracts` |
+| Package                            | Owner                                                                                                                                                                                  |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@deployer/contracts-entities`     | shared entity schemas                                                                                                                                                                  |
+| `@deployer/contracts-common`       | schemas shared across domains                                                                                                                                                          |
+| `@deployer/identity-contracts`     | `svc-identity`                                                                                                                                                                         |
+| `@deployer/project-contracts`      | `svc-project`                                                                                                                                                                          |
+| `@deployer/runtime-contracts`      | `svc-runtime`                                                                                                                                                                          |
+| `@deployer/fleet-contracts`        | `svc-fleet`                                                                                                                                                                            |
+| `@deployer/health-contracts`       | `svc-health`                                                                                                                                                                           |
+| `@deployer/node-agent-contracts`   | `svc-node-agent`                                                                                                                                                                       |
+| `@deployer/orchestrator-contracts` | `svc-orchestrator`                                                                                                                                                                     |
+| `@deployer/setup-contracts`        | `svc-orchestrator` (setup session/relay)                                                                                                                                               |
+| `@deployer/bff-contracts`          | the BFF's own procedures (setup/test), screens, and the template SCREEN contract (composed reads + gated writes); the full template contract is owned by `@deployer/project-contracts` |
 
 `@deployer/contracts-entities` is the shared entity (Zod) package; there is no
 combined all-services API contract package. A router combining every service
@@ -148,11 +148,14 @@ A module declares what its `.effect()` handlers may `yield*` by extending
 `createModuleContext` (`@deployer/nest-effect`):
 
 ```ts
-export class UserDomainModule extends createModuleContext({
-  controllers: [UserController],
-  providers: [{ provide: UserService, useClass: UserServiceImpl }],
-  exports: [UserService],
-}, DatabasePort) {}
+export class UserDomainModule extends createModuleContext(
+    {
+        controllers: [UserController],
+        providers: [{ provide: UserService, useClass: UserServiceImpl }],
+        exports: [UserService],
+    },
+    DatabasePort
+) {}
 ```
 
 - The context is the union of the module's own `Context.Service` providers, the
@@ -208,7 +211,7 @@ check() {
 - **The logic lives in the class that declares it — no forwarding, no ports record, no single-use generics**
   (`docs/architecture/service-implementation-rule.md` is the normative rule). Concretely, in the same file that
   declares the shape there must be **no** `type Ports = { … }` record, **no** `const portsOf = Effect.gen(… yield*
-  each tag …)`, **no** `implOverPorts(ports)` / `implOverX(deps)` function returning the shape, and **no**
+each tag …)`, **no** `implOverPorts(ports)` / `implOverX(deps)` function returning the shape, and **no**
   `export type XPorts = A | B | C` union used only to spell the requirement channel. A method yields the
   collaborator it needs at the point it needs it (`const lanesPort = yield* IngressLanesPort`), and a method whose
   whole body is `Effect.flatMap(deps, (p) => otherImpl(p).method())` is a bug: inline the logic. Two things stay
@@ -234,7 +237,7 @@ check() {
   module per app and there is no class-level metadata to claim.
 - **A service that owns something with a lifetime declares it in its shape.** The shape extends
   `ServiceLifecycleShape` (`onStart`, `run`, `onStop`) and the module adds `serviceLifecycle(Tag)` from
-  `@deployer/nest-effect`; one runner calls `onStart`, forks `run`, and on shutdown interrupts the fiber *before*
+  `@deployer/nest-effect`; one runner calls `onStart`, forks `run`, and on shutdown interrupts the fiber _before_
   `onStop`. No `OnModuleInit` / `OnModuleDestroy` on the service, no per-service adapter class, and a tag that declares
   none of the three is a compile error at the provider. `HealthRegistry` is the reference. A class whose fields ARE the
   resource (a constructor-built handle holding a `Scope`) stays a provider and owns its own hooks — but the Effect work

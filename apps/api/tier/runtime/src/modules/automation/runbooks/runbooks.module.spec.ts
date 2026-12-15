@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { runbookContract } from '@deployer/runtime-contracts/modules/automation'
+import {
+    collectContractRoutes,
+    collectControllerRoutes,
+    routeKey,
+} from '@deployer/shared/e2e-harness/contract-surface'
 
 import { RunbookController } from './controllers/runbook.controller'
 import { RunbooksModule } from './runbooks.module'
@@ -23,5 +28,21 @@ describe('RunbooksModule wiring', () => {
 
     it('exposes the runbook contract router', () => {
         expect(runbookContract).toBeDefined()
+    })
+
+    it('exposes the signed system-dispatch contract and controller route', () => {
+        expect(typeof RunbookController.prototype.dispatchSystem).toBe(
+            'function'
+        )
+        expect(
+            collectContractRoutes(runbookContract)
+                .map(routeKey)
+                .includes('POST /runbooks/system-dispatch')
+        ).toBe(true)
+        expect(
+            collectControllerRoutes([RunbookController])
+                .map(routeKey)
+                .includes('POST /runbooks/system-dispatch')
+        ).toBe(true)
     })
 })

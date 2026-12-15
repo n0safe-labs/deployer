@@ -12,6 +12,7 @@ import {
 import {
     makeTraefikSupervisor,
     PLATFORM_INGRESS_SUPERVISOR_ID,
+    TRAEFIK_ACME_STORAGE_PATH,
     type AcmeDnsChallengeConfig,
     type TraefikSupervisor,
 } from '@deployer/platform-supervisors'
@@ -36,6 +37,7 @@ import {
     platformApiServiceName,
     platformTraefikContainerName,
 } from '../../../platform-ingress/services/platform-names'
+import { buildAcmeResolverArgs } from '../../../platform-ingress/services/tls-policy/tls-policy'
 import {
     buildSupervisor,
     type SupervisorEventBusFacade,
@@ -48,6 +50,7 @@ import type { ClusterSettingsShape } from '../../../mesh-node/cluster-settings/c
 import type { IngressLanesServiceShape } from '../../../platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { PlatformConfigServiceShape } from '../../../platform-ingress/services/platform-config.service'
 import type { PlatformWebTargetServiceShape } from '../../../platform-ingress/services/platform-web-target/platform-web-target.service'
+import type { TlsSettingsServiceShape } from '../../../platform-ingress/services/tls-policy/tls-settings.service'
 
 export { PLATFORM_INGRESS_SUPERVISOR_ID }
 
@@ -64,6 +67,7 @@ export type TraefikSupervisorDeps = {
     readonly bus: SupervisorEventBusFacade
     /** The node's platform secret, read synchronously (the supervisor's config callbacks cannot wait); null before it exists. */
     readonly platformSecret: () => string | null
+    readonly tlsSettings?: Pick<TlsSettingsServiceShape, 'read'>
 }
 
 /**
@@ -88,6 +92,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
         edges,
         bus,
         platformSecret,
+        tlsSettings,
     } = deps
     const logger = new Logger('TraefikSupervisor')
     const prefix = () => env.get('DEPLOYER_PREFIX')
@@ -169,6 +174,29 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
             // does not need a second address to maintain.
             acmeEmail: () => env.get('DEFAULT_ADMIN_EMAIL') ?? undefined,
             acmeDns,
+            acmeArgs: () =>
+                Effect.gen(function* () {
+                    if (tlsSettings === undefined) return null
+                    const view = yield* tlsSettings
+                        .read()
+                        .pipe(Effect.catch(() => Effect.succeed(null)))
+                    if (view === null) return null
+                    const built = buildAcmeResolverArgs({
+                        settings: view.acme,
+                        resolverName: TRAEFIK_ACME_RESOLVER,
+                        storagePath: TRAEFIK_ACME_STORAGE_PATH,
+                        dnsProviderType:
+                            process.env.DEPLOYER_TRAEFIK_ACME_DNS_PROVIDER?.trim().toLowerCase() ??
+                            null,
+                    })
+                    if (!built.ok) {
+                        yield* Effect.logWarning(
+                            `Persisted ACME settings not applied to Traefik: ${built.reason}`
+                        )
+                        return null
+                    }
+                    return built.args
+                }),
             entrypoints: LANE_ENTRYPOINTS,
             acmeResolver: TRAEFIK_ACME_RESOLVER,
             externallyManaged: () => managed.isDeployment('traefik'),

@@ -6,15 +6,17 @@ import type { FleetNodeCapacityResult } from '@deployer/fleet-contracts'
 
 import { FleetUpstreamFailed } from '../../../../core/fleet.errors'
 import { SwarmClusterPort } from '../../../cluster/cluster.ports'
-import type {
-    FleetDatabasePort,
-    FleetRepositoryShape,
-} from '../../repositories/fleet.repository'
+
 import {
     forecastCapacity,
     type CapacityCandidate,
     type CapacityNode,
 } from './capacity-forecast'
+
+import type {
+    FleetDatabasePort,
+    FleetRepositoryShape,
+} from '../../repositories/fleet.repository'
 
 /**
  * NodeCapacityService — the static capacity forecast for one fleet node,
@@ -250,9 +252,11 @@ export class NodeCapacityServiceImpl implements NodeCapacityServiceShape {
                     ? {
                           nodeId: row.swarmNodeId,
                           hostname:
-                              inspected.Description.Hostname ||
-                              inspected.Spec.Name ||
-                              (row.displayName ?? row.nodeId),
+                              inspected.Description.Hostname.length > 0
+                                  ? inspected.Description.Hostname
+                                  : inspected.Spec.Name.length > 0
+                                    ? inspected.Spec.Name
+                                    : (row.displayName ?? row.nodeId),
                           role: roleFromLabels(inspected.Spec.Labels),
                           labels: inspected.Spec.Labels,
                       }

@@ -10,6 +10,7 @@ import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     getSharedApiRuntimeContext,
@@ -17,8 +18,6 @@ import {
 } from '@/e2e/runtime'
 import type { PushRepositoryFailure } from '@/modules/push/push.failures'
 import { PushRepository } from '@/modules/push/repositories/push.repository'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /**
  * The push repository against a REAL Postgres.

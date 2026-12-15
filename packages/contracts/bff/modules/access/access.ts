@@ -402,7 +402,7 @@ export type AccessRoleCapabilityDiff = z.output<
 /** One grant that contributed to an effective permission set. */
 export const accessRoleGrantExplanationSchema = z.object({
     id: z.string(),
-    source: z.enum(['built-in', 'role', 'direct']),
+    source: z.enum(['built-in', 'role', 'direct', 'group']),
     role: z.string().nullable(),
     permissions: z.array(z.string()),
     scope: accessRoleScopeSchema,
@@ -412,7 +412,7 @@ export const accessRoleGrantExplanationSchema = z.object({
     notBefore: z.string().nullable(),
     condition: z
         .object({
-            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            kind: z.enum(['owner', 'environment', 'time', 'ip', 'unknown']),
             summary: z.string(),
         })
         .nullable(),
@@ -431,6 +431,14 @@ export const accessEffectiveDecisionSchema = z.object({
     grantId: z.string().nullable(),
     expiresAt: z.string().nullable(),
     conditions: z.array(z.string()),
+    /** Why a condition blocked the decision; null when no condition refused it. */
+    conditionRefusal: z
+        .enum([
+            'missing-request-fact',
+            'unknown-condition',
+            'condition-not-met',
+        ])
+        .nullable(),
 })
 export type AccessEffectiveDecision = z.output<
     typeof accessEffectiveDecisionSchema
@@ -508,6 +516,8 @@ export const accessSimulateBodySchema = z.object({
     subjectId: z.string().min(1).max(128),
     scope: accessRoleScopeSchema,
     scopeId: z.string().min(1).max(128).optional(),
+    requestIp: z.string().trim().min(1).max(128).optional(),
+    requestEnvironmentKind: z.string().trim().min(1).max(64).optional(),
     change: accessSimulateChangeSchema,
 })
 export type AccessSimulateBody = z.input<typeof accessSimulateBodySchema>
@@ -527,6 +537,8 @@ export const accessSimulationSchema = z.object({
     removed: z.array(z.string()),
     denied: z.array(z.string()),
     decisions: z.array(accessEffectiveDecisionSchema),
+    /** Access identity found but could not pin on a grant; empty when every permission is attributed. */
+    unattributed: z.array(accessUnattributedAccessSchema),
 })
 export type AccessSimulation = z.output<typeof accessSimulationSchema>
 
@@ -1055,6 +1067,13 @@ export const accessEffectiveContract = explainOps
                 scope: accessRoleScopeSchema,
                 scopeId: z.string().min(1).max(128).optional(),
                 permission: z.string().min(3).optional(),
+                requestIp: z.string().trim().min(1).max(128).optional(),
+                requestEnvironmentKind: z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .max(64)
+                    .optional(),
             })
         )
     )
@@ -1301,6 +1320,10 @@ export const accessReviewGrantKindSchema = z.enum([
     'role_grant',
     /** A person whose `user.role` is the platform role; it has no revocable grant row. */
     'platform_role',
+    /** A legacy project membership row (`project_collaborators`). */
+    'project_collaborator',
+    /** A grant on the project's group subtree (`group_grants`). */
+    'group_grant',
 ])
 export type AccessReviewGrantKind = z.output<typeof accessReviewGrantKindSchema>
 
@@ -1348,6 +1371,8 @@ export const accessReviewGrantSnapshotSchema = z
             ])
             .nullable(),
         scopeId: z.string().nullable(),
+        /** The group's name for a `group_grant`; null for every other kind. */
+        groupName: z.string().nullable(),
         effect: z.enum(['allow', 'deny']).nullable(),
         source: z.string().nullable(),
         /**
@@ -1365,6 +1390,22 @@ export const accessReviewGrantSnapshotSchema = z
 export type AccessReviewGrantSnapshot = z.output<
     typeof accessReviewGrantSnapshotSchema
 >
+
+/** One active-organization member the create form can name as reviewer. Read model, never evidence. */
+export const accessReviewReviewerSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    email: z.string(),
+    role: z.string(),
+    roleLabel: z.string(),
+})
+export type AccessReviewReviewer = z.output<typeof accessReviewReviewerSchema>
+
+export const accessReviewReviewersSchema = z.object({
+    organizationId: z.string().nullable(),
+    reviewers: z.array(accessReviewReviewerSchema),
+})
+export type AccessReviewReviewers = z.output<typeof accessReviewReviewersSchema>
 
 /** The counters the campaign list and the progress bar share. All counts are real rows. */
 export const accessReviewCountsSchema = z.object({
@@ -1451,10 +1492,8 @@ export const accessReviewCreateBodySchema = z
         recurrence: accessReviewRecurrenceSchema.default('none'),
         /** The deadline for this cycle. A recurring campaign defaults it from `now`. */
         dueAt: z.iso.datetime().nullable().optional(),
-        reviewerUserIds: z
-            .array(z.string().min(1).max(128))
-            .max(50)
-            .default([]),
+        /** At least one reviewer is required; the server validates every id against the directory. */
+        reviewerUserIds: z.array(z.string().min(1).max(128)).min(1).max(50),
     })
     .refine((body) => body.scope !== 'project' || body.projectId != null, {
         message: 'a project review needs projectId',
@@ -1533,6 +1572,10 @@ const reviewCampaignOps = standard.zod(
     'accessReviewCampaign'
 )
 const reviewItemOps = standard.zod(accessReviewItemSchema, 'accessReviewItem')
+const reviewReviewerOps = standard.zod(
+    accessReviewReviewersSchema,
+    'accessReviewReviewers'
+)
 const reviewIdParams = z.object({ id: z.uuid() })
 const reviewItemParams = z.object({
     id: z.uuid(),
@@ -1558,6 +1601,22 @@ export const accessReviewListContract = reviewCampaignOps
     .path('/access/review')
     .input((b) => b.query(accessReviewListQuerySchema))
     .output(accessReviewPageSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/**
+ * The active organization's members who may be named reviewers.
+ *
+ * A read model only: reviewers are stored on the campaign as ids, so the directory can change
+ * names/roles without rewriting frozen evidence. No active organization answers an explicit null
+ * organization and an empty list, never an error.
+ */
+export const accessReviewReviewersContract = reviewReviewerOps
+    .list()
+    .path('/access/reviewers')
+    .input((b) => b.query(z.object({})))
+    .output(accessReviewReviewersSchema)
     .tags('Access review')
     .errors(reviewErrors)
     .build()
@@ -1670,6 +1729,7 @@ export const accessReviewExportContract = reviewCampaignOps
 
 export const accessReviewContract = oc.router({
     list: accessReviewListContract,
+    reviewers: accessReviewReviewersContract,
     get: accessReviewGetContract,
     create: accessReviewCreateContract,
     start: accessReviewStartContract,

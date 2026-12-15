@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect } from 'effect'
 
 import type { ProjectRole } from '@deployer/auth'
 import type {
@@ -160,6 +160,15 @@ export type RunbookRunDetailView = {
     readonly actions: RunbookActionRunView[]
     readonly approval: RunbookApprovalView | null
     readonly events: RunbookEventView[]
+}
+
+export type RunbookDispatchSystemResult = {
+    readonly matched: number
+    readonly runs: RunbookRunView[]
+    readonly failures: {
+        readonly runbookId: string
+        readonly reason: string
+    }[]
 }
 
 export type RunbookActionWrite = {
@@ -331,6 +340,19 @@ function toApprovalView(row: RunbookApprovalRow): RunbookApprovalView {
     }
 }
 
+function failureReasonOf(error: unknown): string {
+    if (
+        typeof error === 'object' &&
+        error !== null &&
+        'reason' in error &&
+        typeof (error as { readonly reason?: unknown }).reason === 'string'
+    ) {
+        return (error as { readonly reason: string }).reason
+    }
+    if (error instanceof Error) return error.message
+    return String(error)
+}
+
 function toEventView(row: RunbookEventRow): RunbookEventView {
     return {
         id: row.id,
@@ -388,6 +410,20 @@ export type RunbookServiceShape = {
         readonly reason: string
         readonly dedupeKey?: string
     }) => Effect.Effect<RunbookRunView, unknown, Requirements>
+    /**
+     * The fan-out entry point for the alert/incident dispatcher. Matches enabled
+     * books by trigger kind + configured dedupe key and triggers each one in
+     * isolation; one refusal never hides the others.
+     */
+    readonly dispatchSystem: (input: {
+        readonly trigger: 'alert' | 'incident'
+        readonly dedupeKey: string
+        readonly reason: string
+        readonly eventType?: string
+        readonly projectId?: string
+        readonly serviceId?: string
+        readonly organizationId?: string
+    }) => Effect.Effect<RunbookDispatchSystemResult, unknown, Requirements>
     /** The clock's entry point: null when the runbook is absent/disabled/already consumed. */
     readonly triggerSchedule: (input: {
         readonly id: string
@@ -1428,6 +1464,59 @@ export class RunbookService extends Context.Service<
                     }),
                 })
                 return toRunView(run)
+            })
+        }
+
+        dispatchSystem(
+            input: Parameters<RunbookServiceShape['dispatchSystem']>[0]
+        ): ReturnType<RunbookServiceShape['dispatchSystem']> {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RunbookRepository
+                const candidates = yield* repository
+                    .listEnabledByTriggerDedupe({
+                        triggerKind: input.trigger,
+                        dedupeKey: input.dedupeKey,
+                        ...(input.organizationId === undefined
+                            ? {}
+                            : { organizationId: input.organizationId }),
+                    })
+                    .pipe(Effect.orDie)
+                if (candidates.length === 0) {
+                    return { matched: 0, runs: [], failures: [] }
+                }
+
+                const runs: RunbookRunView[] = []
+                const failures: {
+                    readonly runbookId: string
+                    readonly reason: string
+                }[] = []
+                for (const candidate of candidates) {
+                    const outcome = yield* this.triggerSystem({
+                        id: candidate.id,
+                        trigger: input.trigger,
+                        reason: input.reason,
+                        dedupeKey: input.dedupeKey,
+                    }).pipe(
+                        Effect.map((run) => ({
+                            ok: true as const,
+                            run,
+                        })),
+                        Effect.catchCause((cause) =>
+                            Effect.succeed({
+                                ok: false as const,
+                                runbookId: candidate.id,
+                                reason: failureReasonOf(Cause.squash(cause)),
+                            })
+                        )
+                    )
+                    if (outcome.ok) runs.push(outcome.run)
+                    else
+                        failures.push({
+                            runbookId: outcome.runbookId,
+                            reason: outcome.reason,
+                        })
+                }
+                return { matched: candidates.length, runs, failures }
             })
         }
 

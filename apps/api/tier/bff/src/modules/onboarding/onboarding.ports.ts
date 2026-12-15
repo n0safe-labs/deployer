@@ -12,6 +12,7 @@ import type {
 } from '@deployer/shared/core/modules/database/storage'
 
 import type { ProjectReadsPort } from '@/clients/service-clients.clients.port'
+import type { TemplateClientsPort } from '@/modules/template/template.clients.port'
 
 import type {
     GuidedDependencyError,
@@ -19,7 +20,6 @@ import type {
 } from './onboarding.errors'
 import type { ProjectsWriteService } from '../projects/services/projects-write.service'
 import type { TemplateService } from '../template/services/template.service'
-import type { TemplateClientsPort } from '@/modules/template/template.clients.port'
 
 /** Who is acting, read from the verified session and the tenant edge. */
 export type OnboardingActor = {

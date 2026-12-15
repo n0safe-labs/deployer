@@ -44,6 +44,10 @@ import {
     NodeNetworkConfigRepository,
     type NodeNetworkConfigRepositoryShape,
 } from '../../reachability/repositories/node-network-config.repository'
+import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from '../cluster-settings/cluster-settings'
 
 import {
     agentDrained,
@@ -53,10 +57,25 @@ import {
     agentUpgradeVerdict,
     planAgentRollout,
 } from './agent-rollout'
-import {
-    ClusterSettings,
-    type ClusterSettingsShape,
-} from '../cluster-settings/cluster-settings'
+
+function nodeAgentRuntimeOptions(): {
+    runtimeEnabled: boolean
+    runtimeSocketPath?: string
+    runtimeVolume?: string
+} {
+    const runtimeEnabled = ['true', '1'].includes(
+        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
+    )
+    const socket = process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? ''
+    const volume = process.env.NODE_AGENT_RUNTIME_VOLUME?.trim() ?? ''
+    const runtimeSocketPath = socket === '' ? undefined : socket
+    const runtimeVolume = volume === '' ? undefined : volume
+    return {
+        runtimeEnabled,
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeVolume === undefined ? {} : { runtimeVolume }),
+    }
+}
 
 export type AgentRolloutShape = ServiceLifecycleShape & {
     /** One reconcile pass: read the desired build, plan, and replace this node's agent when it is its turn. Never fails. */
@@ -181,11 +200,16 @@ export class AgentRollout extends Context.Service<
             declaredAddress: string | null
         ): Effect.Effect<boolean> {
             return Effect.tryPromise({
-                try: () =>
-                    ensureNodeAgentContainer(engine, {
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const result = await ensureNodeAgentContainer(engine, {
                         image,
                         declaredAddress,
-                    }),
+                        ...nodeAgentRuntimeOptions(),
+                    })
+                    signal.throwIfAborted()
+                    return result
+                },
                 catch: (cause) => cause,
             }).pipe(
                 Effect.map(() => true),

@@ -1,6 +1,6 @@
 ---
 title: metrics API
-description: "Operations in the metrics namespace of the Deployer BFF API."
+description: 'Operations in the metrics namespace of the Deployer BFF API.'
 order: 45
 ---
 
@@ -58,14 +58,14 @@ Create a new observabilityDashboardCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `timeRangeSeconds` | no | number |
-| body | `stepSeconds` | no | number |
-| body | `isDefault` | no | boolean |
-| body | `panels` | no | array |
+| Location | Name               | Required | Type    |
+| -------- | ------------------ | -------- | ------- |
+| body     | `name`             | yes      | string  |
+| body     | `description`      | no       | string  |
+| body     | `timeRangeSeconds` | no       | number  |
+| body     | `stepSeconds`      | no       | number  |
+| body     | `isDefault`        | no       | boolean |
+| body     | `panels`           | no       | array   |
 
 ### Response
 
@@ -83,7 +83,14 @@ curl -X POST 'https://api.example.test/platform/metrics/dashboards' \
 ### TypeScript
 
 ```ts
-const result = await deployer.metrics.dashboardCreate({ name: '<name>', description: '<description>', timeRangeSeconds: 0, stepSeconds: 0, isDefault: true, panels: [] })
+const result = await deployer.metrics.dashboardCreate({
+    name: '<name>',
+    description: '<description>',
+    timeRangeSeconds: 0,
+    stepSeconds: 0,
+    isDefault: true,
+    panels: [],
+})
 ```
 
 ## `metrics.dashboardDelete`
@@ -95,9 +102,9 @@ Delete a observabilityDashboardDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -113,7 +120,9 @@ curl -X DELETE 'https://api.example.test/platform/metrics/dashboards/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.metrics.dashboardDelete({ params: { id: '<id>' } })
+const result = await deployer.metrics.dashboardDelete({
+    params: { id: '<id>' },
+})
 ```
 
 ## `metrics.dashboards`
@@ -153,15 +162,15 @@ Update specific fields of observabilityDashboardUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `timeRangeSeconds` | no | number |
-| body | `stepSeconds` | no | number |
-| body | `isDefault` | no | boolean |
-| body | `panels` | no | array |
+| Location | Name               | Required | Type    |
+| -------- | ------------------ | -------- | ------- |
+| params   | `id`               | yes      | string  |
+| body     | `name`             | no       | string  |
+| body     | `description`      | no       | string  |
+| body     | `timeRangeSeconds` | no       | number  |
+| body     | `stepSeconds`      | no       | number  |
+| body     | `isDefault`        | no       | boolean |
+| body     | `panels`           | no       | array   |
 
 ### Response
 
@@ -179,7 +188,17 @@ curl -X PATCH 'https://api.example.test/platform/metrics/dashboards/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.metrics.dashboardUpdate({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', timeRangeSeconds: 0, stepSeconds: 0, isDefault: true, panels: [] } })
+const result = await deployer.metrics.dashboardUpdate({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        timeRangeSeconds: 0,
+        stepSeconds: 0,
+        isDefault: true,
+        panels: [],
+    },
+})
 ```
 
 ## `metrics.series`
@@ -191,13 +210,13 @@ Retrieve a list of metricSeriess
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `metric` | yes | string |
-| query | `serviceId` | no | string |
-| query | `from` | yes | string |
-| query | `to` | yes | string |
-| query | `stepSeconds` | no | number |
+| Location | Name          | Required | Type   |
+| -------- | ------------- | -------- | ------ |
+| query    | `metric`      | yes      | string |
+| query    | `serviceId`   | no       | string |
+| query    | `from`        | yes      | string |
+| query    | `to`          | yes      | string |
+| query    | `stepSeconds` | no       | number |
 
 ### Response
 
@@ -213,7 +232,13 @@ curl -X GET 'https://api.example.test/platform/metrics/series?metric=<metric>&se
 ### TypeScript
 
 ```ts
-const result = await deployer.metrics.series({ metric: '<metric>', serviceId: '<serviceId>', from: '<from>', to: '<to>', stepSeconds: 0 })
+const result = await deployer.metrics.series({
+    metric: '<metric>',
+    serviceId: '<serviceId>',
+    from: '<from>',
+    to: '<to>',
+    stepSeconds: 0,
+})
 ```
 
 ## `metrics.storeStatus`
@@ -281,9 +306,9 @@ Retrieve a specific traceDetail by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `traceId` | yes | string |
+| Location | Name      | Required | Type   |
+| -------- | --------- | -------- | ------ |
+| params   | `traceId` | yes      | string |
 
 ### Response
 
@@ -299,7 +324,9 @@ curl -X GET 'https://api.example.test/platform/traces/<traceId>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.metrics.traceGet({ params: { traceId: '<traceId>' } })
+const result = await deployer.metrics.traceGet({
+    params: { traceId: '<traceId>' },
+})
 ```
 
 ## `metrics.traceSearch`
@@ -311,14 +338,14 @@ Retrieve a list of traceSearchResults
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `service` | no | string |
-| query | `operation` | no | string |
-| query | `minDurationMs` | no | number |
-| query | `from` | no | string |
-| query | `to` | no | string |
-| query | `limit` | no | number |
+| Location | Name            | Required | Type   |
+| -------- | --------------- | -------- | ------ |
+| query    | `service`       | no       | string |
+| query    | `operation`     | no       | string |
+| query    | `minDurationMs` | no       | number |
+| query    | `from`          | no       | string |
+| query    | `to`            | no       | string |
+| query    | `limit`         | no       | number |
 
 ### Response
 
@@ -334,7 +361,14 @@ curl -X GET 'https://api.example.test/platform/traces/search?service=<service>&o
 ### TypeScript
 
 ```ts
-const result = await deployer.metrics.traceSearch({ service: '<service>', operation: '<operation>', minDurationMs: 0, from: '<from>', to: '<to>', limit: 0 })
+const result = await deployer.metrics.traceSearch({
+    service: '<service>',
+    operation: '<operation>',
+    minDurationMs: 0,
+    from: '<from>',
+    to: '<to>',
+    limit: 0,
+})
 ```
 
 ## `metrics.traceStatus`

@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { bffContract } from '@deployer/bff-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
-
 import {
     requireAuth,
     requirePlatformRole,
@@ -61,6 +60,17 @@ export class AccessReviewController {
             .effect(function* ({ input }) {
                 const reviews = yield* AccessReviewService
                 return yield* reviews.list(input.query)
+            })
+    }
+
+    @Implement(review.reviewers)
+    reviewers() {
+        return procedure(review.reviewers)
+            .use(requireAuth())
+            .use(accessRequired(AccessReview.can('read')))
+            .effect(function* () {
+                const reviews = yield* AccessReviewService
+                return yield* reviews.reviewers()
             })
     }
 

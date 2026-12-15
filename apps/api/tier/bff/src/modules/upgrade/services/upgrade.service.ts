@@ -15,7 +15,6 @@ import {
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
-import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
 import {
     UpgradeBackupFailed,
     UpgradeBackupNotVerified,
@@ -38,6 +37,7 @@ import {
     type UpgradeSourceDocument,
     type UpgradeSourceFailure,
 } from '../domain/upgrade.updates'
+import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
 
 import { UpgradePreflightService } from './upgrade.preflight'
 

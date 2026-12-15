@@ -5,9 +5,14 @@ import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployme
 
 import { RuntimeForbidden } from '../../../../core/runtime.errors'
 
+import { resolvePreviewPolicy } from '@deployer/runtime-contracts'
+
 import {
+    assertDeploymentPreviewPolicyAllowed,
     assertPreviewForkAllowed,
+    assertPreviewRunPolicy,
     previewEnvironmentOverlay,
+    resolveDeploymentPreviewPolicy,
     resolvePreviewEnvironmentPolicy,
 } from './preview-environment.policy'
 
@@ -100,5 +105,162 @@ describe('preview environment policy (DEPLOY-105 / DEPLOY-106)', () => {
             )
         )
         expect(environment).toEqual({ DATABASE_URL: 'preview', KEEP: '1' })
+    })
+})
+
+describe('canonical preview policy enforcement (F05)', () => {
+    const policy = (settings: Record<string, unknown> | null = null) =>
+        resolveDeploymentPreviewPolicy({ settings })
+
+    it('resolves group preview settings and refuses disabled/unsafe policy', () => {
+        expect(
+            resolveDeploymentPreviewPolicy({
+                settings: { 'previews.enabled': false },
+            })
+        ).toMatchObject({ enabled: false, source: 'group' })
+        expect(() => {
+            assertDeploymentPreviewPolicyAllowed({
+                policy: policy({ 'previews.enabled': false }),
+                environment: 'preview',
+                isFork: false,
+            })
+        }).toThrow(/previews_disabled/)
+        expect(() => {
+            assertDeploymentPreviewPolicyAllowed({
+                policy: policy({
+                    'previews.baseline': 'production',
+                    'previews.dependencies': 'read-write',
+                }),
+                environment: 'preview',
+                isFork: false,
+            })
+        }).toThrow(/preview_policy_production_write_refused/)
+        // Non-preview deployments are never gated by preview policy.
+        expect(() => {
+            assertDeploymentPreviewPolicyAllowed({
+                policy: policy({ 'previews.enabled': false }),
+                environment: 'production',
+                isFork: false,
+            })
+        }).not.toThrow()
+    })
+
+    it('applies preview-scoped, inherit-baseline and none secrets policies', () => {
+        const base = { DATABASE_URL: 'production', API_SECRET: 's3cret' }
+        const overlay = { PREVIEW_FLAG: '1' }
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay,
+                isFork: false,
+                secretsPolicy: 'inherit-baseline',
+                bindingValues: { PREVIEW_TOKEN: 'p' },
+            })
+        ).toEqual({
+            base,
+            overlay: { PREVIEW_FLAG: '1', PREVIEW_TOKEN: 'p' },
+            strategy: 'merge',
+        })
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay,
+                isFork: false,
+                secretsPolicy: 'preview-scoped',
+                bindingValues: { PREVIEW_TOKEN: 'p' },
+            })
+        ).toEqual({
+            base: {},
+            overlay: { PREVIEW_FLAG: '1', PREVIEW_TOKEN: 'p' },
+            strategy: 'merge',
+        })
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay,
+                isFork: false,
+                secretsPolicy: 'none',
+                bindingValues: { PREVIEW_TOKEN: 'p' },
+            })
+        ).toEqual({
+            base: {},
+            overlay: { PREVIEW_FLAG: '1' },
+            strategy: 'merge',
+        })
+    })
+
+    it('enforces dependency access and provides for preview runs', () => {
+        const basePlan = {
+            projectId: '00000000-0000-4000-8000-0000000000aa',
+            rootKey: 'web',
+            dependencies: [
+                {
+                    key: 'db',
+                    serviceId: '00000000-0000-4000-8000-000000000001',
+                    dependsOn: [],
+                    mode: 'isolated' as const,
+                    kind: 'database' as const,
+                    seed: 'none' as const,
+                },
+                {
+                    key: 'web',
+                    serviceId: '00000000-0000-4000-8000-000000000002',
+                    dependsOn: ['db'],
+                    mode: 'isolated' as const,
+                    kind: 'service' as const,
+                    seed: 'none' as const,
+                },
+            ],
+            links: {},
+        }
+        const readOnly = resolvePreviewPolicy({
+            groupSettings: { 'previews.dependencies': 'read-only' },
+        })
+        expect(() => {
+            assertPreviewRunPolicy({
+                policy: readOnly,
+                plan: basePlan,
+                dependencyProvides: [],
+            })
+        }).toThrow(/previews\.dependencies/)
+        const namespaced = resolvePreviewPolicy({
+            groupSettings: { 'previews.dependencies': 'namespaced' },
+        })
+        expect(() => {
+            assertPreviewRunPolicy({
+                policy: namespaced,
+                plan: basePlan,
+                dependencyProvides: [],
+            })
+        }).not.toThrow()
+        expect(() => {
+            assertPreviewRunPolicy({
+                policy: namespaced,
+                plan: basePlan,
+                dependencyProvides: [
+                    {
+                        serviceId: '00000000-0000-4000-8000-000000000001',
+                        provides: {
+                            peer: false,
+                            own: false,
+                            shared: [],
+                            namespaceBy: null,
+                        },
+                    },
+                ],
+            })
+        }).toThrow(/previews\.provides/)
+        expect(() => {
+            assertPreviewRunPolicy({
+                policy: namespaced,
+                plan: basePlan,
+                dependencyProvides: [
+                    {
+                        serviceId: '00000000-0000-4000-8000-000000000001',
+                        provides: { peer: false },
+                    },
+                ],
+            })
+        }).toThrow(/preview_policy_provides_invalid/)
     })
 })

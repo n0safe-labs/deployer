@@ -7,12 +7,13 @@ import {
     type DockerEngineShape,
     DockerEngineError,
 } from '../docker-engine/docker-engine'
-import { DoorConverger } from './door-converger'
 import {
     DOOR_HASH_LABEL,
     DOOR_LABEL,
     type NodeDoorsSetting,
 } from '../doors.types'
+
+import { DoorConverger } from './door-converger'
 
 const setting: NodeDoorsSetting = {
     image: 'nginx:alpine',

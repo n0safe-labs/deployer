@@ -1,0 +1,26 @@
+{
+    "name": "body-limit-1mib-accept",
+    "category": "body-limit",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/conformance/length",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/octet-stream"
+        },
+        "body": {
+            "repeat": {
+                "char": "a",
+                "bytes": 1048576
+            }
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "bytes": 1048576
+        }
+    },
+    "requires": "fake-agent"
+}

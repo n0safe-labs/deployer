@@ -13,7 +13,6 @@ import {
     SwarmCredential,
     type Rotation,
 } from '../../../../local/swarm-credential/swarm-credential'
-
 import { NodeAgents } from '../node-agents/node-agents.service'
 
 import type { AgentLinkFactory } from '../agent-link-factory.service'

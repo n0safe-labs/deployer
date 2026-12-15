@@ -28,7 +28,13 @@ import { Context, Effect, Schedule, Semaphore } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
+import {
+    applyPreviewUrlPattern,
+    previewPolicyProblems,
+    type PreviewPolicy,
+} from '@deployer/runtime-contracts'
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -49,10 +55,10 @@ import type {
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
+    type PreviewPolicyLike,
     type PreviewProvisioningStatus,
     type ProjectPreviewRow,
 } from '../../repositories/preview-environment.repository'
-
 import {
     DeploymentTriggerGateway,
     type DeploymentTriggerGatewayShape,
@@ -128,7 +134,8 @@ export type PreviewEnqueueResult = {
 type PreviewPlan = {
     admission: PreviewAdmission
     deploymentId: string | null
-    ttlHours: number
+    ttlHours: number | null
+    policy: PreviewPolicyLike
 }
 
 /** Extend/destroy answer for the preview list endpoints. */
@@ -195,7 +202,13 @@ export class PreviewProvisioningService extends Context.Service<
          */
         private resolveHost(
             serviceId: string,
-            previewName: string
+            previewName: string,
+            policy?: PreviewPolicyLike,
+            context?: {
+                prNumber?: number | null
+                branchName?: string | null
+                serviceName?: string
+            }
         ): Effect.Effect<string | null, unknown, RoutingRequirements> {
             return Effect.gen(function* () {
                 const routing = yield* DomainRouting
@@ -207,6 +220,18 @@ export class PreviewProvisioningService extends Context.Service<
                     labels.length > 2
                         ? labels.slice(1).join('.')
                         : primary.domain
+                const pattern = policy?.urlPattern
+                if (
+                    pattern !== undefined &&
+                    pattern !== 'pr-{number}.{service}.{domain}'
+                ) {
+                    return applyPreviewUrlPattern(pattern, {
+                        number: context?.prNumber ?? 0,
+                        service: context?.serviceName ?? previewName,
+                        branch: context?.branchName ?? null,
+                        domain: zone,
+                    })
+                }
                 return `${previewName}.${zone}`
             })
         }
@@ -347,6 +372,38 @@ export class PreviewProvisioningService extends Context.Service<
                 const policy = yield* store.findPolicyForService(
                     input.serviceId
                 )
+                const policyRecord = policy
+                if (!policyRecord.enabled) {
+                    return {
+                        admission: {
+                            allowed: false,
+                            reason: 'previews_disabled',
+                        },
+                        deploymentId: null,
+                        ttlHours: null,
+                        policy,
+                    } satisfies PreviewPlan
+                }
+                const canonical =
+                    typeof policy.urlPattern === 'string' &&
+                    typeof policy.baseline === 'string' &&
+                    typeof policy.source === 'string'
+                        ? (policy as PreviewPolicy)
+                        : null
+                const problems =
+                    policy.problems ??
+                    (canonical === null ? [] : previewPolicyProblems(canonical))
+                if (problems.length > 0) {
+                    return {
+                        admission: {
+                            allowed: false,
+                            reason: problems[0] ?? 'preview_policy_invalid',
+                        },
+                        deploymentId: null,
+                        ttlHours: null,
+                        policy,
+                    } satisfies PreviewPlan
+                }
                 // A branch preview has no pull request; it is admitted exactly like one and gets a
                 // row. Returning early here wrote no row for every `preview*` branch, so the host
                 // existed with nothing recording or expiring it.
@@ -360,6 +417,13 @@ export class PreviewProvisioningService extends Context.Service<
                           )
                         : null
                 const deploymentId = input.deploymentId ?? latest?.id ?? null
+                const maxPreviews = policy.maxConcurrent
+                const ttlHours =
+                    policy.ttl === 'merged'
+                        ? null
+                        : typeof policy.ttlHours === 'number'
+                          ? policy.ttlHours
+                          : policy.autoCleanupDays * 24
 
                 const existing = yield* store.findActiveBySubdomain(
                     input.previewName
@@ -368,14 +432,15 @@ export class PreviewProvisioningService extends Context.Service<
                     const active = yield* store.countActiveForServiceProject(
                         input.serviceId
                     )
-                    if (active >= policy.maxPreviews) {
+                    if (active >= maxPreviews) {
                         return {
                             admission: {
                                 allowed: false,
                                 reason: 'preview_cap_reached',
                             },
                             deploymentId,
-                            ttlHours: policy.ttlHours,
+                            ttlHours,
+                            policy,
                         } satisfies PreviewPlan
                     }
                 }
@@ -383,7 +448,8 @@ export class PreviewProvisioningService extends Context.Service<
                 return {
                     admission: { allowed: true, reason: 'admitted' },
                     deploymentId,
-                    ttlHours: policy.ttlHours,
+                    ttlHours,
+                    policy,
                 } satisfies PreviewPlan
             })
         }
@@ -550,7 +616,12 @@ export class PreviewProvisioningService extends Context.Service<
                 // 1. Resolve the preview host from the service's primary domain mapping.
                 const host = yield* this.resolveHost(
                     input.serviceId,
-                    input.previewName
+                    input.previewName,
+                    plan.policy,
+                    {
+                        prNumber: input.prNumber,
+                        branchName: input.branchName,
+                    }
                 )
                 if (host === null) return skipped()
 
@@ -634,9 +705,24 @@ export class PreviewProvisioningService extends Context.Service<
             input: PreviewProvisionInput
         ): ReturnType<PreviewProvisioningServiceShape['cleanupPreview']> {
             return Effect.gen({ self: this }, function* () {
+                const store = yield* PreviewEnvironmentStore
+                const policy = yield* store
+                    .findPolicyForService(input.serviceId)
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Preview policy lookup during cleanup failed: ${describeFailure(error)}`
+                            ).pipe(Effect.as(undefined))
+                        )
+                    )
                 const host = yield* this.resolveHost(
                     input.serviceId,
-                    input.previewName
+                    input.previewName,
+                    policy,
+                    {
+                        prNumber: input.prNumber,
+                        branchName: input.branchName,
+                    }
                 )
                 if (host === null) return skipped()
 
@@ -679,7 +765,6 @@ export class PreviewProvisioningService extends Context.Service<
                 // Stop the runner resource behind the preview (DEPLOY-104). The
                 // row is read BEFORE it is deactivated, because the id is what
                 // names the deployment to tear down.
-                const store = yield* PreviewEnvironmentStore
                 const active = yield* store
                     .findActiveBySubdomain(input.previewName)
                     .pipe(

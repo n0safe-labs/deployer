@@ -8,7 +8,6 @@ import {
 import { AgentStore } from '../../../../local/agent-store/agent-store'
 import { adoptionOf } from '../../../node/secret-inventory'
 import { NodeState } from '../../../node/services/node-state/node-state.service'
-
 import { AgentLinkFactory } from '../agent-link-factory.service'
 import { NodeAgents } from '../node-agents/node-agents.service'
 import { NodeIdentity } from '../node-identity.service'

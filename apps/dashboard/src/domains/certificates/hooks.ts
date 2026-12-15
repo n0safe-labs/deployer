@@ -1,19 +1,32 @@
 'use client'
 
-import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQueryClient,
+} from '@tanstack/react-query'
 
-import type { NetworkCertificate } from '@deployer/bff-contracts'
+import type {
+    NetworkCertificate,
+    NetworkIssueCertificateOutput,
+    NetworkTlsCertificateAssignResult,
+    NetworkTlsCertificateRevokeResult,
+    NetworkTlsCertificateUploadResult,
+} from '@deployer/bff-contracts'
 
 import { useNetworkPublicIp } from '@/domains/network/hooks'
 import { pathOfGroup } from '@/domains/tree/core/path'
 import { useTree } from '@/domains/tree/core/store'
 import { useProjectGroups } from '@/domains/tree/hooks/use-project-groups'
+import { isForbiddenError } from '@/lib/errors/http-errors'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQueries, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
+import { copy } from './copy'
 import { certificatesEndpoints } from './endpoints'
 import { certificatesInvalidations } from './invalidations'
+import { issueResultModel } from './models/management'
 
 import type { CertificateRow, DomainRef } from './model'
 
@@ -21,9 +34,8 @@ import type { CertificateRow, DomainRef } from './model'
  * Certificate hooks.
  *
  * REAL: the domains (`useProjectDomains`, `useNodeDomains` read the projects contract), the node's
- * public address, and the certificate inventory the fleet probes for every verified domain. The
- * inventory has no upload, auto-renew, TLS-policy or ACME procedure, so this domain offers none of
- * those actions; the page says so instead of drawing controls that cannot work.
+ * public address, the certificate inventory the fleet probes for every verified domain, transferred
+ * managed certificate versions/assignments, the TLS/ACME settings and ACME issuance history.
  */
 
 // ─── Domains (real) ───────────────────────────────────────────────────────
@@ -161,6 +173,218 @@ export function useRefreshCertificates() {
         onSuccess: enhanced.refreshCertificates.withInvalidationOnSuccess(
             () => undefined
         ),
+    })
+}
+
+// ─── Managed certificate reads ────────────────────────────────────────────
+
+/** Every uploaded/ACME certificate version, including superseded/revoked history. */
+export function useManagedCertificates(enabled = true) {
+    const query = useQuery({
+        ...certificatesEndpoints.managedCertificates.queryOptions(),
+        enabled,
+        placeholderData: keepPreviousData,
+    })
+    const data = query.data
+    return {
+        certificates: data?.certificates ?? [],
+        loaded: data !== undefined,
+        isPending: query.isPending,
+        failed: query.isError && data === undefined,
+        stale: query.isError && data !== undefined,
+        denied: isForbiddenError(query.error),
+        error: query.error,
+        isFetching: query.isFetching,
+        refetch: () => {
+            void query.refetch()
+        },
+    }
+}
+
+/** The active certificate version each hostname serves. */
+export function useCertificateAssignments(enabled = true) {
+    const query = useQuery({
+        ...certificatesEndpoints.certificateAssignments.queryOptions(),
+        enabled,
+        placeholderData: keepPreviousData,
+    })
+    const data = query.data
+    return {
+        assignments: data?.assignments ?? [],
+        loaded: data !== undefined,
+        isPending: query.isPending,
+        failed: query.isError && data === undefined,
+        stale: query.isError && data !== undefined,
+        denied: isForbiddenError(query.error),
+        error: query.error,
+        isFetching: query.isFetching,
+        refetch: () => {
+            void query.refetch()
+        },
+    }
+}
+
+/** The singleton TLS policy and ACME settings row. */
+export function useTlsSettings(enabled = true) {
+    const query = useQuery({
+        ...certificatesEndpoints.tlsSettings.queryOptions(),
+        enabled,
+        placeholderData: keepPreviousData,
+    })
+    const data = query.data
+    return {
+        settings: data ?? null,
+        loaded: data !== undefined,
+        isPending: query.isPending,
+        failed: query.isError && data === undefined,
+        stale: query.isError && data !== undefined,
+        denied: isForbiddenError(query.error),
+        error: query.error,
+        isFetching: query.isFetching,
+        refetch: () => {
+            void query.refetch()
+        },
+    }
+}
+
+/** Recent manual and automatic ACME issuance/renewal attempts. */
+export function useCertificateAttempts(query?: {
+    host?: string | undefined
+    limit?: number | undefined
+}) {
+    const result = useQuery({
+        ...certificatesEndpoints.certificateAttempts.queryOptions({
+            input: {
+                query: {
+                    ...(query?.host === undefined ? {} : { host: query.host }),
+                    ...(query?.limit === undefined
+                        ? {}
+                        : { limit: query.limit }),
+                },
+            },
+        }),
+        placeholderData: keepPreviousData,
+    })
+    const data = result.data
+    return {
+        attempts: data?.attempts ?? [],
+        loaded: data !== undefined,
+        isPending: result.isPending,
+        failed: result.isError && data === undefined,
+        stale: result.isError && data !== undefined,
+        denied: isForbiddenError(result.error),
+        error: result.error,
+        isFetching: result.isFetching,
+        refetch: () => {
+            void result.refetch()
+        },
+    }
+}
+
+// ─── Managed certificate mutations ────────────────────────────────────────
+
+export function useUploadCertificate() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.uploadCertificate.mutationOptions(),
+        label: copy.toasts.uploadLabel,
+        success: (data: NetworkTlsCertificateUploadResult) =>
+            copy.toasts.uploadSuccess(
+                data.certificate.host,
+                data.certificate.version
+            ),
+    })
+}
+
+export function useAssignCertificate() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.assignCertificate.mutationOptions(),
+        label: copy.toasts.assignLabel,
+        success: (data: NetworkTlsCertificateAssignResult) =>
+            copy.toasts.assignSuccess(
+                data.assignment.hostname,
+                data.assignment.version
+            ),
+    })
+}
+
+export function useRevokeCertificate() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.revokeCertificate.mutationOptions(),
+        label: copy.toasts.revokeLabel,
+        success: (data: NetworkTlsCertificateRevokeResult) =>
+            copy.toasts.revokeSuccess(
+                data.certificate.host,
+                data.removedAssignments
+            ),
+    })
+}
+
+export function useUpdateTlsSettings() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.updateTlsSettings.mutationOptions(),
+        label: copy.toasts.settingsLabel,
+        success: copy.toasts.settingsSuccess,
+    })
+}
+
+/** A reachability probe is shown in place; it does not toast a success claim. */
+export function useCheckCertificateReachability() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutation({
+        ...enhanced.checkCertificateReachability.mutationOptions(),
+    })
+}
+
+export function useIssueCertificate() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.issueCertificate.mutationOptions(),
+        label: copy.toasts.issueLabel,
+        successWhen: (data: NetworkIssueCertificateOutput) =>
+            issueResultModel(data).issued,
+        success: (data: NetworkIssueCertificateOutput) =>
+            data.certificate === null
+                ? copy.toasts.issueFailed
+                : copy.toasts.issueSuccess(
+                      data.attempt.host,
+                      data.certificate.version
+                  ),
+        failure: (data: NetworkIssueCertificateOutput) =>
+            issueResultModel(data).detail,
     })
 }
 

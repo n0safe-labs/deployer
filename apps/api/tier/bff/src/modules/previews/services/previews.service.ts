@@ -1,10 +1,17 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    ExtendPullRequestPreviewInput,
     ListPullRequestPreviewsQuery,
+    PreviewApprovalsQuery,
+    PreviewOperatorActionsQuery,
     PreviewsList,
     PreviewsRemoved,
     PullRequestPreview,
+    RejectPreviewApprovalInput,
+    TriggerPullRequestPreviewInput,
+    UpsertPreviewDependencyBindingInput,
+    UpsertPreviewSecretBindingInput,
 } from '@deployer/bff-contracts/modules/previews'
 import { gitProvidersContract } from '@deployer/fleet-contracts/modules/git-providers/index'
 
@@ -27,24 +34,21 @@ import { PreviewsClientsPort } from '../previews.clients.port'
 class PreviewsServiceImpl {
     list(query: ListPullRequestPreviewsQuery) {
         return Effect.gen(function* () {
-            const clients = yield* PreviewsClientsPort
-            const previews = clients.effectFor(
-                'fleet',
-                gitProvidersContract
-            ).previews
+            const previews = yield* fleetPreviews
             const answer = yield* previews.list({ query })
-            const view: PreviewsList = { previews: answer.previews }
+            const view: PreviewsList = {
+                previews: answer.previews,
+                total: answer.total,
+                limit: answer.limit,
+                offset: answer.offset,
+            }
             return view
         })
     }
 
     get(id: string) {
         return Effect.gen(function* () {
-            const clients = yield* PreviewsClientsPort
-            const previews = clients.effectFor(
-                'fleet',
-                gitProvidersContract
-            ).previews
+            const previews = yield* fleetPreviews
             const answer: PullRequestPreview = yield* previews.get({
                 params: { id },
             })
@@ -54,11 +58,7 @@ class PreviewsServiceImpl {
 
     remove(id: string, body: { reason?: string | undefined }) {
         return Effect.gen(function* () {
-            const clients = yield* PreviewsClientsPort
-            const previews = clients.effectFor(
-                'fleet',
-                gitProvidersContract
-            ).previews
+            const previews = yield* fleetPreviews
             const answer = yield* previews.remove({
                 params: { id },
                 body: {
@@ -78,7 +78,133 @@ class PreviewsServiceImpl {
             return removed
         })
     }
+
+    extend(id: string, body: ExtendPullRequestPreviewInput) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.extend({ params: { id }, body })
+        })
+    }
+
+    retry(id: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.retry({ params: { id } })
+        })
+    }
+
+    redeploy(id: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.redeploy({ params: { id } })
+        })
+    }
+
+    trigger(body: TriggerPullRequestPreviewInput) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.trigger(body)
+        })
+    }
+
+    approvals(query: PreviewApprovalsQuery) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.approvals({ query })
+        })
+    }
+
+    approve(approvalId: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.approve({
+                params: { approvalId },
+            })
+        })
+    }
+
+    reject(approvalId: string, body: RejectPreviewApprovalInput) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.reject({
+                params: { approvalId },
+                body,
+            })
+        })
+    }
+
+    access(id: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.access({ params: { id } })
+        })
+    }
+
+    secretBindings(serviceId: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.secretBindings({ query: { serviceId } })
+        })
+    }
+
+    upsertSecretBinding(body: UpsertPreviewSecretBindingInput) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.upsertSecretBinding(body)
+        })
+    }
+
+    removeSecretBinding(id: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.removeSecretBinding({
+                params: { id },
+                body: { confirm: true },
+            })
+        })
+    }
+
+    dependencyBindings(serviceId: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.dependencyBindings({
+                query: { serviceId },
+            })
+        })
+    }
+
+    upsertDependencyBinding(body: UpsertPreviewDependencyBindingInput) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.upsertDependencyBinding(body)
+        })
+    }
+
+    removeDependencyBinding(id: string) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.removeDependencyBinding({
+                params: { id },
+                body: { confirm: true },
+            })
+        })
+    }
+
+    actions(id: string, query: PreviewOperatorActionsQuery) {
+        return Effect.gen(function* () {
+            const previews = yield* fleetPreviews
+            return yield* previews.actions({
+                params: { id },
+                query,
+            })
+        })
+    }
 }
+
+const fleetPreviews = Effect.gen(function* () {
+    const clients = yield* PreviewsClientsPort
+    return clients.effectFor('fleet', gitProvidersContract).previews
+})
 
 export type PreviewsServiceShape = PreviewsServiceImpl
 

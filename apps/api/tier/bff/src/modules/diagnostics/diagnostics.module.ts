@@ -2,7 +2,6 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
-
 import { ScreenReadService } from '@/shared/screen-read/services/screen-read.service'
 
 import { DiagnosticsController } from './controllers/diagnostics.controller'

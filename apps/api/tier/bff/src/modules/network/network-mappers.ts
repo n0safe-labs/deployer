@@ -1,5 +1,8 @@
 import type {
+    NetworkAcmeSettings,
     NetworkCertificate,
+    NetworkCertificateReachabilityCheck,
+    NetworkCertificateRenewalAttempt,
     NetworkDnsProvider,
     NetworkDnsRecord,
     NetworkDnsRecordType,
@@ -7,11 +10,21 @@ import type {
     NetworkEdge,
     NetworkEdgeProvider,
     NetworkExposureRow,
+    NetworkIssueCertificateOutput,
     NetworkLane,
     NetworkLaneCheck,
     NetworkLaneKey,
     NetworkLaneState,
     NetworkOverview,
+    NetworkTlsCertificate,
+    NetworkTlsCertificateAssignment,
+    NetworkTlsCertificateAssignResult,
+    NetworkTlsCertificateRevokeResult,
+    NetworkTlsCertificateUploadResult,
+    NetworkTlsLaneApplyResult,
+    NetworkTlsPolicy,
+    NetworkTlsSettings,
+    NetworkTlsSettingsUpdateResult,
     NetworkTunnel,
 } from '@deployer/bff-contracts'
 import type { IngressState } from '@deployer/fleet-contracts'
@@ -635,5 +648,253 @@ export function toNetworkCertificate(row: CertificateRow): NetworkCertificate {
         notAfter: row.notAfter,
         lastError: row.lastError,
         lastCheckedAt: row.lastCheckedAt,
+    }
+}
+
+// ─── Managed certificates and TLS policy ──────────────────────────────────
+
+export interface TlsCertificateRow {
+    id: string
+    host: string
+    domains: readonly string[]
+    version: number
+    source: NetworkTlsCertificate['source']
+    status: NetworkTlsCertificate['status']
+    fingerprintSha256: string
+    serialNumber: string
+    issuer: string | null
+    subject: string | null
+    notBefore: string
+    notAfter: string
+    supersedesId: string | null
+    revokedAt: string | null
+    revokedReason: string | null
+    createdAt: string
+}
+
+export function toNetworkTlsCertificate(
+    row: TlsCertificateRow
+): NetworkTlsCertificate {
+    return {
+        id: row.id,
+        host: row.host,
+        domains: [...row.domains],
+        version: row.version,
+        source: row.source,
+        status: row.status,
+        fingerprintSha256: row.fingerprintSha256,
+        serialNumber: row.serialNumber,
+        issuer: row.issuer,
+        subject: row.subject,
+        notBefore: row.notBefore,
+        notAfter: row.notAfter,
+        supersedesId: row.supersedesId,
+        revokedAt: row.revokedAt,
+        revokedReason: row.revokedReason,
+        createdAt: row.createdAt,
+    }
+}
+
+export interface TlsCertificateAssignmentRow {
+    id: string
+    hostname: string
+    projectDomainId: string | null
+    certificateId: string
+    version: number
+    assignedBy: string | null
+    assignedAt: string
+}
+
+export function toNetworkTlsCertificateAssignment(
+    row: TlsCertificateAssignmentRow
+): NetworkTlsCertificateAssignment {
+    return {
+        id: row.id,
+        hostname: row.hostname,
+        projectDomainId: row.projectDomainId,
+        certificateId: row.certificateId,
+        version: row.version,
+        assignedBy: row.assignedBy,
+        assignedAt: row.assignedAt,
+    }
+}
+
+export function toNetworkTlsLaneApplyResult(
+    row: NetworkTlsLaneApplyResult
+): NetworkTlsLaneApplyResult {
+    return {
+        written: row.written,
+        certificateCount: row.certificateCount,
+        detail: row.detail,
+    }
+}
+
+export function toNetworkTlsPolicy(policy: NetworkTlsPolicy): NetworkTlsPolicy {
+    return {
+        minVersion: policy.minVersion,
+        cipherSuites: [...policy.cipherSuites],
+        hsts: {
+            enabled: policy.hsts.enabled,
+            maxAgeSeconds: policy.hsts.maxAgeSeconds,
+            includeSubdomains: policy.hsts.includeSubdomains,
+            preload: policy.hsts.preload,
+        },
+        httpsRedirect: policy.httpsRedirect,
+    }
+}
+
+export function toNetworkAcmeSettings(
+    acme: NetworkAcmeSettings
+): NetworkAcmeSettings {
+    return {
+        email: acme.email,
+        ca: acme.ca,
+        caDirectoryUrl: acme.caDirectoryUrl,
+        challenge: acme.challenge,
+        dnsProviderId: acme.dnsProviderId,
+        autoRenewEnabled: acme.autoRenewEnabled,
+        renewBeforeDays: acme.renewBeforeDays,
+    }
+}
+
+export function toNetworkTlsSettings(
+    row: NetworkTlsSettings
+): NetworkTlsSettings {
+    return {
+        policy: toNetworkTlsPolicy(row.policy),
+        acme: toNetworkAcmeSettings(row.acme),
+        rowVersion: row.rowVersion,
+        updatedAt: row.updatedAt,
+        updatedBy: row.updatedBy,
+        acmeAccountUrl: row.acmeAccountUrl,
+    }
+}
+
+export interface CertificateReachabilityCheckRow {
+    host: string
+    wildcard: boolean
+    checkedAt: string
+    ready: boolean
+    checks: readonly {
+        key: NetworkCertificateReachabilityCheck['checks'][number]['key']
+        status: NetworkCertificateReachabilityCheck['checks'][number]['status']
+        detail: string
+        dependency: string | null
+    }[]
+}
+
+export function toNetworkCertificateReachabilityCheck(
+    row: CertificateReachabilityCheckRow
+): NetworkCertificateReachabilityCheck {
+    return {
+        host: row.host,
+        wildcard: row.wildcard,
+        checkedAt: row.checkedAt,
+        ready: row.ready,
+        checks: row.checks.map((check) => ({
+            key: check.key,
+            status: check.status,
+            detail: check.detail,
+            dependency: check.dependency,
+        })),
+    }
+}
+
+export interface CertificateRenewalAttemptRow {
+    id: string
+    host: string
+    domains: readonly string[]
+    trigger: NetworkCertificateRenewalAttempt['trigger']
+    challenge: NetworkCertificateRenewalAttempt['challenge']
+    ca: string
+    status: NetworkCertificateRenewalAttempt['status']
+    failureCode: string | null
+    detail: string | null
+    checklist: CertificateReachabilityCheckRow | null
+    certificateId: string | null
+    startedAt: string
+    finishedAt: string | null
+}
+
+export function toNetworkCertificateRenewalAttempt(
+    row: CertificateRenewalAttemptRow
+): NetworkCertificateRenewalAttempt {
+    return {
+        id: row.id,
+        host: row.host,
+        domains: [...row.domains],
+        trigger: row.trigger,
+        challenge: row.challenge,
+        ca: row.ca,
+        status: row.status,
+        failureCode: row.failureCode,
+        detail: row.detail,
+        checklist:
+            row.checklist === null
+                ? null
+                : toNetworkCertificateReachabilityCheck(row.checklist),
+        certificateId: row.certificateId,
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt,
+    }
+}
+
+export function toNetworkTlsCertificateUploadResult(row: {
+    certificate: TlsCertificateRow
+    assignment: TlsCertificateAssignmentRow | null
+    applied: NetworkTlsLaneApplyResult
+}): NetworkTlsCertificateUploadResult {
+    return {
+        certificate: toNetworkTlsCertificate(row.certificate),
+        assignment:
+            row.assignment === null
+                ? null
+                : toNetworkTlsCertificateAssignment(row.assignment),
+        applied: toNetworkTlsLaneApplyResult(row.applied),
+    }
+}
+
+export function toNetworkTlsCertificateAssignResult(row: {
+    assignment: TlsCertificateAssignmentRow
+    applied: NetworkTlsLaneApplyResult
+}): NetworkTlsCertificateAssignResult {
+    return {
+        assignment: toNetworkTlsCertificateAssignment(row.assignment),
+        applied: toNetworkTlsLaneApplyResult(row.applied),
+    }
+}
+
+export function toNetworkTlsCertificateRevokeResult(row: {
+    certificate: TlsCertificateRow
+    removedAssignments: number
+    applied: NetworkTlsLaneApplyResult
+}): NetworkTlsCertificateRevokeResult {
+    return {
+        certificate: toNetworkTlsCertificate(row.certificate),
+        removedAssignments: row.removedAssignments,
+        applied: toNetworkTlsLaneApplyResult(row.applied),
+    }
+}
+
+export function toNetworkTlsSettingsUpdateResult(row: {
+    settings: NetworkTlsSettings
+    applied: NetworkTlsLaneApplyResult
+}): NetworkTlsSettingsUpdateResult {
+    return {
+        settings: toNetworkTlsSettings(row.settings),
+        applied: toNetworkTlsLaneApplyResult(row.applied),
+    }
+}
+
+export function toNetworkIssueCertificateOutput(row: {
+    attempt: CertificateRenewalAttemptRow
+    certificate: TlsCertificateRow | null
+}): NetworkIssueCertificateOutput {
+    return {
+        attempt: toNetworkCertificateRenewalAttempt(row.attempt),
+        certificate:
+            row.certificate === null
+                ? null
+                : toNetworkTlsCertificate(row.certificate),
     }
 }

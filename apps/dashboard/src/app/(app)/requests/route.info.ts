@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
 // Auto-generated flags — DO NOT EDIT
-export const page = true;
-export const layout = false;
+export const page = true
+export const layout = false
 
 export const Route = {
     name: 'Requests',
@@ -12,7 +12,9 @@ export const Route = {
         range: z.enum(['15m', '1h', '6h', '24h']).optional(),
         host: z.string().optional(),
         path: z.string().optional(),
-        method: z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']).optional(),
+        method: z
+            .enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
+            .optional(),
         status: z.string().optional(),
         statusClass: z.enum(['1xx', '2xx', '3xx', '4xx', '5xx']).optional(),
         service: z.string().optional(),

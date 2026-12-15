@@ -10,7 +10,6 @@ import {
     type AgentStoreError,
 } from '../../../local/agent-store/agent-store'
 import { OVERLAY_SELF_SECRET, parseOverlaySelf } from '../../overlay/overlay'
-
 import { DoorConverger } from '../door-converger/door-converger'
 import { DoorImage, parseNodeDoorsSetting } from '../doors.setting'
 import {

@@ -274,6 +274,50 @@ export function databaseOperationSummary(
     return 'No readable result'
 }
 
+const DEFAULT_OPERATION_PAYLOAD_LIMIT = 4_000
+
+const SENSITIVE_PAYLOAD_KEY =
+    /pass(?:word|phrase)?|secret|token|private[_-]?key|credential|api[_-]?key|connection[_-]?string/i
+
+export interface OperationPayloadView {
+    readonly text: string
+    readonly truncated: boolean
+}
+
+function redactPayload(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(redactPayload)
+    if (value !== null && typeof value === 'object') {
+        const out: Record<string, unknown> = {}
+        for (const [key, nested] of Object.entries(value)) {
+            out[key] = SENSITIVE_PAYLOAD_KEY.test(key)
+                ? '[redacted]'
+                : redactPayload(nested)
+        }
+        return out
+    }
+    return value
+}
+
+/**
+ * Pretty JSON for one operation's params or result, bounded so a huge payload
+ * cannot flood the detail sheet. Password/token-shaped keys are redacted
+ * defensively even though operation rows never carry a credential.
+ */
+export function formatOperationPayload(
+    payload: Record<string, unknown> | null,
+    maxLength = DEFAULT_OPERATION_PAYLOAD_LIMIT
+): OperationPayloadView | null {
+    if (payload === null) return null
+    let text: string
+    try {
+        text = JSON.stringify(redactPayload(payload), null, 2) ?? ''
+    } catch {
+        return { text: '—', truncated: false }
+    }
+    if (text.length <= maxLength) return { text, truncated: false }
+    return { text: text.slice(0, Math.max(0, maxLength)), truncated: true }
+}
+
 /** A restore drill's word; "never drilled" is motion, not a pass. */
 export function backupDrillStatus(
     result: DatabaseBackupDrillResult | null

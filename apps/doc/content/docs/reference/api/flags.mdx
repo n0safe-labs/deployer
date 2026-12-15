@@ -1,6 +1,6 @@
 ---
 title: flags API
-description: "Operations in the flags namespace of the Deployer BFF API."
+description: 'Operations in the flags namespace of the Deployer BFF API.'
 order: 29
 ---
 
@@ -30,21 +30,21 @@ Create a new featureFlagCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `key` | yes | string |
-| body | `name` | yes | string |
-| body | `description` | no | string |
-| body | `kind` | yes | enum (boolean \| string \| number \| json) |
-| body | `value` | yes | union |
-| body | `enabled` | no | boolean |
-| body | `scopeKind` | no | enum (platform \| project \| environment \| service) |
-| body | `projectId` | no | string |
-| body | `environmentId` | no | string |
-| body | `serviceId` | no | string |
-| body | `priority` | no | number |
-| body | `rolloutPercentage` | no | number |
-| body | `note` | no | string |
+| Location | Name                | Required | Type                                                 |
+| -------- | ------------------- | -------- | ---------------------------------------------------- |
+| body     | `key`               | yes      | string                                               |
+| body     | `name`              | yes      | string                                               |
+| body     | `description`       | no       | string                                               |
+| body     | `kind`              | yes      | enum (boolean \| string \| number \| json)           |
+| body     | `value`             | yes      | union                                                |
+| body     | `enabled`           | no       | boolean                                              |
+| body     | `scopeKind`         | no       | enum (platform \| project \| environment \| service) |
+| body     | `projectId`         | no       | string                                               |
+| body     | `environmentId`     | no       | string                                               |
+| body     | `serviceId`         | no       | string                                               |
+| body     | `priority`          | no       | number                                               |
+| body     | `rolloutPercentage` | no       | number                                               |
+| body     | `note`              | no       | string                                               |
 
 ### Response
 
@@ -62,7 +62,21 @@ curl -X POST 'https://api.example.test/flags' \
 ### TypeScript
 
 ```ts
-const result = await deployer.flags.create({ key: '<key>', name: '<name>', description: '<description>', kind: 'boolean', value: {}, enabled: true, scopeKind: 'platform', projectId: '<projectId>', environmentId: '<environmentId>', serviceId: '<serviceId>', priority: 0, rolloutPercentage: 0, note: '<note>' })
+const result = await deployer.flags.create({
+    key: '<key>',
+    name: '<name>',
+    description: '<description>',
+    kind: 'boolean',
+    value: {},
+    enabled: true,
+    scopeKind: 'platform',
+    projectId: '<projectId>',
+    environmentId: '<environmentId>',
+    serviceId: '<serviceId>',
+    priority: 0,
+    rolloutPercentage: 0,
+    note: '<note>',
+})
 ```
 
 ## `flags.delete`
@@ -74,11 +88,11 @@ Delete a featureFlagDelete by id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| query | `rowVersion` | yes | number |
-| query | `note` | no | string |
+| Location | Name         | Required | Type   |
+| -------- | ------------ | -------- | ------ |
+| params   | `id`         | yes      | string |
+| query    | `rowVersion` | yes      | number |
+| query    | `note`       | no       | string |
 
 ### Response
 
@@ -94,7 +108,10 @@ curl -X DELETE 'https://api.example.test/flags/<id>?rowVersion=0&note=<note>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.flags.delete({ params: { id: '<id>' }, query: { rowVersion: 0, note: '<note>' } })
+const result = await deployer.flags.delete({
+    params: { id: '<id>' },
+    query: { rowVersion: 0, note: '<note>' },
+})
 ```
 
 ## `flags.evaluate`
@@ -106,11 +123,11 @@ Create a new featureFlagEvaluate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `key` | yes | string |
-| body | `context` | yes | object |
-| body | `fallback` | yes | union |
+| Location | Name       | Required | Type   |
+| -------- | ---------- | -------- | ------ |
+| body     | `key`      | yes      | string |
+| body     | `context`  | yes      | object |
+| body     | `fallback` | yes      | union  |
 
 ### Response
 
@@ -128,7 +145,11 @@ curl -X POST 'https://api.example.test/flags/evaluate' \
 ### TypeScript
 
 ```ts
-const result = await deployer.flags.evaluate({ key: '<key>', context: {}, fallback: {} })
+const result = await deployer.flags.evaluate({
+    key: '<key>',
+    context: {},
+    fallback: {},
+})
 ```
 
 ## `flags.events`
@@ -140,9 +161,9 @@ Retrieve a specific featureFlagEvents by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -170,9 +191,9 @@ Retrieve a specific featureFlag by their id
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
+| Location | Name | Required | Type   |
+| -------- | ---- | -------- | ------ |
+| params   | `id` | yes      | string |
 
 ### Response
 
@@ -200,12 +221,12 @@ Retrieve a list of featureFlagLists
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `scopeKind` | no | enum (platform \| project \| environment \| service) |
-| query | `projectId` | no | string |
-| query | `environmentId` | no | string |
-| query | `serviceId` | no | string |
+| Location | Name            | Required | Type                                                 |
+| -------- | --------------- | -------- | ---------------------------------------------------- |
+| query    | `scopeKind`     | no       | enum (platform \| project \| environment \| service) |
+| query    | `projectId`     | no       | string                                               |
+| query    | `environmentId` | no       | string                                               |
+| query    | `serviceId`     | no       | string                                               |
 
 ### Response
 
@@ -221,7 +242,14 @@ curl -X GET 'https://api.example.test/flags?scopeKind=platform&projectId=<projec
 ### TypeScript
 
 ```ts
-const result = await deployer.flags.list({ query: { scopeKind: 'platform', projectId: '<projectId>', environmentId: '<environmentId>', serviceId: '<serviceId>' } })
+const result = await deployer.flags.list({
+    query: {
+        scopeKind: 'platform',
+        projectId: '<projectId>',
+        environmentId: '<environmentId>',
+        serviceId: '<serviceId>',
+    },
+})
 ```
 
 ## `flags.update`
@@ -233,22 +261,22 @@ Update specific fields of featureFlagUpdate
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| params | `id` | yes | string |
-| body | `name` | no | string |
-| body | `description` | no | string |
-| body | `kind` | no | enum (boolean \| string \| number \| json) |
-| body | `value` | no | union |
-| body | `enabled` | no | boolean |
-| body | `scopeKind` | no | enum (platform \| project \| environment \| service) |
-| body | `projectId` | no | string |
-| body | `environmentId` | no | string |
-| body | `serviceId` | no | string |
-| body | `priority` | no | number |
-| body | `rolloutPercentage` | no | number |
-| body | `rowVersion` | yes | number |
-| body | `note` | no | string |
+| Location | Name                | Required | Type                                                 |
+| -------- | ------------------- | -------- | ---------------------------------------------------- |
+| params   | `id`                | yes      | string                                               |
+| body     | `name`              | no       | string                                               |
+| body     | `description`       | no       | string                                               |
+| body     | `kind`              | no       | enum (boolean \| string \| number \| json)           |
+| body     | `value`             | no       | union                                                |
+| body     | `enabled`           | no       | boolean                                              |
+| body     | `scopeKind`         | no       | enum (platform \| project \| environment \| service) |
+| body     | `projectId`         | no       | string                                               |
+| body     | `environmentId`     | no       | string                                               |
+| body     | `serviceId`         | no       | string                                               |
+| body     | `priority`          | no       | number                                               |
+| body     | `rolloutPercentage` | no       | number                                               |
+| body     | `rowVersion`        | yes      | number                                               |
+| body     | `note`              | no       | string                                               |
 
 ### Response
 
@@ -266,5 +294,22 @@ curl -X PATCH 'https://api.example.test/flags/<id>' \
 ### TypeScript
 
 ```ts
-const result = await deployer.flags.update({ params: { id: '<id>' }, body: { name: '<name>', description: '<description>', kind: 'boolean', value: {}, enabled: true, scopeKind: 'platform', projectId: '<projectId>', environmentId: '<environmentId>', serviceId: '<serviceId>', priority: 0, rolloutPercentage: 0, rowVersion: 0, note: '<note>' } })
+const result = await deployer.flags.update({
+    params: { id: '<id>' },
+    body: {
+        name: '<name>',
+        description: '<description>',
+        kind: 'boolean',
+        value: {},
+        enabled: true,
+        scopeKind: 'platform',
+        projectId: '<projectId>',
+        environmentId: '<environmentId>',
+        serviceId: '<serviceId>',
+        priority: 0,
+        rolloutPercentage: 0,
+        rowVersion: 0,
+        note: '<note>',
+    },
+})
 ```

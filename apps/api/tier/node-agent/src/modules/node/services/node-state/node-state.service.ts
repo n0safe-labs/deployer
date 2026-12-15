@@ -22,6 +22,8 @@ import { NodeIdentity } from '../../../mesh/services/node-identity.service'
 import { secretInventoryOf } from '../../secret-inventory'
 import { SecretRotationRefused } from '../../secret-rotation.errors'
 
+import { projectNodeStatePublic } from './node-state-public'
+
 /** The stored node config is not a config this agent wrote: refuse it rather than serve a half-understood node. */
 export class NodeConfigUnreadable extends domainError(
     'NodeConfigUnreadable',
@@ -121,14 +123,8 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
 
         statePublic() {
             return Effect.gen(function* () {
-                const { agentId, configured, config } = yield* readState()
-                return {
-                    agentId,
-                    configured,
-                    nodeId: config?.nodeId ?? null,
-                    setupState: config?.setupState ?? null,
-                    strategy: config?.strategy ?? null,
-                }
+                const state = yield* readState()
+                return projectNodeStatePublic(state)
             })
         }
 

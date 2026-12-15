@@ -3,7 +3,6 @@ import { Implement } from '@orpc/nest'
 
 import { bffDeclarativeContract } from '@deployer/bff-contracts/modules/declarative'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { DeclarativeService } from '../services/declarative.service'

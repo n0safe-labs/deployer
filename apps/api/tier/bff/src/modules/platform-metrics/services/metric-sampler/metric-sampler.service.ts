@@ -19,12 +19,12 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import { toLiveMetricSample } from '../../../service-observability/service-observability.mappers'
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     readObservabilityEnv,
     type ObservabilityEnv,
 } from '../../observability/observability.env'
 import { seriesKeyOf } from '../../observability/observability.model'
-import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     MetricStoreRepository,
     type MetricSampleWrite,
@@ -33,7 +33,6 @@ import {
     PlatformMetricsRepository,
     type PlatformMetricsRepositoryShape,
 } from '../../repositories/platform-metrics.repository'
-
 import { MetricStoreService } from '../metric-store/metric-store.service'
 
 /**
@@ -212,10 +211,20 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
                 platform,
                 startedAt
             ).pipe(
-                Effect.map((rows) => ({ rows, error: null as string | null })),
+                Effect.map(
+                    (
+                        rows
+                    ): {
+                        rows: MetricSampleWrite[]
+                        error: string | null
+                    } => ({ rows, error: null })
+                ),
                 Effect.catchCause((cause) =>
-                    Effect.succeed({
-                        rows: [] as MetricSampleWrite[],
+                    Effect.succeed<{
+                        rows: MetricSampleWrite[]
+                        error: string
+                    }>({
+                        rows: [],
                         error: `platform samples unavailable: ${causeText(cause)}`,
                     })
                 )
@@ -233,13 +242,25 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
             const containers = yield* this.collectContainerSamples(
                 clients
             ).pipe(
-                Effect.map((result) => ({
-                    ...result,
-                    error: null as string | null,
-                })),
+                Effect.map(
+                    (
+                        result
+                    ): {
+                        rows: MetricSampleWrite[]
+                        containers: number
+                        error: string | null
+                    } => ({
+                        ...result,
+                        error: null,
+                    })
+                ),
                 Effect.catchCause((cause) =>
-                    Effect.succeed({
-                        rows: [] as MetricSampleWrite[],
+                    Effect.succeed<{
+                        rows: MetricSampleWrite[]
+                        containers: number
+                        error: string
+                    }>({
+                        rows: [],
                         containers: 0,
                         error: `container metrics unavailable: ${causeText(cause)}`,
                     })

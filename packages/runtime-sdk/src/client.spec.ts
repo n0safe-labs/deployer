@@ -11,6 +11,7 @@ import { RuntimeClient } from './client'
 import { runtimeAppContract } from './contract'
 import {
     PlatformAbsentError,
+    PlatformProtocolError,
     RuntimeAbortError,
     RuntimeHttpError,
     RuntimeNetworkError,
@@ -158,7 +159,9 @@ describe('RuntimeClient over a real Unix socket', () => {
         const me = await client.whoami()
 
         expect(me).toEqual(whoamiFixture)
-        expect(authHeaders).toEqual([`Bearer ${TOKEN}`])
+        // Lazy negotiation calls meta.info once before the first non-info call.
+        expect(authHeaders).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`])
+        expect(requestUrls).toEqual(['/api/v1/meta', '/api/v1/meta/whoami'])
     }, 10_000)
 
     it('reads the protocol range from info', async () => {
@@ -252,12 +255,16 @@ describe('RuntimeClient over a real Unix socket', () => {
             (reason: unknown) => reason
         )
 
+        expect(error).toBeInstanceOf(PlatformProtocolError)
         expect(error).toBeInstanceOf(RuntimeProtocolError)
         if (!(error instanceof RuntimeProtocolError)) {
             throw new Error('expected a RuntimeProtocolError')
         }
         expect(error.expectedVersion).toBe('1')
         expect(error.actualVersion).toBe('2')
+        expect(error.source).toBe('platform')
+        expect(error.reason).toBe('version-mismatch')
+        expect(error.retryable).toBe(false)
         expect(client.isAvailable()).toBe(false)
         expect(requestUrls).toEqual([])
     }, 10_000)

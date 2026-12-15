@@ -45,18 +45,18 @@ merge order stays the primary's call once that refactor lands.
 
 ## Bundles
 
-| Bundle | Features | Slots |
-|---|---|---|
-| E01 | Identity security: password change and session/device revoke; passkey-first sign-in with remembered-device lifetime; one auth error table with a recovery path | 0209–0211 |
-| E02 | Project lifecycle: transfer ownership; archive/restore with default exclusion; copy-link invitations that replace the false "sent" | 0212–0214 |
-| E03 | Environment control: pause/resume; clone with include flags and divergence diff; per-environment override matrix | 0215–0217 |
-| E04 | Deployment depth: node-step timeline and compare; deploy to a chosen environment; redeploy from source with its commit | 0218–0220 |
-| E05 | Operator attention: maintenance windows; brief of deltas since last visit; attention queue ownership with age and snooze | 0221–0223 |
-| E06 | Access governance: role templates with capability diff; effective-access preview; access-review lens with holder counts | 0224–0226 |
-| E07 | Config integrity: secret references in environment variables; config diff against what is running with history and rollback; `.env` import with dry-run and bulk delete | 0227–0229 |
-| E08 | Node operations: editable labels; hardware inventory from the engine; capacity forecast from real reservations | 0230–0232 |
-| E09 | Data surfaces: server-filtered, paged lists everywhere; analytics group-by, compare window and export; deploy/rollback markers on charts | 0233–0235 |
-| E10 | Delivery and reach: image-update detection with remove/prune preview; delivery console for the real push channels; public health surface limited to status and version | 0236–0238 |
+| Bundle | Features                                                                                                                                                                | Slots     |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| E01    | Identity security: password change and session/device revoke; passkey-first sign-in with remembered-device lifetime; one auth error table with a recovery path          | 0209–0211 |
+| E02    | Project lifecycle: transfer ownership; archive/restore with default exclusion; copy-link invitations that replace the false "sent"                                      | 0212–0214 |
+| E03    | Environment control: pause/resume; clone with include flags and divergence diff; per-environment override matrix                                                        | 0215–0217 |
+| E04    | Deployment depth: node-step timeline and compare; deploy to a chosen environment; redeploy from source with its commit                                                  | 0218–0220 |
+| E05    | Operator attention: maintenance windows; brief of deltas since last visit; attention queue ownership with age and snooze                                                | 0221–0223 |
+| E06    | Access governance: role templates with capability diff; effective-access preview; access-review lens with holder counts                                                 | 0224–0226 |
+| E07    | Config integrity: secret references in environment variables; config diff against what is running with history and rollback; `.env` import with dry-run and bulk delete | 0227–0229 |
+| E08    | Node operations: editable labels; hardware inventory from the engine; capacity forecast from real reservations                                                          | 0230–0232 |
+| E09    | Data surfaces: server-filtered, paged lists everywhere; analytics group-by, compare window and export; deploy/rollback markers on charts                                | 0233–0235 |
+| E10    | Delivery and reach: image-update detection with remove/prune preview; delivery console for the real push channels; public health surface limited to status and version  | 0236–0238 |
 
 ## Coordination with D01
 

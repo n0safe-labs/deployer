@@ -3,7 +3,6 @@ import { openapi } from '@orpc/openapi'
 import z from 'zod/v4'
 
 import {
-    databaseBackupScheduleCreateInputSchema,
     databaseBackupScheduleSchema,
     managedDatabaseCreateInputSchema,
     managedDatabaseSchema,
@@ -16,9 +15,16 @@ import {
 } from '@deployer/orpc-utils'
 
 import {
+    databaseBackupDestinationStatusSchema,
     databaseBackupDrillInputSchema,
     databaseBackupDrillOutcomeSchema,
     databaseBackupExecutionDetailSchema,
+    databaseBackupRunInputSchema,
+    databaseBackupScheduleCreateInputSchema,
+    databaseBackupScheduleDetailSchema,
+    databaseBackupScheduleEventListSchema,
+    databaseBackupSchedulePauseInputSchema,
+    databaseBackupScheduleUpdateInputSchema,
 } from './backups'
 import { databaseConnectionHelperSchema } from './connection-helper'
 import {
@@ -457,7 +463,7 @@ export const databaseBackupScheduleListContract = backupScheduleOps
     .input((b) =>
         b.query(z.object({ databaseId: z.uuid().optional() }).default({}))
     )
-    .output(z.object({ data: z.array(databaseBackupScheduleSchema) }))
+    .output(z.object({ data: z.array(databaseBackupScheduleDetailSchema) }))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -465,7 +471,71 @@ export const databaseBackupScheduleCreateContract = backupScheduleOps
     .create()
     .path('/backups/schedules')
     .input((b) => b.body(databaseBackupScheduleCreateInputSchema))
-    .output(databaseBackupScheduleSchema)
+    .output(databaseBackupScheduleDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** PATCH /databases/backups/schedules/{id} — update cron/retention/destination. */
+export const databaseBackupScheduleUpdateContract = backupScheduleOps
+    .update({ idFieldName: 'id' })
+    .method('PATCH')
+    .path('/backups/schedules/{id}')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(databaseBackupScheduleUpdateInputSchema)
+    )
+    .output(databaseBackupScheduleDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/backups/schedules/{id}/pause — pause without deleting. */
+export const databaseBackupSchedulePauseContract = backupScheduleOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/backups/schedules/${p('id', z.uuid())}/pause`)
+            .body(databaseBackupSchedulePauseInputSchema)
+    )
+    .output(databaseBackupScheduleDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/backups/schedules/{id}/resume — clear pause and re-arm. */
+export const databaseBackupScheduleResumeContract = backupScheduleOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/backups/schedules/${p('id', z.uuid())}/resume`)
+            .body(z.object({}))
+    )
+    .output(databaseBackupScheduleDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** GET /databases/{id}/backups/schedule-events — newest schedule audit rows. */
+export const databaseBackupScheduleEventsContract = backupScheduleOps
+    .list()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/backups/schedule-events`)
+            .query(
+                z
+                    .object({
+                        limit: z.number().int().min(1).max(200).default(50),
+                    })
+                    .default({ limit: 50 })
+            )
+    )
+    .output(databaseBackupScheduleEventListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** GET /databases/{id}/backups/destination — safe S3 destination status. */
+export const databaseBackupDestinationStatusContract = backupScheduleOps
+    .read()
+    .input((b) => b.params((p) => p`/${p('id', z.uuid())}/backups/destination`))
+    .output(databaseBackupDestinationStatusSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -515,7 +585,7 @@ export const databaseBackupRunContract = backupExecutionOps
     .input((b) =>
         b
             .params((p) => p`/${p('id', z.uuid())}/backups`)
-            .body(z.object({ scheduleId: z.uuid().optional() }).default({}))
+            .body(databaseBackupRunInputSchema)
     )
     .output(databaseBackupExecutionDetailSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -682,6 +752,11 @@ export const databaseContract = oc
         connectionHelper: databaseConnectionHelperContract,
         backupScheduleList: databaseBackupScheduleListContract,
         backupScheduleCreate: databaseBackupScheduleCreateContract,
+        backupScheduleUpdate: databaseBackupScheduleUpdateContract,
+        backupSchedulePause: databaseBackupSchedulePauseContract,
+        backupScheduleResume: databaseBackupScheduleResumeContract,
+        backupScheduleEvents: databaseBackupScheduleEventsContract,
+        backupDestinationStatus: databaseBackupDestinationStatusContract,
         backupScheduleDelete: databaseBackupScheduleDeleteContract,
         backupExecutionList: databaseBackupExecutionListContract,
         backupRun: databaseBackupRunContract,

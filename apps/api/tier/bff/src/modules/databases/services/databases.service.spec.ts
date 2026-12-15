@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { DatabasesClientsPort } from '../databases.clients.port'
 
 import { DatabasesService } from './databases.service'
@@ -22,7 +24,8 @@ function makeService(runtime: Record<string, unknown>) {
         effect.pipe(
             Effect.provideService(DatabasesClientsPort, {
                 effectFor,
-            } as never)
+            } as never),
+            Effect.provideService(DatabasePort, {} as never)
         )
     )
     return { service, effectFor, runtime }
@@ -477,5 +480,118 @@ describe('the managed-database forwarding surface', () => {
         })
         expect(JSON.stringify(operation)).not.toMatch(/password/i)
         expect(JSON.stringify(deleted)).not.toMatch(/one-shot-token/)
+    })
+
+    it('forwards backup schedule update, pause/resume, events and destination status unchanged', async () => {
+        const detail = {
+            id: '33333333-3333-4333-8333-333333333333',
+            databaseId: DATABASE_ID,
+            cron: '0 3 * * *',
+            retentionDays: 14,
+            pausedAt: null,
+            destination: 's3' as const,
+        }
+        const events = { data: [] }
+        const destination = {
+            state: 'verified',
+            configured: true,
+            verifiedAt: '2026-12-14T03:00:00.000Z',
+            message: 'offsite copy verified',
+        }
+        const runtime = {
+            backupScheduleUpdate: vi.fn(() => Effect.succeed(detail)),
+            backupSchedulePause: vi.fn(() => Effect.succeed(detail)),
+            backupScheduleResume: vi.fn(() => Effect.succeed(detail)),
+            backupScheduleEvents: vi.fn(() => Effect.succeed(events)),
+            backupDestinationStatus: vi.fn(() => Effect.succeed(destination)),
+        }
+        const { service, effectFor } = makeService(runtime)
+
+        const update = {
+            params: { id: detail.id },
+            body: {
+                cron: '0 3 * * *',
+                retentionDays: 14,
+                destination: 's3' as const,
+            },
+        }
+        await expect(
+            Effect.runPromise(service.backupScheduleUpdate(update))
+        ).resolves.toBe(detail)
+        await expect(
+            Effect.runPromise(
+                service.backupSchedulePause({ params: { id: detail.id } })
+            )
+        ).resolves.toBe(detail)
+        await expect(
+            Effect.runPromise(
+                service.backupScheduleResume({ params: { id: detail.id } })
+            )
+        ).resolves.toBe(detail)
+        await expect(
+            Effect.runPromise(
+                service.backupScheduleEvents({
+                    params: { id: DATABASE_ID },
+                    query: { limit: 20 },
+                })
+            )
+        ).resolves.toBe(events)
+        await expect(
+            Effect.runPromise(
+                service.backupDestinationStatus({ params: { id: DATABASE_ID } })
+            )
+        ).resolves.toBe(destination)
+
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(runtime.backupScheduleUpdate).toHaveBeenCalledWith(update)
+        expect(runtime.backupSchedulePause).toHaveBeenCalledWith({
+            params: { id: detail.id },
+        })
+        expect(runtime.backupScheduleResume).toHaveBeenCalledWith({
+            params: { id: detail.id },
+        })
+        expect(runtime.backupScheduleEvents).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            query: { limit: 20 },
+        })
+        expect(runtime.backupDestinationStatus).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+        })
+    })
+
+    it('propagates a typed runtime refusal for the backup controls unchanged', async () => {
+        const refusal = {
+            _tag: 'DatabaseBackupDestinationUnavailable',
+            message: 'the destination cannot be reached',
+        }
+        const runtime = {
+            backupScheduleUpdate: vi.fn(() => Effect.fail(refusal)),
+            backupScheduleEvents: vi.fn(() => Effect.fail(refusal)),
+            backupDestinationStatus: vi.fn(() => Effect.fail(refusal)),
+        }
+        const { service } = makeService(runtime)
+
+        await expect(
+            Effect.runPromise(
+                service.backupScheduleUpdate({
+                    params: { id: '33333333-3333-4333-8333-333333333333' },
+                    body: { retentionDays: 30 },
+                })
+            )
+        ).rejects.toBe(refusal)
+        await expect(
+            Effect.runPromise(
+                service.backupScheduleEvents({
+                    params: { id: DATABASE_ID },
+                })
+            )
+        ).rejects.toBe(refusal)
+        await expect(
+            Effect.runPromise(
+                service.backupDestinationStatus({
+                    params: { id: DATABASE_ID },
+                })
+            )
+        ).rejects.toBe(refusal)
     })
 })

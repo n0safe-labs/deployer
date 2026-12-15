@@ -1,0 +1,21 @@
+{
+    "name": "deadline-invalid-header",
+    "category": "deadline",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/conformance/slow?delayMs=10",
+        "headers": {
+            "authorization": "Bearer test-token",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-timeout-ms": "0"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT"
+        }
+    },
+    "requires": "fake-agent"
+}

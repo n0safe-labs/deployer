@@ -415,10 +415,10 @@ export function AssignmentEditor({
                 )}
                 {conditionKind === 'ip' || conditionKind === 'environment' ? (
                     <p className="text-muted-foreground text-sm">
-                        An {conditionKind} condition cannot be evaluated in a
-                        preview without request facts. The server stores it and
-                        evaluates it against the real caller; a preview says so
-                        rather than guessing.
+                        An {conditionKind} condition is evaluated against
+                        request facts. The preview evaluates it when the request
+                        IP or environment kind is supplied; when the fact is
+                        missing the server refuses rather than allowing.
                     </p>
                 ) : null}
                 {custom.length === 0 ? (

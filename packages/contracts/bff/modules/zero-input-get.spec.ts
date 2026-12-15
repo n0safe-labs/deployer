@@ -10,12 +10,13 @@ import {
     billingMetaGetContract,
     billingSubscriptionGetContract,
 } from './billing/billing'
+import { networkReachabilityContract } from './edge/network'
 import {
     bffScimTokenListContract,
     bffSsoProviderListContract,
     bffSsoPublicProvidersContract,
 } from './identity/identity-sso'
-import { networkReachabilityContract } from './edge/network'
+import { bffSecretRotationHealthContract } from './secret-rotation/secret-rotation'
 import { setupContract } from './setup'
 
 /**
@@ -100,6 +101,10 @@ const zeroInputGets: { name: string; contract: BuiltContract }[] = [
     {
         name: 'templateListRegistryManifestsContract GET /registry/manifests',
         contract: templateListRegistryManifestsContract,
+    },
+    {
+        name: 'bffSecretRotationHealthContract GET /health',
+        contract: bffSecretRotationHealthContract,
     },
 ]
 

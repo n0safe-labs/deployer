@@ -29,6 +29,14 @@ export function useLogDrains() {
     })
 }
 
+/** Status summary: enabled drains, queue depth/dropped and each drain's last delivery. */
+export function useLogDrainStatus() {
+    return useQuery({
+        ...logDrainsEndpoints.status.queryOptions({ input: {} }),
+        placeholderData: keepPreviousData,
+    })
+}
+
 export function useLogDrainDeliveries(input: {
     drainId?: string
     status?: LogDrainDeliveryStatus
@@ -126,6 +134,27 @@ export function useTestLogDrain() {
             result.delivered
                 ? 'The destination accepted the test line'
                 : 'The destination refused the test line',
+    })
+}
+
+/**
+ * Manual flush: schedules every pending line now. The honest success toast
+ * points at the delivery ledger rather than claiming receipt.
+ */
+export function useFlushLogDrains() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        logDrainsEndpoints,
+        logDrainsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Flush log drains',
+        success: 'Flush requested — check the delivery ledger',
+        mutationFn: () => logDrainsEndpoints.flush.call({}),
+        onSuccess: enhanced.flush.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 

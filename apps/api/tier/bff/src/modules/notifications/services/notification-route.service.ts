@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { Context, Effect } from 'effect'
 
 import type {
@@ -7,8 +9,6 @@ import type {
     NotificationRouteChannelReadiness,
     NotificationRouteCreate,
     NotificationRouteDigest,
-    NotificationRouteDigestChannelResult,
-    NotificationRouteDigestFlushEntry,
     NotificationRouteDigestFlushResult,
     NotificationRouteDigestsView,
     NotificationRouteEscalation,
@@ -20,12 +20,9 @@ import {
     DatabasePort,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { NotificationDispatcherShape } from '@deployer/shared/core/modules/notifications/dispatcher/dispatcher'
 import {
     AlertRuleRepository,
     EVENT_REGISTRY,
-    NotificationChannelNotFound,
-    NotificationDispatchFailed,
     NotificationDispatcher,
     NotificationRepository,
     OnCallRepository,
@@ -34,7 +31,6 @@ import {
 } from '@deployer/shared/core/modules/notifications/index'
 import type {
     AlertRuleWrite,
-    DeliveryOutcome,
     EscalationPolicyRow,
     EscalationStepRow,
     NotificationChannelRow,
@@ -60,17 +56,25 @@ import {
     NotificationRouteRepository,
     type NotificationRouteAckViewRow,
     type NotificationRouteDigestViewRow,
-    type NotificationRouteRepositoryShape,
     type NotificationRouteRow,
     type NotificationRouteRuleLink,
     type NotificationRouteWrite,
 } from '../repositories/notification-route.repository'
 
+import { processClaimedDigest } from './notification-route-digest-delivery'
+import {
+    buildDigestFlusherStatus,
+    NOTIFICATION_ROUTE_DIGEST_FLUSH_INTERVAL_MS,
+} from './notification-route-digest-flusher.service'
+
 import type { NotificationSettingsActor } from './notification-settings.service'
 
 /** The list reads never return an unbounded page; a settings screen has no infinite scroll. */
 const LIST_LIMIT = 200
+const RECENT_LIMIT = 100
 const FLUSH_LIMIT = 200
+/** Manual flush claims use a short lease in case the request process dies. */
+const MANUAL_CLAIM_TTL_MS = 5 * 60_000
 
 const invalid = (reason: string): NotificationRouteInvalidError =>
     new NotificationRouteInvalidError({ reason })
@@ -285,8 +289,9 @@ export type NotificationRoutesServiceShape = {
  * ── WHAT IS NOT HERE ───────────────────────────────────────────────────────
  * Escalation steps stay with the on-call worker in identity. An acknowledgement
  * stops that worker for the resource through `OnCallRepository`; it does not
- * run a second escalation pass. Digests flush only when asked — there is no
- * timer and no polling.
+ * run a second escalation pass. Digests flush on a background timer or when an
+ * operator asks; both claim rows through the same lease path so neither can
+ * send the same digest concurrently.
  */
 export class NotificationRoutesService extends Context.Service<
     NotificationRoutesService,
@@ -704,19 +709,39 @@ export class NotificationRoutesService extends Context.Service<
         digests(): ReturnType<NotificationRoutesServiceShape['digests']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* NotificationRouteRepository
-                const rows = yield* repository.listDigests(LIST_LIMIT)
                 const at = new Date()
-                const [channels, smtp] = yield* Effect.all(
-                    [this.channelsOf(rows), this.smtpFlag()],
-                    { concurrency: 2 }
-                )
+                const [rows, recentRows, backlog, workerState, smtp] =
+                    yield* Effect.all(
+                        [
+                            repository.listDigests(LIST_LIMIT),
+                            repository.listRecentDigests(RECENT_LIMIT),
+                            repository.countDigests(at),
+                            repository.readDigestWorkerState(),
+                            this.smtpFlag(),
+                        ],
+                        { concurrency: 5 }
+                    )
+                const channels = yield* this.channelsOf([
+                    ...rows,
+                    ...recentRows,
+                ])
                 const digests = rows.map((row) =>
+                    this.digestView(row, channels, smtp, at)
+                )
+                const recentDigests = recentRows.map((row) =>
                     this.digestView(row, channels, smtp, at)
                 )
                 return {
                     digests,
                     pendingCount: digests.length,
                     dueCount: digests.filter((digest) => digest.due).length,
+                    recentDigests,
+                    flusher: buildDigestFlusherStatus({
+                        state: workerState,
+                        at,
+                        backlog,
+                        intervalMs: NOTIFICATION_ROUTE_DIGEST_FLUSH_INTERVAL_MS,
+                    }),
                     generatedAt: at.toISOString(),
                 }
             })
@@ -728,70 +753,38 @@ export class NotificationRoutesService extends Context.Service<
         ): ReturnType<NotificationRoutesServiceShape['flush']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* NotificationRouteRepository
-                const dispatcher = yield* NotificationDispatcher
                 const audit = yield* PlatformAuditService
                 const at = new Date()
-                const due = yield* repository.listDueDigests(
-                    routeId,
+                const owner = `manual:${actor.userId}:${randomUUID()}`
+                const due = yield* repository.claimDueDigests({
+                    owner,
                     at,
-                    FLUSH_LIMIT
+                    routeId,
+                    limit: FLUSH_LIMIT,
+                    claimTtlMs: MANUAL_CLAIM_TTL_MS,
+                })
+                const results = yield* Effect.forEach(
+                    due,
+                    (digest) => processClaimedDigest(digest, owner, at),
+                    { concurrency: 1 }
+                ).pipe(
+                    Effect.ensuring(
+                        Effect.forEach(
+                            due,
+                            (digest) =>
+                                repository
+                                    .releaseDigestClaim(digest.id, owner)
+                                    .pipe(
+                                        Effect.catchCause((cause) =>
+                                            Effect.logWarning(
+                                                `manual route digest claim release failed for ${digest.id}: ${String(cause)}`
+                                            )
+                                        )
+                                    ),
+                            { discard: true }
+                        ).pipe(Effect.asVoid)
+                    )
                 )
-                const results: NotificationRouteDigestFlushEntry[] = []
-                for (const digest of due) {
-                    const route = yield* repository.findRoute(digest.routeId)
-                    if (route === null) {
-                        yield* repository.markDigestFailed(
-                            digest.id,
-                            'the route was deleted'
-                        )
-                        results.push({
-                            digestId: digest.id,
-                            routeId: digest.routeId,
-                            eventId: digest.eventId,
-                            deliveryEventId: digest.deliveryEventId,
-                            status: 'failed',
-                            channels: [],
-                        })
-                        continue
-                    }
-                    if (!route.enabled) {
-                        const reason = 'the route is switched off'
-                        yield* repository.markDigestSuppressed(
-                            digest.id,
-                            reason
-                        )
-                        results.push({
-                            digestId: digest.id,
-                            routeId: digest.routeId,
-                            eventId: digest.eventId,
-                            deliveryEventId: digest.deliveryEventId,
-                            status: 'suppressed',
-                            channels: [],
-                        })
-                        continue
-                    }
-
-                    const channelResults = yield* this.deliverDigest(
-                        digest,
-                        dispatcher
-                    )
-                    const status = digestStatusOf(channelResults)
-                    yield* markDigest(
-                        repository,
-                        digest.id,
-                        status,
-                        channelResults,
-                        at
-                    )
-                    results.push({
-                        digestId: digest.id,
-                        routeId: digest.routeId,
-                        eventId: digest.eventId,
-                        deliveryEventId: digest.deliveryEventId,
-                        status,
-                        channels: channelResults,
-                    })
-                }
 
                 yield* audit.recordQuietly({
                     actorUserId: actor.userId,
@@ -875,6 +868,8 @@ export class NotificationRoutesService extends Context.Service<
                 lastError: row.lastError,
                 deliveredAt: row.deliveredAt?.toISOString() ?? null,
                 due: row.dueAt <= at,
+                claimOwner: row.claimOwner,
+                claimExpiresAt: row.claimExpiresAt?.toISOString() ?? null,
             }
         }
 
@@ -977,130 +972,5 @@ export class NotificationRoutesService extends Context.Service<
                 yield* store.replaceRouteAlertRules(route.id, nextLinks)
             })
         }
-
-        private deliverDigest(
-            digest: NotificationRouteDigestViewRow,
-            dispatcher: NotificationDispatcherShape
-        ): Effect.Effect<
-            NotificationRouteDigestChannelResult[],
-            StorageFailure,
-            NotificationRepository | NotificationEnvPort
-        > {
-            return Effect.gen({ self: this }, function* () {
-                const channels = yield* NotificationRepository
-                const env = yield* NotificationEnvPort
-                const smtp = isSmtpConfigured(env)
-                const results: NotificationRouteDigestChannelResult[] = []
-                for (const channelId of digest.channelIds) {
-                    const channel = yield* channels.findChannel(channelId)
-                    const readiness = this.readinessOf({
-                        channelId,
-                        channel,
-                        smtpConfigured: smtp,
-                    })
-                    if (!readiness.configured) {
-                        results.push({
-                            channelId,
-                            outcome: 'not_configured',
-                            statusCode: null,
-                            reason: readiness.reason,
-                            attempts: 0,
-                        })
-                        continue
-                    }
-
-                    // The ledger's `(event_id, channel_id)` uniqueness is what makes
-                    // a retried flush skip a channel that already delivered: the
-                    // delivery id is the row's deterministic `deliveryEventId`.
-                    const outcome = yield* dispatcher
-                        .deliverToChannel({
-                            channelId,
-                            eventId: digest.deliveryEventId,
-                            incidentId: null,
-                            message: {
-                                eventId: digest.deliveryEventId,
-                                eventType: digest.eventType,
-                                severity: digest.severity,
-                                title: digest.title,
-                                body: digest.body,
-                                resourceKey: digest.resourceKey,
-                                projectId: digest.projectId,
-                                occurredAt: digest.occurredAt.toISOString(),
-                                link: digest.link,
-                            },
-                        })
-                        .pipe(
-                            Effect.catchIf(
-                                isDeliveryRefusal,
-                                (
-                                    error
-                                ): Effect.Effect<
-                                    DeliveryOutcome,
-                                    StorageFailure
-                                > =>
-                                    Effect.succeed({
-                                        delivered: false,
-                                        error:
-                                            error instanceof
-                                            NotificationDispatchFailed
-                                                ? error.reason
-                                                : 'the channel was deleted',
-                                    })
-                            )
-                        )
-                    results.push({
-                        channelId,
-                        outcome: outcome.delivered ? 'delivered' : 'failed',
-                        statusCode: outcome.statusCode ?? null,
-                        reason: outcome.delivered
-                            ? null
-                            : (outcome.error ?? 'delivery failed'),
-                        attempts: outcome.attempts ?? 1,
-                    })
-                }
-                return results
-            })
-        }
     }
-}
-
-/** The two typed refusals a digest flush turns into a channel result. */
-function isDeliveryRefusal(
-    error:
-        | StorageFailure
-        | NotificationDispatchFailed
-        | NotificationChannelNotFound
-): error is NotificationDispatchFailed | NotificationChannelNotFound {
-    return (
-        error instanceof NotificationDispatchFailed ||
-        error instanceof NotificationChannelNotFound
-    )
-}
-
-function digestStatusOf(
-    results: readonly NotificationRouteDigestChannelResult[]
-): NotificationRouteDigestFlushEntry['status'] {
-    if (results.length === 0) return 'not_configured'
-    if (results.some((entry) => entry.outcome === 'failed')) return 'failed'
-    if (results.some((entry) => entry.outcome === 'not_configured'))
-        return 'not_configured'
-    return 'flushed'
-}
-
-function markDigest(
-    repository: NotificationRouteRepositoryShape,
-    id: string,
-    status: NotificationRouteDigestFlushEntry['status'],
-    results: readonly NotificationRouteDigestChannelResult[],
-    at: Date
-): Effect.Effect<void, StorageFailure> {
-    const reason =
-        results.find((entry) => entry.outcome !== 'delivered')?.reason ??
-        'no channel can deliver this digest'
-    if (status === 'flushed') return repository.markDigestFlushed(id, at)
-    if (status === 'suppressed')
-        return repository.markDigestSuppressed(id, reason)
-    if (status === 'not_configured')
-        return repository.markDigestNotConfigured(id, reason)
-    return repository.markDigestFailed(id, reason)
 }

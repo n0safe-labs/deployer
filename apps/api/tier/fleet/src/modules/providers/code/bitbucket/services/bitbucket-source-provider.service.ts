@@ -2,8 +2,8 @@ import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-
 import { attemptSync } from '@deployer/shared/core/utils/effects'
+
 import { FleetInvalid } from '@/core/fleet.errors'
 import { Git } from '@/core/ports/git.port'
 

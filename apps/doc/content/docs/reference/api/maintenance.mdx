@@ -1,6 +1,6 @@
 ---
 title: maintenance API
-description: "Operations in the maintenance namespace of the Deployer BFF API."
+description: 'Operations in the maintenance namespace of the Deployer BFF API.'
 order: 42
 ---
 
@@ -30,15 +30,15 @@ Create a new attentionMaintenanceCreate in the system
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| body | `name` | yes | string |
-| body | `scope` | yes | enum (platform \| project \| service) |
-| body | `projectId` | no | string |
-| body | `serviceId` | no | string |
-| body | `startsAt` | yes | string |
-| body | `endsAt` | yes | string |
-| body | `reason` | yes | string |
+| Location | Name        | Required | Type                                  |
+| -------- | ----------- | -------- | ------------------------------------- |
+| body     | `name`      | yes      | string                                |
+| body     | `scope`     | yes      | enum (platform \| project \| service) |
+| body     | `projectId` | no       | string                                |
+| body     | `serviceId` | no       | string                                |
+| body     | `startsAt`  | yes      | string                                |
+| body     | `endsAt`    | yes      | string                                |
+| body     | `reason`    | yes      | string                                |
 
 ### Response
 
@@ -56,7 +56,15 @@ curl -X POST 'https://api.example.test/maintenance/windows' \
 ### TypeScript
 
 ```ts
-const result = await deployer.maintenance.create({ name: '<name>', scope: 'platform', projectId: '<projectId>', serviceId: '<serviceId>', startsAt: '<startsAt>', endsAt: '<endsAt>', reason: '<reason>' })
+const result = await deployer.maintenance.create({
+    name: '<name>',
+    scope: 'platform',
+    projectId: '<projectId>',
+    serviceId: '<serviceId>',
+    startsAt: '<startsAt>',
+    endsAt: '<endsAt>',
+    reason: '<reason>',
+})
 ```
 
 ## `maintenance.overview`
@@ -68,10 +76,10 @@ Retrieve a list of attentionMaintenanceOverviews
 
 ### Parameters
 
-| Location | Name | Required | Type |
-| --- | --- | --- | --- |
-| query | `serviceId` | no | string |
-| query | `projectId` | no | string |
+| Location | Name        | Required | Type   |
+| -------- | ----------- | -------- | ------ |
+| query    | `serviceId` | no       | string |
+| query    | `projectId` | no       | string |
 
 ### Response
 
@@ -87,5 +95,7 @@ curl -X GET 'https://api.example.test/maintenance/windows?serviceId=<serviceId>&
 ### TypeScript
 
 ```ts
-const result = await deployer.maintenance.overview({ query: { serviceId: '<serviceId>', projectId: '<projectId>' } })
+const result = await deployer.maintenance.overview({
+    query: { serviceId: '<serviceId>', projectId: '<projectId>' },
+})
 ```

@@ -104,10 +104,6 @@ export type AcmeDnsChallengeConfig = {
     readonly env?: Readonly<Record<string, string>>
 }
 
-const ACME_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-/** `example.com`/`.org`/`.net` are reserved for documentation: NEVER a usable ACME contact. */
-const RESERVED_EMAIL_DOMAIN = /(^|\.)example\.(com|net|org)$/i
-
 /**
  * Whether Let's Encrypt will accept this contact. Empty, malformed and the old
  * `admin@example.com` placeholder all fail: the supervisor refuses to start a
@@ -116,9 +112,19 @@ const RESERVED_EMAIL_DOMAIN = /(^|\.)example\.(com|net|org)$/i
 export function isUsableAcmeEmail(email: string | undefined): boolean {
     const value = email?.trim()
     if (value === undefined || value === '') return false
-    if (!ACME_EMAIL.test(value)) return false
-    const domain = value.split('@')[1] ?? ''
-    return !RESERVED_EMAIL_DOMAIN.test(domain)
+    if (/\s/u.test(value)) return false
+    const at = value.indexOf('@')
+    if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1)
+        return false
+    const domain = value.slice(at + 1).toLowerCase()
+    if (domain.startsWith('.') || domain.endsWith('.') || !domain.includes('.'))
+        return false
+    const parts = domain.split('.')
+    if (parts.some((part) => part.length === 0)) return false
+    const reserved =
+        parts.at(-2) === 'example' &&
+        ['com', 'net', 'org'].includes(parts.at(-1) ?? '')
+    return !reserved
 }
 
 /** What the public edge asks of Traefik: published ports, who serves HTTPS. Seeded to "nothing", the only safe direction to be wrong in. */
@@ -160,6 +166,8 @@ export type TraefikConfig = {
     readonly acmeEmail: () => string | undefined
     /** DNS-01 instead of HTTP-01 when the operator configured a DNS provider (NET-030). */
     readonly acmeDns?: () => AcmeDnsChallengeConfig | null
+    /** Persisted ACME resolver flags from tls_settings; null falls back to env-derived flags. */
+    readonly acmeArgs?: () => Effect.Effect<readonly string[] | null>
     readonly entrypoints: LaneEntrypoints
     readonly acmeResolver: string
     /** `MANAGED_TRAEFIK_ENABLED=true`: the deployment owns the ingress. */
@@ -241,12 +249,24 @@ export function makeTraefikSupervisor({
     /** The lanes and edge plan in effect, cached because the spec is built synchronously. Seeded to local-only: a spec built before the first read publishes NOTHING on the host. */
     const lanesRef = Ref.makeUnsafe<IngressLanes>(defaultIngressLanes())
     const planRef = Ref.makeUnsafe<EdgeIngressPlanInput>(NO_EDGE)
+    const acmeArgsRef = Ref.makeUnsafe<readonly string[] | null>(null)
     const lanes = () => Ref.getUnsafe(lanesRef)
     const plan = () => Ref.getUnsafe(planRef)
     const reload: Effect.Effect<void, unknown> = config.lanes.pipe(
         Effect.flatMap((next) =>
             Ref.set(lanesRef, next).pipe(
-                Effect.andThen(Ref.set(planRef, config.edgePlan(next)))
+                Effect.andThen(Ref.set(planRef, config.edgePlan(next))),
+                Effect.andThen(
+                    config.acmeArgs === undefined
+                        ? Effect.void
+                        : config
+                              .acmeArgs()
+                              .pipe(
+                                  Effect.flatMap((args) =>
+                                      Ref.set(acmeArgsRef, args)
+                                  )
+                              )
+                )
             )
         )
     )
@@ -316,15 +336,17 @@ export function makeTraefikSupervisor({
                               // A real certificate, not Traefik's self-signed default. DNS-01 when a
                               // DNS provider is configured (wildcards, multi-node), else HTTP-01 on
                               // `public` (which an ACME edge publishes as :80).
-                              `--certificatesresolvers.${config.acmeResolver}.acme.email=${acme.email}`,
-                              `--certificatesresolvers.${config.acmeResolver}.acme.storage=${TRAEFIK_ACME_STORAGE_PATH}`,
-                              ...(acme.dns === null
-                                  ? [
-                                        `--certificatesresolvers.${config.acmeResolver}.acme.httpchallenge.entrypoint=${entrypoints.public.name}`,
-                                    ]
-                                  : [
-                                        `--certificatesresolvers.${config.acmeResolver}.acme.dnschallenge.provider=${acme.dns.provider}`,
-                                    ]),
+                              ...(Ref.getUnsafe(acmeArgsRef) ?? [
+                                  `--certificatesresolvers.${config.acmeResolver}.acme.email=${acme.email}`,
+                                  `--certificatesresolvers.${config.acmeResolver}.acme.storage=${TRAEFIK_ACME_STORAGE_PATH}`,
+                                  ...(acme.dns === null
+                                      ? [
+                                            `--certificatesresolvers.${config.acmeResolver}.acme.httpchallenge.entrypoint=${entrypoints.public.name}`,
+                                        ]
+                                      : [
+                                            `--certificatesresolvers.${config.acmeResolver}.acme.dnschallenge.provider=${acme.dns.provider}`,
+                                        ]),
+                              ]),
                           ]),
                 ]
                 const endpointPorts = edgePorts()
