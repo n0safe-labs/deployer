@@ -305,31 +305,29 @@ export class RegistriesService extends Context.Service<
                         })
                     )
                 }
-                const row = yield* (
-                    store
-                        .create({
-                            name: input.name,
-                            host,
-                            username: input.username,
-                            password: input.password,
-                            isActive: input.isActive ?? true,
-                        })
-                        // A concurrent create still hits the unique index; report it as the conflict it is.
-                        .pipe(
-                            Effect.catchIf(
-                                (error) =>
-                                    describeFailure(error).includes(
-                                        'registries_host_unique'
-                                    ),
-                                () =>
-                                    Effect.fail(
-                                        new FleetConflict({
-                                            reason: `A registry for '${host}' already exists`,
-                                        })
-                                    )
-                            )
+                const row = yield* store
+                    .create({
+                        name: input.name,
+                        host,
+                        username: input.username,
+                        password: input.password,
+                        isActive: input.isActive ?? true,
+                    })
+                    // A concurrent create still hits the unique index; report it as the conflict it is.
+                    .pipe(
+                        Effect.catchIf(
+                            (error) =>
+                                describeFailure(error).includes(
+                                    'registries_host_unique'
+                                ),
+                            () =>
+                                Effect.fail(
+                                    new FleetConflict({
+                                        reason: `A registry for '${host}' already exists`,
+                                    })
+                                )
                         )
-                )
+                    )
                 return toView(row)
             })
         }
