@@ -2,6 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import {
+    checkProtocolCoverage,
+    type CoverageIssueCode,
+} from '../../../../scripts/g05/protocol-coverage'
 import { generateArtifacts } from './artifacts'
 import { REQUIRED_VECTOR_CATEGORIES, RUNTIME_ERROR_CODES } from './constants'
 import { loadVectors } from './runner'
@@ -15,6 +19,7 @@ export type DriftIssue = {
         | 'invalid-vector-schema'
         | 'missing-vector-category'
         | 'missing-error-code'
+        | CoverageIssueCode
     readonly file?: string
     readonly message: string
 }
@@ -189,6 +194,14 @@ export async function checkDrift(
                 })
             }
         }
+    }
+
+    const coverage = await checkProtocolCoverage({ rootDir })
+    for (const issue of coverage.issues) {
+        issues.push({
+            code: issue.code,
+            message: issue.message,
+        })
     }
 
     return { ok: issues.length === 0, issues }

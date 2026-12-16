@@ -5,6 +5,8 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     devEnvironmentKindSchema,
     devSessionSchema,
+    getDevSessionHistoryRequestSchema as runtimeGetDevSessionHistoryRequestSchema,
+    getDevSessionHistoryResponseSchema,
     heartbeatDevSessionResponseSchema,
     serviceEnvironmentCapabilitySchema,
     setServiceEnvironmentCapabilityResponseSchema,
@@ -39,10 +41,14 @@ import {
 
 export {
     devEnvironmentKindSchema,
+    devSessionHistoryCommandSchema,
+    devSessionHistoryEventSchema,
     devSessionRefusalCodeSchema,
     devSessionRefusalSchema,
     devSessionSchema,
     devSessionStateSchema,
+    getDevSessionHistoryRequestSchema,
+    getDevSessionHistoryResponseSchema,
     getDevSessionRequestSchema,
     getDevSessionResponseSchema,
     getServiceEnvironmentCapabilityRequestSchema,
@@ -64,9 +70,13 @@ export {
 export type {
     DevEnvironmentKind,
     DevSession,
+    DevSessionHistoryCommand,
+    DevSessionHistoryEvent,
     DevSessionRefusal,
     DevSessionRefusalCode,
     DevSessionState,
+    GetDevSessionHistoryRequest,
+    GetDevSessionHistoryResponse,
     GetDevSessionRequest,
     GetDevSessionResponse,
     GetServiceEnvironmentCapabilityRequest,
@@ -210,6 +220,26 @@ export const devSessionsHeartbeatContract = devSessionsHeartbeatOps
  * would make the client demand `{ params: { id }, query }`. `list()` starts
  * with no input, so the declared query alone defines `{ query }`.
  */
+export const devSessionsHistoryInputSchema =
+    runtimeGetDevSessionHistoryRequestSchema
+export type DevSessionsHistoryInput = z.input<
+    typeof devSessionsHistoryInputSchema
+>
+
+const devSessionsHistoryOps = standard.zod(
+    getDevSessionHistoryResponseSchema,
+    'devSessionsHistory'
+)
+
+/** One session's bounded, redacted timeline (events + command/exit history). */
+export const devSessionsHistoryContract = devSessionsHistoryOps
+    .list()
+    .path('/dev-sessions/history')
+    .input((b) => b.query(devSessionsHistoryInputSchema))
+    .output(getDevSessionHistoryResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const devSessionsCurrentContract = devSessionsCurrentOps
     .list()
     .path('/dev-sessions/current')
@@ -237,6 +267,7 @@ export const devSessionsBffContract = oc.router({
     stop: devSessionsStopContract,
     heartbeat: devSessionsHeartbeatContract,
     current: devSessionsCurrentContract,
+    history: devSessionsHistoryContract,
     setCapability: devSessionsSetCapabilityContract,
 })
 

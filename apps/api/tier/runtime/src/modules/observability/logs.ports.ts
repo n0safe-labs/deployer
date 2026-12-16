@@ -1,6 +1,9 @@
 import { Context } from 'effect'
 
-import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
+import type {
+    LogsExplorerQuery,
+    LogsStreamQuery,
+} from '@deployer/runtime-contracts/modules/logs'
 import type {
     RuntimeLogLevel,
     RuntimeLogsQuery,
@@ -18,6 +21,7 @@ export type RuntimeLogRecord = {
     readonly id: string
     readonly containerId: string
     readonly containerName: string
+    readonly nodeId: string | null
     readonly serviceId: string | null
     readonly projectId: string | null
     readonly deploymentId: string | null
@@ -49,6 +53,10 @@ export type RuntimeLogsRepositoryShape = {
         query: LogsExplorerQuery,
         signal?: AbortSignal
     ) => Promise<RuntimeLogsPageRecord>
+    /** Ascending keyset batch for the fleet-wide durable stream. */
+    readonly streamPage: (
+        query: LogsStreamQuery
+    ) => Promise<readonly RuntimeLogRecord[]>
     readonly latestByContainer: (
         containerIds: readonly string[]
     ) => Promise<ReadonlyMap<string, Date>>

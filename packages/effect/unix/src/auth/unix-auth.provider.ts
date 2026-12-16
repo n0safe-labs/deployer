@@ -26,6 +26,8 @@ export type WorkloadPrincipal = {
     readonly deploymentId: string
     readonly projectId: string
     readonly environment: string
+    readonly organizationId?: string
+    readonly environmentId?: string
     readonly node: string
     readonly scopes: readonly string[]
     /** Epoch milliseconds. The transport does not enforce it; the provider does. */

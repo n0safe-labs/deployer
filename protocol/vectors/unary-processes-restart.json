@@ -1,0 +1,24 @@
+{
+    "name": "unary-processes-restart",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/restart",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "idempotency-key": "idem-vector-process-restart"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f1",
+            "status": "running",
+            "stoppedAt": null,
+            "exitCode": null,
+            "updatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

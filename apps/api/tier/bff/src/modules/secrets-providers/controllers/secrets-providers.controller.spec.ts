@@ -70,6 +70,20 @@ function makeWorld(role: string | null) {
             })
         ),
         rotate: vi.fn(() => Effect.succeed(VIEW)),
+        listPlatformSecrets: vi.fn(() =>
+            Effect.succeed({ secrets: [], total: 0 })
+        ),
+        createPlatformSecret: vi.fn(() => Effect.succeed({ id: 'secret-1' })),
+        revealPlatformSecret: vi.fn(() =>
+            Effect.succeed({
+                id: 'secret-1',
+                key: 'K',
+                kind: 'secret',
+                version: 1,
+                value: 'v',
+                revealedAt: '2026-12-09T12:00:00.000Z',
+            })
+        ),
     }
     const session: UserSession | null =
         role === null
@@ -219,5 +233,44 @@ describe('secrets-provider controller access', () => {
             call(controller.list(), {}, { context })
         ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
         expect(providers.list).not.toHaveBeenCalled()
+    })
+
+    it('gates platform secret procedures by role and keeps reveal admin-only', async () => {
+        const viewer = makeWorld('viewer')
+        await expect(
+            call(
+                controller.listPlatformSecrets(),
+                { query: { limit: 50, offset: 0 } },
+                { context: viewer.context }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        await expect(
+            call(
+                controller.createPlatformSecret(),
+                { key: 'K', kind: 'secret', value: 'v' },
+                { context: viewer.context }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+        const operator = makeWorld('operator')
+        await expect(
+            call(
+                controller.listPlatformSecrets(),
+                { query: { limit: 50, offset: 0 } },
+                { context: operator.context }
+            )
+        ).resolves.toEqual({ secrets: [], total: 0 })
+        await expect(
+            call(
+                controller.revealPlatformSecret(),
+                {
+                    params: {
+                        secretId: '11111111-1111-4111-8111-111111111111',
+                    },
+                },
+                { context: operator.context }
+            )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(operator.providers.revealPlatformSecret).not.toHaveBeenCalled()
     })
 })

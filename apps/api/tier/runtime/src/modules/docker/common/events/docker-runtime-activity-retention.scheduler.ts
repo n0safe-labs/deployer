@@ -45,13 +45,25 @@ export function startDockerRuntimeActivityRetentionScheduler(
                 Effect.repeat(
                     Effect.gen(function* () {
                         const activities = yield* DockerRuntimeActivities
-                        const days = yield* activities.retentionDays()
+                        const policy = yield* activities.retentionPolicy()
+                        if (!policy.enabled) {
+                            logger.log(
+                                'Runtime activity retention is disabled by retention_policies.docker_activity; skipped prune'
+                            )
+                            return
+                        }
+                        if (!policy.usable || policy.days === null) {
+                            logger.warn(
+                                `Runtime activity retention skipped: ${policy.configurationError ?? 'policy did not resolve a usable window'}`
+                            )
+                            return
+                        }
                         const deleted = yield* activities.prune(
                             new Date(),
-                            days
+                            policy.days
                         )
                         logger.log(
-                            `Runtime activity retention deleted ${String(deleted)} row(s) older than ${String(days)} days`
+                            `Runtime activity retention deleted ${String(deleted)} row(s) older than ${String(policy.days)} days (source: ${policy.source})`
                         )
                     }).pipe(
                         Effect.catch((error) =>
@@ -73,7 +85,7 @@ export function startDockerRuntimeActivityRetentionScheduler(
     )
 
     logger.log(
-        `Runtime activity retention scheduled every ${String(tickMs / 60_000)} min (window from docker_event_log_policies)`
+        `Runtime activity retention scheduled every ${String(tickMs / 60_000)} min (window from retention_policies.docker_activity, falling back to docker_event_log_policies)`
     )
 
     return {

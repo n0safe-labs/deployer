@@ -1,0 +1,39 @@
+{
+    "name": "unary-usage-no-samples",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/usage?range=7d",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-test-case": "no-samples"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "range": "7d",
+            "bucketSeconds": 60,
+            "series": [],
+            "totals": null,
+            "sampleCount": 0,
+            "quota": {
+                "source": "runtime_defaults",
+                "used": {
+                    "requests": null,
+                    "mutations": null
+                },
+                "remaining": {
+                    "requests": null,
+                    "mutations": null
+                }
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

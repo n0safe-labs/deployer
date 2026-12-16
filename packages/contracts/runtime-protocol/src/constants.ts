@@ -1,3 +1,8 @@
+import {
+    RUNTIME_SERVED_FEATURES,
+    runtimeProcedureRegistry,
+} from '@deployer/runtime-app-contracts'
+
 /** Frozen wire constants for the Deployer Runtime Protocol v1. */
 
 export const RUNTIME_PROTOCOL_VERSION = 1 as const
@@ -15,6 +20,8 @@ export const RUNTIME_REQUEST_ID_HEADER = 'x-request-id' as const
 export const RUNTIME_TIMEOUT_HEADER = 'x-deployer-timeout-ms' as const
 export const RUNTIME_IDEMPOTENCY_HEADER = 'idempotency-key' as const
 export const RUNTIME_LAST_EVENT_ID_HEADER = 'last-event-id' as const
+export const RUNTIME_SUBJECT_HEADER = 'x-deployer-subject-id' as const
+export const RUNTIME_TRACEPARENT_HEADER = 'traceparent' as const
 
 export const RUNTIME_OPENAPI_PATH = '/openapi.json' as const
 export const RUNTIME_HEALTH_PATH = '/health' as const
@@ -30,40 +37,26 @@ export const RUNTIME_PAGE_LIMIT_MIN = 1
 export const RUNTIME_PAGE_LIMIT_MAX = 100
 
 /** The runtime feature vocabulary frozen for protocol v1. */
-export const RUNTIME_FEATURES = ['identity', 'discovery', 'logs'] as const
+export const RUNTIME_FEATURES = RUNTIME_SERVED_FEATURES
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number]
 
-export type RuntimeProcedure =
-    | 'meta.info'
-    | 'meta.whoami'
-    | 'discovery.resolve'
-    | 'discovery.list'
-    | 'logs.query'
-    | 'logs.stream'
+/** The canonical procedure registry re-exported from the contract package. */
+export const RUNTIME_PROCEDURE_REGISTRY = runtimeProcedureRegistry
+
+export type RuntimeProcedure = (typeof runtimeProcedureRegistry)[number]['id']
 
 /** Feature required by each procedure; `null` means always callable. */
-export const RUNTIME_PROCEDURE_FEATURE: Record<
-    RuntimeProcedure,
-    RuntimeFeature | null
-> = {
-    'meta.info': null,
-    'meta.whoami': 'identity',
-    'discovery.resolve': 'discovery',
-    'discovery.list': 'discovery',
-    'logs.query': 'logs',
-    'logs.stream': 'logs',
-}
+export const RUNTIME_PROCEDURE_FEATURE = Object.fromEntries(
+    runtimeProcedureRegistry.map((procedure) => [
+        procedure.id,
+        procedure.feature,
+    ])
+) as unknown as Record<RuntimeProcedure, RuntimeFeature | null>
 
 /** Token scope required by each procedure; `null` means authenticated only. */
-export const RUNTIME_PROCEDURE_SCOPE: Record<RuntimeProcedure, string | null> =
-    {
-        'meta.info': null,
-        'meta.whoami': null,
-        'discovery.resolve': 'discovery',
-        'discovery.list': 'discovery',
-        'logs.query': 'logs.read',
-        'logs.stream': 'logs.read',
-    }
+export const RUNTIME_PROCEDURE_SCOPE = Object.fromEntries(
+    runtimeProcedureRegistry.map((procedure) => [procedure.id, procedure.scope])
+) as Record<RuntimeProcedure, string | null>
 
 /** Numbered status for every canonical runtime error code. */
 export const RUNTIME_ERROR_TAXONOMY = {

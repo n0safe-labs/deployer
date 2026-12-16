@@ -35,6 +35,7 @@ export { deploymentManifests } from '../../global/runtime/deployment-manifest'
 export {
     deploymentDeadLetterJobs,
     deploymentQueueJobs,
+    deploymentRetryPolicies,
 } from '../../global/runtime/deployment-queue'
 export {
     deploymentRunResources,
@@ -125,3 +126,61 @@ export {
     serviceEnvironmentCapabilities,
 } from '../../global/runtime/dev-session'
 export { workloadCredentials } from '../../global/runtime/workload-token'
+export { containerMetricSamples } from '../../global/runtime/container-metrics'
+export {
+    terminalSessionEvents,
+    terminalSessions,
+} from '../../global/runtime/terminal-history'
+export {
+    platformSecretAuditEvents,
+    platformSecretVersions,
+    platformSecrets,
+} from '../../global/runtime/platform-secret'
+export {
+    serviceVolumeBackupRuns,
+    serviceVolumeBackupSchedules,
+} from '../../global/runtime/volume-backup'
+export { databaseBackupDestinationStates } from '../../global/runtime/managed-database'
+export { runtimeUsageSamples } from '../../global/runtime/metering'
+export {
+    serviceMetricRollups,
+    serviceMetricSamples,
+} from '../../global/runtime/metric-sample'
+export { runtimeAppAuditEvents } from '../../global/runtime/runtime-app-audit'
+export { runtimeAppStorageCredentialLeases } from '../../global/runtime/runtime-app-storage-lease'
+export {
+    runtimeAppSecretGrants,
+    runtimeAppSecretLeases,
+} from '../../global/runtime/runtime-app-secrets'
+export { runtimeAppEvents } from '../../global/runtime/runtime-app-events'
+export {
+    runtimeAppTasks,
+    runtimeJobAttempts,
+    runtimeJobs,
+} from '../../global/runtime/runtime-app-jobs'
+export { runtimePortLeases } from '../../global/runtime/runtime-app-port-leases'
+export {
+    runtimeAppProcessPolicies,
+    runtimeAppProcesses,
+} from '../../global/runtime/runtime-app-processes'
+export {
+    runtimeAppScheduleRuns,
+    runtimeAppSchedules,
+} from '../../global/runtime/runtime-app-schedules'
+export {
+    workloadCredentialEvents,
+    workloadCredentialNodeSyncs,
+} from '../../global/runtime/workload-credential-lifecycle'
+export {
+    runtimeAppPeerAudiences,
+    runtimeAppPeerGrants,
+    runtimeAppPeerKeys,
+    runtimeAppPeerRevocations,
+} from '../../global/runtime/runtime-app-peer'
+export {
+    runtimeAuditCheckpoints,
+    runtimeAuditExports,
+    runtimeAuditRetentionPolicies,
+    runtimeQuotaPolicies,
+} from '../../global/runtime/runtime-governance'
+export { deploymentRuntimeBindings } from '../../global/runtime/deployment-runtime-binding'

@@ -108,6 +108,7 @@ import { deploymentRedeployStatusContract } from './redeploy'
 import {
     deploymentListRetryPoliciesContract,
     deploymentResolveRetryPolicyContract,
+    deploymentUpdateRetryPolicyContract,
 } from './retry-policy'
 import { deploymentScalePreviewContract } from './scale'
 import {
@@ -220,6 +221,7 @@ export const deploymentContract = oc
         queueConcurrency: deploymentQueueConcurrencyContract,
         listRetryPolicies: deploymentListRetryPoliciesContract,
         resolveRetryPolicy: deploymentResolveRetryPolicyContract,
+        updateRetryPolicy: deploymentUpdateRetryPolicyContract,
         cancelExecution: deploymentCancelExecutionContract,
         resumeExecution: deploymentResumeExecutionContract,
         getExecutionCheckpoint: deploymentGetExecutionCheckpointContract,

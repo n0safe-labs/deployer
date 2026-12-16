@@ -1,9 +1,12 @@
 'use client'
 
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { useState } from 'react'
 
-import type { TemplateVersionDescriptor } from '@deployer/bff-contracts'
+import type {
+    TemplateRollout,
+    TemplateVersionDescriptor,
+} from '@deployer/bff-contracts'
 import type {
     TemplateInstallation,
     TemplateNodeFacts,
@@ -28,9 +31,9 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
-    useApplyTemplateMigration,
     usePreviewTemplateMigration,
     useTemplateDetail,
+    useTemplateRollout,
 } from '@/domains/templates/hooks'
 import {
     compatibilitySummary,
@@ -56,8 +59,10 @@ import {
 } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
+import { InstallationRolloutStatus } from './_components/installation-rollout-status'
 import { InstallTemplateSheet } from './_components/install-template-sheet'
 import { TargetFactsPanel } from './_components/target-facts-panel'
+import { TemplateManagementPanel } from './_components/template-management-panel'
 import { TemplateConfigPanel } from './_components/template-config-panel'
 import { UpgradeDialog } from './_components/upgrade-dialog'
 import { VersionChangesPanel } from './_components/version-changes-panel'
@@ -90,6 +95,7 @@ const INSTALLABLE = new Set(['app', 'database'])
 
 export default function TemplatePage() {
     const params = useParams<{ templateId: string }>()
+    const router = useRouter()
     const templateId = params.templateId
     const pushTemplate = usePush(TemplatesTemplateId)
     const [facts, setFacts] = useState<TemplateNodeFacts>({})
@@ -136,10 +142,14 @@ export default function TemplatePage() {
     ) => {
         setUpgradeFor(plan === null ? null : { templateId, plan })
     }
+    const [lastRollout, setLastRollout] = useState<TemplateRollout | null>(null)
     const preview = usePreviewTemplateMigration()
-    const apply = useApplyTemplateMigration(() => {
-        setUpgrade(null)
-        preview.reset()
+    const apply = useTemplateRollout((result) => {
+        setLastRollout(result.rollout)
+        if (result.rollout.state === 'applied') {
+            setUpgrade(null)
+            preview.reset()
+        }
     })
 
     const loading = (
@@ -241,6 +251,8 @@ export default function TemplatePage() {
             source: pair.source,
             target: pair.target,
         })
+        setLastRollout(null)
+        apply.reset()
         preview.reset()
         preview.mutate({
             templateId: pair.source.templateId,
@@ -254,7 +266,7 @@ export default function TemplatePage() {
         })
     }
 
-    const confirmUpgrade = () => {
+    const confirmUpgrade = (mode: 'record-only' | 'apply-service') => {
         if (upgrade === null) return
         apply.mutate({
             templateId: upgrade.source.templateId,
@@ -265,7 +277,7 @@ export default function TemplatePage() {
             targetVersion: upgrade.target.version,
             sourceConfig: upgrade.source.config,
             expectedCurrentVersion: upgrade.source.version,
-            dryRun: false,
+            mode,
             confirm: true,
             ...(target === undefined ? {} : { target }),
         })
@@ -483,9 +495,22 @@ export default function TemplatePage() {
                 verification={detail.verification}
                 selectedVersion={row.version}
                 templateId={row.id}
+                serviceId={
+                    installs.find(
+                        (installation) => installation.serviceId !== null
+                    )?.serviceId ?? null
+                }
             />
 
             <TargetFactsPanel facts={facts} onChange={setFacts} />
+
+            <TemplateManagementPanel
+                key={`${row.id}-${row.updatedAt.toISOString()}`}
+                template={row}
+                onDeleted={() => {
+                    router.push(Templates())
+                }}
+            />
 
             <div className="grid gap-4 lg:grid-cols-2">
                 <VersionPanel
@@ -667,6 +692,9 @@ export default function TemplatePage() {
                                                 a newer stored row.
                                             </p>
                                         ) : null}
+                                        <InstallationRolloutStatus
+                                            installationId={installation.id}
+                                        />
                                     </div>
                                     {installState === 'config-pending' &&
                                     serviceId !== null ? (
@@ -735,6 +763,7 @@ export default function TemplatePage() {
                     onOpenChange={(open) => {
                         if (open) return
                         setUpgrade(null)
+                        setLastRollout(null)
                         preview.reset()
                         apply.reset()
                     }}
@@ -751,6 +780,7 @@ export default function TemplatePage() {
                     previewError={preview.error}
                     applyPending={apply.pending}
                     applyError={apply.error}
+                    rollout={lastRollout}
                     onConfirm={confirmUpgrade}
                 />
             ) : null}

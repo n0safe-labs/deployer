@@ -35,6 +35,7 @@
         "@deployer/orchestrator": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
+        "@deployer/runtime-app-contracts": "*",
         "@deployer/runtime-contracts": "*",
         "@deployer/shared": "*",
         "@deployer/shared-utils": "*",

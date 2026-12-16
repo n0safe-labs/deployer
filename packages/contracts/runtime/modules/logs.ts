@@ -33,6 +33,8 @@ export const logsExplorerQuerySchema = z.object({
     serviceIds: z.array(z.uuid()).min(1).max(200),
     /** Narrowing only: the labels the collector copied onto the line. */
     projectId: z.uuid().optional(),
+    /** Narrow to lines collected on one node; absent means every node. */
+    nodeId: z.string().trim().min(1).max(128).optional(),
     /** One deployment's replicas across every selected service. */
     deploymentId: z.uuid().optional(),
     environment: z.string().trim().min(1).max(100).optional(),
@@ -346,8 +348,62 @@ export const logsExplorerContract = logsExplorerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * The fleet-wide durable log stream.
+ *
+ * It reads the same persisted `runtime_logs` rows as `explore`, across every node that wrote
+ * them, and follows new persisted lines. `after`/`afterId` form an exclusive keyset cursor:
+ * reconnect with the last emitted line's `occurredAt`/`id` and nothing is replayed twice.
+ * `follow: false` emits the current matching rows and terminates with an `end` event carrying
+ * the emitted count; `follow: true` keeps querying the store until the caller cancels.
+ */
+export const logsStreamQuerySchema = z.object({
+    /** Services to include. The BFF sends the ids the caller may see; empty is refused. */
+    serviceIds: z.array(z.uuid()).min(1).max(200),
+    deploymentId: z.uuid().optional(),
+    environment: z.string().trim().min(1).max(100).optional(),
+    containers: z.array(z.string().min(1)).max(100).optional(),
+    levels: z.array(runtimeLogLevelSchema).min(1).max(3).optional(),
+    streams: z.array(runtimeLogStreamSchema).min(1).max(2).optional(),
+    search: z.string().trim().min(1).max(512).optional(),
+    nodeId: z.string().trim().min(1).max(128).optional(),
+    since: z.coerce.date().optional(),
+    until: z.coerce.date().optional(),
+    /** Exclusive keyset cursor: only rows newer than this instant (or id at that instant). */
+    after: z.coerce.date().optional(),
+    afterId: z.uuid().optional(),
+    /** True keeps watching the store; false emits the current matching rows and ends. */
+    follow: z.coerce.boolean().default(false),
+    limit: z.coerce.number().int().min(1).max(1_000).default(300),
+})
+export type LogsStreamQuery = z.output<typeof logsStreamQuerySchema>
+
+export const logsStreamEventSchema = z.discriminatedUnion('type', [
+    z.object({
+        type: z.literal('line'),
+        line: runtimeLogLineSchema,
+    }),
+    z.object({
+        type: z.literal('end'),
+        emitted: z.number().int().nonnegative(),
+        reason: z.enum(['caught-up']),
+    }),
+])
+export type LogsStreamEvent = z.output<typeof logsStreamEventSchema>
+
+const logsStreamOps = standard.zod(logsStreamEventSchema, 'logsStream')
+
+export const logsStreamContract = logsStreamOps
+    .list()
+    .path('/logs/stream')
+    .summary('Stream persisted logs across services and nodes')
+    .input((b) => b.query(logsStreamQuerySchema))
+    .output((b) => b.observable(logsStreamEventSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const logsContract = oc
     .meta(openapi({ tags: ['Observability'] }))
-    .router({ explore: logsExplorerContract })
+    .router({ explore: logsExplorerContract, stream: logsStreamContract })
 
 export type LogsContract = typeof logsContract

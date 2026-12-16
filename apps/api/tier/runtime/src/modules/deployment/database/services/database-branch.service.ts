@@ -26,7 +26,7 @@ import {
 } from '../../../database/backup/backup.rules'
 import { managedDatabaseTargetServiceName } from '../../../database/managed-database/managed-database.rules'
 import { ManagedDatabaseStore } from '../../../database/repositories/managed-database.repository'
-import { databaseBackupRoot } from '../../../database/services/database-backup.service'
+import { requireDatabaseBackupRoot } from '../../../database/services/database-backup.service'
 import { ManagedDatabaseService } from '../../../database/services/managed-database/managed-database.service'
 import { PitrService } from '../../../database/services/pitr/pitr.service'
 import {
@@ -181,11 +181,11 @@ function toArtifact(
  */
 export class DatabaseBranchServiceImpl {
     private readonly now: () => Date
-    private readonly root: string
+    private readonly root: string | undefined
 
     constructor(options: DatabaseBranchServiceOptions = {}) {
         this.now = options.now ?? (() => new Date())
-        this.root = options.root ?? databaseBackupRoot()
+        this.root = options.root
     }
 
     list(input: {
@@ -311,7 +311,7 @@ export class DatabaseBranchServiceImpl {
             }
 
             let pitr: BranchPitrWindow | undefined
-            if (input.mode === 'pitr') {
+            if (input.mode === 'pitr' && source.engine === 'postgres') {
                 const pitrService = yield* PitrService
                 const status = yield* pitrService.status(source.id)
                 pitr = {
@@ -377,6 +377,7 @@ export class DatabaseBranchServiceImpl {
                 sourceDatabaseId: source.id,
                 name: planned.value.name,
                 databaseName: planned.value.databaseName,
+                engine: planned.value.engine,
                 mode: planned.value.mode,
                 status: 'creating',
                 sourceBackupExecutionId:
@@ -423,7 +424,8 @@ export class DatabaseBranchServiceImpl {
                 // empty database that looks usable.
                 yield* this.dropDatabase(
                     container.success.containerId,
-                    planned.value.databaseName
+                    planned.value.databaseName,
+                    planned.value.engine
                 ).pipe(Effect.ignore)
                 const failed = yield* store.transition(
                     row.id,
@@ -452,7 +454,8 @@ export class DatabaseBranchServiceImpl {
             // more, so drop it instead of leaving an orphan.
             yield* this.dropDatabase(
                 container.success.containerId,
-                planned.value.databaseName
+                planned.value.databaseName,
+                planned.value.engine
             ).pipe(Effect.ignore)
             const current = yield* store.findById(row.id)
             return this.toView(current ?? row)
@@ -720,6 +723,7 @@ export class DatabaseBranchServiceImpl {
             sourceDatabaseId: row.sourceDatabaseId,
             name: row.name,
             databaseName: row.databaseName,
+            engine: row.engine,
             mode: row.mode as DatabaseBranchMode,
             status,
             sourceBackupExecutionId: row.sourceBackupExecutionId ?? null,
@@ -792,7 +796,7 @@ export class DatabaseBranchServiceImpl {
                 )
             }
 
-            const create = branchCreateCommand(plan.databaseName)
+            const create = branchCreateCommand(plan.databaseName, plan.engine)
             yield* run('Creating the branch database', create.cmd, create.input)
 
             if (plan.sourceKind === 'backup') {
@@ -807,7 +811,10 @@ export class DatabaseBranchServiceImpl {
                 const plaintext = yield* this.readArtifact(artifact)
                 yield* run(
                     'Restoring the backup artifact',
-                    branchBackupRestoreCommand(plan.databaseName),
+                    branchBackupRestoreCommand(plan.databaseName, {
+                        engine: plan.engine,
+                        sourceDatabaseName: plan.sourceDatabaseName,
+                    }),
                     plaintext.toString('base64')
                 )
             } else {
@@ -819,13 +826,16 @@ export class DatabaseBranchServiceImpl {
                         : 'container-default'
                 yield* run(
                     'Copying the source database',
-                    branchLiveCopyCommand(from, plan.databaseName)
+                    branchLiveCopyCommand(from, plan.databaseName, {
+                        engine: plan.engine,
+                        sourceDatabaseName: plan.sourceDatabaseName,
+                    })
                 )
             }
 
             const verified = yield* run(
                 'Verifying the branch database',
-                branchVerifyCommand(plan.databaseName)
+                branchVerifyCommand(plan.databaseName, plan.engine)
             )
             return {
                 sizeBytes: parseBranchDatabaseSize(verified.output),
@@ -836,9 +846,18 @@ export class DatabaseBranchServiceImpl {
     /** Read, checksum and decrypt one artifact; never logs the plaintext. */
     private readArtifact(artifact: BranchArtifactRef) {
         return Effect.gen({ self: this }, function* () {
+            const root =
+                this.root ??
+                (yield* Effect.try({
+                    try: () => requireDatabaseBackupRoot(),
+                    catch: (cause) =>
+                        new RuntimeConflict({
+                            reason: `The backup destination is not configured: ${safeBranchError(reasonOf(cause))}`,
+                        }),
+                }))
             const sealed = yield* fromAbortable(
                 (signal) =>
-                    readFile(join(this.root, artifact.storageKey), { signal }),
+                    readFile(join(root, artifact.storageKey), { signal }),
                 (cause) =>
                     new RuntimeConflict({
                         reason: `The encrypted artifact could not be read: ${safeBranchError(
@@ -884,10 +903,15 @@ export class DatabaseBranchServiceImpl {
         })
     }
 
-    private dropDatabase(containerId: string, databaseName: string) {
+    private dropDatabase(
+        containerId: string,
+        databaseName: string,
+        engine:
+            'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis' = 'postgres'
+    ) {
         return Effect.gen(function* () {
             const docker = yield* DockerEngine
-            const drop = branchDropCommand(databaseName)
+            const drop = branchDropCommand(databaseName, engine)
             yield* docker.exec.run(containerId, [...drop.cmd], drop.input)
         })
     }
@@ -909,7 +933,11 @@ export class DatabaseBranchServiceImpl {
             const container = yield* databases.findRunningContainer(
                 row.sourceDatabaseId
             )
-            yield* this.dropDatabase(container.containerId, row.databaseName)
+            yield* this.dropDatabase(
+                container.containerId,
+                row.databaseName,
+                row.engine
+            )
         })
     }
 }

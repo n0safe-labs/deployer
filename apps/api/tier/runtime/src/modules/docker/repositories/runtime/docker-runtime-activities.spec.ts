@@ -1,6 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { retentionPolicies } from '@deployer/schema/global/platform/retention'
+import { dockerEventLogPolicies } from '@deployer/schema/global/runtime/docker-runtime-activity'
+
 import {
     RuntimeDatabasePort,
     RuntimeDb,
@@ -137,6 +140,23 @@ describe('DockerRuntimeActivities', () => {
     })
 
     it('delegates the retention policy read to the store', async () => {
+        const policy = {
+            enabled: true,
+            usable: true,
+            days: 30,
+            configurationError: null,
+            source: 'policy' as const,
+        }
+        const store = {
+            retentionPolicy: vi.fn(() => Effect.succeed(policy)),
+        }
+        await expect(run(activities.retentionPolicy(), store)).resolves.toEqual(
+            policy
+        )
+        expect(store.retentionPolicy).toHaveBeenCalledOnce()
+    })
+
+    it('delegates the retention days read to the store', async () => {
         const store = {
             retentionDays: vi.fn(() => Effect.succeed(30)),
         }
@@ -160,15 +180,60 @@ describe('DockerRuntimeActivities', () => {
     })
 })
 
-const policyDb = (rows: readonly { retentionDays?: unknown }[]) => ({
+type PolicyDbOptions = {
+    readonly unifiedRows?: readonly {
+        enabled?: unknown
+        retentionDays?: unknown
+        retentionHours?: unknown
+    }[]
+    readonly legacyRows?: readonly { retentionDays?: unknown }[]
+    readonly unifiedFail?: unknown
+    readonly legacyFail?: unknown
+    /** Fails the RuntimeDb call itself, before any query runs. */
+    readonly fail?: unknown
+}
+
+const policyDb = (options: PolicyDbOptions) => ({
     select: () => ({
-        from: () => ({
+        from: (table: unknown) => ({
             where: () => ({
-                limit: () => Promise.resolve(rows),
+                limit: () => {
+                    if (table === retentionPolicies) {
+                        if (options.unifiedFail !== undefined) {
+                            return Promise.reject(options.unifiedFail)
+                        }
+                        return Promise.resolve(options.unifiedRows ?? [])
+                    }
+                    if (table === dockerEventLogPolicies) {
+                        if (options.legacyFail !== undefined) {
+                            return Promise.reject(options.legacyFail)
+                        }
+                        return Promise.resolve(options.legacyRows ?? [])
+                    }
+                    return Promise.reject(
+                        new Error('unexpected table in policy query')
+                    )
+                },
             }),
         }),
     }),
 })
+
+const runStoreRetentionPolicy = (options: PolicyDbOptions) =>
+    Effect.runPromise(
+        new DockerRuntimeActivitiesStore.live().retentionPolicy().pipe(
+            Effect.provideService(RuntimeDb, {
+                use: (fn: (db: unknown) => Promise<unknown>) =>
+                    options.fail !== undefined
+                        ? Effect.fail(options.fail)
+                        : Effect.tryPromise({
+                              try: () => fn(policyDb(options)),
+                              catch: (error) => error,
+                          }),
+            } as never),
+            Effect.provideService(RuntimeDatabasePort, {} as never)
+        )
+    )
 
 const runStoreRetentionDays = (options: {
     rows?: readonly { retentionDays?: unknown }[]
@@ -180,9 +245,16 @@ const runStoreRetentionDays = (options: {
                 use: (fn: (db: unknown) => Promise<unknown>) =>
                     options.fail !== undefined
                         ? Effect.fail(options.fail)
-                        : Effect.promise(() =>
-                              fn(policyDb(options.rows ?? []))
-                          ),
+                        : Effect.tryPromise({
+                              try: () =>
+                                  fn(
+                                      policyDb({
+                                          unifiedRows: [],
+                                          legacyRows: options.rows ?? [],
+                                      })
+                                  ),
+                              catch: (error) => error,
+                          }),
             } as never),
             Effect.provideService(RuntimeDatabasePort, {} as never)
         )
@@ -242,6 +314,127 @@ describe('DockerRuntimeActivitiesStore retention policy', () => {
                 action: 'start',
             })
         )
+    })
+
+    it('uses the unified retention_policies.docker_activity row first', async () => {
+        await expect(
+            runStoreRetentionPolicy({
+                unifiedRows: [
+                    { enabled: true, retentionDays: 30, retentionHours: null },
+                ],
+                legacyRows: [{ retentionDays: 14 }],
+            })
+        ).resolves.toEqual({
+            enabled: true,
+            usable: true,
+            days: 30,
+            configurationError: null,
+            source: 'policy',
+        })
+    })
+
+    it('parks pruning when the unified policy is disabled', async () => {
+        await expect(
+            runStoreRetentionPolicy({
+                unifiedRows: [
+                    { enabled: false, retentionDays: 30, retentionHours: null },
+                ],
+            })
+        ).resolves.toEqual({
+            enabled: false,
+            usable: true,
+            days: null,
+            configurationError: null,
+            source: 'policy',
+        })
+    })
+
+    it('marks out-of-bounds days or retentionHours unusable without clamping', async () => {
+        for (const unifiedRow of [
+            { enabled: true, retentionDays: 0, retentionHours: null },
+            { enabled: true, retentionDays: 3_651, retentionHours: null },
+            { enabled: true, retentionDays: 2.5, retentionHours: null },
+            { enabled: true, retentionDays: 30, retentionHours: 12 },
+        ]) {
+            const policy = await runStoreRetentionPolicy({
+                unifiedRows: [unifiedRow],
+                legacyRows: [{ retentionDays: 14 }],
+            })
+            expect(policy.enabled).toBe(true)
+            expect(policy.usable).toBe(false)
+            expect(policy.days).toBeNull()
+            expect(policy.source).toBe('policy')
+            expect(policy.configurationError).toContain(
+                'retention_policies.docker_activity'
+            )
+        }
+        for (const retentionDays of [1, 3_650]) {
+            const policy = await runStoreRetentionPolicy({
+                unifiedRows: [
+                    { enabled: true, retentionDays, retentionHours: null },
+                ],
+            })
+            expect(policy).toMatchObject({
+                enabled: true,
+                usable: true,
+                days: retentionDays,
+                source: 'policy',
+            })
+        }
+    })
+
+    it('falls back to docker_event_log_policies when no unified row exists', async () => {
+        await expect(
+            runStoreRetentionPolicy({
+                unifiedRows: [],
+                legacyRows: [{ retentionDays: 30 }],
+            })
+        ).resolves.toEqual({
+            enabled: true,
+            usable: true,
+            days: 30,
+            configurationError: null,
+            source: 'docker_event_log_policy',
+        })
+    })
+
+    it('falls back to docker_event_log_policies when retention_policies is missing', async () => {
+        await expect(
+            runStoreRetentionPolicy({
+                unifiedFail: new Error(
+                    'relation "retention_policies" does not exist',
+                    { cause: { code: '42P01' } }
+                ),
+                legacyRows: [{ retentionDays: 14 }],
+            })
+        ).resolves.toEqual({
+            enabled: true,
+            usable: true,
+            days: 14,
+            configurationError: null,
+            source: 'docker_event_log_policy',
+        })
+    })
+
+    it('defaults to 7 days when both policy tables are missing', async () => {
+        const missing = new Error(
+            'relation "retention_policies" does not exist',
+            {
+                cause: { code: '42P01' },
+            }
+        )
+        await expect(
+            runStoreRetentionPolicy({
+                unifiedFail: missing,
+                legacyFail: missing,
+            })
+        ).resolves.toEqual({
+            enabled: true,
+            usable: true,
+            days: DEFAULT_DOCKER_EVENT_LOG_RETENTION_DAYS,
+            configurationError: null,
+            source: 'default',
+        })
     })
 
     it('defaults to 7 days when no policy row exists', async () => {

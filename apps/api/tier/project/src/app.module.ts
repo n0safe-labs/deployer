@@ -29,6 +29,7 @@ import { DeclarativeDomainModule } from './modules/declarative/declarative.modul
 import { DomainModule } from './modules/domain/domain.module'
 import { ManifestDomainModule } from './modules/manifest/manifest.module'
 import { ProjectDomainModule } from './modules/project/project.module'
+import { ProjectRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { ServiceDomainModule } from './modules/service/service.module'
 import { TemplateDomainModule } from './modules/template/template.module'
 
@@ -113,6 +114,7 @@ export class ProjectServiceModule extends createModuleContext({
         DomainModule,
         ManifestDomainModule,
         DeclarativeDomainModule,
+        ProjectRuntimeAppRouteModule,
     ],
     providers: [
         // ── THE DNS SWEEP RUNS HERE, AND ONLY HERE ──────────────────────────

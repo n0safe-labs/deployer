@@ -104,3 +104,26 @@ Prompts encode the safe workflow:
 There is no exec tool, no generic URL/path tool, no approve/reject tool and no
 environment-variable write. The token is never placed in a URL, a tool result or
 an error, and upstream error bodies are reduced to a fixed safe sentence.
+
+## Local runtime debug tools
+
+When the MCP server runs on a node or inside a workload, three local tools talk
+to the node-agent Unix socket (not the BFF):
+
+| Tool             | What it does                                                           |
+| ---------------- | ---------------------------------------------------------------------- |
+| `runtime.info`   | `GET /api/v1/meta` — protocol range and advertised features.           |
+| `runtime.whoami` | `GET /api/v1/meta/whoami` — workload identity and scopes.              |
+| `runtime.call`   | Call one `GET`/`POST`/`DELETE` `/api/v1/...` procedure with JSON body. |
+
+Configure `DEPLOYER_RUNTIME_SOCKET` and `DEPLOYER_RUNTIME_TOKEN` (or
+`DEPLOYER_RUNTIME_TOKEN_FILE`, re-read per request for rotation). The runtime
+token is separate from `DEPLOYER_API_TOKEN` and is never returned or logged.
+
+If the runtime socket or token is absent, the tool returns an `isError` result
+whose text starts with `RUNTIME_UNAVAILABLE [missing-socket]` or
+`[missing-token]`; it never fabricates a response. Canonical runtime HTTP
+errors surface as `RUNTIME_ERROR [<CODE>] <message>` with the runtime token
+redacted, and invalid `runtime.call` methods/paths are rejected as input
+errors. `runtime.call` is annotated non-read-only; `runtime.info` and
+`runtime.whoami` are read-only. See [Runtime API v1](/docs/guides/runtime-protocol).

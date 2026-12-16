@@ -593,7 +593,11 @@ describe('BFF template screens', () => {
         const h = harness()
         const service = new TemplateService.live()
 
-        const input = { templateId, version: '1.0.0' }
+        const input = {
+            templateId,
+            version: '1.0.0',
+            mode: 'install-shape' as const,
+        }
         const result = await h.run(service.runVerification(input))
 
         expect(result).toEqual(verificationRecord)

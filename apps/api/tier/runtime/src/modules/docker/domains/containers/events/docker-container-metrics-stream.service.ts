@@ -20,6 +20,8 @@ import {
     matchesIdentifier,
 } from '../../../common/runtime/runtime-event-filter'
 
+import type { ContainerMetricHistorySample } from './container-metric-history.repository'
+
 import {
     buildMetricsPoolKey,
     extractContainerSelector,
@@ -36,6 +38,18 @@ import {
 } from './container-metrics'
 
 const DEFAULT_METRICS_INTERVAL_MS = 400
+/** Persist at most one sample per container per window so the 400ms live tick stays bounded. */
+export const METRIC_HISTORY_PERSIST_INTERVAL_MS = 5_000
+/** Persisted samples are kept for 24h; the prune runs at most once a minute. */
+export const METRIC_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1_000
+export const METRIC_HISTORY_PRUNE_INTERVAL_MS = 60_000
+
+export type ContainerMetricHistoryWriter = {
+    readonly recordSamples: (
+        samples: readonly ContainerMetricHistorySample[]
+    ) => Promise<unknown>
+    readonly pruneOlderThan?: (cutoff: Date) => Promise<unknown>
+}
 
 export class DockerContainerMetricsStreamService extends AbstractDomainEventStreamService {
     protected readonly streamDomain = 'docker'
@@ -52,12 +66,83 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
         channel: 'docker-metrics-stream',
     })
     private metricsCollectionTick = 0
+    private readonly lastPersistedAt = new Map<string, number>()
+    private lastPruneAt = 0
 
     constructor(
         private readonly dockerEngine: DockerEngineShape,
-        streamPool: CoreEventStreamPoolServiceShape
+        streamPool: CoreEventStreamPoolServiceShape,
+        private readonly historyWriter?: ContainerMetricHistoryWriter
     ) {
         super(streamPool)
+    }
+
+    private async persistMetricEvents(
+        events: readonly DockerRuntimeEvent[],
+        nowMs: number
+    ): Promise<void> {
+        const writer = this.historyWriter
+        if (writer === undefined || events.length === 0) return
+        try {
+            const rows: ContainerMetricHistorySample[] = []
+            for (const event of events) {
+                if (
+                    event.source !== 'container' ||
+                    event.action !== 'metrics'
+                ) {
+                    continue
+                }
+                const containerId = event.payload.containerId
+                const metrics = event.payload.metrics
+                if (!containerId || metrics === undefined || metrics === null) {
+                    continue
+                }
+                const last = this.lastPersistedAt.get(containerId)
+                if (
+                    last !== undefined &&
+                    nowMs - last < METRIC_HISTORY_PERSIST_INTERVAL_MS
+                ) {
+                    continue
+                }
+                rows.push({
+                    containerId,
+                    containerName: event.payload.containerName ?? null,
+                    nodeId: event.nodeId ?? null,
+                    cpu: metrics.cpu,
+                    memory: metrics.memory,
+                    networkRxKb: metrics.networkRxKb,
+                    networkTxKb: metrics.networkTxKb,
+                    ioReadKb: metrics.ioReadKb,
+                    ioWriteKb: metrics.ioWriteKb,
+                    sampledAt: new Date(metrics.at),
+                })
+            }
+            if (rows.length === 0) return
+            await writer.recordSamples(rows)
+            for (const row of rows) {
+                this.lastPersistedAt.set(row.containerId, nowMs)
+            }
+            if (
+                writer.pruneOlderThan !== undefined &&
+                nowMs - this.lastPruneAt >= METRIC_HISTORY_PRUNE_INTERVAL_MS
+            ) {
+                this.lastPruneAt = nowMs
+                await writer
+                    .pruneOlderThan(
+                        new Date(nowMs - METRIC_HISTORY_RETENTION_MS)
+                    )
+                    .catch((error: unknown) => {
+                        this.logger.warn(
+                            `Container metric history prune failed: ${formatError(error)}`
+                        )
+                    })
+            }
+        } catch (error) {
+            // Persistence is best-effort history; the live stream still reports the measured sample.
+            this.logger.warn(
+                `Container metric history write failed: ${formatError(error)}`
+            )
+        }
     }
 
     stream(
@@ -219,6 +304,7 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
                     source: 'systeminformation',
                 })
             }
+            await this.persistMetricEvents(events, now)
             return events
         }
 
@@ -241,7 +327,13 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
             )
         }
 
-        return this.collectFallbackMetricEvents(selector, timestamp, now)
+        const fallbackEvents = await this.collectFallbackMetricEvents(
+            selector,
+            timestamp,
+            now
+        )
+        await this.persistMetricEvents(fallbackEvents, now)
+        return fallbackEvents
     }
 
     private async collectFallbackMetricEvents(

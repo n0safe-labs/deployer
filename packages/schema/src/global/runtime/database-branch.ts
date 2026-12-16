@@ -37,6 +37,11 @@ export const databaseBranches = pgTable(
         databaseName: text('database_name').notNull(),
         /** live | backup | pitr */
         mode: text('mode').notNull(),
+        /** The source engine the branch was created on (persisted evidence). */
+        engine: text('engine')
+            .$type<'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'>()
+            .notNull()
+            .default('postgres'),
         /**
          * creating | restoring | ready | failed | expiring | expired | deleting |
          * deleted. `ready` is only written after the restore exited 0 and the

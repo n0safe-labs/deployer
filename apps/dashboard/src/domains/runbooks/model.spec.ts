@@ -21,6 +21,7 @@ import {
     APPROVAL_STATUS,
     approverIdsOf,
     configEntries,
+    defaultActionConfigJson,
     emptyActionDraft,
     emptyRunbookForm,
     formErrors,
@@ -108,6 +109,7 @@ function approval(overrides: Partial<RunbookApproval> = {}): RunbookApproval {
         id: 'approval-1',
         runbookId: '11111111-1111-4111-8111-111111111111',
         runId: 'run-1',
+        actionRunId: null,
         requestedBy: 'user-1',
         approverUserIds: ['approver-1'],
         status: 'pending',
@@ -154,11 +156,83 @@ describe('status words and tones', () => {
         for (const kind of TRIGGER_KINDS) {
             expect(triggerLabel(kind)).toBe(copy.trigger[kind])
         }
+        expect(ACTION_KINDS).toEqual(
+            expect.arrayContaining(['approval', 'wait'])
+        )
         for (const kind of ACTION_KINDS) {
             expect(actionKindLabel(kind)).toBe(copy.actionKind[kind])
         }
         expect(runbookState({ enabled: false }).tone).toBe('idle')
         expect(runbookState({ enabled: true }).tone).toBe('live')
+    })
+})
+
+describe('action kind forms for approval and wait', () => {
+    it('seeds starter config JSON for the new real kinds', () => {
+        expect(JSON.parse(defaultActionConfigJson('approval'))).toEqual({
+            approverUserIds: [],
+            ttlSeconds: 3600,
+        })
+        expect(JSON.parse(defaultActionConfigJson('wait'))).toEqual({
+            seconds: 60,
+        })
+        expect(defaultActionConfigJson('restart')).toBe('{}')
+        expect(emptyActionDraft('approval').configJson).toContain(
+            'approverUserIds'
+        )
+    })
+
+    it('serializes approval and wait actions through the runbook form', () => {
+        const form = {
+            ...emptyRunbookForm(),
+            name: 'Approval then wait',
+            actions: [
+                {
+                    kind: 'approval' as const,
+                    configJson: JSON.stringify({
+                        approverUserIds: ['approver-1'],
+                        ttlSeconds: 600,
+                    }),
+                    continueOnFailure: false,
+                    retries: '0',
+                    timeoutSeconds: '',
+                },
+                {
+                    kind: 'wait' as const,
+                    configJson: JSON.stringify({ seconds: 30 }),
+                    continueOnFailure: false,
+                    retries: '0',
+                    timeoutSeconds: '',
+                },
+            ],
+        }
+        const input = formToCreateInput(form)
+        expect(input.actions).toEqual([
+            {
+                kind: 'approval',
+                config: { approverUserIds: ['approver-1'], ttlSeconds: 600 },
+                continueOnFailure: false,
+                retries: 0,
+                timeoutSeconds: null,
+            },
+            {
+                kind: 'wait',
+                config: { seconds: 30 },
+                continueOnFailure: false,
+                retries: 0,
+                timeoutSeconds: null,
+            },
+        ])
+    })
+
+    it('exposes delete control copy for the detail screen', () => {
+        expect(copy.detail.deleteButton.length).toBeGreaterThan(0)
+        expect(copy.detail.deleteConfirmTitle('Recover API')).toContain(
+            'Recover API'
+        )
+        expect(copy.detail.deleteConfirmDescription).toContain(
+            'cannot be undone'
+        )
     })
 })
 

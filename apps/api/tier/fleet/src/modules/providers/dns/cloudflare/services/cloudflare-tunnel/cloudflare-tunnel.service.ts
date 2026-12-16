@@ -156,6 +156,69 @@ const fetchConnections = (
     )
 
 /**
+ * The tunnel's configured ingress rules, with the read's own outcome. A tunnel created a moment
+ * ago answers 404/1055 ("configuration not found") which is the empty case, not an error; any
+ * other refusal is reported beside the empty array so the screen says "could not read" instead of
+ * drawing "no routes".
+ */
+const fetchTunnelRoutes = (
+    client: Cloudflare,
+    accountId: string,
+    tunnelId: string
+): Effect.Effect<{
+    routes: { hostname: string | null; path: string | null; service: string }[]
+    error: string | null
+}> =>
+    attempt(() =>
+        client.zeroTrust.tunnels.cloudflared.configurations.get(tunnelId, {
+            account_id: accountId,
+        })
+    ).pipe(
+        Effect.map((current) => ({
+            routes: (
+                (current.config?.ingress ??
+                    []) as readonly CloudflareIngressRule[]
+            ).map((rule) => ({
+                hostname: rule.hostname ?? null,
+                path: rule.path ?? null,
+                service: typeof rule.service === 'string' ? rule.service : '',
+            })),
+            error: null as string | null,
+        })),
+        Effect.catch((error) => {
+            if (isNotFound(error)) {
+                return Effect.succeed({
+                    routes: [] as {
+                        hostname: string | null
+                        path: string | null
+                        service: string
+                    }[],
+                    error: null as string | null,
+                })
+            }
+            const reason =
+                error instanceof Error ? error.message : String(error)
+            return Effect.logWarning(
+                `cloudflareFetchTunnelRoutes failed for tunnel ${tunnelId}: ${reason}`
+            ).pipe(
+                Effect.as({
+                    routes: [] as {
+                        hostname: string | null
+                        path: string | null
+                        service: string
+                    }[],
+                    error: reason,
+                })
+            )
+        })
+    )
+
+const TUNNEL_TRAFFIC = {
+    available: false as const,
+    detail: 'Cloudflare tunnel API exposes connection health, not traffic byte counters.',
+}
+
+/**
  * The live tunnel with this name, or `null`.
  *
  * Cloudflare enforces tunnel names per account (error 1013 — "You already
@@ -352,7 +415,19 @@ export type CloudflareTunnelServiceShape = {
         providerId: string,
         tunnelId: string
     ) => Effect.Effect<
-        { tunnel: TunnelShape | null; error: string | null },
+        {
+            tunnel: TunnelShape | null
+            routes: {
+                hostname: string | null
+                path: string | null
+                service: string
+            }[]
+            routesError: string | null
+            health: TunnelHealth
+            traffic: typeof TUNNEL_TRAFFIC
+            notChecked: ('routes' | 'connections' | 'traffic')[]
+            error: string | null
+        },
         unknown,
         TunnelRequirements
     >
@@ -447,6 +522,30 @@ export class CloudflareTunnelService extends Context.Service<
         ): ReturnType<CloudflareTunnelServiceShape['getTunnel']> {
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
+                const empty = (
+                    error: string
+                ): {
+                    tunnel: TunnelShape | null
+                    routes: []
+                    routesError: string | null
+                    health: TunnelHealth
+                    traffic: typeof TUNNEL_TRAFFIC
+                    notChecked: ('routes' | 'connections' | 'traffic')[]
+                    error: string | null
+                } => ({
+                    tunnel: null,
+                    routes: [],
+                    routesError: null,
+                    health: {
+                        status: 'unknown',
+                        checkedAt: new Date().toISOString(),
+                        connections: 0,
+                        error,
+                    },
+                    traffic: TUNNEL_TRAFFIC,
+                    notChecked: ['routes', 'connections', 'traffic'],
+                    error,
+                })
                 return yield* Effect.gen(function* () {
                     const { client, accountId } = yield* clientFor(
                         apps,
@@ -457,25 +556,40 @@ export class CloudflareTunnelService extends Context.Service<
                             account_id: accountId,
                         })
                     )
-                    const links = yield* fetchConnections(
-                        client,
-                        accountId,
-                        tunnelId
+                    const [links, routeRead] = yield* Effect.all(
+                        [
+                            fetchConnections(client, accountId, tunnelId),
+                            fetchTunnelRoutes(client, accountId, tunnelId),
+                        ] as const,
+                        { concurrency: 'unbounded' }
                     )
+                    const shape = toTunnelShape(tunnel, links.connections)
+                    const active = links.connections.filter(
+                        (c) => !c.isPendingReconnect
+                    ).length
+                    const notChecked: ('routes' | 'connections' | 'traffic')[] =
+                        ['traffic']
+                    if (links.error !== null) notChecked.unshift('connections')
+                    if (routeRead.error !== null) notChecked.unshift('routes')
                     return {
-                        tunnel: toTunnelShape(tunnel, links.connections),
-                        error: links.error,
+                        tunnel: shape,
+                        routes: routeRead.routes,
+                        routesError: routeRead.error,
+                        health: {
+                            status: shape.status ?? 'unknown',
+                            checkedAt: new Date().toISOString(),
+                            connections: active,
+                            error: links.error,
+                        } satisfies TunnelHealth,
+                        traffic: TUNNEL_TRAFFIC,
+                        notChecked,
+                        error: links.error ?? routeRead.error,
                     }
                 }).pipe(
                     Effect.catch((err) =>
                         Effect.logWarning(
                             `cloudflareGetTunnel failed for provider ${providerId}: ${err instanceof Error ? err.message : String(err)}`
-                        ).pipe(
-                            Effect.as({
-                                tunnel: null as TunnelShape | null,
-                                error: toCloudflareErrorMessage(err),
-                            })
-                        )
+                        ).pipe(Effect.as(empty(toCloudflareErrorMessage(err))))
                     )
                 )
             })

@@ -21,8 +21,13 @@ export const organizationsEndpoints = {
     transferOwnership: organizations.transferOwnership,
     invitationCreate: organizations.invitationCreate,
     invitationRevoke: organizations.invitationRevoke,
+    invitationResend: organizations.invitationResend,
     invitationAccept: organizations.invitationAccept,
     invitationDecline: organizations.invitationDecline,
+    roleBindings: organizations.roleBindings,
+    roleBindingCreate: organizations.roleBindingCreate,
+    roleBindingRemove: organizations.roleBindingRemove,
+    effectiveAccess: organizations.effectiveAccess,
 } as const
 
 export type OrganizationsEndpoints = typeof organizationsEndpoints

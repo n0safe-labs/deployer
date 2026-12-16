@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronRight, File as FileIcon, Folder, RefreshCw } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 
 import type { ContainerFileEntry } from '@deployer/bff-contracts'
 import {
@@ -10,12 +10,14 @@ import {
     ConfirmDialog,
     DataTable,
     EmptyState,
+    errorMessage,
     Field,
     FileDrop,
     FormSheet,
     InlineAlert,
     Panel,
     rules,
+    Textarea,
     TextInput,
     Time,
     useFormState,
@@ -24,11 +26,20 @@ import {
 
 import {
     useContainerFile,
+    useContainerFileWrite,
     useContainerFiles,
     useCreateContainerFolder,
     useDeleteContainerEntry,
     useUploadContainerFiles,
 } from '@/domains/containers/hooks'
+import {
+    applyContainerFileEditDraft,
+    containerFileEditFromContent,
+    isContainerFileEditDirty,
+    markContainerFileEditSaved,
+    resetContainerFileEdit,
+    type ContainerFileEditState,
+} from '@/domains/containers/models'
 import {
     containerPathCrumbs,
     joinContainerPath,
@@ -129,7 +140,12 @@ export function FilesTab({
     const [folderOpen, setFolderOpen] = useState(false)
     const [doomed, setDoomed] = useState<ContainerFileEntry | null>(null)
     const upload = useUploadContainerFiles(containerId)
+    const write = useContainerFileWrite(containerId)
     const remove = useDeleteContainerEntry(containerId)
+    const [editing, setEditing] = useState(false)
+    const [editState, setEditState] = useState<ContainerFileEditState | null>(
+        null
+    )
 
     const entries = useMemo(
         () => sortNodes(listing.data?.entries ?? [], sort),
@@ -145,6 +161,17 @@ export function FilesTab({
         (listing.isError && !listing.data) ||
         listing.data?.notChecked.includes('files')
     const file = openPath === '' ? undefined : fileQuery.data
+    const filePath = file?.path
+    const fileContent = file?.content
+
+    useEffect(() => {
+        setEditing(false)
+        setEditState(
+            filePath === undefined || fileContent === undefined
+                ? null
+                : containerFileEditFromContent(fileContent)
+        )
+    }, [filePath, fileContent])
 
     const crumbs = containerPathCrumbs(dir)
 
@@ -332,7 +359,7 @@ export function FilesTab({
                         denied || unread ? undefined : (
                             <EmptyState
                                 title="This folder is empty"
-                                hint="Upload text files below, or create a folder to organise them."
+                                hint="Upload files below, or create a folder to organise them."
                             />
                         )
                     }
@@ -368,23 +395,122 @@ export function FilesTab({
                     title={file.path.split('/').pop() ?? file.path}
                     meta={file.path}
                     actions={
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => {
-                                onOpenChange('')
-                            }}
-                        >
-                            Close file
-                        </Button>
+                        <>
+                            {editing ? (
+                                <>
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={write.pending}
+                                        onClick={() => {
+                                            setEditState((state) =>
+                                                state === null
+                                                    ? state
+                                                    : resetContainerFileEdit(
+                                                          state
+                                                      )
+                                            )
+                                            setEditing(false)
+                                        }}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="primary"
+                                        loading={write.pending}
+                                        disabled={
+                                            editState === null ||
+                                            !isContainerFileEditDirty(editState)
+                                        }
+                                        onClick={() => {
+                                            if (editState === null) return
+                                            void write
+                                                .mutateAsync({
+                                                    path: file.path,
+                                                    content: editState.draft,
+                                                })
+                                                .then(() => {
+                                                    setEditState((state) =>
+                                                        state === null
+                                                            ? state
+                                                            : markContainerFileEditSaved(
+                                                                  state
+                                                              )
+                                                    )
+                                                    setEditing(false)
+                                                })
+                                                .catch(() => undefined)
+                                        }}
+                                    >
+                                        Save file
+                                    </Button>
+                                </>
+                            ) : (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setEditState(
+                                            containerFileEditFromContent(
+                                                file.content
+                                            )
+                                        )
+                                        setEditing(true)
+                                    }}
+                                >
+                                    Edit file
+                                </Button>
+                            )}
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                    onOpenChange('')
+                                }}
+                            >
+                                Close file
+                            </Button>
+                        </>
                     }
                     padded
                 >
-                    <CodeBlock
-                        code={file.content}
-                        label={`Contents of ${file.path}`}
-                        maxHeight="22rem"
-                    />
+                    {write.error !== null ? (
+                        <InlineAlert tone="warn" title="File was not saved">
+                            <p>{errorMessage(write.error)}</p>
+                        </InlineAlert>
+                    ) : null}
+                    {editing && editState !== null ? (
+                        <div className="space-y-2">
+                            <Textarea
+                                aria-label={`Edit ${file.path}`}
+                                mono
+                                rows={16}
+                                value={editState.draft}
+                                onChange={(event) => {
+                                    setEditState((state) =>
+                                        state === null
+                                            ? state
+                                            : applyContainerFileEditDraft(
+                                                  state,
+                                                  event.target.value
+                                              )
+                                    )
+                                }}
+                            />
+                            <p className="text-muted-foreground text-xs">
+                                {isContainerFileEditDirty(editState)
+                                    ? 'Unsaved changes'
+                                    : 'No changes yet'}
+                            </p>
+                        </div>
+                    ) : (
+                        <CodeBlock
+                            code={file.content}
+                            label={`Contents of ${file.path}`}
+                            maxHeight="22rem"
+                        />
+                    )}
                 </Panel>
             ) : openPath !== '' ? (
                 fileQuery.isError ? (
@@ -409,13 +535,18 @@ export function FilesTab({
 
             <Panel
                 title="Upload"
-                description={`Writes text files into ${dir}.`}
+                description={`Writes text or binary files (up to 5 MB each) into ${dir}.`}
                 padded
             >
+                {upload.error !== null ? (
+                    <InlineAlert tone="warn" title="Upload failed">
+                        <p>{errorMessage(upload.error)}</p>
+                    </InlineAlert>
+                ) : null}
                 <FileDrop
                     multiple
                     label="Choose files or drop them here"
-                    hint="Text files are written to the container. Binary files are not supported yet."
+                    hint="Text files are written as utf8; binary files are encoded as base64. Files above 5 MB are refused with an error."
                     disabled={unread ?? upload.pending}
                     onFiles={(files) => {
                         upload.mutate({ dir, files })

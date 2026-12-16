@@ -44,10 +44,12 @@ export interface EdgeContext {
 export function TunnelCard({
     tunnel,
     edge,
+    onInspect,
     onRemove,
 }: {
     tunnel: NetworkTunnel
     edge: EdgeContext
+    onInspect: () => void
     onRemove: () => void
 }) {
     const mark = tunnelMark(tunnel.status)
@@ -79,15 +81,25 @@ export function TunnelCard({
                     </div>
                 </div>
                 <div className="flex max-w-64 flex-col items-end gap-1">
-                    <Button
-                        size="sm"
-                        variant="danger"
-                        aria-label={`Delete tunnel ${label}`}
-                        disabled={tunnel.usedByStack}
-                        onClick={onRemove}
-                    >
-                        Delete tunnel
-                    </Button>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Inspect tunnel ${label}`}
+                            onClick={onInspect}
+                        >
+                            Details
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="danger"
+                            aria-label={`Delete tunnel ${label}`}
+                            disabled={tunnel.usedByStack}
+                            onClick={onRemove}
+                        >
+                            Delete tunnel
+                        </Button>
+                    </div>
                     {tunnel.usedByStack ? (
                         <p className="text-muted-foreground text-right text-sm">
                             The public edge runs on this tunnel; tear the lane

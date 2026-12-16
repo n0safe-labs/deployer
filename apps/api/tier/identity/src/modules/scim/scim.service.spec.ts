@@ -159,7 +159,12 @@ describe('SCIM user idempotency', () => {
                         userName: 'jane@example.com',
                         externalId: 'okta-123',
                     },
-                    { tokenId: 't', tokenName: 'n', createdBy: null }
+                    {
+                        tokenId: 't',
+                        tokenName: 'n',
+                        createdBy: null,
+                        organizationId: null,
+                    }
                 )
                 .pipe(
                     Effect.provideService(DatabasePort, {} as never),
@@ -193,6 +198,7 @@ describe('SCIM deprovisioning (SEC-081)', () => {
             updateLocalUser: () => Effect.void,
             revokeUserGrants: vi.fn(() => Effect.void),
             revokeUserCredentials: vi.fn(() => Effect.void),
+            revokeUserOrganizationAccess: vi.fn(() => Effect.void),
             localUser: () =>
                 Effect.succeed({
                     name: 'Jane',
@@ -212,7 +218,12 @@ describe('SCIM deprovisioning (SEC-081)', () => {
                             { op: 'replace', path: 'active', value: false },
                         ],
                     },
-                    { tokenId: 't', tokenName: 'n', createdBy: 'admin-1' }
+                    {
+                        tokenId: 't',
+                        tokenName: 'n',
+                        createdBy: 'admin-1',
+                        organizationId: null,
+                    }
                 )
                 .pipe(
                     Effect.provideService(DatabasePort, {} as never),

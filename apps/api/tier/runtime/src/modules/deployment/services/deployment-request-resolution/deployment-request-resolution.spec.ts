@@ -94,6 +94,54 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
         })
     })
 
+    it('resolves saved build resources and carries them in the effective config', () => {
+        const base = savedService()
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...base,
+                builderConfig: {
+                    ...base.builderConfig,
+                    buildResources: {
+                        timeoutSeconds: 240,
+                        cpuCores: 4,
+                        memoryMiB: 2048,
+                    },
+                },
+            },
+        })
+
+        expect(settings.buildResources).toEqual({
+            timeoutSeconds: 240,
+            cpuCores: 4,
+            memoryMiB: 2048,
+        })
+        expect(settings.effectiveConfig.buildResources).toEqual({
+            timeoutSeconds: 240,
+            cpuCores: 4,
+            memoryMiB: 2048,
+        })
+    })
+
+    it('ignores out-of-range build resources instead of clamping them', () => {
+        const base = savedService()
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...base,
+                builderConfig: {
+                    ...base.builderConfig,
+                    buildResources: {
+                        timeoutSeconds: 30,
+                        cpuCores: 0,
+                        memoryMiB: 64,
+                    },
+                },
+            },
+        })
+
+        expect(settings.buildResources).toBeNull()
+        expect(settings.effectiveConfig).not.toHaveProperty('buildResources')
+    })
+
     it('deploys with no client source at all (one-click)', () => {
         const settings = resolveDeploymentRequest({ service: savedService() })
 

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     boolean,
     index,
@@ -41,6 +42,8 @@ export const runtimeLogs = pgTable(
         fingerprint: text('fingerprint').notNull(),
         containerId: text('container_id').notNull(),
         containerName: text('container_name').notNull(),
+        /** The fleet node that collected the line; null when the runtime had no node identity. */
+        nodeId: text('node_id'),
         serviceId: uuid('service_id'),
         projectId: uuid('project_id'),
         deploymentId: uuid('deployment_id'),
@@ -49,6 +52,15 @@ export const runtimeLogs = pgTable(
         stream: text('stream').notNull(),
         level: text('level').notNull(),
         message: text('message').notNull(),
+        /** Structured fields emitted by an app logger; null for container lines. */
+        fields: jsonb('fields').$type<Record<string, unknown>>(),
+        /** W3C traceparent as received from the runtime. */
+        traceparent: text('traceparent'),
+        traceId: text('trace_id'),
+        spanId: text('span_id'),
+        organizationId: text('organization_id'),
+        /** `container` for the Docker tail; app emitters set their own tag. */
+        source: text('source').notNull().default('container'),
         /** The engine's timestamp, not when the collector happened to read it. */
         occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
         receivedAt: timestamp('received_at', { withTimezone: true })
@@ -69,12 +81,36 @@ export const runtimeLogs = pgTable(
             table.containerId,
             table.occurredAt
         ),
+        index('runtime_logs_node_occurred_idx').on(
+            table.nodeId,
+            table.occurredAt
+        ),
         index('runtime_logs_occurred_idx').on(table.occurredAt),
         // Explorer keyset page: service boundary + newest-first tie-broken order (0259).
         index('runtime_logs_service_occurred_id_idx').on(
             table.serviceId,
             table.occurredAt.desc(),
             table.id.desc()
+        ),
+        index('runtime_logs_deployment_occurred_id_idx').on(
+            table.deploymentId,
+            table.occurredAt.desc(),
+            table.id.desc()
+        ),
+        index('runtime_logs_service_env_occurred_idx').on(
+            table.serviceId,
+            table.environment,
+            table.occurredAt.desc(),
+            table.id.desc()
+        ),
+        index('runtime_logs_org_service_occurred_idx').on(
+            table.organizationId,
+            table.serviceId,
+            table.occurredAt.desc()
+        ),
+        index('runtime_logs_fields_gin_idx').using(
+            'gin',
+            sql`${table.fields} jsonb_path_ops`
         ),
     ]
 )

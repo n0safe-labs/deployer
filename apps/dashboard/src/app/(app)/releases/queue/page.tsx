@@ -3,7 +3,10 @@
 import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
-import type { ReleaseQueueDeadLetter } from '@deployer/bff-contracts'
+import type {
+    ReleaseQueueDeadLetter,
+    ReleaseQueuePolicy,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -11,6 +14,7 @@ import {
     DataTable,
     EmptyState,
     Field,
+    InlineAlert,
     KeyValueList,
     NotChecked,
     PageFrame,
@@ -22,8 +26,11 @@ import {
     Select,
     Skeleton,
     StatusMark,
+    Switch,
+    TextInput,
     Textarea,
     Time,
+    errorMessage,
     type ActionMenuItem,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
@@ -33,7 +40,10 @@ import {
     useReplayDeadLetter,
     useReleaseQueueDeadLetters,
 } from '@/domains/releases/hooks/dead-letter-hooks'
-import { useReleaseQueue } from '@/domains/releases/hooks'
+import {
+    useReleaseQueue,
+    useUpdateQueueRetryPolicy,
+} from '@/domains/releases/hooks'
 import {
     DEAD_LETTER_REASON_OPTIONS,
     DEAD_LETTER_REASON_VALUES,
@@ -107,6 +117,8 @@ export default function ReleaseQueuePage() {
         useState<ReleaseQueueDeadLetter | null>(null)
     const [replayReason, setReplayReason] = useState('')
     const replay = useReplayDeadLetter()
+    const [editingPolicy, setEditingPolicy] =
+        useState<ReleaseQueuePolicy | null>(null)
 
     if (queue.isError && queue.data === undefined) {
         return (
@@ -574,8 +586,8 @@ export default function ReleaseQueuePage() {
                         <p className="text-muted-foreground mt-3 text-xs">
                             {slots.globalMax === null &&
                             slots.perProject === null
-                                ? 'The runtime does not report a concurrency limit today, so there is nothing to save here. A missing limit is shown as “Not reported”, never as 0.'
-                                : 'The runtime reports the limits it enforces; a missing one is shown as “Not reported”, never as 0. There is nothing to edit here.'}
+                                ? 'The runtime does not report a concurrency limit today. A missing limit is shown as “Not reported”, never as 0.'
+                                : 'The runtime reports the limits it enforces; a missing one is shown as “Not reported”, never as 0. Per-project limits are edited in each project’s settings, and a service’s release policy picks allow, queue or cancel.'}
                         </p>
                     </Panel>
 
@@ -593,30 +605,55 @@ export default function ReleaseQueuePage() {
                         ) : (
                             <ul className="divide-border divide-y text-sm">
                                 {policies.map((policy) => (
-                                    <li
-                                        key={policy.id}
-                                        className="flex items-center justify-between gap-3 py-2"
-                                    >
-                                        <span className="min-w-0 truncate">
-                                            {policy.label}
-                                            {policy.jobType === null
-                                                ? ''
-                                                : ` · ${policy.jobType}`}
-                                        </span>
-                                        <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                                            {policy.maxAttempts}{' '}
-                                            {policy.maxAttempts === 1
-                                                ? 'attempt'
-                                                : 'attempts'}{' '}
-                                            ·{' '}
-                                            {policy.strategy.replaceAll(
-                                                '_',
-                                                ' '
-                                            )}
-                                            {policy.enabled ? null : (
-                                                <Badge>Off</Badge>
-                                            )}
-                                        </span>
+                                    <li key={policy.id} className="py-2">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <span className="min-w-0 truncate">
+                                                {policy.label}
+                                                {policy.jobType === null
+                                                    ? ''
+                                                    : ` · ${policy.jobType}`}
+                                            </span>
+                                            <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
+                                                {policy.maxAttempts}{' '}
+                                                {policy.maxAttempts === 1
+                                                    ? 'attempt'
+                                                    : 'attempts'}{' '}
+                                                ·{' '}
+                                                {policy.strategy.replaceAll(
+                                                    '_',
+                                                    ' '
+                                                )}
+                                                {policy.enabled ? null : (
+                                                    <Badge>Off</Badge>
+                                                )}
+                                                <Button
+                                                    size="sm"
+                                                    variant="quiet"
+                                                    disabled={
+                                                        policy.revision === null
+                                                    }
+                                                    onClick={() => {
+                                                        setEditingPolicy(policy)
+                                                    }}
+                                                >
+                                                    Edit
+                                                </Button>
+                                            </span>
+                                        </div>
+                                        {editingPolicy?.id === policy.id ? (
+                                            <RetryPolicyEditor
+                                                policy={policy}
+                                                onCancel={() => {
+                                                    setEditingPolicy(null)
+                                                }}
+                                                onSaved={() => {
+                                                    setEditingPolicy(null)
+                                                }}
+                                                onConflict={() => {
+                                                    void queue.refetch()
+                                                }}
+                                            />
+                                        ) : null}
                                     </li>
                                 ))}
                             </ul>
@@ -640,7 +677,7 @@ export default function ReleaseQueuePage() {
                                             {projectSlotText(
                                                 project.running,
                                                 project.waiting,
-                                                perProjectLimit
+                                                project.limit ?? perProjectLimit
                                             )}
                                             {project.blocked === 0
                                                 ? ''
@@ -712,6 +749,212 @@ export default function ReleaseQueuePage() {
                 </Field>
             </ConfirmDialog>
         </PageFrame>
+    )
+}
+
+const RETRY_STRATEGY_OPTIONS = [
+    { value: 'fixed', label: 'Fixed delay' },
+    { value: 'linear', label: 'Linear backoff' },
+    { value: 'exponential', label: 'Exponential backoff' },
+    { value: 'exponential_jitter', label: 'Exponential with jitter' },
+] as const
+
+function RetryPolicyEditor({
+    policy,
+    onCancel,
+    onSaved,
+    onConflict,
+}: {
+    policy: ReleaseQueuePolicy
+    onCancel: () => void
+    onSaved: () => void
+    onConflict: () => void
+}) {
+    const update = useUpdateQueueRetryPolicy()
+    const [maxAttempts, setMaxAttempts] = useState(String(policy.maxAttempts))
+    const [strategy, setStrategy] = useState(String(policy.strategy))
+    const [initialBackoffMs, setInitialBackoffMs] = useState(
+        String(policy.initialBackoffMs)
+    )
+    const [maxBackoffMs, setMaxBackoffMs] = useState(
+        String(policy.maxBackoffMs)
+    )
+    const [multiplier, setMultiplier] = useState(String(policy.multiplier))
+    const [jitterRatio, setJitterRatio] = useState(String(policy.jitterRatio))
+    const [enabled, setEnabled] = useState(policy.enabled)
+    const [error, setError] = useState<string | null>(null)
+
+    const attempts = Number(maxAttempts)
+    const initial = Number(initialBackoffMs)
+    const maximum = Number(maxBackoffMs)
+    const factor = Number(multiplier)
+    const jitter = Number(jitterRatio)
+    const valid =
+        Number.isInteger(attempts) &&
+        attempts >= 1 &&
+        attempts <= 20 &&
+        Number.isInteger(initial) &&
+        initial >= 0 &&
+        initial <= 600_000 &&
+        Number.isInteger(maximum) &&
+        maximum >= 0 &&
+        maximum <= 3_600_000 &&
+        Number.isFinite(factor) &&
+        factor >= 1 &&
+        factor <= 10 &&
+        Number.isFinite(jitter) &&
+        jitter >= 0 &&
+        jitter <= 1
+
+    const save = async () => {
+        setError(null)
+        try {
+            await update.mutateAsync({
+                policyId: policy.id,
+                body: {
+                    label: policy.label,
+                    ...(policy.jobType === null
+                        ? {}
+                        : { jobType: policy.jobType }),
+                    ...(policy.nodeType === null ||
+                    policy.nodeType === undefined
+                        ? {}
+                        : {
+                              nodeType: policy.nodeType as never,
+                          }),
+                    ...(policy.taskType === null ||
+                    policy.taskType === undefined
+                        ? {}
+                        : { taskType: policy.taskType as never }),
+                    maxAttempts: attempts,
+                    strategy: strategy as ReleaseQueuePolicy['strategy'],
+                    initialBackoffMs: initial,
+                    maxBackoffMs: maximum,
+                    multiplier: factor,
+                    jitterRatio: jitter,
+                    retryableErrorCodes: [
+                        ...(policy.retryableErrorCodes ?? []),
+                    ],
+                    nonRetryableErrorCodes: [
+                        ...(policy.nonRetryableErrorCodes ?? []),
+                    ],
+                    enabled,
+                    metadata: policy.metadata ?? null,
+                    expectedRevision: policy.revision ?? 1,
+                },
+            })
+            onSaved()
+        } catch (cause) {
+            const message = errorMessage(cause)
+            setError(message)
+            if (
+                /changed since it was read|expected revision|conflict/i.test(
+                    message
+                )
+            ) {
+                onConflict()
+            }
+        }
+    }
+
+    return (
+        <div className="border-border mt-3 space-y-4 rounded-lg border p-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Attempts" hint="Whole number from 1 to 20.">
+                    <TextInput
+                        value={maxAttempts}
+                        inputMode="numeric"
+                        mono
+                        onChange={(event) => {
+                            setMaxAttempts(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field label="Backoff strategy">
+                    <Select
+                        value={strategy}
+                        onValueChange={setStrategy}
+                        options={[...RETRY_STRATEGY_OPTIONS]}
+                    />
+                </Field>
+                <Field label="Initial backoff (ms)" hint="0 to 600000.">
+                    <TextInput
+                        value={initialBackoffMs}
+                        inputMode="numeric"
+                        mono
+                        onChange={(event) => {
+                            setInitialBackoffMs(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field label="Maximum backoff (ms)" hint="0 to 3600000.">
+                    <TextInput
+                        value={maxBackoffMs}
+                        inputMode="numeric"
+                        mono
+                        onChange={(event) => {
+                            setMaxBackoffMs(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field label="Multiplier" hint="1 to 10.">
+                    <TextInput
+                        value={multiplier}
+                        inputMode="decimal"
+                        mono
+                        onChange={(event) => {
+                            setMultiplier(event.target.value)
+                        }}
+                    />
+                </Field>
+                <Field label="Jitter ratio" hint="0 to 1.">
+                    <TextInput
+                        value={jitterRatio}
+                        inputMode="decimal"
+                        mono
+                        onChange={(event) => {
+                            setJitterRatio(event.target.value)
+                        }}
+                    />
+                </Field>
+            </div>
+            <Field label="Enabled">
+                <Switch
+                    checked={enabled}
+                    onCheckedChange={setEnabled}
+                    label="Use this retry policy"
+                />
+            </Field>
+            {error === null ? null : (
+                <InlineAlert
+                    tone="danger"
+                    title="The retry policy was not saved"
+                >
+                    {error}
+                </InlineAlert>
+            )}
+            <div className="flex justify-end gap-2">
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={update.pending}
+                    onClick={onCancel}
+                >
+                    Cancel
+                </Button>
+                <Button
+                    size="sm"
+                    variant="primary"
+                    loading={update.pending}
+                    disabled={!valid}
+                    onClick={() => {
+                        void save()
+                    }}
+                >
+                    Save retry policy
+                </Button>
+            </div>
+        </div>
     )
 }
 

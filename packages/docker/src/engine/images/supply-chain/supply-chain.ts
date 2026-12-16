@@ -192,7 +192,16 @@ export function supplyChainRefusal(
         return `The supply-chain policy requires an SBOM, but none was generated: ${evidence.sbom.reason ?? 'unknown reason'}`
     }
     if (policy.cosign === 'required' && evidence.cosign.status !== 'verified') {
-        return `The supply-chain policy requires a verified cosign signature, but verification was ${evidence.cosign.status}: ${evidence.cosign.detail ?? 'no detail'}`
+        const detail = evidence.cosign.detail ?? 'no detail'
+        const missingBinary =
+            evidence.cosign.status === 'unavailable' ||
+            /not installed|ENOENT|absent/i.test(detail)
+        return (
+            `The supply-chain policy requires a verified cosign signature, but verification was ${evidence.cosign.status}: ${detail}. ` +
+            (missingBinary
+                ? 'Missing dependency: cosign is not installed on the builder node. Manual path: install cosign (https://github.com/sigstore/cosign), sign and attest the image (cosign sign / cosign attest), and retry; or explicitly set builderConfig.supplyChain.cosign to "warn" (pass with a warning) or "off" to opt out.'
+                : 'Manual path: fix the signature/attestation (cosign sign / cosign attest) for the configured identities/issuers and retry; or explicitly set builderConfig.supplyChain.cosign to "warn" or "off".')
+        )
     }
     return null
 }

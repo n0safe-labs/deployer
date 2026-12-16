@@ -81,9 +81,11 @@ export const declarativeInvalidations = defineInvalidations(
             keys.history(),
             keys.drift(),
             keys.matrixRead(),
+            keys.environmentsList(),
             orpc.declarative.history.key(),
             orpc.declarative.drift.key(),
             orpc.declarative.matrix.key(),
+            orpc.declarative.environments.key(),
         ],
     }
 )

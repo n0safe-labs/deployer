@@ -25,9 +25,21 @@ import {
     templatePreviewVersionMigrationContract,
 } from './migration'
 import {
+    templateCreateRegistrySourceContract,
+    templateDeleteRegistrySourceContract,
     templateImportRegistryManifestContract,
+    templateListRegistryEventsContract,
     templateListRegistryManifestsContract,
+    templateListRegistrySourcesContract,
+    templatePublishRegistryManifestContract,
+    templateSyncRegistrySourceContract,
+    templateUpdateRegistrySourceContract,
+    templateVerifyRegistrySignatureContract,
 } from './registry'
+import {
+    templateListRolloutsContract,
+    templateRolloutVersionContract,
+} from './rollout'
 import { templateResolveContract, templateResolveSetContract } from './resolver'
 import { templateUpdateContract } from './update'
 import {
@@ -76,6 +88,16 @@ export const templateContract = oc
         getVerification: templateGetVerificationContract,
         listRegistryManifests: templateListRegistryManifestsContract,
         importRegistryManifest: templateImportRegistryManifestContract,
+        listRegistrySources: templateListRegistrySourcesContract,
+        createRegistrySource: templateCreateRegistrySourceContract,
+        updateRegistrySource: templateUpdateRegistrySourceContract,
+        deleteRegistrySource: templateDeleteRegistrySourceContract,
+        listRegistryEvents: templateListRegistryEventsContract,
+        syncRegistrySource: templateSyncRegistrySourceContract,
+        publishRegistryManifest: templatePublishRegistryManifestContract,
+        verifyRegistrySignature: templateVerifyRegistrySignatureContract,
+        rolloutVersion: templateRolloutVersionContract,
+        listRollouts: templateListRolloutsContract,
     })
 
 export type TemplateContract = typeof templateContract
@@ -93,3 +115,4 @@ export * from './install'
 export * from './versioning'
 export * from './registry'
 export * from './marketplace'
+export * from './rollout'

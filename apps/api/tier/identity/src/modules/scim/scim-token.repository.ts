@@ -17,6 +17,7 @@ import { ScimRepositoryFailure } from './scim.errors'
 export type ScimTokenRecord = {
     readonly id: string
     readonly name: string
+    readonly organizationId: string | null
     readonly createdBy: string | null
     readonly createdAt: Date
     readonly lastUsedAt: Date | null
@@ -39,6 +40,7 @@ function toRecord(row: ScimTokenRow): ScimTokenRecord {
     return {
         id: row.id,
         name: row.name,
+        organizationId: row.organizationId ?? null,
         createdBy: row.createdBy,
         createdAt: row.createdAt,
         lastUsedAt: row.lastUsedAt,
@@ -66,6 +68,7 @@ export type ScimTokenRepositoryShape = {
         readonly name: string
         readonly tokenHash: string
         readonly createdBy: string
+        readonly organizationId?: string | null
     }) => Effect.Effect<ScimTokenRecord, ScimRepositoryFailure, DatabasePort>
     readonly revoke: (
         id: string
@@ -108,7 +111,15 @@ export class ScimTokenRepository extends Context.Service<
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 const rows = yield* attempt(() =>
-                    db.insert(scimTokens).values(input).returning()
+                    db
+                        .insert(scimTokens)
+                        .values({
+                            name: input.name,
+                            tokenHash: input.tokenHash,
+                            createdBy: input.createdBy,
+                            organizationId: input.organizationId ?? null,
+                        })
+                        .returning()
                 )
                 const row = rows[0]
                 if (row === undefined) {

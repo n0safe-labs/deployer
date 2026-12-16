@@ -11,6 +11,7 @@ import {
     type BackupDestinationStatus,
     type BackupRemoteState,
     type DatabaseBackupDestinationStatus,
+    type DatabaseBackupLocalDestinationStatus,
     type DatabaseBackupScheduleDestination,
     type DatabaseBackupScheduleEventList,
     type DatabaseBackupScheduleUpdateInput,
@@ -18,6 +19,7 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { BackupDestinationNotConfigured } from '../../../core/backup/backup-destination/backup-destination.errors'
+import { DatabaseBackupDestinationNotConfigured } from '../backup/backup-destination.error'
 import { safeBackupRemoteError } from '../../../core/backup/backup-destination/backup-destination.rules'
 import {
     BackupDestination,
@@ -36,7 +38,10 @@ import {
     sealBackup,
 } from '../backup/backup.rules'
 import { databaseDumpCommand } from '../managed-database/managed-database.rules'
-import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
+import {
+    ManagedDatabaseStore,
+    type ManagedDatabaseStoreShape,
+} from '../repositories/managed-database.repository'
 
 import { ManagedDatabaseService } from './managed-database/managed-database.service'
 
@@ -49,6 +54,8 @@ const DEFAULT_S3_REASON =
     'The S3-compatible backup destination is not configured (BACKUP_S3_* are unset). Local backups continue.'
 const DEFAULT_S3_SECONDARY_REASON =
     'The secondary S3-compatible backup destination is not configured (BACKUP_S3_SECONDARY_* are unset). Local backups continue.'
+
+type LocalBackupDestinationStatus = DatabaseBackupLocalDestinationStatus
 
 type CreateScheduleInput = {
     readonly databaseId: string
@@ -65,15 +72,83 @@ type CreateScheduleInput = {
  * The directory the encrypted artifacts are written under. Exported because a
  * restore drill reads the SAME artifact the backup wrote; there must not be a
  * second path resolver that can drift when `DATABASE_BACKUP_DIR` changes.
+ *
+ * `DATABASE_BACKUP_DIR` is REQUIRED: artifacts must land on a mounted durable
+ * directory, never the container's writable layer. When it is unset the
+ * refusal is typed (`backup_destination_not_configured`), names the variable,
+ * and points at the manual export/restore path.
  */
-export function databaseBackupRoot(): string {
+export function databaseBackupDestinationStatus(): LocalBackupDestinationStatus {
     // eslint-disable-next-line turbo/no-undeclared-env-vars
     const configured = process.env.DATABASE_BACKUP_DIR
-    return resolve(configured ?? join(process.cwd(), 'storage', 'backups'))
+    const checkedAt = new Date()
+    if (configured === undefined || configured.trim() === '') {
+        return {
+            configured: false,
+            envVar: 'DATABASE_BACKUP_DIR',
+            path: null,
+            reason: 'backup_destination_not_configured: DATABASE_BACKUP_DIR is not set. Set it to a mounted durable directory before taking, verifying or restoring managed-database backups; for a manual path use an operator copy/restore of that mounted directory.',
+            checkedAt,
+        }
+    }
+    return {
+        configured: true,
+        envVar: 'DATABASE_BACKUP_DIR',
+        path: resolve(configured.trim()),
+        reason: null,
+        checkedAt,
+    }
+}
+
+export function requireDatabaseBackupRoot(): string {
+    const status = databaseBackupDestinationStatus()
+    if (!status.configured || status.path === null) {
+        throw new DatabaseBackupDestinationNotConfigured({
+            code: 'backup_destination_not_configured',
+            reason:
+                status.reason ??
+                'backup_destination_not_configured: DATABASE_BACKUP_DIR is not set',
+        })
+    }
+    return status.path
+}
+
+export function databaseBackupRoot(): string {
+    return requireDatabaseBackupRoot()
 }
 
 function artifactKey(databaseId: string, executionId: string): string {
     return join(databaseId, `${executionId}.dbk`)
+}
+
+/**
+ * Persist the last observed local destination state so the API/UI can report
+ * an honest configuration status even before the next backup attempt. The
+ * store may be an older test double without the writer; absence is ignored.
+ */
+function persistLocalDestinationState(
+    store: ManagedDatabaseStoreShape,
+    databaseId: string,
+    local: LocalBackupDestinationStatus
+): Effect.Effect<void> {
+    const upsert = (store as Partial<ManagedDatabaseStoreShape>)
+        .upsertBackupDestinationState as
+        | ((input: {
+              readonly databaseId: string
+              readonly localConfigured: boolean
+              readonly localRoot: string | null
+              readonly reason: string | null
+              readonly checkedAt: Date
+          }) => Effect.Effect<unknown, unknown>)
+        | undefined
+    if (typeof upsert !== 'function') return Effect.void
+    return upsert({
+        databaseId,
+        localConfigured: local.configured,
+        localRoot: local.path,
+        reason: local.reason,
+        checkedAt: local.checkedAt,
+    }).pipe(Effect.catchCause(() => Effect.void))
 }
 
 function reasonOf(cause: unknown): string {
@@ -462,8 +537,11 @@ export class DatabaseBackupServiceImpl {
     destinationStatus(databaseId: string) {
         return Effect.gen(function* () {
             const destination = yield* BackupDestination
+            const store = yield* ManagedDatabaseStore
             const primary = yield* destination.status()
             const secondary = yield* destination.secondaryStatus()
+            const local = databaseBackupDestinationStatus()
+            yield* persistLocalDestinationState(store, databaseId, local)
             const configured = primary.configured || secondary.configured
             const misconfigured =
                 primary.misconfigured || secondary.misconfigured
@@ -473,6 +551,7 @@ export class DatabaseBackupServiceImpl {
                 misconfigured,
                 primary,
                 secondary,
+                local,
                 reason: configured
                     ? null
                     : safeDestinationReason(primary, secondary),
@@ -505,12 +584,24 @@ export class DatabaseBackupServiceImpl {
     }) {
         return Effect.gen({ self: this }, function* () {
             const store = yield* ManagedDatabaseStore
+            const local = databaseBackupDestinationStatus()
+            if (!local.configured || local.path === null) {
+                return yield* Effect.fail(
+                    new DatabaseBackupDestinationNotConfigured({
+                        code: 'backup_destination_not_configured',
+                        reason:
+                            local.reason ??
+                            'backup_destination_not_configured: DATABASE_BACKUP_DIR is not set',
+                    })
+                )
+            }
             let destination = input.destination
             if (destination === undefined && input.scheduleId !== undefined) {
                 const schedule = yield* store.findScheduleById(input.scheduleId)
                 destination = schedule?.destination ?? 'local'
             }
             const target = destination ?? 'local'
+            yield* persistLocalDestinationState(store, input.databaseId, local)
             const execution = yield* store.startExecution({
                 databaseId: input.databaseId,
                 ...(input.scheduleId === undefined
@@ -626,7 +717,16 @@ export class DatabaseBackupServiceImpl {
                     }),
             })
             const storageKey = artifactKey(database.id, executionId)
-            const target = join(databaseBackupRoot(), storageKey)
+            const root = yield* Effect.try({
+                try: () => requireDatabaseBackupRoot(),
+                catch: (cause) =>
+                    cause instanceof DatabaseBackupDestinationNotConfigured
+                        ? cause
+                        : new RuntimeInvalid({
+                              reason: `The backup destination is unavailable: ${reasonOf(cause)}`,
+                          }),
+            })
+            const target = join(root, storageKey)
             yield* Effect.tryPromise({
                 try: async () => {
                     await mkdir(dirname(target), {
@@ -819,13 +919,12 @@ export class DatabaseBackupServiceImpl {
                 }
             }
 
+            const root = databaseBackupDestinationStatus().path
             for (const artifact of doomed) {
                 const key = artifact.storageKey
-                if (key === null) continue
+                if (key === null || root === null) continue
                 yield* Effect.promise(() =>
-                    unlink(join(databaseBackupRoot(), key)).catch(
-                        () => undefined
-                    )
+                    unlink(join(root, key)).catch(() => undefined)
                 ).pipe(Effect.ignore)
             }
             yield* store.deleteExecutions(doomed.map((artifact) => artifact.id))

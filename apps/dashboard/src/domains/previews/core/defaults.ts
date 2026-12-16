@@ -87,7 +87,12 @@ export function basePolicy(
             consumers: 'namespaced',
             webhooks: 'rewrite',
         },
-        secrets: { source: 'preview-scoped', forks: 'no-secrets' },
+        secrets: {
+            source: 'preview-scoped',
+            forks: 'no-secrets',
+            inheritance: { mode: 'none', allowKeys: [] },
+            classification: {},
+        },
         notify: { comment: true, statusCheck: true, includeWiring: true },
     }
 }

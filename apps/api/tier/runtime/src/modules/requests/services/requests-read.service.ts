@@ -14,6 +14,7 @@ import type {
 
 import { aggregateRequestEvents } from '../requests.aggregation'
 import { RequestsRepositoryPort } from '../requests.ports'
+import { resolveRequestRetention } from '../requests.retention'
 import {
     REQUEST_EVENT_MAX_PAGE_SIZE,
     REQUEST_EVENT_MAX_ROWS,
@@ -218,6 +219,29 @@ export class RequestsReadService extends Context.Service<
                         (signal) => repository.latestOccurredAt(signal),
                         (cause) => cause
                     ))
+                // The source contract requires positive numbers, so it cannot
+                // express a disabled or unusable policy: report the valid policy
+                // window when usable, otherwise the documented default.
+                const policy = yield* fromAbortable(
+                    async (signal) => {
+                        signal.throwIfAborted()
+                        const stored = await repository.readRetentionPolicy()
+                        signal.throwIfAborted()
+                        return stored
+                    },
+                    (error) => error
+                ).pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Requests retention policy could not be read; reporting default: ${String(error)}`
+                        ).pipe(Effect.as(null))
+                    )
+                )
+                const retention = resolveRequestRetention(policy)
+                const retentionDays =
+                    retention.usable && retention.retentionDays !== null
+                        ? retention.retentionDays
+                        : REQUEST_EVENT_RETENTION_DAYS
 
                 return {
                     range: query.range,
@@ -246,8 +270,8 @@ export class RequestsReadService extends Context.Service<
                             discovery.ingress?.accessLogEnabled ?? false,
                         format: discovery.ingress?.accessLogFormat ?? null,
                         reason: discovery.reason,
-                        retentionDays: REQUEST_EVENT_RETENTION_DAYS,
-                        maxRows: REQUEST_EVENT_MAX_ROWS,
+                        retentionDays,
+                        maxRows: retention.maxRows,
                         lastEventAt:
                             lastEventAt === null
                                 ? null

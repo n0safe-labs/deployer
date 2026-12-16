@@ -5,15 +5,18 @@ import { Context, Effect } from 'effect'
 import { CurrentActor, HttpRequest } from '@n0safe-labs/effect-core'
 
 import {
+    GROUP_ROLE_RANK,
     SYSTEM_ROLES_TABLE,
     checkCustomRole,
     effectivePermissions,
+    isGroupRole,
     isPermission,
     isPermissionAllowedAtScope,
     isSystemOnly,
     normalizeRoleScope,
     permissionsAllowedAtScope,
     platformRoleRank,
+    resolveGroupEffectiveAccess,
     roleScopeOfKind,
     scopeKindOfRoleScope,
     type Permission,
@@ -52,6 +55,7 @@ import {
     type EvaluatedGrant,
     type PermissionDecision,
     type RequestFacts,
+    type TypedGrantConditionKind,
 } from './effective-access'
 import { ProjectAccessService } from './project-access.service'
 import {
@@ -64,6 +68,7 @@ import {
     RoleRepository,
     DECISION_LOG_LIMIT,
     type AssignmentFilter,
+    type ExternalGrantInfo,
     type NewDecisionRow,
     type RoleAssignmentRow,
     type RoleRow,
@@ -113,6 +118,7 @@ export type AssignmentView = Omit<
     | 'scope'
     | 'roleScope'
     | 'createdAt'
+    | 'roleRank'
     | 'rolePermissions'
     | 'expiresAt'
     | 'notBefore'
@@ -144,7 +150,7 @@ export type AssignInput = {
     readonly effect?: 'allow' | 'deny'
     readonly expiresAt?: string | null
     readonly condition?: {
-        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly kind: TypedGrantConditionKind
         readonly params: Readonly<Record<string, unknown>>
     } | null
     readonly reason?: string | null
@@ -169,7 +175,7 @@ export type SimulateChange = {
     readonly effect: 'allow' | 'deny'
     readonly expiresAt: string | null
     readonly condition: {
-        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly kind: TypedGrantConditionKind
         readonly params: Readonly<Record<string, unknown>>
     } | null
 }
@@ -344,7 +350,7 @@ function viewOf(row: RoleRow): RoleView {
 }
 
 function assignmentView(row: RoleAssignmentRow): AssignmentView {
-    const { rolePermissions: _permissions, ...rest } = row
+    const { rolePermissions: _permissions, roleRank: _rank, ...rest } = row
     return {
         ...rest,
         scope: roleScopeOfKind(row.scope) ?? 'global',
@@ -703,6 +709,347 @@ function assertRank(
         )
     }
     return Effect.void
+}
+
+/** Canonical project ladder plus the legacy `viewer` alias. Unknown roles fail closed. */
+const PROJECT_ROLE_RANKS: Readonly<Record<string, number>> = {
+    owner: 3,
+    maintainer: 2,
+    deployer: 1,
+    member: 0,
+    viewer: 0,
+}
+
+function projectRoleRankOf(role: string | null): number | null {
+    if (role === null) return null
+    return PROJECT_ROLE_RANKS[role] ?? null
+}
+
+function groupRoleRankOf(role: string): number | null {
+    return isGroupRole(role) ? GROUP_ROLE_RANK[role] : null
+}
+
+/**
+ * Revoke authority is rank-capped in the grant's own scope.
+ *
+ * Platform/global grants use the platform rank table (strictly above the target role).
+ * Project/environment/service grants use the project ladder, with platform `superAdmin`
+ * as the only cross-scope override (consistent with it holding every bundle). Group
+ * grants resolve the full chain and use the group ladder plus implicit owner (group
+ * owner node or project owner); a malformed/cyclic chain or an unattached root fails
+ * closed. Platform `admin` is NOT a project/group bypass — it needs the same rank.
+ */
+function assertPlatformRevokeRank(
+    repository: RoleRepository['Service'],
+    actor: { readonly userId: string; readonly role: string },
+    targetRank: number
+): Effect.Effect<void, RoleFailure, DatabasePort> {
+    return Effect.gen(function* () {
+        const callerRank = yield* actorRank(repository, actor.role)
+        if (
+            !Number.isFinite(targetRank) ||
+            targetRank < 0 ||
+            callerRank < 0 ||
+            targetRank >= callerRank
+        ) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you may only revoke a grant for a role that ranks strictly below your own',
+                })
+            )
+        }
+    })
+}
+
+function assertProjectRevokeRank(
+    repository: RoleRepository['Service'],
+    actor: { readonly userId: string; readonly role: string },
+    projectId: string,
+    targetRank: number
+): Effect.Effect<void, RoleFailure, DatabasePort> {
+    return Effect.gen(function* () {
+        if (actor.role === 'superAdmin') return
+        const context = yield* repository.projectRankContext(
+            projectId,
+            actor.userId
+        )
+        if (context === null) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you cannot revoke a grant on a project you do not belong to',
+                })
+            )
+        }
+        const actorRole =
+            context.ownerId === actor.userId ? 'owner' : context.actorRole
+        const callerRank = projectRoleRankOf(actorRole)
+        if (
+            callerRank === null ||
+            !Number.isFinite(targetRank) ||
+            targetRank < 0
+        ) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you cannot revoke this project grant',
+                })
+            )
+        }
+        if (targetRank >= callerRank) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you may only revoke a project grant for a role that ranks strictly below your own',
+                })
+            )
+        }
+    })
+}
+
+function assertGroupRevokeRank(
+    repository: RoleRepository['Service'],
+    actor: { readonly userId: string; readonly role: string },
+    groupId: string,
+    targetRank: number
+): Effect.Effect<void, RoleFailure, DatabasePort> {
+    return Effect.gen(function* () {
+        const chain = yield* repository.groupRankChain(groupId)
+        if (!chain.ok) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'the group hierarchy for this grant could not be verified',
+                })
+            )
+        }
+        const root = chain.nodes[chain.nodes.length - 1]
+        if (root === undefined) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'the group root is not attached to a project',
+                })
+            )
+        }
+        if (root.projectId === null) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'the group root is not attached to a project',
+                })
+            )
+        }
+        if (actor.role === 'superAdmin') return
+        if (!Number.isFinite(targetRank) || targetRank < 0) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you cannot revoke this group grant',
+                })
+            )
+        }
+        const context = yield* repository.projectRankContext(
+            root.projectId,
+            actor.userId
+        )
+        if (context === null) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you cannot revoke a grant on a group you do not belong to',
+                })
+            )
+        }
+        const projectOwner =
+            (context.ownerId === actor.userId ? 'owner' : context.actorRole) ===
+            'owner'
+        const rawGrants = yield* repository.actorGroupGrants(
+            chain.nodes.map((node) => node.id),
+            actor.userId,
+            [actor.role]
+        )
+        const grants = rawGrants.flatMap((grant) =>
+            isGroupRole(grant.role)
+                ? [
+                      {
+                          id: grant.id,
+                          groupId: grant.groupId,
+                          subjectType: grant.subjectType,
+                          subjectId: grant.subjectId,
+                          role: grant.role,
+                      },
+                  ]
+                : []
+        )
+        const access = resolveGroupEffectiveAccess({
+            groupId,
+            chain: chain.nodes.map((node) => ({
+                id: node.id,
+                ownerId: node.ownerId,
+            })),
+            grants,
+            subject: { userId: actor.userId, roleNames: [actor.role] },
+        })
+        const groupRank =
+            access.role === null ? -1 : GROUP_ROLE_RANK[access.role]
+        const effectiveRank = projectOwner
+            ? Math.max(groupRank, GROUP_ROLE_RANK.owner)
+            : groupRank
+        if (effectiveRank < 0) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you cannot revoke a grant on a group you do not manage',
+                })
+            )
+        }
+        if (targetRank >= effectiveRank) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'you may only revoke a group grant for a role that ranks strictly below your own',
+                })
+            )
+        }
+    })
+}
+
+function assertCanRevokeAssignment(
+    repository: RoleRepository['Service'],
+    actor: { readonly userId: string; readonly role: string },
+    assignment: RoleAssignmentRow
+): Effect.Effect<void, RoleFailure, DatabasePort | ProjectAccessService> {
+    return Effect.gen(function* () {
+        const targetRank = assignment.roleRank
+        switch (assignment.scope) {
+            case 'platform':
+            case 'node':
+                return yield* assertPlatformRevokeRank(
+                    repository,
+                    actor,
+                    targetRank
+                )
+            case 'project': {
+                if (assignment.scopeId === null) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({
+                            reason: 'a project grant has no project id',
+                        })
+                    )
+                }
+                return yield* assertProjectRevokeRank(
+                    repository,
+                    actor,
+                    assignment.scopeId,
+                    targetRank
+                )
+            }
+            case 'environment': {
+                if (assignment.scopeId === null) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({
+                            reason: 'an environment grant has no environment id',
+                        })
+                    )
+                }
+                if (actor.role === 'superAdmin') return
+                const access = yield* ProjectAccessService
+                const projectId = yield* access.environmentProjectId(
+                    assignment.scopeId
+                )
+                if (projectId === null) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({
+                            reason: 'the environment project could not be resolved',
+                        })
+                    )
+                }
+                return yield* assertProjectRevokeRank(
+                    repository,
+                    actor,
+                    projectId,
+                    targetRank
+                )
+            }
+            case 'service': {
+                if (assignment.scopeId === null) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({
+                            reason: 'a service grant has no service id',
+                        })
+                    )
+                }
+                if (actor.role === 'superAdmin') return
+                const projectId = yield* repository.serviceProjectId(
+                    assignment.scopeId
+                )
+                if (projectId === null) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({
+                            reason: 'the service project could not be resolved',
+                        })
+                    )
+                }
+                return yield* assertProjectRevokeRank(
+                    repository,
+                    actor,
+                    projectId,
+                    targetRank
+                )
+            }
+            case 'group': {
+                if (assignment.scopeId === null) {
+                    return yield* Effect.fail(
+                        new RoleForbidden({
+                            reason: 'a group grant has no group id',
+                        })
+                    )
+                }
+                return yield* assertGroupRevokeRank(
+                    repository,
+                    actor,
+                    assignment.scopeId,
+                    targetRank
+                )
+            }
+            default:
+                return yield* Effect.fail(
+                    new RoleForbidden({
+                        reason: 'this grant scope cannot be verified for revoke',
+                    })
+                )
+        }
+    })
+}
+
+function assertCanRevokeExternalGrant(
+    repository: RoleRepository['Service'],
+    actor: { readonly userId: string; readonly role: string },
+    external: ExternalGrantInfo
+): Effect.Effect<void, RoleFailure, DatabasePort> {
+    return Effect.gen(function* () {
+        if (external.grantKind === 'project_collaborator') {
+            const targetRank = projectRoleRankOf(external.role)
+            if (targetRank === null) {
+                return yield* Effect.fail(
+                    new RoleForbidden({
+                        reason: 'the collaborator role cannot be ranked for revoke',
+                    })
+                )
+            }
+            return yield* assertProjectRevokeRank(
+                repository,
+                actor,
+                external.projectId,
+                targetRank
+            )
+        }
+        const targetRank = groupRoleRankOf(external.role)
+        if (targetRank === null) {
+            return yield* Effect.fail(
+                new RoleForbidden({
+                    reason: 'the group role cannot be ranked for revoke',
+                })
+            )
+        }
+        return yield* assertGroupRevokeRank(
+            repository,
+            actor,
+            external.groupId,
+            targetRank
+        )
+    })
 }
 
 /** A role's permissions must be a subset of the actor's at the role's scope. */
@@ -1303,6 +1650,15 @@ export class RoleService extends Context.Service<
 
                 const assignment = yield* repository.findAssignmentById(id)
                 if (assignment === null) {
+                    const pending = yield* repository.findExternalGrant(id)
+                    if (pending === null) {
+                        return yield* Effect.fail(new RoleNotFound({ id }))
+                    }
+                    yield* assertCanRevokeExternalGrant(
+                        repository,
+                        actor,
+                        pending
+                    )
                     const external = yield* repository.revokeExternalGrant(id)
                     if (external === null) {
                         return yield* Effect.fail(new RoleNotFound({ id }))
@@ -1321,6 +1677,7 @@ export class RoleService extends Context.Service<
                     })
                     return
                 }
+                yield* assertCanRevokeAssignment(repository, actor, assignment)
                 const outcome = yield* repository.unassign(id)
                 if (outcome === 'missing') {
                     return yield* Effect.fail(new RoleNotFound({ id }))

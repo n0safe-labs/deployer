@@ -92,6 +92,8 @@ export const dockerTaskHistory = pgTable(
         desiredState: text('desired_state'),
         previousState: text('previous_state'),
         eventKind: text('event_kind').default('observed').notNull(),
+        /** Where the observation came from: `poll` (listTasks) or `docker-event`. */
+        source: text('source'),
         error: text('error'),
         image: text('image'),
         containerId: text('container_id'),

@@ -18,6 +18,8 @@ export const platformAuditEndpoints = {
     retentionEnforceAll: orpc.audit.retentionEnforceAll,
     holds: orpc.audit.holds,
     holdCreate: orpc.audit.holdCreate,
+    holdApprove: orpc.audit.holdApprove,
+    holdReject: orpc.audit.holdReject,
     holdRelease: orpc.audit.holdRelease,
     evidenceList: orpc.audit.evidence.list,
     evidenceGenerate: orpc.audit.evidence.generate,

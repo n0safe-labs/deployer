@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deployer-runtime"
+version = "1.0.0"
+description = "Standard-library Python client for the Deployer Runtime API v1 over a Unix socket."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Deployer" }]
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX",
+]
+
+[project.urls]
+Repository = "https://github.com/n0safe-labs/deployer"
+Homepage = "https://github.com/n0safe-labs/deployer/tree/main/sdks/python"
+
+[tool.setuptools.packages.find]
+include = ["deployer_runtime*"]

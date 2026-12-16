@@ -34,6 +34,7 @@ const schedule = (
     overlap: 'skip',
     command: 'bun run beat',
     steps: null,
+    placement: { provider: 'docker' },
     retries: 0,
     pausedAt: null,
     pausedBy: null,

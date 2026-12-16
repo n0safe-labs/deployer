@@ -3,6 +3,7 @@ import { Context, Effect } from 'effect'
 import { decideOverlap, nextRunAt } from '@deployer/capabilities'
 import type { EffectHost } from '@deployer/nest-effect'
 import {
+    type SchedulePlacement,
     type ScheduleStepDefinition,
     type ScheduleStepResult,
 } from '@deployer/schema/global/runtime/schedule'
@@ -43,6 +44,8 @@ export type ServiceScheduleView = {
     readonly command: string | null
     /** Ordered steps; null means the single `command` is the whole schedule. */
     readonly steps: ScheduleStepDefinition[] | null
+    /** Where the one-shot runs; Docker/Swarm when no placement was chosen. */
+    readonly placement: SchedulePlacement
     readonly retries: number
     /** Set while an operator holds the schedule; a paused schedule never fires. */
     readonly pausedAt: string | null
@@ -132,6 +135,7 @@ export type ScheduleWriteBody = {
     readonly overlap?: 'skip' | 'allow' | 'replace'
     readonly command?: string
     readonly steps?: readonly ScheduleStepDefinition[]
+    readonly placement?: SchedulePlacement
     readonly retries?: number
     readonly missedRunPolicy?: 'skip' | 'run_once'
     readonly retryBackoffSeconds?: number
@@ -161,6 +165,7 @@ export type ServiceScheduleServiceShape = {
             readonly expression: string
             readonly command?: string
             readonly steps?: readonly ScheduleStepDefinition[]
+            readonly placement?: SchedulePlacement
             readonly enabled?: boolean
             readonly timezone?: string
             readonly overlap?: 'skip' | 'allow' | 'replace'
@@ -252,6 +257,7 @@ function toView(schedule: ServiceSchedule): ServiceScheduleView {
         overlap: schedule.overlap,
         command: schedule.command,
         steps: schedule.steps,
+        placement: schedule.placement,
         retries: schedule.retries,
         pausedAt: schedule.pausedAt?.toISOString() ?? null,
         pausedBy: schedule.pausedBy,
@@ -503,6 +509,7 @@ export class ServiceScheduleService extends Context.Service<
                                       ...step,
                                       command: step.command ?? null,
                                   })),
+                        placement: body.placement ?? { provider: 'docker' },
                         retries: body.retries ?? 0,
                         missedRunPolicy: body.missedRunPolicy ?? 'run_once',
                         retryBackoffSeconds: body.retryBackoffSeconds ?? 0,

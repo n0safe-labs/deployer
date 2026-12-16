@@ -189,6 +189,125 @@ describe('canonical preview policy enforcement (F05)', () => {
         })
     })
 
+    it('withholds unclassified baseline secrets and allows explicit classified keys', () => {
+        const base = {
+            DATABASE_URL: 'postgres://production',
+            API_SECRET: 's3cret',
+            PUBLIC_URL: 'https://example.com',
+        }
+        const overlay = { PREVIEW_FLAG: '1' }
+        const classification = {
+            PUBLIC_URL: 'non-secret' as const,
+            DATABASE_URL: 'secret' as const,
+        }
+        // preview-scoped keeps only explicitly classified non-secret baseline keys.
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay,
+                isFork: false,
+                secretsPolicy: 'preview-scoped',
+                secretClassification: classification,
+                bindingValues: { PREVIEW_TOKEN: 'p' },
+            })
+        ).toEqual({
+            base: { PUBLIC_URL: 'https://example.com' },
+            overlay: { PREVIEW_FLAG: '1', PREVIEW_TOKEN: 'p' },
+            strategy: 'merge',
+        })
+        // inherit-baseline without explicit classification keeps legacy behaviour.
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay,
+                isFork: false,
+                secretsPolicy: 'inherit-baseline',
+            }).base
+        ).toEqual(base)
+        // With explicit classification, only allow-listed secrets + non-secret inherit.
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay,
+                isFork: false,
+                secretsPolicy: 'inherit-baseline',
+                secretClassification: classification,
+                secretInheritance: {
+                    mode: 'allow-list',
+                    allowKeys: ['DATABASE_URL'],
+                },
+            })
+        ).toEqual({
+            base: {
+                DATABASE_URL: 'postgres://production',
+                PUBLIC_URL: 'https://example.com',
+            },
+            overlay,
+            strategy: 'merge',
+        })
+        // Preview overrides win over the inherited baseline value.
+        expect(
+            previewEnvironmentOverlay({
+                base,
+                overlay: { DATABASE_URL: 'postgres://preview' },
+                isFork: false,
+                secretsPolicy: 'inherit-baseline',
+                secretClassification: classification,
+                secretInheritance: {
+                    mode: 'allow-list',
+                    allowKeys: ['DATABASE_URL'],
+                },
+            })
+        ).toMatchObject({
+            base: {
+                DATABASE_URL: 'postgres://production',
+                PUBLIC_URL: 'https://example.com',
+            },
+            overlay: { DATABASE_URL: 'postgres://preview' },
+        })
+    })
+
+    it('preserves sealed references, baseline-bound bindings and fork isolation', () => {
+        const sealedRef = '${{secrets.api-token}}'
+        expect(
+            previewEnvironmentOverlay({
+                base: { API_TOKEN: sealedRef, OTHER: 'value' },
+                overlay: {},
+                isFork: false,
+                secretsPolicy: 'inherit-baseline',
+                secretClassification: {
+                    API_TOKEN: 'sealed',
+                    OTHER: 'secret',
+                },
+                secretInheritance: {
+                    mode: 'allow-list',
+                    allowKeys: ['API_TOKEN'],
+                },
+                bindingValues: {
+                    API_TOKEN: sealedRef,
+                    BASELINE_ONLY: 'inherit-me',
+                },
+                bindingClassification: { API_TOKEN: 'sealed' },
+                bindingInheritFromBaseline: { BASELINE_ONLY: true },
+            })
+        ).toEqual({
+            base: { API_TOKEN: sealedRef },
+            overlay: { API_TOKEN: sealedRef },
+            strategy: 'merge',
+        })
+        expect(
+            previewEnvironmentOverlay({
+                base: { API_TOKEN: sealedRef },
+                overlay: { PREVIEW: '1' },
+                isFork: true,
+                secretsPolicy: 'inherit-baseline',
+                secretClassification: { API_TOKEN: 'sealed' },
+                secretInheritance: { mode: 'all', allowKeys: [] },
+                bindingValues: { API_TOKEN: sealedRef },
+            })
+        ).toEqual({ base: {}, overlay: {}, strategy: 'replace' })
+    })
+
     it('enforces dependency access and provides for preview runs', () => {
         const basePlan = {
             projectId: '00000000-0000-4000-8000-0000000000aa',

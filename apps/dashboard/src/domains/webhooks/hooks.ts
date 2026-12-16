@@ -184,13 +184,20 @@ export function useRotateWebhookSecret(
     return useMutationToast({
         label: 'Rotate signing secret',
         success: 'Signing secret rotated',
-        mutationFn: (input: { id: string; secret?: string }) =>
+        mutationFn: (input: {
+            id: string
+            secret?: string
+            graceSeconds?: number
+        }) =>
             webhooksEndpoints.rotateSecret.call({
                 params: { id: input.id },
                 body: {
                     ...(input.secret === undefined
                         ? {}
                         : { secret: input.secret }),
+                    ...(input.graceSeconds === undefined
+                        ? {}
+                        : { graceSeconds: input.graceSeconds }),
                 },
             }),
         onSuccess: enhanced.rotateSecret.withInvalidationOnSuccess((result) => {

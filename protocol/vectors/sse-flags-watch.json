@@ -1,0 +1,46 @@
+{
+    "name": "sse-flags-watch",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/flags/watch",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "flags_conformance_1",
+                    "data": {
+                        "version": "flags_conformance_1",
+                        "etag": "flags_conformance_1",
+                        "changedKeys": ["checkout.new"],
+                        "flags": [
+                            {
+                                "id": "flag_1",
+                                "key": "checkout.new",
+                                "kind": "boolean",
+                                "value": true,
+                                "enabled": true,
+                                "scopeKind": "platform"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

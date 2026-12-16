@@ -31,6 +31,7 @@ import {
     releaseSetsGetTool,
     releaseSetsListTool,
 } from './release-sets'
+import { runtimeCallTool, runtimeInfoTool, runtimeWhoamiTool } from './runtime'
 import { servicesListTool } from './services'
 import { deployerHealthTool, deployerVersionTool } from './system'
 import {
@@ -89,6 +90,9 @@ export const tools: readonly ToolDefinition[] = [
     deploymentsPromoteTool,
     releaseSetsCreateTool,
     releaseSetsRollbackTool,
+    runtimeInfoTool,
+    runtimeWhoamiTool,
+    runtimeCallTool,
 ]
 
 export const toolsByName: ReadonlyMap<string, ToolDefinition> = new Map(

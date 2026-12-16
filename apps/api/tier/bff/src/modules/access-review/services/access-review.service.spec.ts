@@ -6,6 +6,7 @@ import { provideTo } from '@n0safe-labs/effect-core'
 import type {
     AccessReviewCampaignRow,
     AccessReviewItemRow,
+    AccessReviewReminderRow,
 } from '@deployer/schema/global/identity/access-review'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
@@ -20,6 +21,7 @@ import {
     type NewAccessReviewCampaign,
     type NewAccessReviewEvent,
     type NewAccessReviewItem,
+    type NewAccessReviewReminder,
     type ProjectCollaboratorAccessRow,
     type ProjectGroupGrantAccessRow,
 } from '../repositories/access-review.repository'
@@ -106,6 +108,7 @@ interface RepoState {
     campaigns: AccessReviewCampaignRow[]
     items: AccessReviewItemRow[]
     events: NewAccessReviewEvent[]
+    reminders: AccessReviewReminderRow[]
 }
 
 /** A small in-memory store: enough to exercise the state machine without a database. */
@@ -119,8 +122,10 @@ function makeRepository(initial: {
         campaigns: [initial.campaign],
         items: [...(initial.items ?? [])],
         events: [],
+        reminders: [],
     }
     let nextId = state.campaigns.length + 1
+    let nextReminderId = 1
     const repository: AccessReviewRepositoryShape = {
         insertCampaign: vi.fn((row: NewAccessReviewCampaign) =>
             Effect.sync(() => {
@@ -299,6 +304,27 @@ function makeRepository(initial: {
                 return [...(initial.groupGrants ?? [])]
             })
         ),
+        insertReminder: vi.fn((row: NewAccessReviewReminder) =>
+            Effect.sync(() => {
+                const inserted: AccessReviewReminderRow = {
+                    id: `reminder-${String(nextReminderId)}`,
+                    campaignId: row.campaignId,
+                    requestedBy: row.requestedBy,
+                    status: row.status,
+                    dependency: row.dependency,
+                    reason: row.reason,
+                    createdAt: new Date('2026-12-10T12:00:00.000Z'),
+                }
+                nextReminderId += 1
+                state.reminders.push(inserted)
+                return inserted
+            })
+        ),
+        listReminders: vi.fn((campaignId: string) =>
+            Effect.sync(() =>
+                state.reminders.filter((row) => row.campaignId === campaignId)
+            )
+        ),
     }
     return { repository, state }
 }
@@ -367,6 +393,13 @@ function makeIdentity(
             userId: 'u-1',
             name: 'Ada Lovelace',
             email: 'ada@example.com',
+            role: 'admin',
+            joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+        {
+            userId: 'u-admin',
+            name: 'Admin Reviewer',
+            email: 'admin@example.com',
             role: 'admin',
             joinedAt: new Date('2026-01-01T00:00:00.000Z'),
         },
@@ -654,6 +687,13 @@ describe('AccessReviewService completion', () => {
                     role: 'owner',
                     joinedAt: new Date('2026-01-01T00:00:00.000Z'),
                 },
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
             ],
         })
         const { service, store } = makeService({
@@ -745,6 +785,13 @@ describe('AccessReviewService decisions', () => {
                     name: 'Ada Lovelace',
                     email: 'ada@example.com',
                     role: 'owner',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
+                    role: 'admin',
                     joinedAt: new Date('2026-01-01T00:00:00.000Z'),
                 },
             ],
@@ -848,7 +895,11 @@ describe('AccessReviewService start', () => {
             ],
         })
         const { service, store } = makeService({
-            campaign: campaignRow({ status: 'draft', startedAt: null }),
+            campaign: campaignRow({
+                status: 'draft',
+                startedAt: null,
+                reviewerUserIds: ['u-1'],
+            }),
             identity,
         })
         const detail = await Effect.runPromise(
@@ -872,16 +923,98 @@ describe('AccessReviewService start', () => {
     })
 
     it('returns the existing snapshot when start is retried while active', async () => {
-        const { service, store, identity } = makeService({
+        const identity = makeIdentity({ members: [] })
+        const {
+            service,
+            store,
+            identity: spies,
+        } = makeService({
             campaign: campaignRow({ status: 'active' }),
             items: [itemRow()],
+            identity,
         })
         const detail = await Effect.runPromise(
             service.start({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
         )
         expect(detail.items).toHaveLength(1)
         expect(store.repository.insertItems).not.toHaveBeenCalled()
-        expect(identity.remove).not.toHaveBeenCalled()
+        expect(spies.remove).not.toHaveBeenCalled()
+    })
+
+    it('refuses to start a draft when no named reviewer is currently capable, writing nothing', async () => {
+        const cases = [
+            {
+                campaign: campaignRow({
+                    status: 'draft',
+                    startedAt: null,
+                    reviewerUserIds: ['u-member'],
+                }),
+                identity: makeIdentity({
+                    members: [
+                        {
+                            userId: 'u-member',
+                            name: 'Downgraded Member',
+                            email: 'member@example.com',
+                            role: 'member',
+                            joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                        },
+                    ],
+                }),
+            },
+            {
+                campaign: campaignRow({
+                    status: 'draft',
+                    startedAt: null,
+                    reviewerUserIds: ['u-removed', 'u-member'],
+                }),
+                identity: makeIdentity({
+                    members: [
+                        {
+                            userId: 'u-member',
+                            name: 'Downgraded Member',
+                            email: 'member@example.com',
+                            role: 'member',
+                            joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                        },
+                    ],
+                }),
+            },
+        ] as const
+        for (const entry of cases) {
+            const { service, store, identity } = makeService(entry)
+            const outcome = await Effect.runPromise(
+                Effect.result(
+                    service.start(
+                        { id: 'u-admin', label: 'Admin' },
+                        'campaign-1'
+                    )
+                )
+            )
+            expect(Result.isFailure(outcome)).toBe(true)
+            if (Result.isFailure(outcome)) {
+                expect(outcome.failure._tag).toBe(
+                    'AccessReviewReviewerCapabilityError'
+                )
+                if (
+                    outcome.failure._tag ===
+                    'AccessReviewReviewerCapabilityError'
+                ) {
+                    expect(outcome.failure.kind).toBe('forbidden')
+                    expect(outcome.failure.publicMessage()).toContain(
+                        'No named reviewer can currently review'
+                    )
+                }
+            }
+            expect(store.repository.insertItems).not.toHaveBeenCalled()
+            expect(store.repository.updateCampaign).not.toHaveBeenCalled()
+            expect(store.repository.insertEvent).not.toHaveBeenCalled()
+            expect(store.state.items).toHaveLength(0)
+            expect(store.state.campaigns[0]?.status).toBe('draft')
+            expect(store.state.campaigns[0]?.startedAt).toBeNull()
+            expect(identity.assignments).not.toHaveBeenCalled()
+            expect(identity.roleList).not.toHaveBeenCalled()
+            expect(identity.userList).not.toHaveBeenCalled()
+        }
     })
 })
 
@@ -1026,6 +1159,13 @@ describe('AccessReviewService role-scoped campaigns', () => {
                     role: 'member',
                     joinedAt: new Date('2026-01-01T00:00:00.000Z'),
                 },
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
             ],
             assignments: [
                 {
@@ -1112,7 +1252,15 @@ describe('AccessReviewService role-scoped campaigns', () => {
                     isSystem: false,
                 },
             ],
-            members: [],
+            members: [
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
             assignments: [],
             platformUsers: [
                 {
@@ -1168,7 +1316,15 @@ describe('AccessReviewService role-scoped campaigns', () => {
     it('still enumerates user.role holders by the campaign role name when the role row is gone', async () => {
         const identity = makeIdentity({
             roles: [],
-            members: [],
+            members: [
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
             assignments: [],
             platformUsers: [
                 {
@@ -1222,6 +1378,13 @@ describe('AccessReviewService role-scoped campaigns', () => {
                     userId: 'u-2',
                     name: 'Grace Hopper',
                     email: 'grace@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
                     role: 'admin',
                     joinedAt: new Date('2026-01-01T00:00:00.000Z'),
                 },
@@ -1462,6 +1625,8 @@ describe('AccessReviewService reviewer directory and create validation', () => {
                     email: 'ada@example.com',
                     role: 'admin',
                     roleLabel: 'Admin',
+                    canReview: true,
+                    reviewBlockedReason: null,
                 },
                 {
                     id: 'u-2',
@@ -1469,6 +1634,8 @@ describe('AccessReviewService reviewer directory and create validation', () => {
                     email: 'grace@example.com',
                     role: 'owner',
                     roleLabel: 'Owner',
+                    canReview: true,
+                    reviewBlockedReason: null,
                 },
             ],
         })
@@ -1698,7 +1865,18 @@ describe('AccessReviewService reviewer gate', () => {
 
 describe('AccessReviewService project snapshots', () => {
     it('freezes collaborators and group grants, dedupes the 0108 mirror and labels role subjects', async () => {
-        const identity = makeIdentity({ members: [], assignments: [] })
+        const identity = makeIdentity({
+            members: [
+                {
+                    userId: 'u-admin',
+                    name: 'Admin Reviewer',
+                    email: 'admin@example.com',
+                    role: 'admin',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+            assignments: [],
+        })
         const { service, store, auditRepository } = makeService({
             campaign: campaignRow({
                 scope: 'project',
@@ -2056,5 +2234,372 @@ describe('AccessReviewService export', () => {
         expect(first.content).toContain('"campaign"')
         expect(first.content).toContain('"items"')
         expect(first.content).toContain(first.contentHash)
+    })
+})
+
+describe('AccessReviewService reviewer capabilities', () => {
+    it('reports owner/admin as reviewer-capable and member/viewer as blocked with a reason', async () => {
+        const identity = makeIdentity({
+            members: [
+                {
+                    userId: 'u-owner',
+                    name: 'Owner',
+                    email: 'owner@example.com',
+                    role: 'owner',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-member',
+                    name: 'Member',
+                    email: 'member@example.com',
+                    role: 'member',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+                {
+                    userId: 'u-viewer',
+                    name: 'Viewer',
+                    email: 'viewer@example.com',
+                    role: 'viewer',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+        })
+        const { service } = makeService({ campaign: campaignRow(), identity })
+        const answer = await Effect.runPromise(service.reviewers())
+        expect(answer.reviewers).toEqual([
+            {
+                id: 'u-member',
+                name: 'Member',
+                email: 'member@example.com',
+                role: 'member',
+                roleLabel: 'Member',
+                canReview: false,
+                reviewBlockedReason:
+                    'Reviewers need an organization owner or admin role.',
+            },
+            {
+                id: 'u-owner',
+                name: 'Owner',
+                email: 'owner@example.com',
+                role: 'owner',
+                roleLabel: 'Owner',
+                canReview: true,
+                reviewBlockedReason: null,
+            },
+            {
+                id: 'u-viewer',
+                name: 'Viewer',
+                email: 'viewer@example.com',
+                role: 'viewer',
+                roleLabel: 'Viewer',
+                canReview: false,
+                reviewBlockedReason:
+                    'Reviewers need an organization owner or admin role.',
+            },
+        ])
+    })
+
+    it('refuses decide, complete, retry, cancel and remind when the reviewer role is no longer capable', async () => {
+        const identity = makeIdentity({
+            members: [
+                {
+                    userId: 'u-member',
+                    name: 'Member',
+                    email: 'member@example.com',
+                    role: 'member',
+                    joinedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ],
+        })
+        const campaign = campaignRow({ reviewerUserIds: ['u-member'] })
+        const { service, store } = makeService({
+            campaign,
+            items: [itemRow({ decision: null })],
+            identity,
+        })
+        const actor = { id: 'u-member', label: 'Member' }
+        const outcome = await Effect.runPromise(
+            Effect.result(
+                service.decide(actor, 'campaign-1', 'item-1', {
+                    decision: 'keep',
+                })
+            )
+        )
+        expect(Result.isFailure(outcome)).toBe(true)
+        if (Result.isFailure(outcome)) {
+            expect(outcome.failure._tag).toBe(
+                'AccessReviewReviewerCapabilityError'
+            )
+            expect(outcome.failure.kind).toBe('forbidden')
+        }
+        const actions: readonly (() => Effect.Effect<unknown, unknown>)[] = [
+            () => service.complete(actor, 'campaign-1'),
+            () => service.retry(actor, 'campaign-1'),
+            () => service.cancel(actor, 'campaign-1'),
+            () => service.remind(actor, 'campaign-1', {}),
+        ]
+        for (const action of actions) {
+            const result = await Effect.runPromise(Effect.result(action()))
+            expect(Result.isFailure(result)).toBe(true)
+            if (Result.isFailure(result)) {
+                expect(result.failure).toMatchObject({
+                    _tag: 'AccessReviewReviewerCapabilityError',
+                })
+            }
+        }
+        expect(store.repository.setDecision).not.toHaveBeenCalled()
+        expect(store.repository.findItems).not.toHaveBeenCalled()
+        expect(store.repository.insertReminder).not.toHaveBeenCalled()
+        expect(store.state.campaigns[0]?.status).toBe('active')
+        expect(store.state.items[0]?.decision).toBeNull()
+        expect(store.state.reminders).toHaveLength(0)
+    })
+})
+
+describe('AccessReviewService reminders', () => {
+    it('persists a refused reminder and fails with the typed mail dependency refusal', async () => {
+        const { service, store } = makeService({
+            campaign: campaignRow(),
+            identity: makeIdentity(),
+        })
+        const empty = await Effect.runPromise(service.reminders('campaign-1'))
+        expect(empty).toEqual({ items: [] })
+
+        const outcome = await Effect.runPromise(
+            Effect.result(
+                service.remind(
+                    { id: 'u-admin', label: 'Admin' },
+                    'campaign-1',
+                    { message: 'Please finish the review' }
+                )
+            )
+        )
+        expect(Result.isFailure(outcome)).toBe(true)
+        if (Result.isFailure(outcome)) {
+            expect(outcome.failure._tag).toBe(
+                'AccessReviewReminderUnavailableError'
+            )
+            if (
+                outcome.failure._tag === 'AccessReviewReminderUnavailableError'
+            ) {
+                expect(outcome.failure.kind).toBe('dependency_missing')
+                expect(outcome.failure.dependency).toBe(
+                    'mail_transport_missing'
+                )
+                expect(outcome.failure.reminderId).toBe('reminder-1')
+                expect(outcome.failure.reason).toContain(
+                    'mail_transport_missing'
+                )
+                expect(outcome.failure.publicMessage()).toBe(
+                    outcome.failure.reason
+                )
+            }
+        }
+        expect(store.state.reminders).toHaveLength(1)
+        const persisted = store.state.reminders[0]
+        expect(persisted).toMatchObject({
+            campaignId: 'campaign-1',
+            requestedBy: 'u-admin',
+            status: 'refused',
+            dependency: 'mail_transport_missing',
+        })
+        expect(persisted?.status).not.toBe('sent')
+        expect(persisted?.reason).toContain('no mail transport')
+        expect(store.state.events).toHaveLength(0)
+
+        const listed = await Effect.runPromise(service.reminders('campaign-1'))
+        expect(listed.items).toEqual([
+            {
+                id: 'reminder-1',
+                campaignId: 'campaign-1',
+                requestedBy: 'u-admin',
+                status: 'refused',
+                dependency: 'mail_transport_missing',
+                reason: persisted?.reason,
+                createdAt: '2026-12-10T12:00:00.000Z',
+            },
+        ])
+    })
+
+    it('refuses a reminder from a non-reviewer and from a campaign that is not active, without persisting', async () => {
+        const nonReviewerStore = makeService({
+            campaign: campaignRow({ reviewerUserIds: ['u-other'] }),
+            identity: makeIdentity(),
+        })
+        const nonReviewer = await Effect.runPromise(
+            Effect.result(
+                nonReviewerStore.service.remind(
+                    { id: 'u-admin', label: 'Admin' },
+                    'campaign-1',
+                    {}
+                )
+            )
+        )
+        expect(Result.isFailure(nonReviewer)).toBe(true)
+        if (Result.isFailure(nonReviewer)) {
+            expect(nonReviewer.failure._tag).toBe(
+                'AccessReviewNotReviewerError'
+            )
+        }
+        expect(nonReviewerStore.store.state.reminders).toHaveLength(0)
+        expect(
+            nonReviewerStore.store.repository.insertReminder
+        ).not.toHaveBeenCalled()
+
+        const draftStore = makeService({
+            campaign: campaignRow({ status: 'draft' }),
+            identity: makeIdentity(),
+        })
+        const draft = await Effect.runPromise(
+            Effect.result(
+                draftStore.service.remind(
+                    { id: 'u-admin', label: 'Admin' },
+                    'campaign-1',
+                    {}
+                )
+            )
+        )
+        expect(Result.isFailure(draft)).toBe(true)
+        if (Result.isFailure(draft)) {
+            expect(draft.failure._tag).toBe('AccessReviewStateError')
+        }
+        expect(draftStore.store.state.reminders).toHaveLength(0)
+        expect(
+            draftStore.store.repository.insertReminder
+        ).not.toHaveBeenCalled()
+    })
+
+    it('answers not-found for reminder reads and requests on another organization campaign', async () => {
+        const identity = makeIdentity({
+            organizations: [
+                { id: 'org-1', name: 'Acme' },
+                { id: 'org-2', name: 'Other' },
+            ],
+            activeOrganizationId: 'org-2',
+        })
+        const { service, store } = makeService({
+            campaign: campaignRow({ organizationId: 'org-1' }),
+            identity,
+        })
+        const listed = await Effect.runPromise(
+            Effect.result(service.reminders('campaign-1'))
+        )
+        expect(Result.isFailure(listed)).toBe(true)
+        if (Result.isFailure(listed)) {
+            expect(listed.failure._tag).toBe('AccessReviewNotFoundError')
+        }
+        const reminded = await Effect.runPromise(
+            Effect.result(
+                service.remind(
+                    { id: 'u-admin', label: 'Admin' },
+                    'campaign-1',
+                    {}
+                )
+            )
+        )
+        expect(Result.isFailure(reminded)).toBe(true)
+        if (Result.isFailure(reminded)) {
+            expect(reminded.failure._tag).toBe('AccessReviewNotFoundError')
+        }
+        expect(store.state.reminders).toHaveLength(0)
+        expect(store.repository.listReminders).not.toHaveBeenCalled()
+        expect(store.repository.insertReminder).not.toHaveBeenCalled()
+    })
+})
+
+describe('AccessReviewService project/group revoke rank refusals', () => {
+    it('surfaces an identity rank refusal as applyError and keeps the campaign active', async () => {
+        const identity = makeIdentity({
+            unassign: () =>
+                Effect.fail(
+                    new Error(
+                        'cannot revoke a project or group role above your rank'
+                    )
+                ),
+        })
+        const { service, store, audit } = makeService({
+            campaign: campaignRow({ scope: 'project', projectId: 'project-1' }),
+            items: [
+                itemRow({
+                    id: 'item-collab',
+                    grantKey: 'collab',
+                    subjectUserId: 'u-1',
+                    grantKind: 'project_collaborator',
+                    grantRef: {
+                        organizationId: 'org-1',
+                        role: 'maintainer',
+                        scopeType: 'project',
+                        scopeId: 'project-1',
+                        grantId: 'collab-1',
+                    },
+                    grantSnapshot: {
+                        ...grantSnapshot,
+                        kind: 'project_collaborator',
+                        role: 'maintainer',
+                        roleLabel: 'Maintainer',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        source: 'project_collaborator',
+                    },
+                    decision: 'revoke',
+                }),
+                itemRow({
+                    id: 'item-group',
+                    grantKey: 'group',
+                    subjectUserId: 'u-2',
+                    subjectLabel: 'Grace Hopper',
+                    grantKind: 'group_grant',
+                    grantRef: {
+                        organizationId: 'org-1',
+                        role: 'maintainer',
+                        scopeType: 'group',
+                        scopeId: 'group-root',
+                        grantId: 'gg-1',
+                    },
+                    grantSnapshot: {
+                        ...grantSnapshot,
+                        kind: 'group_grant',
+                        role: 'maintainer',
+                        roleLabel: 'Maintainer',
+                        name: 'Grace Hopper',
+                        scope: 'group',
+                        scopeId: 'group-root',
+                        source: 'group',
+                        groupName: 'Payments',
+                    },
+                    decision: 'revoke',
+                }),
+            ],
+            identity,
+        })
+        const result = await Effect.runPromise(
+            service.complete({ id: 'u-admin', label: 'Admin' }, 'campaign-1')
+        )
+        expect(result.outcome).toBe('partial')
+        expect(result.failed).toHaveLength(2)
+        expect(
+            result.failed.every((failure) =>
+                failure.error.includes('above your rank')
+            )
+        ).toBe(true)
+        expect(result.campaign.status).toBe('active')
+        expect(
+            store.state.items.every(
+                (item) =>
+                    item.appliedAt === null &&
+                    item.applyError?.includes('above your rank') === true
+            )
+        ).toBe(true)
+        expect(store.state.campaigns[0]?.status).toBe('active')
+        expect(
+            store.state.events.filter((event) => event.kind === 'apply-failed')
+        ).toHaveLength(2)
+        expect(identity.unassign).toHaveBeenCalledWith({
+            params: { id: 'collab-1' },
+        })
+        expect(identity.unassign).toHaveBeenCalledWith({
+            params: { id: 'gg-1' },
+        })
+        expect(audit.recordQuietly).not.toHaveBeenCalled()
     })
 })

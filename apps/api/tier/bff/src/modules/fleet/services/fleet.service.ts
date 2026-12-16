@@ -62,6 +62,7 @@ import {
 } from '../fleet-scan.errors'
 import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 import {
+    attributedNode,
     buildFleetNodes,
     buildFleetSwarmServices,
     buildFleetSwarmTasks,
@@ -153,6 +154,22 @@ function scanUnavailable(imageId: string, error: unknown) {
             : 'The image security scan could not be read.',
         logLine: error instanceof Error ? error.message : String(error),
         denied,
+    })
+}
+
+/**
+ * Call a service client method safely: an unavailable method or failed Effect degrades to null
+ * instead of breaking a read whose attribution is best-effort.
+ */
+function safeClientCall<A, E>(
+    thunk: () => Effect.Effect<A, E>
+): Effect.Effect<A | null> {
+    return Effect.suspend(() => {
+        try {
+            return thunk().pipe(Effect.catch(() => Effect.succeed(null)))
+        } catch {
+            return Effect.succeed(null)
+        }
     })
 }
 
@@ -255,6 +272,54 @@ class FleetServiceImpl {
 
             this.localNode = { nodeId: answer.nodeId, at: this.now() }
             return answer.nodeId
+        })
+    }
+
+    /**
+     * Attribute merged Docker rows only when the mesh proves this is the lone node.
+     *
+     * Runtime container/network lists are mesh-merged without a per-row node id. When more
+     * than one node is present (or the mesh cannot answer), attribution stays null instead of
+     * crediting the local node for rows another node may have reported.
+     */
+    private localAttribution() {
+        return Effect.gen({ self: this }, function* () {
+            const localNodeId = yield* this.localNodeId()
+            if (localNodeId === null) {
+                return { nodeId: null, nodeName: null }
+            }
+            const clients = yield* FleetClientsPort
+            const snapshot = yield* safeClientCall(() =>
+                clients.effectFor('fleet', meshContract).membershipSnapshot({})
+            )
+            if (
+                snapshot === null ||
+                snapshot.available === false ||
+                snapshot.nodes.length !== 1 ||
+                snapshot.nodes[0]?.nodeId !== localNodeId
+            ) {
+                return { nodeId: null, nodeName: null }
+            }
+            const nodes = yield* safeClientCall(() =>
+                clients
+                    .effectFor('fleet', clusterContract)
+                    .listNodes({ includeDown: true })
+            )
+            return attributedNode(localNodeId, nodes)
+        })
+    }
+
+    /** Resolve the local node's display name for volume attribution (target stays localNodeId). */
+    private localNodeName(localNodeId: string | null) {
+        return Effect.gen(function* () {
+            if (localNodeId === null) return null
+            const clients = yield* FleetClientsPort
+            const nodes = yield* safeClientCall(() =>
+                clients
+                    .effectFor('fleet', clusterContract)
+                    .listNodes({ includeDown: true })
+            )
+            return attributedNode(localNodeId, nodes).nodeName
         })
     }
 
@@ -663,8 +728,9 @@ class FleetServiceImpl {
         direction?: 'asc' | 'desc' | undefined
         limit?: number | undefined
         offset?: number | undefined
+        nodeId?: string | undefined
     }) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* FleetClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
             const sections: Section[] = []
@@ -705,9 +771,20 @@ class FleetServiceImpl {
                     },
                 })
             )
+            const attribution = yield* this.localAttribution()
+            const allItems = (page?.data ?? []).map((container) =>
+                toFleetContainer(container, attribution)
+            )
+            const items =
+                query.nodeId === undefined
+                    ? allItems
+                    : allItems.filter((item) => item.nodeId === query.nodeId)
             const result: FleetContainers = {
-                items: (page?.data ?? []).map(toFleetContainer),
-                total: page?.meta.total ?? null,
+                items,
+                total:
+                    query.nodeId === undefined
+                        ? (page?.meta.total ?? null)
+                        : items.length,
                 notChecked:
                     unread<FleetContainers['notChecked'][number]>(sections),
                 generatedAt: now(),
@@ -899,6 +976,7 @@ class FleetServiceImpl {
         q?: string | undefined
         limit?: number | undefined
         offset?: number | undefined
+        nodeId?: string | undefined
     }) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* FleetClientsPort
@@ -906,6 +984,7 @@ class FleetServiceImpl {
             // The list is mesh-merged; a remove acts on the console node's engine. Resolve
             // the action target once and describe it on every row instead of dropping rows.
             const localNodeId = yield* this.localNodeId()
+            const localNodeName = yield* this.localNodeName(localNodeId)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -925,29 +1004,38 @@ class FleetServiceImpl {
                     },
                 })
             )
+            const mapped = (page?.data ?? []).map((volume) => {
+                const usedBy = volume.usedByContainerIds.length
+                const blockedReason =
+                    localNodeId === null
+                        ? 'This console cannot resolve the node its Docker engine belongs to.'
+                        : usedBy > 0
+                          ? `This volume is in use by ${String(usedBy)} container(s).`
+                          : null
+                return {
+                    id: volume.id,
+                    name: volume.name,
+                    driver: volume.driver,
+                    mountpoint: volume.mountpoint,
+                    sizeBytes: volume.sizeBytes,
+                    usedBy,
+                    createdAt: volume.createdAt,
+                    nodeId: localNodeId,
+                    nodeName: localNodeName,
+                    removable: blockedReason === null,
+                    removeBlockedReason: blockedReason,
+                }
+            })
+            const items =
+                query.nodeId === undefined
+                    ? mapped
+                    : mapped.filter((item) => item.nodeId === query.nodeId)
             const result: FleetVolumes = {
-                items: (page?.data ?? []).map((volume) => {
-                    const usedBy = volume.usedByContainerIds.length
-                    const blockedReason =
-                        localNodeId === null
-                            ? 'This console cannot resolve the node its Docker engine belongs to.'
-                            : usedBy > 0
-                              ? `This volume is in use by ${String(usedBy)} container(s).`
-                              : null
-                    return {
-                        id: volume.id,
-                        name: volume.name,
-                        driver: volume.driver,
-                        mountpoint: volume.mountpoint,
-                        sizeBytes: volume.sizeBytes,
-                        usedBy,
-                        createdAt: volume.createdAt,
-                        nodeId: localNodeId,
-                        removable: blockedReason === null,
-                        removeBlockedReason: blockedReason,
-                    }
-                }),
-                total: page?.meta.total ?? null,
+                items,
+                total:
+                    query.nodeId === undefined
+                        ? (page?.meta.total ?? null)
+                        : items.length,
                 notChecked:
                     unread<FleetVolumes['notChecked'][number]>(sections),
                 generatedAt: now(),
@@ -1191,8 +1279,9 @@ class FleetServiceImpl {
     swarmNetworks(query: {
         limit?: number | undefined
         offset?: number | undefined
+        nodeId?: string | undefined
     }) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* FleetClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
             const sections: Section[] = []
@@ -1231,11 +1320,20 @@ class FleetServiceImpl {
                     container.name,
                 ])
             )
+            const attribution = yield* this.localAttribution()
+            const allItems = (page?.data ?? []).map((network) =>
+                toFleetNetwork(network, names, attribution)
+            )
+            const items =
+                query.nodeId === undefined
+                    ? allItems
+                    : allItems.filter((item) => item.nodeId === query.nodeId)
             const result: FleetNetworks = {
-                items: (page?.data ?? []).map((network) =>
-                    toFleetNetwork(network, names)
-                ),
-                total: page?.meta.total ?? null,
+                items,
+                total:
+                    query.nodeId === undefined
+                        ? (page?.meta.total ?? null)
+                        : items.length,
                 notChecked:
                     unread<FleetNetworks['notChecked'][number]>(sections),
                 generatedAt: now(),

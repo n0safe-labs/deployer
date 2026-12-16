@@ -156,13 +156,18 @@ describe('secret rotation controller access', () => {
 
         expect(rotation.list).toHaveBeenCalledWith(query)
         expect(rotation.health).toHaveBeenCalledWith()
-        expect(rotation.update).toHaveBeenCalledWith(
-            { userId: 'user-1', label: 'Ada Lovelace' },
-            POLICY_ID,
-            { enabled: false, rowVersion: 1 }
-        )
+        const operatorActor = {
+            userId: 'user-1',
+            label: 'Ada Lovelace',
+            role: 'operator',
+            organizationIds: [],
+        }
+        expect(rotation.update).toHaveBeenCalledWith(operatorActor, POLICY_ID, {
+            enabled: false,
+            rowVersion: 1,
+        })
         expect(rotation.rotateNow).toHaveBeenCalledWith(
-            { userId: 'user-1', label: 'Ada Lovelace' },
+            operatorActor,
             POLICY_ID
         )
     })
@@ -208,15 +213,19 @@ describe('secret rotation controller access', () => {
             )
         ).resolves.toEqual({ data: [] })
 
-        expect(rotation.create).toHaveBeenCalledWith(
-            { userId: 'user-1', label: 'Ada Lovelace' },
-            { ...body, leaseTtlSeconds: 0, enabled: true }
-        )
+        const superAdminActor = {
+            userId: 'user-1',
+            label: 'Ada Lovelace',
+            role: 'superAdmin',
+            organizationIds: [],
+        }
+        expect(rotation.create).toHaveBeenCalledWith(superAdminActor, {
+            ...body,
+            leaseTtlSeconds: 0,
+            enabled: true,
+        })
         expect(rotation.get).toHaveBeenCalledWith(POLICY_ID)
-        expect(rotation.remove).toHaveBeenCalledWith(
-            { userId: 'user-1', label: 'Ada Lovelace' },
-            POLICY_ID
-        )
+        expect(rotation.remove).toHaveBeenCalledWith(superAdminActor, POLICY_ID)
         expect(rotation.runs).toHaveBeenCalledWith(POLICY_ID, 10)
         expect(rotation.leases).toHaveBeenCalledWith(POLICY_ID, 5)
     })
@@ -241,7 +250,12 @@ describe('secret rotation controller access', () => {
             )
         ).resolves.toEqual(REVEALED)
         expect(admin.rotation.reveal).toHaveBeenCalledWith(
-            { userId: 'user-1', label: 'Ada Lovelace' },
+            {
+                userId: 'user-1',
+                label: 'Ada Lovelace',
+                role: 'admin',
+                organizationIds: [],
+            },
             LEASE_ID
         )
     })

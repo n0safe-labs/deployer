@@ -28,7 +28,8 @@ const PUBLIC_PICKER =
     'the sign-in picker runs before a session exists; identity returns only enabled providers'
 
 /**
- * SSO/OIDC provider administration, SCIM tokens and the public sign-in picker (`SEC-080`, `SEC-081`).
+ * SSO/OIDC/SAML provider administration, domain ownership proofs, runtime status, SCIM tokens and the public sign-in
+ * picker (`SEC-080`, `SEC-081`).
  *
  * Every administration procedure is delegated: identity re-checks `settings:read` / `settings:manage`
  * on the leg it receives. The picker is public because it runs before a session exists, and identity
@@ -44,6 +45,28 @@ export class IdentitySsoController {
             .effect(function* () {
                 const sso = yield* IdentitySsoService
                 return yield* sso.list()
+            })
+    }
+
+    @Implement(contract.providers.status)
+    status() {
+        return procedure(contract.providers.status)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
+            .effect(function* () {
+                const sso = yield* IdentitySsoService
+                return yield* sso.status()
+            })
+    }
+
+    @Implement(contract.providers.reload)
+    reload() {
+        return procedure(contract.providers.reload)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* () {
+                const sso = yield* IdentitySsoService
+                return yield* sso.reload()
             })
     }
 
@@ -87,7 +110,51 @@ export class IdentitySsoController {
             .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
-                return yield* sso.probe(input.discoveryUrl)
+                return yield* sso.probe(input)
+            })
+    }
+
+    @Implement(contract.domains.list)
+    listDomains() {
+        return procedure(contract.domains.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
+            .effect(function* () {
+                const sso = yield* IdentitySsoService
+                return yield* sso.listDomains()
+            })
+    }
+
+    @Implement(contract.domains.createChallenge)
+    createDomainChallenge() {
+        return procedure(contract.domains.createChallenge)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.createDomainChallenge(input.domain)
+            })
+    }
+
+    @Implement(contract.domains.verify)
+    verifyDomain() {
+        return procedure(contract.domains.verify)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.verifyDomain(input.id)
+            })
+    }
+
+    @Implement(contract.domains.remove)
+    removeDomain() {
+        return procedure(contract.domains.remove)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.removeDomain(input.params.id)
             })
     }
 
@@ -120,7 +187,10 @@ export class IdentitySsoController {
             .use(accessDelegated(DELEGATED_WRITE))
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
-                return yield* sso.createScimToken(input.name)
+                return yield* sso.createScimToken(
+                    input.name,
+                    input.organizationId
+                )
             })
     }
 
@@ -132,6 +202,31 @@ export class IdentitySsoController {
             .effect(function* ({ input }) {
                 const sso = yield* IdentitySsoService
                 return yield* sso.revokeScimToken(input.params.id)
+            })
+    }
+
+    @Implement(contract.scimGroups.list)
+    listScimGroups() {
+        return procedure(contract.scimGroups.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.listScimGroups(input.query?.organizationId)
+            })
+    }
+
+    @Implement(contract.scimGroups.setRole)
+    setScimGroupRole() {
+        return procedure(contract.scimGroups.setRole)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.setScimGroupRole(
+                    input.params.id,
+                    input.body.role
+                )
             })
     }
 

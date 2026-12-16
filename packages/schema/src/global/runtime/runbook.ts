@@ -52,6 +52,8 @@ export const RUNBOOK_ACTION_KINDS = [
     'rollback',
     'run_command',
     'webhook',
+    'approval',
+    'wait',
 ] as const
 export type RunbookActionKind = (typeof RUNBOOK_ACTION_KINDS)[number]
 
@@ -245,7 +247,7 @@ export const runbookActions = pgTable(
         ),
         check(
             'runbook_actions_kind_check',
-            sql`${table.kind} in ('restart', 'redeploy', 'scale', 'rollback', 'run_command', 'webhook')`
+            sql`${table.kind} in ('restart', 'redeploy', 'scale', 'rollback', 'run_command', 'webhook', 'approval', 'wait')`
         ),
         check(
             'runbook_actions_retries_check',
@@ -358,6 +360,11 @@ export const runbookApprovals = pgTable(
         runId: uuid('run_id')
             .notNull()
             .references(() => runbookRuns.id, { onDelete: 'cascade' }),
+        /** Set for a step-level `approval` action gate; null for the run-level gate. */
+        actionRunId: uuid('action_run_id').references(
+            () => runbookActionRuns.id,
+            { onDelete: 'cascade' }
+        ),
         requestedBy: text('requested_by'),
         approverUserIds: jsonb('approver_user_ids')
             .$type<string[]>()
@@ -374,8 +381,17 @@ export const runbookApprovals = pgTable(
             .defaultNow(),
     },
     (table) => [
-        // One gate per run: a retrigger creates a new run, not a second approval.
-        uniqueIndex('runbook_approvals_run_uq').on(table.runId),
+        // One run-level gate per run: a retrigger creates a new run, not a second approval.
+        uniqueIndex('runbook_approvals_run_uq')
+            .on(table.runId)
+            .where(sql`${table.actionRunId} is null`),
+        // A step gate is unique per action run.
+        uniqueIndex('runbook_action_approvals_action_run_uq')
+            .on(table.actionRunId)
+            .where(sql`${table.actionRunId} is not null`),
+        index('runbook_approvals_action_run_idx')
+            .on(table.actionRunId)
+            .where(sql`${table.actionRunId} is not null`),
         index('runbook_approvals_runbook_created_idx').on(
             table.runbookId,
             table.createdAt

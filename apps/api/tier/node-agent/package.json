@@ -34,6 +34,7 @@
         "@deployer/orpc-utils": "*",
         "@deployer/rate-limit": "*",
         "@deployer/runtime-app-contracts": "*",
+        "@deployer/runtime-protocol": "*",
         "@deployer/shared": "*",
         "@deployer/shared-utils": "*",
         "@nestjs/common": "catalog:api:nest",

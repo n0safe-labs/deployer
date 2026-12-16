@@ -190,6 +190,11 @@ describe('ReleasePolicyRepository mirror', () => {
         expect(byKey.get(RELEASE_POLICY_SETTING_KEYS.rollback)).toMatchObject({
             value: policy.rollback,
         })
+        expect(
+            byKey.get(RELEASE_POLICY_SETTING_KEYS.concurrency)
+        ).toMatchObject({
+            value: policy.concurrency,
+        })
 
         const serviceUpdate = harnessed.updates.find(
             (entry) => entry.table === services

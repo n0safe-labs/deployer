@@ -24,6 +24,7 @@ import {
 } from '@/domains/organizations/hooks'
 
 import { DeleteOrganizationPanel } from '../_components/delete-organization-dialog'
+import { RoleBindingsPanel } from '../_components/role-bindings-panel'
 
 function OrganizationDetailsForm({
     organization,
@@ -162,6 +163,10 @@ export default function OrganizationSettingsPage() {
             <OrganizationDetailsForm
                 key={`${scope.active.id}:${scope.active.name}:${scope.active.slug}`}
                 organization={scope.active}
+            />
+            <RoleBindingsPanel
+                organizationId={scope.active.id}
+                canGrantOwner={data.capabilities.canTransfer}
             />
             {data.capabilities.canDelete ? (
                 <DeleteOrganizationPanel organization={scope.active} />

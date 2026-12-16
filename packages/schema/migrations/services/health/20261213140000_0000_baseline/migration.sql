@@ -67,3 +67,38 @@ CREATE INDEX "health_checks_service_environment_checked_idx" ON "health_checks" 
 CREATE INDEX "health_checks_environment_checked_idx" ON "health_checks" USING btree ("environment_id","checked_at");
 --> statement-breakpoint
 CREATE INDEX "service_health_configs_service_id_idx" ON "service_health_configs" USING btree ("service_id");
+--> statement-breakpoint
+CREATE TABLE "runtime_health_reports" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" text NOT NULL,
+	"project_id" uuid,
+	"service_id" uuid NOT NULL,
+	"deployment_id" text NOT NULL,
+	"environment_id" uuid,
+	"environment" text NOT NULL,
+	"node_id" text,
+	"runner" text NOT NULL,
+	"liveness" text NOT NULL,
+	"readiness" text NOT NULL,
+	"previous_readiness" text,
+	"transition" text DEFAULT 'first' NOT NULL,
+	"components" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"dependencies" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"details" jsonb,
+	"reported_at" timestamp with time zone NOT NULL,
+	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "runtime_health_reports_liveness_check" CHECK ("liveness" IN ('alive', 'dead', 'unknown')),
+	CONSTRAINT "runtime_health_reports_readiness_check" CHECK ("readiness" IN ('ready', 'degraded', 'not_ready', 'unknown')),
+	CONSTRAINT "runtime_health_reports_previous_readiness_check" CHECK ("previous_readiness" IS NULL OR "previous_readiness" IN ('ready', 'degraded', 'not_ready', 'unknown')),
+	CONSTRAINT "runtime_health_reports_transition_check" CHECK ("transition" IN ('first', 'changed', 'unchanged')),
+	CONSTRAINT "runtime_health_reports_components_array_check" CHECK (jsonb_typeof("components") = 'array'),
+	CONSTRAINT "runtime_health_reports_dependencies_array_check" CHECK (jsonb_typeof("dependencies") = 'array')
+);
+--> statement-breakpoint
+CREATE INDEX "runtime_health_reports_org_service_received_idx" ON "runtime_health_reports" USING btree ("organization_id","service_id","received_at" DESC);
+--> statement-breakpoint
+CREATE INDEX "runtime_health_reports_deployment_received_idx" ON "runtime_health_reports" USING btree ("deployment_id","received_at" DESC);
+--> statement-breakpoint
+CREATE INDEX "runtime_health_reports_service_env_received_idx" ON "runtime_health_reports" USING btree ("service_id","environment_id","received_at" DESC);
+--> statement-breakpoint
+CREATE INDEX "runtime_health_reports_service_received_id_idx" ON "runtime_health_reports" USING btree ("service_id","received_at" DESC,"id" DESC);

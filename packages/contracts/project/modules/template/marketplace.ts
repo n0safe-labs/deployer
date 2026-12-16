@@ -136,6 +136,7 @@ export const templateVerifiedStateSchema = z.enum([
     'verified',
     'unverified',
     'failed',
+    'refused',
 ])
 export type TemplateVerifiedState = z.infer<typeof templateVerifiedStateSchema>
 
@@ -159,21 +160,60 @@ export type TemplateVerificationAssertion = z.infer<
     typeof templateVerificationAssertionSchema
 >
 
-export const templateVerificationEvidenceSchema = z.object({
+export const templateInstallShapeEvidenceSchema = z.object({
     mode: z.literal('install-shape'),
     resources: z.array(templateCreatesResourceSchema),
     assertions: z.array(templateVerificationAssertionSchema),
     failures: z.array(z.string()),
 })
+export type TemplateInstallShapeEvidence = z.infer<
+    typeof templateInstallShapeEvidenceSchema
+>
+
+/**
+ * Deploy-smoke evidence: the preflight assertions plus the real service and
+ * deployment that were exercised. A refused run names the missing dependency
+ * (`deployment-runner`, `service-target`) and is never a pass.
+ */
+export const templateDeploySmokeEvidenceSchema = z.object({
+    mode: z.literal('deploy-smoke'),
+    serviceId: z.uuid().nullable().default(null),
+    deploymentId: z.uuid().nullable().default(null),
+    dependency: z.string().nullable().default(null),
+    deploymentStatus: z.string().nullable().default(null),
+    resources: z.array(templateCreatesResourceSchema),
+    assertions: z.array(templateVerificationAssertionSchema),
+    failures: z.array(z.string()),
+})
+export type TemplateDeploySmokeEvidence = z.infer<
+    typeof templateDeploySmokeEvidenceSchema
+>
+
+export const templateVerificationEvidenceSchema = z.discriminatedUnion('mode', [
+    templateInstallShapeEvidenceSchema,
+    templateDeploySmokeEvidenceSchema,
+])
 export type TemplateVerificationEvidence = z.infer<
     typeof templateVerificationEvidenceSchema
+>
+
+export const templateVerificationModeSchema = z.enum([
+    'install-shape',
+    'deploy-smoke',
+])
+export type TemplateVerificationMode = z.infer<
+    typeof templateVerificationModeSchema
 >
 
 export const templateVerificationRecordSchema = z.object({
     templateId: z.uuid(),
     key: z.string(),
     version: z.string(),
-    status: z.enum(['passed', 'failed']),
+    status: z.enum(['passed', 'failed', 'refused']),
+    mode: templateVerificationModeSchema.default('install-shape'),
+    deploymentId: z.uuid().nullable().optional(),
+    smokeServiceId: z.uuid().nullable().optional(),
+    dependency: z.string().nullable().optional(),
     checkedAt: z.string(),
     checkedBy: z.string().nullable(),
     evidence: templateVerificationEvidenceSchema,
@@ -268,6 +308,11 @@ export type TemplateBrowseCatalogueOutput = z.infer<
 export const templateRunVerificationInputSchema = z.object({
     templateId: z.uuid(),
     version: templateVersionSchema,
+    /** install-shape is a preflight only; deploy-smoke exercises a real service. */
+    mode: templateVerificationModeSchema.default('install-shape'),
+    /** Target service for deploy-smoke. Absent -> typed deployment-runner refusal. */
+    serviceId: z.uuid().optional(),
+    environment: z.string().min(1).max(128).optional(),
 })
 export type TemplateRunVerificationInput = z.infer<
     typeof templateRunVerificationInputSchema

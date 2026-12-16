@@ -405,6 +405,22 @@ export const KEYS: readonly KeyDef[] = [
         options: ['preview-scoped', 'inherit-baseline', 'none'],
     },
     {
+        key: 'previews.secretInheritance',
+        section: 'previews',
+        label: 'Secret inheritance',
+        hint: 'Explicit baseline secret inheritance rule as JSON (`{ mode: "none" | "all" | "allow-list", allowKeys: string[] }`).',
+        type: 'string',
+        mode: 'default',
+    },
+    {
+        key: 'previews.secretClassification',
+        section: 'previews',
+        label: 'Secret classification',
+        hint: 'Per-key secret/non-secret/sealed classification as JSON (`{ KEY: "secret" | "non-secret" | "sealed" }`).',
+        type: 'string',
+        mode: 'default',
+    },
+    {
         key: 'previews.triggers',
         section: 'previews',
         label: 'Trigger rules',

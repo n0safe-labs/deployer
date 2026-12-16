@@ -371,6 +371,10 @@ export type FleetContainerAction = z.output<typeof fleetContainerActionSchema>
 export const fleetContainerSchema = z.object({
     id: z.string(),
     name: z.string(),
+    /** The node the row is attributed to; null when the merged inventory cannot prove one. */
+    nodeId: z.string().nullable(),
+    /** Resolved node name, or null when the node attribution is unknown. */
+    nodeName: z.string().nullable(),
     status: fleetContainerStatusSchema,
     health: z.enum(['healthy', 'unhealthy', 'starting', 'none']),
     image: z.string().nullable(),
@@ -542,6 +546,8 @@ export const fleetVolumeSchema = z.object({
      * would act, not which node reported the row.
      */
     nodeId: z.string().nullable(),
+    /** Resolved name of the target node, or null when the node inventory was unavailable. */
+    nodeName: z.string().nullable(),
     /** False when removal must not be offered (unknown target, or still in use). */
     removable: z.boolean(),
     /** Operator-facing reason removal is blocked; null when `removable` is true. */
@@ -682,6 +688,9 @@ export type FleetNetworkAttachment = z.output<
 export const fleetNetworkSchema = z.object({
     id: z.string(),
     name: z.string(),
+    /** The node the row is attributed to; null when the merged inventory cannot prove one. */
+    nodeId: z.string().nullable(),
+    nodeName: z.string().nullable(),
     driver: z.string(),
     scope: z.string(),
     attachable: z.boolean(),
@@ -948,6 +957,8 @@ export const fleetTaskHistoryItemSchema = z.object({
     desiredState: z.string().nullable(),
     previousState: z.string().nullable(),
     eventKind: fleetTaskHistoryEventKindSchema,
+    /** Where the observation came from: polling fallback or the live Docker event stream. */
+    source: z.enum(['poll', 'docker-event']).nullable(),
     error: z.string().nullable(),
     image: z.string().nullable(),
     containerId: z.string().nullable(),
@@ -1186,6 +1197,8 @@ export const fleetContainersContract = standard
                     .enum(['name', 'status', 'createdAt', 'updatedAt'])
                     .optional(),
                 direction: z.enum(['asc', 'desc']).optional(),
+                /** Narrow to rows attributed to one node id. */
+                nodeId: z.string().min(1).optional(),
             })
         )
     )
@@ -1314,7 +1327,15 @@ export const fleetVolumesContract = standard
     .zod(fleetVolumesSchema, 'fleetVolumes')
     .list()
     .path('/fleet/volumes')
-    .input((b) => b.query(z.object(pageQuery)))
+    .input((b) =>
+        b.query(
+            z.object({
+                ...pageQuery,
+                /** Narrow to rows attributed to one node id. */
+                nodeId: z.string().min(1).optional(),
+            })
+        )
+    )
     .output(fleetVolumesSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1364,6 +1385,8 @@ export const fleetSwarmNetworksContract = standard
             z.object({
                 limit: pageQuery.limit,
                 offset: pageQuery.offset,
+                /** Narrow to rows attributed to one node id. */
+                nodeId: z.string().min(1).optional(),
             })
         )
     )

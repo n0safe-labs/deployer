@@ -5,9 +5,13 @@ import { DockerEngine } from '@deployer/docker'
 
 import { matchesRequestFilters } from '../requests.filters'
 import { RequestsRepositoryPort } from '../requests.ports'
-import { retentionCutoff } from '../requests.retention'
 import {
-    REQUEST_EVENT_MAX_ROWS,
+    requestPrunePlan,
+    resolveRequestRetention,
+    type RequestRetentionResolution,
+    type StoredRequestRetentionPolicy,
+} from '../requests.retention'
+import {
     type ParsedRequestEvent,
     type RequestEventFilters,
     type RequestEventRecord,
@@ -50,6 +54,8 @@ class MemoryRepository {
     readonly events: RequestEventRecord[] = []
     readonly fingerprints = new Set<string>()
     pruneCalls = 0
+    policy: StoredRequestRetentionPolicy | null = null
+    policyError: unknown = undefined
 
     listEvents(
         filters: RequestEventFilters,
@@ -150,16 +156,28 @@ class MemoryRepository {
         return Promise.resolve(null)
     }
 
-    prune(now: Date): Promise<void> {
+    readRetentionPolicy(): Promise<StoredRequestRetentionPolicy | null> {
+        if (this.policyError !== undefined) {
+            return Promise.reject(this.policyError)
+        }
+        return Promise.resolve(this.policy)
+    }
+
+    prune(now: Date, resolution?: RequestRetentionResolution): Promise<void> {
         this.pruneCalls += 1
-        const cutoff = retentionCutoff(now).getTime()
+        const plan = requestPrunePlan(
+            now,
+            resolution ?? resolveRequestRetention(this.policy)
+        )
+        if (!plan.enabled || plan.cutoff === null) return Promise.resolve()
+        const cutoff = plan.cutoff.getTime()
         for (let index = this.events.length - 1; index >= 0; index -= 1) {
             const event = this.events[index]
             if (event !== undefined && event.occurredAt.getTime() < cutoff) {
                 this.events.splice(index, 1)
             }
         }
-        while (this.events.length > REQUEST_EVENT_MAX_ROWS) {
+        while (this.events.length > plan.maxRows) {
             this.events.shift()
         }
         return Promise.resolve()
@@ -171,8 +189,12 @@ function setup(options?: {
     reason?: string | null
     lines?: readonly string[]
     now?: number
+    policy?: StoredRequestRetentionPolicy | null
+    policyError?: unknown
 }) {
     const repository = new MemoryRepository()
+    repository.policy = options?.policy ?? null
+    repository.policyError = options?.policyError
     const source: TraefikAccessLogSourceShape = {
         discover: vi.fn(() =>
             Effect.succeed({
@@ -323,5 +345,64 @@ describe('RequestsCollector', () => {
 
         expect(repository.events).toEqual([])
         expect(source.read).not.toHaveBeenCalled()
+    })
+
+    it('logs and skips pruning when the policy read fails, without failing the tick', async () => {
+        const { run, repository } = setup({
+            policyError: new Error('policy table unavailable'),
+        })
+
+        const result = await run()
+
+        expect(result).toMatchObject({ parsed: 1, stored: 1, reason: null })
+        expect(repository.events).toHaveLength(1)
+        expect(repository.pruneCalls).toBe(0)
+    })
+
+    it('skips pruning when the stored policy is disabled', async () => {
+        const { run, repository } = setup({
+            policy: {
+                enabled: false,
+                retentionDays: 30,
+                retentionHours: null,
+                maxRows: null,
+            },
+        })
+
+        const result = await run()
+
+        expect(result).toMatchObject({ parsed: 1, stored: 1 })
+        expect(repository.pruneCalls).toBe(0)
+    })
+
+    it('skips pruning when the stored policy is unusable', async () => {
+        const { run, repository } = setup({
+            policy: {
+                enabled: true,
+                retentionDays: 3_651,
+                retentionHours: null,
+                maxRows: null,
+            },
+        })
+
+        const result = await run()
+
+        expect(result).toMatchObject({ parsed: 1, stored: 1 })
+        expect(repository.pruneCalls).toBe(0)
+    })
+
+    it('prunes with the persisted window when the policy is valid', async () => {
+        const { run, repository } = setup({
+            policy: {
+                enabled: true,
+                retentionDays: 30,
+                retentionHours: null,
+                maxRows: null,
+            },
+        })
+
+        await run()
+
+        expect(repository.pruneCalls).toBe(1)
     })
 })

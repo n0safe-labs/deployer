@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    bffRetentionScopeSchema,
     metricStoreStatusSchema,
+    platformAuditEventSchema,
+    platformAuditFilterSchema,
+    platformAuditLegalHoldApproveSchema,
+    platformAuditLegalHoldCreateSchema,
+    platformAuditLegalHoldRejectSchema,
+    platformAuditLegalHoldSchema,
     platformAuditRetentionPolicySchema,
     platformAuditRetentionUpdateSchema,
     retentionEnforcementRunSchema,
@@ -59,6 +66,157 @@ describe('the retention scope contracts', () => {
         })
         expect(run.status).toBe('degraded')
         expect(run.notChecked).toEqual(['metric_samples:metric_samples'])
+    })
+
+    it('accepts the dry_run trigger and all BFF enforcement scopes', () => {
+        const run = retentionEnforcementRunSchema.parse({
+            id: 2,
+            scope: 'auth_audit',
+            trigger: 'dry_run',
+            status: 'succeeded',
+            cutoff: '2026-12-09T12:00:00.000Z',
+            eligible: 2,
+            deleted: 0,
+            blockedByHold: 0,
+            checkpointId: null,
+            error: null,
+            notChecked: [],
+            startedAt: '2026-12-09T12:00:00.000Z',
+            finishedAt: '2026-12-09T12:00:01.000Z',
+        })
+        expect(run.trigger).toBe('dry_run')
+        expect(bffRetentionScopeSchema.parse('auth_audit')).toBe('auth_audit')
+        expect(bffRetentionScopeSchema.parse('runtime_logs')).toBe(
+            'runtime_logs'
+        )
+    })
+})
+
+describe('the platform audit correlation contracts', () => {
+    const TRACEPARENT =
+        '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+
+    it('exposes nullable correlation fields on events and filters', () => {
+        const event = platformAuditEventSchema.parse({
+            id: 1,
+            occurredAt: '2026-12-09T12:00:00.000Z',
+            actorUserId: null,
+            actorLabel: 'System',
+            action: 'service.create',
+            resourceType: 'service',
+            resourceId: null,
+            projectId: null,
+            serviceId: null,
+            summary: 'Created',
+            metadata: {},
+            ip: null,
+            userAgent: null,
+            correlationId: 'corr-1',
+            requestId: 'req-1',
+            traceparent: TRACEPARENT,
+            prevHash: null,
+            hash: 'a'.repeat(64),
+        })
+        expect(event.correlationId).toBe('corr-1')
+        expect(event.requestId).toBe('req-1')
+        expect(event.traceparent).toBe(TRACEPARENT)
+
+        const filter = platformAuditFilterSchema.parse({
+            correlationId: ' corr-1 ',
+            requestId: 'req-1',
+            traceparent: TRACEPARENT,
+        })
+        expect(filter).toMatchObject({
+            correlationId: 'corr-1',
+            requestId: 'req-1',
+            traceparent: TRACEPARENT,
+        })
+    })
+})
+
+describe('the legal hold governance contracts', () => {
+    const baseHold = {
+        id: '11111111-1111-4111-8111-111111111111',
+        organizationId: null,
+        scope: 'platform_audit' as const,
+        actorUserId: null,
+        resourceType: null,
+        resourceId: 'svc-1',
+        projectId: null,
+        windowFrom: null,
+        windowTo: null,
+        reason: 'Litigation hold',
+        createdBy: 'admin-1',
+        requestedBy: 'admin-1',
+        approvedBy: null,
+        approvedAt: null,
+        rejectedBy: null,
+        rejectedAt: null,
+        rejectionReason: null,
+        status: 'pending' as const,
+        releasedBy: null,
+        releasedAt: null,
+        createdAt: '2026-12-09T12:00:00.000Z',
+        active: false,
+    }
+
+    it('requires governance fields and accepts every status', () => {
+        expect(platformAuditLegalHoldSchema.parse(baseHold)).toMatchObject({
+            status: 'pending',
+            active: false,
+            requestedBy: 'admin-1',
+        })
+        for (const status of [
+            'pending',
+            'active',
+            'rejected',
+            'released',
+        ] as const) {
+            expect(
+                platformAuditLegalHoldSchema.parse({ ...baseHold, status })
+                    .status
+            ).toBe(status)
+        }
+        expect(
+            platformAuditLegalHoldSchema.safeParse({
+                ...baseHold,
+                organizationId: 'org-1',
+                status: 'active',
+                active: true,
+                approvedBy: 'admin-2',
+                approvedAt: '2026-12-09T12:05:00.000Z',
+            }).success
+        ).toBe(true)
+    })
+
+    it('validates create request, approve, reject and reject reason', () => {
+        expect(
+            platformAuditLegalHoldCreateSchema.parse({
+                scope: 'platform_audit',
+                organizationId: ' org-1 ',
+                resourceId: 'svc-1',
+                reason: 'Litigation hold',
+            })
+        ).toMatchObject({ organizationId: 'org-1' })
+        expect(
+            platformAuditLegalHoldCreateSchema.safeParse({
+                scope: 'platform_audit',
+                reason: 'No subject',
+            }).success
+        ).toBe(false)
+        expect(platformAuditLegalHoldApproveSchema.parse({})).toEqual({
+            reason: undefined,
+        })
+        expect(
+            platformAuditLegalHoldApproveSchema.parse({ reason: ' ok ' })
+        ).toEqual({ reason: 'ok' })
+        expect(
+            platformAuditLegalHoldRejectSchema.safeParse({ reason: '   ' })
+                .success
+        ).toBe(false)
+        expect(
+            platformAuditLegalHoldRejectSchema.parse({ reason: 'No basis' })
+        ).toEqual({ reason: 'No basis' })
     })
 })
 

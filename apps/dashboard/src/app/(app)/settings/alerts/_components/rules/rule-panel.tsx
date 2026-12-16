@@ -25,6 +25,7 @@ import {
 
 import { copy } from '@/domains/alerts/copy'
 import {
+    dryRunRefusalOf,
     routingWords,
     ruleConditionWords,
     ruleStateMark,
@@ -265,6 +266,27 @@ export function AlertRulePanel({
                         dryRun.data === undefined ? null : (
                             <RuleDryRunResultView result={dryRun.data} />
                         )
+                    ) : dryRunRefusalOf(dryRun.error) !== null ? (
+                        <InlineAlert
+                            tone="warn"
+                            title={
+                                dryRunRefusalOf(dryRun.error)?.title ??
+                                copy.dryRun.refused.title
+                            }
+                        >
+                            <p>
+                                {copy.dryRun.refused.reason(
+                                    dryRunRefusalOf(dryRun.error)?.reason ??
+                                        'event_rule_not_dry_runnable'
+                                )}
+                            </p>
+                            <p>
+                                {copy.dryRun.refused.manualPath(
+                                    dryRunRefusalOf(dryRun.error)?.manualPath ??
+                                        copy.dryRun.refused.fallback
+                                )}
+                            </p>
+                        </InlineAlert>
                     ) : (
                         <InlineAlert
                             tone="danger"

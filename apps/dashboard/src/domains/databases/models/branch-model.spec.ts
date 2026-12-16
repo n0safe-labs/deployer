@@ -308,16 +308,52 @@ describe('detail wording', () => {
 })
 
 describe('disabled reasons', () => {
-    it('refuses a non-Postgres source', () => {
-        expect(
-            branchCreateDisabledReason({
-                engine: 'mysql',
-                sourceStatus: 'running',
-                mode: 'live',
-                backupCount: 1,
-                pitrEnabled: false,
-            })
-        ).toContain('Postgres databases only')
+    it('supports mysql/mariadb/mongodb live and backup branches', () => {
+        for (const engine of ['mysql', 'mariadb', 'mongodb'] as const) {
+            expect(
+                branchCreateDisabledReason({
+                    engine,
+                    sourceStatus: 'running',
+                    mode: 'live',
+                    backupCount: 1,
+                    pitrEnabled: false,
+                })
+            ).toBeNull()
+            expect(
+                branchCreateDisabledReason({
+                    engine,
+                    sourceStatus: 'running',
+                    mode: 'backup',
+                    backupCount: 1,
+                    pitrEnabled: false,
+                })
+            ).toBeNull()
+        }
+    })
+
+    it('refuses a Redis source with the typed engine refusal', () => {
+        const reason = branchCreateDisabledReason({
+            engine: 'redis',
+            sourceStatus: 'running',
+            mode: 'live',
+            backupCount: 1,
+            pitrEnabled: false,
+        })
+        expect(reason).toContain('engine_unsupported')
+        expect(reason).toContain('redis')
+    })
+
+    it('refuses PITR branching with branch_source_unsupported naming engine/mode', () => {
+        const reason = branchCreateDisabledReason({
+            engine: 'mysql',
+            sourceStatus: 'running',
+            mode: 'pitr',
+            backupCount: 0,
+            pitrEnabled: false,
+        })
+        expect(reason).toContain('branch_source_unsupported')
+        expect(reason).toContain('mysql')
+        expect(reason).toContain('pitr')
     })
 
     it('refuses a stopped source', () => {

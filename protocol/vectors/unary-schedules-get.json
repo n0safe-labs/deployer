@@ -1,0 +1,31 @@
+{
+    "name": "unary-schedules-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/schedules/00000000-0000-4000-8000-0000000000f4",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f4",
+            "name": "conformance-nightly",
+            "description": "Conformance schedule fixture",
+            "kind": "cron",
+            "expression": "0 2 * * *",
+            "timezone": "UTC",
+            "overlap": "skip",
+            "command": ["node", "job.js"],
+            "placement": "docker",
+            "enabled": true,
+            "rowVersion": 1,
+            "pausedAt": null,
+            "runCount": 1
+        }
+    },
+    "requires": "fake-agent"
+}

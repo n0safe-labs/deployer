@@ -12,6 +12,7 @@ import { orpc } from '@/lib/orpc'
 export const networkEndpoints = {
     overview: orpc.network.overview,
     tunnels: orpc.network.tunnels,
+    tunnelDetail: orpc.network.tunnelDetail,
     dnsProviders: orpc.network.dnsProviders,
     inspectDomain: orpc.network.inspectDomain,
     dnsZones: orpc.network.dnsZones,

@@ -27,6 +27,7 @@ import {
     authKindLabel,
     webhookState,
 } from '@/domains/previews/git-connections/model'
+import { ConnectionDetailSheet } from '@/domains/previews/git-connections/components/connection-detail-sheet'
 import {
     useGitConnections,
     useProbeGitConnection,
@@ -55,6 +56,7 @@ export default function GitConnectionsPage() {
     const [repositories, setRepositories] =
         useState<GitProviderConnection | null>(null)
     const [webhook, setWebhook] = useState<GitProviderConnection | null>(null)
+    const [detail, setDetail] = useState<GitProviderConnection | null>(null)
     const [doomed, setDoomed] = useState<GitProviderConnection | null>(null)
 
     const connections = query.data?.connections ?? []
@@ -188,6 +190,12 @@ export default function GitConnectionsPage() {
     const rowActions = (
         connection: GitProviderConnection
     ): ActionMenuItem[] => [
+        {
+            label: 'View details',
+            onSelect: () => {
+                setDetail(connection)
+            },
+        },
         {
             label: 'Probe now',
             onSelect: () => {
@@ -326,6 +334,15 @@ export default function GitConnectionsPage() {
                     }}
                 />
             ) : null}
+
+            {detail === null ? null : (
+                <ConnectionDetailSheet
+                    connectionId={detail.id}
+                    onClose={() => {
+                        setDetail(null)
+                    }}
+                />
+            )}
 
             {repositories === null ? null : (
                 <RepositoriesSheet

@@ -1,0 +1,24 @@
+{
+    "name": "error-jobs-await-timeout",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/jobs/00000000-0000-4000-8000-0000000000f7/await",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "await-timeout"
+        },
+        "body": "{\"timeoutMs\":100}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "await_timeout"
+        }
+    },
+    "requires": "fake-agent"
+}

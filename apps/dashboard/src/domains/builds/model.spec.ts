@@ -12,6 +12,7 @@ import type {
 
 import {
     artifactDigestView,
+    attemptBuildLimits,
     attemptDigestView,
     attemptDuration,
     attemptFailure,
@@ -116,6 +117,34 @@ describe('builder resolution', () => {
         expect(view.detected).toBe(true)
         expect(view.reason).toBe('The repository has no Dockerfile.')
         expect(view.note).toBe('Detected; Dockerfile was requested')
+    })
+})
+
+describe('build limits', () => {
+    it('formats the recorded timeout, CPU and memory limits', () => {
+        expect(
+            attemptBuildLimits({
+                buildLimits: {
+                    timeoutMs: 120_000,
+                    cpuCores: 2,
+                    memoryMiB: 2048,
+                },
+            })
+        ).toEqual({
+            timeout: '2m 00s',
+            cpu: '2 cores',
+            memory: '2 GiB',
+        })
+        expect(
+            attemptBuildLimits({
+                buildLimits: {
+                    timeoutMs: 60_000,
+                    cpuCores: 1,
+                    memoryMiB: 512,
+                },
+            })
+        ).toEqual({ timeout: '1m 00s', cpu: '1 core', memory: '512 MiB' })
+        expect(attemptBuildLimits({ buildLimits: null })).toBeNull()
     })
 })
 

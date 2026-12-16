@@ -54,6 +54,14 @@ export function provenanceDetailText(
     }
 }
 
+export function taskSourceLabel(
+    source: FleetTaskHistoryItem['source']
+): string {
+    if (source === 'docker-event') return 'Docker event'
+    if (source === 'poll') return 'Poll snapshot'
+    return 'Not recorded'
+}
+
 export function taskHistorySinceIso(value: string): string | undefined {
     const trimmed = value.trim()
     if (trimmed === '') return undefined

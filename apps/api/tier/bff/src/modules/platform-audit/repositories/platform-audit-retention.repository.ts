@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    count,
+    desc,
+    eq,
+    inArray,
+    isNull,
+    lt,
+    ne,
+    or,
+    sql,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
@@ -63,6 +75,14 @@ export type RetentionRunRecord = {
     readonly finishedAt: Date | null
 }
 
+/** Visibility narrowing applied in SQL before the hold list limit. */
+export type LegalHoldVisibility = {
+    /** True for a super admin: every organization is visible. */
+    readonly platformAdmin: boolean
+    /** Organizations the actor belongs to; platform-wide holds are always visible. */
+    readonly organizationIds: readonly string[]
+}
+
 export type PlatformAuditRetentionRepositoryShape = {
     /** One scope's stored policy, or null when no row exists. */
     readonly policy: (
@@ -81,9 +101,14 @@ export type PlatformAuditRetentionRepositoryShape = {
         input: RetentionPolicyUpsert
     ) => Effect.Effect<RetentionPolicyRow, StorageFailure, DatabasePort>
 
-    /** Holds, newest first, optionally narrowed by scope and active state. */
+    /**
+     * Holds, newest first, optionally narrowed by scope, active state and
+     * visibility. Visibility is part of the query so hidden tenant rows do not
+     * consume the 500-row page limit.
+     */
     readonly listHolds: (
-        query: PlatformAuditLegalHoldsQuery
+        query: PlatformAuditLegalHoldsQuery,
+        visibility?: LegalHoldVisibility
     ) => Effect.Effect<
         readonly AuditLegalHoldRow[],
         StorageFailure,
@@ -99,7 +124,7 @@ export type PlatformAuditRetentionRepositoryShape = {
         DatabasePort
     >
 
-    /** Create an active hold. */
+    /** Request a hold in `pending` status; it needs approval before it is active. */
     readonly createHold: (
         input: LegalHoldCreate
     ) => Effect.Effect<AuditLegalHoldRow, StorageFailure, DatabasePort>
@@ -109,10 +134,25 @@ export type PlatformAuditRetentionRepositoryShape = {
         id: string
     ) => Effect.Effect<AuditLegalHoldRow | null, StorageFailure, DatabasePort>
 
+    /** Approve a pending hold. Returns null when it is missing or not pending. */
+    readonly approveHold: (input: {
+        readonly id: string
+        readonly approvedBy: string
+        readonly approvedAt: Date
+    }) => Effect.Effect<AuditLegalHoldRow | null, StorageFailure, DatabasePort>
+
+    /** Reject a pending hold with a reason. Returns null when missing or not pending. */
+    readonly rejectHold: (input: {
+        readonly id: string
+        readonly rejectedBy: string
+        readonly rejectedAt: Date
+        readonly reason: string
+    }) => Effect.Effect<AuditLegalHoldRow | null, StorageFailure, DatabasePort>
+
     /**
-     * Release an active hold. Returns null when the id does not exist OR was already
-     * released; the caller distinguishes the two with a read when it needs to. The
-     * `released_at IS NULL` predicate makes a double release a no-op, not a rewrite
+     * Release an active hold. Returns null when the id does not exist OR is not an
+     * unreleased active hold; the caller distinguishes the cases with a read. The
+     * status and release predicates make a double release a no-op, not a rewrite
      * of who released it first.
      */
     readonly releaseHold: (input: {
@@ -154,6 +194,16 @@ export type PlatformAuditRetentionRepositoryShape = {
         readonly cutoff: Date
     }) => Effect.Effect<
         { readonly deleted: number },
+        StorageFailure,
+        DatabasePort
+    >
+
+    /** Count rows older than `cutoff` without deleting; used by dry runs. */
+    readonly countScopeBefore: (input: {
+        readonly scope: PrunableRetentionScope
+        readonly cutoff: Date
+    }) => Effect.Effect<
+        { readonly eligible: number },
         StorageFailure,
         DatabasePort
     >
@@ -243,17 +293,30 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
     }
 
     listHolds(
-        query: PlatformAuditLegalHoldsQuery
+        query: PlatformAuditLegalHoldsQuery,
+        visibility?: LegalHoldVisibility
     ): ReturnType<PlatformAuditRetentionRepositoryShape['listHolds']> {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
             return yield* storage(database, async (db) => {
                 const active =
                     query.active === true
-                        ? isNull(auditLegalHolds.releasedAt)
+                        ? eq(auditLegalHolds.status, 'active')
                         : query.active === false
-                          ? isNotNull(auditLegalHolds.releasedAt)
+                          ? ne(auditLegalHolds.status, 'active')
                           : undefined
+                const organizationIds = visibility?.organizationIds ?? []
+                const visible =
+                    visibility === undefined || visibility.platformAdmin
+                        ? undefined
+                        : organizationIds.length === 0
+                          ? isNull(auditLegalHolds.organizationId)
+                          : or(
+                                isNull(auditLegalHolds.organizationId),
+                                inArray(auditLegalHolds.organizationId, [
+                                    ...organizationIds,
+                                ])
+                            )
                 return db
                     .select()
                     .from(auditLegalHolds)
@@ -262,7 +325,14 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                             query.scope === undefined
                                 ? undefined
                                 : eq(auditLegalHolds.scope, query.scope),
-                            active
+                            query.organizationId === undefined
+                                ? undefined
+                                : eq(
+                                      auditLegalHolds.organizationId,
+                                      query.organizationId
+                                  ),
+                            active,
+                            visible
                         )
                     )
                     .orderBy(desc(auditLegalHolds.createdAt))
@@ -283,6 +353,7 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                     .where(
                         and(
                             eq(auditLegalHolds.scope, scope),
+                            eq(auditLegalHolds.status, 'active'),
                             isNull(auditLegalHolds.releasedAt)
                         )
                     )
@@ -303,6 +374,7 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                     const rows = await tx
                         .insert(auditLegalHolds)
                         .values({
+                            organizationId: input.organizationId ?? null,
                             scope: input.scope,
                             actorUserId: input.actorUserId ?? null,
                             resourceType: input.resourceType ?? null,
@@ -318,6 +390,13 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                                     : new Date(input.windowTo),
                             reason: input.reason,
                             createdBy: input.createdBy,
+                            requestedBy: input.createdBy,
+                            approvedBy: null,
+                            approvedAt: null,
+                            rejectedBy: null,
+                            rejectedAt: null,
+                            rejectionReason: null,
+                            status: 'pending',
                         })
                         .returning()
                     const written = rows[0]
@@ -346,6 +425,68 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
         })
     }
 
+    approveHold(input: {
+        readonly id: string
+        readonly approvedBy: string
+        readonly approvedAt: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['approveHold']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, () =>
+                database.db.transaction(async (tx) => {
+                    await tx.execute(LEGAL_HOLD_LOCK)
+                    const rows = await tx
+                        .update(auditLegalHolds)
+                        .set({
+                            status: 'active',
+                            approvedBy: input.approvedBy,
+                            approvedAt: input.approvedAt,
+                        })
+                        .where(
+                            and(
+                                eq(auditLegalHolds.id, input.id),
+                                eq(auditLegalHolds.status, 'pending')
+                            )
+                        )
+                        .returning()
+                    return rows[0] ?? null
+                })
+            )
+        })
+    }
+
+    rejectHold(input: {
+        readonly id: string
+        readonly rejectedBy: string
+        readonly rejectedAt: Date
+        readonly reason: string
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['rejectHold']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, () =>
+                database.db.transaction(async (tx) => {
+                    await tx.execute(LEGAL_HOLD_LOCK)
+                    const rows = await tx
+                        .update(auditLegalHolds)
+                        .set({
+                            status: 'rejected',
+                            rejectedBy: input.rejectedBy,
+                            rejectedAt: input.rejectedAt,
+                            rejectionReason: input.reason,
+                        })
+                        .where(
+                            and(
+                                eq(auditLegalHolds.id, input.id),
+                                eq(auditLegalHolds.status, 'pending')
+                            )
+                        )
+                        .returning()
+                    return rows[0] ?? null
+                })
+            )
+        })
+    }
+
     releaseHold(input: {
         readonly id: string
         readonly releasedBy: string
@@ -359,12 +500,14 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                     const rows = await tx
                         .update(auditLegalHolds)
                         .set({
+                            status: 'released',
                             releasedBy: input.releasedBy,
                             releasedAt: input.releasedAt,
                         })
                         .where(
                             and(
                                 eq(auditLegalHolds.id, input.id),
+                                eq(auditLegalHolds.status, 'active'),
                                 isNull(auditLegalHolds.releasedAt)
                             )
                         )
@@ -501,6 +644,64 @@ class PlatformAuditRetentionRepositoryImpl implements PlatformAuditRetentionRepo
                 }
             })
             return { deleted }
+        })
+    }
+
+    countScopeBefore(input: {
+        readonly scope: PrunableRetentionScope
+        readonly cutoff: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['countScopeBefore']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const eligible = yield* storage(database, async (db) => {
+                const rows = await (() => {
+                    switch (input.scope) {
+                        case 'metric_samples':
+                            return db
+                                .select({ value: count() })
+                                .from(metricSamples)
+                                .where(
+                                    lt(metricSamples.observedAt, input.cutoff)
+                                )
+                        case 'metric_rollups':
+                            return db
+                                .select({ value: count() })
+                                .from(metricRollups)
+                                .where(
+                                    lt(metricRollups.bucketStart, input.cutoff)
+                                )
+                        case 'docker_activity':
+                            return db
+                                .select({ value: count() })
+                                .from(dockerRuntimeActivities)
+                                .where(
+                                    lt(
+                                        dockerRuntimeActivities.occurredAt,
+                                        input.cutoff
+                                    )
+                                )
+                        case 'request_events':
+                            return db
+                                .select({ value: count() })
+                                .from(requestEvents)
+                                .where(
+                                    lt(requestEvents.occurredAt, input.cutoff)
+                                )
+                        case 'log_drain_deliveries':
+                            return db
+                                .select({ value: count() })
+                                .from(logDrainDeliveries)
+                                .where(
+                                    lt(
+                                        logDrainDeliveries.createdAt,
+                                        input.cutoff
+                                    )
+                                )
+                    }
+                })()
+                return rows[0]?.value ?? 0
+            })
+            return { eligible }
         })
     }
 }

@@ -1,0 +1,41 @@
+{
+    "name": "unary-database-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/databases",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "databases": [
+                {
+                    "databaseId": "00000000-0000-4000-8000-0000000000d1",
+                    "name": "primary",
+                    "engine": "postgres",
+                    "status": "running",
+                    "databaseName": "app",
+                    "username": "app_user",
+                    "host": "postgres.internal",
+                    "port": 5432,
+                    "publicPort": null,
+                    "credentialRef": "database-credentials:primary",
+                    "serviceId": "svc_conformance",
+                    "projectId": "prj_conformance"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

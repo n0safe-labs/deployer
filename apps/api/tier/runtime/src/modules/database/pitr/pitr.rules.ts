@@ -67,7 +67,7 @@ export type PitrEngine = 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
 export function assertPitrEngine(engine: PitrEngine): void {
     if (engine !== 'postgres') {
         throw new Error(
-            `Point-in-time recovery is only available for Postgres databases, not '${engine}'`
+            `engine_unsupported: point-in-time recovery is only available for Postgres databases, not '${engine}'`
         )
     }
 }

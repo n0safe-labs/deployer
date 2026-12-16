@@ -153,4 +153,127 @@ export class TemplateController {
                 return yield* templates.importRegistryManifest(input)
             })
     }
+
+    // ── G07-F5: registry management + rollout forwarding ───────────────────
+
+    @Implement(bffContract.template.listRegistryManifests)
+    listRegistryManifests() {
+        return procedure(bffContract.template.listRegistryManifests)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const templates = yield* TemplateService
+                return yield* templates.listRegistryManifests()
+            })
+    }
+
+    @Implement(bffContract.template.listRegistrySources)
+    listRegistrySources() {
+        return procedure(bffContract.template.listRegistrySources)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const templates = yield* TemplateService
+                return yield* templates.listRegistrySources()
+            })
+    }
+
+    @Implement(bffContract.template.createRegistrySource)
+    createRegistrySource() {
+        return procedure(bffContract.template.createRegistrySource)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.createRegistrySource(input)
+            })
+    }
+
+    @Implement(bffContract.template.updateRegistrySource)
+    updateRegistrySource() {
+        return procedure(bffContract.template.updateRegistrySource)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.updateRegistrySource(input)
+            })
+    }
+
+    @Implement(bffContract.template.deleteRegistrySource)
+    deleteRegistrySource() {
+        return procedure(bffContract.template.deleteRegistrySource)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.deleteRegistrySource(input)
+            })
+    }
+
+    @Implement(bffContract.template.listRegistryEvents)
+    listRegistryEvents() {
+        return procedure(bffContract.template.listRegistryEvents)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.listRegistryEvents(input)
+            })
+    }
+
+    @Implement(bffContract.template.syncRegistrySource)
+    syncRegistrySource() {
+        return procedure(bffContract.template.syncRegistrySource)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.syncRegistrySource(input)
+            })
+    }
+
+    @Implement(bffContract.template.publishRegistryManifest)
+    publishRegistryManifest() {
+        return procedure(bffContract.template.publishRegistryManifest)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.publishRegistryManifest(input)
+            })
+    }
+
+    @Implement(bffContract.template.verifyRegistrySignature)
+    verifyRegistrySignature() {
+        return procedure(bffContract.template.verifyRegistrySignature)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.verifyRegistrySignature(input)
+            })
+    }
+
+    @Implement(bffContract.template.rolloutVersion)
+    rolloutVersion() {
+        return procedure(bffContract.template.rolloutVersion)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.rolloutVersion(input)
+            })
+    }
+
+    @Implement(bffContract.template.listRollouts)
+    listRollouts() {
+        return procedure(bffContract.template.listRollouts)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const templates = yield* TemplateService
+                return yield* templates.listRollouts(input)
+            })
+    }
 }

@@ -12,12 +12,19 @@ import {
     exportCampaignOf,
     grantKeyOf,
     isOverdue,
+    MAX_PROJECT_GROUP_SNAPSHOT_GROUPS,
     nextOccurrence,
     prettyCanonicalJson,
+    REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+    REMINDER_MAIL_TRANSPORT_REASON,
+    REVIEWER_CAPABILITY_REASON,
+    reviewerCapabilityOf,
     reviewCounts,
     reviewExportCsv,
     reviewExportHash,
     sha256Hex,
+    traverseGroupSubtree,
+    type GroupSubtreeNode,
 } from './access-review.rules'
 
 const NOW = new Date('2026-12-10T12:00:00.000Z')
@@ -452,5 +459,128 @@ describe('compareReviewItems', () => {
             { subjectLabel: 'A', grantKey: 'z' },
             { subjectLabel: 'B', grantKey: 'a' },
         ])
+    })
+})
+
+describe('reviewerCapabilityOf', () => {
+    it('allows owners and admins and blocks other roles with a readable reason', () => {
+        expect(reviewerCapabilityOf('owner')).toEqual({
+            capable: true,
+            reason: null,
+        })
+        expect(reviewerCapabilityOf('admin')).toEqual({
+            capable: true,
+            reason: null,
+        })
+        for (const role of ['member', 'viewer', '', null]) {
+            expect(reviewerCapabilityOf(role)).toEqual({
+                capable: false,
+                reason: REVIEWER_CAPABILITY_REASON,
+            })
+        }
+    })
+})
+
+describe('reminder refusal constants', () => {
+    it('names the missing mail transport in both the dependency and the sentence', () => {
+        expect(REMINDER_MAIL_TRANSPORT_DEPENDENCY).toBe(
+            'mail_transport_missing'
+        )
+        expect(REMINDER_MAIL_TRANSPORT_REASON).toContain(
+            REMINDER_MAIL_TRANSPORT_DEPENDENCY
+        )
+        expect(REMINDER_MAIL_TRANSPORT_REASON).toContain('mail transport')
+        expect(REMINDER_MAIL_TRANSPORT_REASON).not.toContain(
+            'reminder was sent'
+        )
+    })
+})
+
+describe('traverseGroupSubtree', () => {
+    const node = (
+        id: string,
+        parentId: string | null,
+        projectId: string | null = null
+    ): GroupSubtreeNode & { parentId: string | null } => ({
+        id,
+        name: id,
+        parentId,
+        projectId,
+    })
+
+    it('walks a subtree deeper than the old depth-8 cap', async () => {
+        const root = node('g0', null, 'project-1')
+        const chain = Array.from({ length: 12 }, (_, index) =>
+            node(`g${String(index + 1)}`, `g${String(index)}`)
+        )
+        const all = [root, ...chain]
+        const result = await traverseGroupSubtree(
+            [root],
+            (parentIds) =>
+                Promise.resolve(
+                    all.filter(
+                        (candidate) =>
+                            candidate.parentId !== null &&
+                            parentIds.includes(candidate.parentId)
+                    )
+                ),
+            { projectId: 'project-1' }
+        )
+        expect(result.truncated).toBe(false)
+        expect(result.groups.map((group) => group.id)).toEqual(
+            all.map((group) => group.id)
+        )
+        expect(result.groups.map((group) => group.id)).toContain('g12')
+        expect([...result.rootIds]).toEqual(['g0'])
+    })
+
+    it('terminates on a cycle without duplicating a group', async () => {
+        const root = node('root', null, 'project-1')
+        const a = node('a', 'root')
+        const b = node('b', 'a')
+        const byParent = new Map<string, (typeof root)[]>([
+            ['root', [a]],
+            ['a', [b]],
+            ['b', [root, a]],
+        ])
+        const result = await traverseGroupSubtree(
+            [root],
+            (parentIds) =>
+                Promise.resolve(
+                    parentIds.flatMap((id) => byParent.get(id) ?? [])
+                ),
+            { projectId: 'project-1' }
+        )
+        expect(result.truncated).toBe(false)
+        expect(result.groups.map((group) => group.id)).toEqual([
+            'root',
+            'a',
+            'b',
+        ])
+    })
+
+    it('skips a child stamped with another project at the boundary', async () => {
+        const root = node('root', null, 'project-1')
+        const own = node('own', 'root')
+        const foreign = node('foreign', 'root', 'project-2')
+        const result = await traverseGroupSubtree(
+            [root],
+            () => Promise.resolve([own, foreign]),
+            { projectId: 'project-1' }
+        )
+        expect(result.groups.map((group) => group.id)).toEqual(['root', 'own'])
+    })
+
+    it('reports truncation at the safety cap instead of silently dropping groups', async () => {
+        expect(MAX_PROJECT_GROUP_SNAPSHOT_GROUPS).toBe(10_000)
+        const root = node('root', null, 'project-1')
+        const children = ['a', 'b', 'c', 'd', 'e'].map((id) => node(id, 'root'))
+        const result = await traverseGroupSubtree(
+            [root],
+            () => Promise.resolve(children),
+            { projectId: 'project-1', maxGroups: 3 }
+        )
+        expect(result.truncated).toBe(true)
+        expect(result.groups).toHaveLength(3)
     })
 })

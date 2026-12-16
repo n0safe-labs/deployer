@@ -46,6 +46,11 @@ export type RuntimeLogCollectorShape =
 export type RuntimeLogCollectorOptions = {
     readonly now?: () => number
     readonly intervalMs?: number
+    /**
+     * Real node identity resolver (the runtime mesh holder's learned node id). Absent or
+     * blank stores NULL on the line rather than fabricating an id.
+     */
+    readonly nodeId?: () => string | null | undefined
 }
 
 /**
@@ -108,6 +113,8 @@ export class RuntimeLogsCollector extends Context.Service<
                 const retention = yield* retentionService.effective()
                 const nowMs = this.options.now?.() ?? Date.now()
                 const now = new Date(nowMs)
+                const nodeId = this.options.nodeId?.()?.trim() ?? ''
+                const lineNodeId = nodeId === '' ? null : nodeId
 
                 const containers = yield* docker.containers
                     .list({ all: false })
@@ -143,7 +150,12 @@ export class RuntimeLogsCollector extends Context.Service<
 
                 const batches = yield* Effect.all(
                     managed.map((container) =>
-                        this.collectContainer(docker, container, now)
+                        this.collectContainer(
+                            docker,
+                            container,
+                            now,
+                            lineNodeId
+                        )
                     ),
                     { concurrency: 4 }
                 )
@@ -187,7 +199,8 @@ export class RuntimeLogsCollector extends Context.Service<
                 readonly Names?: readonly string[] | undefined
                 readonly Labels?: Readonly<Record<string, string>> | undefined
             },
-            now: Date
+            now: Date,
+            nodeId: string | null
         ): Effect.Effect<ReturnType<typeof parseRuntimeLogLines>> {
             return Effect.gen({ self: this }, function* () {
                 const since = this.cursors.get(container.Id) ?? now
@@ -222,12 +235,14 @@ export class RuntimeLogsCollector extends Context.Service<
                         container: description,
                         stream: 'stdout',
                         now,
+                        nodeId,
                     }),
                     ...parseRuntimeLogLines({
                         text: stderr,
                         container: description,
                         stream: 'stderr',
                         now,
+                        nodeId,
                     }),
                 ]
             })

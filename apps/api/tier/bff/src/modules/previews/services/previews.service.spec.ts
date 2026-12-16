@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
+import { previewProtectionBindingsContract } from '@deployer/fleet-contracts/modules/previews/protection'
+
 import { PreviewsClientsPort } from '../previews.clients.port'
 
 import { PreviewsService } from './previews.service'
@@ -58,8 +60,18 @@ const previews = {
     actions: vi.fn(),
 }
 
+const protectionBindings = {
+    list: vi.fn(),
+    upsert: vi.fn(),
+    remove: vi.fn(),
+}
+
 function makeService() {
-    const effectFor = vi.fn(() => ({ previews }))
+    const effectFor = vi.fn((_name: string, contract: unknown) =>
+        contract === previewProtectionBindingsContract
+            ? protectionBindings
+            : { previews }
+    )
     const service = provideTo(new PreviewsService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(PreviewsClientsPort, {
@@ -431,6 +443,69 @@ describe('the pull-request preview delegation', () => {
         expect(listed).toBe(listOutput)
         expect(upserted).toBe(binding)
         expect(gone).toBe(removed)
+    })
+
+    it('forwards protection binding reads, upserts and confirmed removal through the protection contract', async () => {
+        const listOutput = {
+            bindings: [
+                {
+                    id: 'p1',
+                    serviceId: 's1',
+                    projectId: 'pr1',
+                    mode: 'sign-in' as const,
+                    authProviderRef: 'authentik',
+                    middlewareDefinitionId: 'm1',
+                    middlewareName: 'preview-auth',
+                    routerName: 'preview-sign-in-s1',
+                    tokenConfigured: false,
+                    tokenStatus: 'active' as const,
+                    enabled: true,
+                    createdBy: 'u1',
+                    updatedBy: null,
+                    createdAt: '2026-12-14T00:00:00.000Z',
+                    updatedAt: '2026-12-14T00:00:00.000Z',
+                },
+            ],
+        }
+        const binding = listOutput.bindings[0]
+        const removed = { id: 'p1', removed: true, alreadyGone: false }
+        protectionBindings.list.mockReturnValue(Effect.succeed(listOutput))
+        protectionBindings.upsert.mockReturnValue(Effect.succeed(binding))
+        protectionBindings.remove.mockReturnValue(Effect.succeed(removed))
+        const { service, effectFor } = makeService()
+        const body = {
+            serviceId: 's1',
+            mode: 'sign-in' as const,
+            authProviderRef: 'authentik',
+            middlewareDefinitionId: 'm1',
+            routerName: 'preview-sign-in-s1',
+            enabled: true,
+        }
+
+        const listed = await Effect.runPromise(service.protectionBindings('s1'))
+        const upserted = await Effect.runPromise(
+            service.upsertProtectionBinding(body)
+        )
+        const gone = await Effect.runPromise(
+            service.removeProtectionBinding('p1')
+        )
+
+        expect(effectFor).toHaveBeenCalledWith(
+            'fleet',
+            previewProtectionBindingsContract
+        )
+        expect(protectionBindings.list).toHaveBeenCalledWith({
+            query: { serviceId: 's1' },
+        })
+        expect(protectionBindings.upsert).toHaveBeenCalledWith(body)
+        expect(protectionBindings.remove).toHaveBeenCalledWith({
+            params: { id: 'p1' },
+            body: { confirm: true },
+        })
+        expect(listed).toBe(listOutput)
+        expect(upserted).toBe(binding)
+        expect(gone).toBe(removed)
+        expect(listed.bindings[0]).not.toHaveProperty('token')
     })
 
     it('forwards operator action reads with id and query', async () => {

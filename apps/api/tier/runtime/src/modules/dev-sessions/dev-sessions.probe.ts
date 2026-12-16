@@ -2,11 +2,16 @@ import { Effect } from 'effect'
 
 import {
     probeDevSessionCapability,
+    probeDockerDevSessionCapability,
     type DevSessionCapabilityProbeResult,
+    type DockerDevSessionProbeEngine,
 } from '../runners/dev-session-capability'
 import type { DeploymentRuntimeRunner } from '../runners/runtime-runner.interface'
 
-import type { DevSessionRunnerProbeShape } from './dev-sessions.ports'
+import type {
+    DevSessionRunnerProbeShape,
+    DevSessionWorkloadProvisionerShape,
+} from './dev-sessions.ports'
 
 /**
  * Production binding for `DevSessionRunnerProbePort` (D04, lane 2): derives
@@ -56,5 +61,24 @@ export function createSelectedDevSessionRunnerProbeShape(
     return {
         probe: () =>
             Effect.succeed(probeRunnerDevSessionCapability(selectRunner())),
+    }
+}
+
+/**
+ * Production probe: measures the Docker engine (ping/info, a real exec on a
+ * running container when one exists) and the bound isolated-provisioner
+ * capability. Missing/unmeasurable facts refuse `dev_sessions_unsupported`
+ * with the reason instead of assuming support.
+ */
+export function createDockerDevSessionProbeShape(
+    engine: DockerDevSessionProbeEngine,
+    provisioner?: Pick<DevSessionWorkloadProvisionerShape, 'probeCapability'>
+): DevSessionRunnerProbeShape {
+    return {
+        probe: () =>
+            probeDockerDevSessionCapability(
+                engine,
+                provisioner?.probeCapability
+            ),
     }
 }

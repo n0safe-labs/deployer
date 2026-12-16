@@ -22,12 +22,15 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
+import { SecretDialog } from '@/app/(app)/access/_components/secret-dialog'
 import { invitationStatusLabel } from '@/domains/organizations/format'
 import {
     useActiveOrganization,
     useOrganizationInvitations,
+    useResendInvitation,
     useRevokeInvitation,
 } from '@/domains/organizations/hooks'
+import { ORGANIZATION_INVITATION_COPY } from '@/domains/organizations/models/invitation-actions-copy'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -113,9 +116,34 @@ export default function OrganizationInvitationsPage() {
     const { state, set } = useUrlState(LIST)
     const [inviting, setInviting] = useState(false)
     const [target, setTarget] = useState<OrganizationInvitation | null>(null)
+    const [resendTarget, setResendTarget] =
+        useState<OrganizationInvitation | null>(null)
+    const [resent, setResent] = useState<{
+        url: string
+        email: string
+        emailDelivered: boolean
+        emailReason: string | null
+    } | null>(null)
     const revoke = useRevokeInvitation(() => {
         setTarget(null)
     })
+    const resend = useResendInvitation((issued) => {
+        setResent({
+            url: `${window.location.origin}/org-invite/${encodeURIComponent(issued.token)}`,
+            email: issued.invitation.email,
+            emailDelivered: issued.emailDelivered,
+            emailReason: issued.emailReason,
+        })
+        setResendTarget(null)
+    })
+    const resentDescription =
+        resent === null
+            ? ''
+            : resent.emailDelivered
+              ? ORGANIZATION_INVITATION_COPY.resentMailDelivered(resent.email)
+              : ORGANIZATION_INVITATION_COPY.resentMailFailed(
+                    resent.emailReason
+                )
 
     if (scope.query.isPending) {
         return <SkeletonRows rows={5} />
@@ -304,19 +332,32 @@ export default function OrganizationInvitationsPage() {
                         />
                     )
                 }
-                rowActions={(row) =>
-                    row.status === 'pending' && caps.canInvite
+                rowActions={(row) => [
+                    ...(row.status === 'pending' || row.status === 'expired'
+                        ? caps.canInvite
+                            ? [
+                                  {
+                                      label: ORGANIZATION_INVITATION_COPY.resend,
+                                      onSelect: () => {
+                                          setResendTarget(row)
+                                      },
+                                  },
+                              ]
+                            : []
+                        : []),
+                    ...(row.status === 'pending' && caps.canInvite
                         ? [
                               {
                                   label: 'Revoke invitation',
-                                  tone: 'danger',
+                                  tone: 'danger' as const,
+                                  separatorBefore: true,
                                   onSelect: () => {
                                       setTarget(row)
                                   },
                               },
                           ]
-                        : []
-                }
+                        : []),
+                ]}
                 rowActionsLabel={(row) =>
                     `Actions for the invitation to ${row.email}`
                 }
@@ -361,6 +402,39 @@ export default function OrganizationInvitationsPage() {
                               },
                           })
                 }
+            />
+            <ConfirmDialog
+                open={resendTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setResendTarget(null)
+                }}
+                title={ORGANIZATION_INVITATION_COPY.resendConfirmTitle}
+                consequence={
+                    ORGANIZATION_INVITATION_COPY.resendConfirmConsequence
+                }
+                confirmLabel={ORGANIZATION_INVITATION_COPY.resendConfirm}
+                destructive={false}
+                pending={resend.pending}
+                onConfirm={() =>
+                    resendTarget === null
+                        ? undefined
+                        : resend.mutateAsync({
+                              params: {
+                                  organizationId: organization.id,
+                                  invitationId: resendTarget.id,
+                              },
+                          })
+                }
+            />
+            <SecretDialog
+                open={resent !== null}
+                onClose={() => {
+                    setResent(null)
+                }}
+                title={ORGANIZATION_INVITATION_COPY.resentTitle}
+                description={resentDescription}
+                label={ORGANIZATION_INVITATION_COPY.resentLabel}
+                value={resent?.url ?? ''}
             />
         </>
     )

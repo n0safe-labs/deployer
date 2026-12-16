@@ -46,6 +46,37 @@ export const cloudAccounts = pgTable(
 )
 
 /**
+ * One persisted credential-validation attempt for a cloud account.
+ *
+ * `detail` is operator-facing and already redacted by the accounts service; it never carries the
+ * API token. Rows are appended by explicit probes and by token checks during create/update.
+ */
+export const cloudAccountValidations = pgTable(
+    'cloud_account_validations',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        accountId: uuid('account_id')
+            .notNull()
+            .references(() => cloudAccounts.id, { onDelete: 'cascade' }),
+        valid: boolean('valid').notNull(),
+        detail: text('detail'),
+        checkedAt: timestamp('checked_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+        actorId: text('actor_id'),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        index('cloud_account_validations_account_checked_idx').on(
+            table.accountId,
+            table.checkedAt
+        ),
+    ]
+)
+
+/**
  * One server this platform asked a cloud provider to create.
  *
  * The row is written BEFORE the provider call (`requested`) and updated with the provider's
@@ -80,6 +111,10 @@ export const cloudServers = pgTable(
         /** requested | creating | running | failed | destroyed */
         status: text('status').notNull().default('requested'),
         lastError: text('last_error'),
+        /** SHA-256 of the provider-side proof label an adoption verified; null for created rows. */
+        adoptionProofHash: text('adoption_proof_hash'),
+        adoptedAt: timestamp('adopted_at', { withTimezone: true }),
+        adoptedBy: text('adopted_by'),
         ipv4: text('ipv4'),
         ipv6: text('ipv6'),
         createdAt: timestamp('created_at', { withTimezone: true })
@@ -105,3 +140,7 @@ export type CloudAccountRow = typeof cloudAccounts.$inferSelect
 export type CloudAccountInsert = typeof cloudAccounts.$inferInsert
 export type CloudServerRow = typeof cloudServers.$inferSelect
 export type CloudServerInsert = typeof cloudServers.$inferInsert
+export type CloudAccountValidationRow =
+    typeof cloudAccountValidations.$inferSelect
+export type CloudAccountValidationInsert =
+    typeof cloudAccountValidations.$inferInsert

@@ -1,0 +1,40 @@
+{
+    "name": "unary-peer-verify",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/auth/peer/verify",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"assertion\":\"eyJ2IjoxLCJraW5kIjoicGVlci13b3JrbG9hZCJ9.Y29uZm9ybWFuY2Utc2lnbmF0dXJl\",\"audience\":\"peer\"}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "verified": true,
+            "audience": "peer",
+            "sourceServiceId": "svc_source",
+            "targetServiceId": "svc_conformance",
+            "organizationId": "00000000-0000-4000-8000-000000000001",
+            "projectId": "prj_conformance",
+            "environmentId": "00000000-0000-4000-8000-000000000002",
+            "environment": "test",
+            "deploymentId": "dep_source",
+            "workloadId": "wl_source",
+            "scopes": ["peer.read"],
+            "keyId": "pk_conformance_1",
+            "keyGeneration": 1,
+            "jti": "jti_conformance_1",
+            "requestId": "req_conformance_peer",
+            "issuedAt": "2026-01-02T00:00:00.000Z",
+            "expiresAt": "2026-01-02T00:01:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

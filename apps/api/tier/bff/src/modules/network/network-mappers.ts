@@ -6,6 +6,7 @@ import type {
     NetworkDnsProvider,
     NetworkDnsRecord,
     NetworkDnsRecordType,
+    NetworkDockerNetwork,
     NetworkDoor,
     NetworkEdge,
     NetworkEdgeProvider,
@@ -26,6 +27,8 @@ import type {
     NetworkTlsSettings,
     NetworkTlsSettingsUpdateResult,
     NetworkTunnel,
+    NetworkTunnelConnector,
+    NetworkTunnelDetail,
 } from '@deployer/bff-contracts'
 import type { IngressState } from '@deployer/fleet-contracts'
 
@@ -541,6 +544,101 @@ export function toNetworkTunnel(
         connections: row.connections.length,
         createdAt: row.createdAt,
         usedByStack,
+    }
+}
+
+export interface TunnelDetailRow {
+    tunnel: (TunnelRow & { tunType?: string | null }) | null
+    routes: readonly {
+        hostname?: string | null | undefined
+        path?: string | null | undefined
+        service: string
+    }[]
+    routesError: string | null
+    health: {
+        status: 'inactive' | 'degraded' | 'healthy' | 'down' | 'unknown'
+        checkedAt: string
+        connections: number
+        error: string | null
+    }
+    traffic: { available: boolean; detail: string }
+    notChecked: readonly ('routes' | 'connections' | 'traffic')[]
+    error?: string | null | undefined
+}
+
+export function toNetworkTunnelDetail(
+    row: TunnelDetailRow,
+    now: Date = new Date()
+): NetworkTunnelDetail {
+    const tunnel: NetworkTunnelDetail['tunnel'] =
+        row.tunnel === null
+            ? null
+            : {
+                  id: row.tunnel.id,
+                  name: row.tunnel.name,
+                  status: row.tunnel.status ?? 'unknown',
+                  connections: row.tunnel.connections.length,
+                  createdAt: row.tunnel.createdAt,
+              }
+    return {
+        tunnel,
+        connectors: (row.tunnel?.connections ?? []).map((entry) => {
+            const c = entry as Partial<NetworkTunnelConnector>
+            return {
+                id: c.id ?? null,
+                clientId: c.clientId ?? null,
+                coloName: c.coloName ?? null,
+                clientVersion: c.clientVersion ?? null,
+                isPendingReconnect: c.isPendingReconnect ?? null,
+                openedAt: c.openedAt ?? null,
+                originIp: c.originIp ?? null,
+            }
+        }),
+        routes: row.routes.map((route) => ({
+            hostname: route.hostname ?? null,
+            path: route.path ?? null,
+            service: route.service,
+        })),
+        routesError: row.routesError,
+        health: {
+            status: row.health.status,
+            checkedAt: row.health.checkedAt,
+            connections: row.health.connections,
+            error: row.health.error,
+        },
+        traffic: {
+            available: row.traffic.available,
+            detail: row.traffic.detail,
+        },
+        notChecked: [...row.notChecked],
+        error: row.error ?? null,
+        generatedAt: now.toISOString(),
+    }
+}
+
+export function toNetworkDockerNetwork(row: {
+    id: string
+    name: string
+    driver: string
+    scope: string
+    internal: boolean
+    attachable: boolean
+    subnet?: string | null | undefined
+    gateway?: string | null | undefined
+    containerIds?: readonly string[] | undefined
+    createdAt: string
+}): NetworkDockerNetwork {
+    return {
+        id: row.id,
+        name: row.name,
+        driver: row.driver,
+        scope: row.scope,
+        internal: row.internal,
+        attachable: row.attachable,
+        subnet: row.subnet ?? null,
+        gateway: row.gateway ?? null,
+        containerIds: [...(row.containerIds ?? [])],
+        createdAt: row.createdAt,
     }
 }
 

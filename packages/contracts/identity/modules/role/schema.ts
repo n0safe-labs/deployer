@@ -44,6 +44,28 @@ export const roleSchema = z.object({
 
 export type Role = z.infer<typeof roleSchema>
 
+/**
+ * Typed grant-condition kinds (`AUTHZ-002`, `AUTHZ-053`).
+ *
+ * Parameter shapes per kind (all evaluator-fail-closed when malformed):
+ * - `owner`: `{ ownerId: string }`
+ * - `environment`: `{ kind: string }`
+ * - `time`: `{ notBefore?: ISO string, notAfter?: ISO string }`
+ * - `ip`: `{ ip: string }`
+ * - `cidr`: `{ cidr: string }` canonical IPv4/IPv6 network + prefix (host bits zero)
+ * - `ip-range`: `{ from: string, to: string }` same-family inclusive IPv4/IPv6 range
+ * - `weekday`: `{ days: number[] }` non-empty unique integers 0..6 (UTC, 0=Sunday)
+ */
+export const roleGrantConditionKindSchema = z.enum([
+    'owner',
+    'environment',
+    'time',
+    'ip',
+    'cidr',
+    'ip-range',
+    'weekday',
+])
+
 /** A live assignment of a custom role to a user (or an organization subject). */
 export const roleAssignmentSchema = z.object({
     id: z.string(),
@@ -68,7 +90,7 @@ export const roleAssignmentSchema = z.object({
     notBefore: z.string().nullable(),
     condition: z
         .object({
-            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            kind: roleGrantConditionKindSchema,
             params: z.record(z.string(), z.unknown()),
             summary: z.string(),
         })

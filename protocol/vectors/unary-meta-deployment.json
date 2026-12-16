@@ -1,0 +1,32 @@
+{
+    "name": "unary-meta-deployment",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/meta/deployment",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "organizationId": "00000000-0000-4000-8000-000000000001",
+            "projectId": "prj_conformance",
+            "environmentId": "00000000-0000-4000-8000-000000000002",
+            "environment": "test",
+            "deploymentId": "dep_conformance",
+            "serviceId": "svc_conformance",
+            "node": "node_conformance",
+            "release": "2026.12.15-conformance",
+            "image": "ghcr.io/deployer/conformance:1",
+            "replicas": 1,
+            "startedAt": "2026-01-01T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -261,6 +261,27 @@ describe('certificate reachability checklist', () => {
         expect(createRecord).not.toHaveBeenCalled()
     })
 
+    it('refuses non-wildcard HTTP-01 issuance naming the missing Traefik HTTP-01 solver', async () => {
+        const { checklist, createRecord } = await runCheck({
+            input: { domain: 'example.com', wildcard: false },
+            settings: defaultSettings({ challenge: 'http-01' }),
+        })
+        expect(checklist.ready).toBe(false)
+        const challenge = checklist.checks.find(
+            (check) => check.key === 'challenge'
+        )
+        expect(challenge).toMatchObject({
+            status: 'failed',
+            dependency: 'traefik-http-01-solver',
+        })
+        expect(challenge?.detail).toContain('manual')
+        expect(challenge?.detail).toContain('dns-01')
+        expect(
+            checklist.checks.find((check) => check.key === 'dnsProvider')
+        ).toMatchObject({ status: 'notChecked' })
+        expect(createRecord).not.toHaveBeenCalled()
+    })
+
     it('fails when no DNS provider account is configured for DNS-01', async () => {
         const { checklist, createRecord } = await runCheck({
             settings: defaultSettings({ dnsProviderId: null }),

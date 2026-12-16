@@ -3,6 +3,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { AccessPolicy } from '@deployer/nest-effect'
 import type { UnmetRequirementsOf } from '@deployer/nest-effect'
 
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
+
 import { AlertsModule } from './alerts.module'
 
 /**
@@ -16,8 +18,10 @@ type Unmet = (typeof AlertsModule)[typeof UnmetRequirementsOf]
 type UnmetServices = Unmet extends [unknown, infer Services] ? Services : never
 
 describe('AlertsModule', () => {
-    it('leaves only the globally-provided access policy unresolved', () => {
-        expectTypeOf<UnmetServices>().toEqualTypeOf<AccessPolicy>()
+    it('leaves only the globally-provided access policy and identity port unresolved', () => {
+        expectTypeOf<UnmetServices>().toEqualTypeOf<
+            AccessPolicy | IdentityReadsPort
+        >()
         expect(true).toBe(true)
     })
 })

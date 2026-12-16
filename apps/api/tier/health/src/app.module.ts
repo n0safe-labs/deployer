@@ -21,6 +21,7 @@ import {
 } from '@deployer/shared/server'
 
 import { HealthDomainModule } from './modules/health/health.module'
+import { HealthRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { ServiceHealthProbeModule } from './modules/service-health-probe/service-health-probe.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
@@ -112,5 +113,6 @@ export class HealthServiceModule extends createModuleContext({
         EffectRuntimeModule,
 
         HealthDomainModule,
+        HealthRuntimeAppRouteModule,
     ],
 }) {}

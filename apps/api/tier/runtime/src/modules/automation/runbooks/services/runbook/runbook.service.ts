@@ -28,6 +28,7 @@ import {
     approvalGate,
     buildRunSummary,
     canDecideApproval,
+    configuredDedupeKeyMatches,
     isApprovalExpired,
     nextScheduleSlot,
     normalizeActionConfig,
@@ -135,6 +136,7 @@ export type RunbookApprovalView = {
     readonly id: string
     readonly runbookId: string
     readonly runId: string
+    readonly actionRunId: string | null
     readonly requestedBy: string | null
     readonly approverUserIds: string[]
     readonly status: 'pending' | 'approved' | 'rejected' | 'expired'
@@ -329,6 +331,7 @@ function toApprovalView(row: RunbookApprovalRow): RunbookApprovalView {
         id: row.id,
         runbookId: row.runbookId,
         runId: row.runId,
+        actionRunId: row.actionRunId ?? null,
         requestedBy: row.requestedBy,
         approverUserIds: row.approverUserIds,
         status: row.status as RunbookApprovalView['status'],
@@ -848,9 +851,14 @@ export class RunbookService extends Context.Service<
             return Effect.gen(function* () {
                 if (run.status !== 'pending_approval') return run
                 const repository = yield* RunbookRepository
-                const approval = yield* repository
+                let approval = yield* repository
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
+                if (approval === null) {
+                    approval = yield* repository
+                        .findPendingActionApprovalForRun(run.id)
+                        .pipe(Effect.orElseSucceed(() => null))
+                }
                 if (approval === null) return run
                 if (!isApprovalExpired(approval.expiresAt, now)) return run
                 const expired = yield* repository
@@ -861,6 +869,29 @@ export class RunbookService extends Context.Service<
                     })
                     .pipe(Effect.orDie)
                 if (expired === null) return run
+                if (typeof approval.actionRunId === 'string') {
+                    yield* repository
+                        .updateActionRun(approval.actionRunId, {
+                            status: 'failed',
+                            error: 'approval expired before the action could run',
+                            finishedAt: now,
+                        })
+                        .pipe(Effect.ignore)
+                    yield* repository
+                        .appendEvent({
+                            runId: run.id,
+                            runbookId: run.runbookId,
+                            kind: 'runbook.action-finished',
+                            actor: null,
+                            detail: {
+                                actionRunId: approval.actionRunId,
+                                kind: 'approval',
+                                status: 'failed',
+                                error: 'approval expired before the action could run',
+                            },
+                        })
+                        .pipe(Effect.ignore)
+                }
                 const cancelled = yield* repository
                     .cancelRun(run.id, now)
                     .pipe(Effect.orDie)
@@ -920,9 +951,14 @@ export class RunbookService extends Context.Service<
                         reason: `Run '${run.id}' is '${run.status}', not waiting for approval`,
                     })
                 }
-                const approval = yield* repository
+                let approval = yield* repository
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
+                if (approval === null) {
+                    approval = yield* repository
+                        .findPendingActionApprovalForRun(run.id)
+                        .pipe(Effect.orElseSucceed(() => null))
+                }
                 if (approval === null) {
                     return yield* new RuntimeConflict({
                         reason: `Run '${run.id}' has no approval row`,
@@ -987,6 +1023,29 @@ export class RunbookService extends Context.Service<
                     .pipe(Effect.orDie)
 
                 if (!input.approve) {
+                    if (typeof approval.actionRunId === 'string') {
+                        yield* repository
+                            .updateActionRun(approval.actionRunId, {
+                                status: 'failed',
+                                error: `approval rejected by ${input.requesterId}`,
+                                finishedAt: now,
+                            })
+                            .pipe(Effect.ignore)
+                        yield* repository
+                            .appendEvent({
+                                runId: run.id,
+                                runbookId: runbook.id,
+                                kind: 'runbook.action-finished',
+                                actor: input.requesterId,
+                                detail: {
+                                    actionRunId: approval.actionRunId,
+                                    kind: 'approval',
+                                    status: 'failed',
+                                    error: `approval rejected by ${input.requesterId}`,
+                                },
+                            })
+                            .pipe(Effect.ignore)
+                    }
                     const cancelled = yield* repository
                         .cancelRun(run.id, now)
                         .pipe(Effect.orDie)
@@ -1421,7 +1480,10 @@ export class RunbookService extends Context.Service<
                     typeof configuredKey === 'string' &&
                     configuredKey.length > 0 &&
                     input.dedupeKey !== undefined &&
-                    input.dedupeKey !== configuredKey
+                    !configuredDedupeKeyMatches(
+                        runbook.triggerConfig,
+                        input.dedupeKey
+                    )
                 ) {
                     return yield* new RuntimeConflict({
                         reason: `Runbook '${runbook.name}' matches dedupe key '${configuredKey}'`,
@@ -1472,15 +1534,91 @@ export class RunbookService extends Context.Service<
         ): ReturnType<RunbookServiceShape['dispatchSystem']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* RunbookRepository
-                const candidates = yield* repository
+                // Tenant isolation: derive/verify the organization scope before any
+                // candidate read. A request with no derivable organization matches
+                // nothing rather than sweeping every tenant's organization runbooks.
+                let organizationId = input.organizationId
+                let resolvedProjectId = input.projectId ?? null
+                if (input.serviceId !== undefined) {
+                    const scope = yield* repository
+                        .findServiceScope(input.serviceId)
+                        .pipe(Effect.orDie)
+                    if (scope === null) {
+                        return { matched: 0, runs: [], failures: [] }
+                    }
+                    if (
+                        organizationId !== undefined &&
+                        organizationId !== scope.organizationId
+                    ) {
+                        return { matched: 0, runs: [], failures: [] }
+                    }
+                    if (
+                        input.projectId !== undefined &&
+                        input.projectId !== scope.projectId
+                    ) {
+                        return { matched: 0, runs: [], failures: [] }
+                    }
+                    organizationId = scope.organizationId
+                    resolvedProjectId = scope.projectId
+                } else if (input.projectId !== undefined) {
+                    const scope = yield* repository
+                        .findProjectScope(input.projectId)
+                        .pipe(Effect.orDie)
+                    if (scope === null) {
+                        return { matched: 0, runs: [], failures: [] }
+                    }
+                    if (
+                        organizationId !== undefined &&
+                        organizationId !== scope.organizationId
+                    ) {
+                        return { matched: 0, runs: [], failures: [] }
+                    }
+                    organizationId = scope.organizationId
+                }
+                if (organizationId === undefined) {
+                    return { matched: 0, runs: [], failures: [] }
+                }
+
+                const rawCandidates = yield* repository
                     .listEnabledByTriggerDedupe({
                         triggerKind: input.trigger,
                         dedupeKey: input.dedupeKey,
-                        ...(input.organizationId === undefined
-                            ? {}
-                            : { organizationId: input.organizationId }),
+                        organizationId,
                     })
                     .pipe(Effect.orDie)
+                // The repository returns a bounded candidate set for this tenant;
+                // wildcard/exact scope filtering happens here over the configured
+                // triggerConfig key, and a missing key never matches.
+                const candidates = rawCandidates.filter((candidate) => {
+                    if (candidate.organizationId !== organizationId)
+                        return false
+                    // Organization-wide runbooks (no project/service scope) match
+                    // within their tenant; a scoped runbook only matches a request
+                    // carrying the same scope, never a sibling project's alert.
+                    if (
+                        candidate.serviceId !== null &&
+                        candidate.serviceId !== input.serviceId
+                    ) {
+                        return false
+                    }
+                    if (
+                        candidate.projectId !== null &&
+                        (resolvedProjectId === null ||
+                            candidate.projectId !== resolvedProjectId)
+                    ) {
+                        return false
+                    }
+                    if (
+                        typeof candidate.triggerConfig.dedupeKey !== 'string' ||
+                        candidate.triggerConfig.dedupeKey.length === 0
+                    ) {
+                        return false
+                    }
+                    return configuredDedupeKeyMatches(
+                        candidate.triggerConfig,
+                        input.dedupeKey
+                    )
+                })
                 if (candidates.length === 0) {
                     return { matched: 0, runs: [], failures: [] }
                 }
@@ -1612,9 +1750,15 @@ export class RunbookService extends Context.Service<
                 const actions = yield* repository
                     .listActionRuns(run.id)
                     .pipe(Effect.orDie)
-                const approval = yield* repository
+                const runLevelApproval = yield* repository
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
+                let approval = runLevelApproval
+                if (approval === null) {
+                    approval = yield* repository
+                        .findLatestApprovalForRun(run.id)
+                        .pipe(Effect.orElseSucceed(() => null))
+                }
                 const events = yield* repository
                     .listRunEvents(run.id)
                     .pipe(Effect.orDie)
@@ -1647,9 +1791,14 @@ export class RunbookService extends Context.Service<
                 }
                 const now = new Date()
                 if (run.status === 'pending_approval') {
-                    const approval = yield* repository
+                    let approval = yield* repository
                         .findApprovalForRun(run.id)
                         .pipe(Effect.orDie)
+                    if (approval === null) {
+                        approval = yield* repository
+                            .findPendingActionApprovalForRun(run.id)
+                            .pipe(Effect.orElseSucceed(() => null))
+                    }
                     if (approval !== null && approval.status === 'pending') {
                         yield* repository
                             .decideApproval(approval.id, {
@@ -1659,6 +1808,15 @@ export class RunbookService extends Context.Service<
                                 comment: 'the run was cancelled',
                             })
                             .pipe(Effect.orDie)
+                        if (typeof approval.actionRunId === 'string') {
+                            yield* repository
+                                .updateActionRun(approval.actionRunId, {
+                                    status: 'skipped',
+                                    error: 'the run was cancelled',
+                                    finishedAt: now,
+                                })
+                                .pipe(Effect.ignore)
+                        }
                         yield* repository
                             .appendEvent({
                                 runId: run.id,
@@ -1717,6 +1875,29 @@ export class RunbookService extends Context.Service<
                         .pipe(Effect.orDie)
                     if (cancelled === null) continue
                     count += 1
+                    if (typeof approval.actionRunId === 'string') {
+                        yield* repository
+                            .updateActionRun(approval.actionRunId, {
+                                status: 'failed',
+                                error: 'approval expired before the action could run',
+                                finishedAt: input.now,
+                            })
+                            .pipe(Effect.ignore)
+                        yield* repository
+                            .appendEvent({
+                                runId: approval.runId,
+                                runbookId: approval.runbookId,
+                                kind: 'runbook.action-finished',
+                                actor: null,
+                                detail: {
+                                    actionRunId: approval.actionRunId,
+                                    kind: 'approval',
+                                    status: 'failed',
+                                    error: 'approval expired before the action could run',
+                                },
+                            })
+                            .pipe(Effect.ignore)
+                    }
                     yield* repository
                         .appendEvent({
                             runId: approval.runId,

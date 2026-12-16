@@ -26,7 +26,9 @@ const container = {
     },
 }
 
-function setup(options: { sinkThrows?: boolean } = {}) {
+function setup(
+    options: { sinkThrows?: boolean; nodeId?: () => string | null } = {}
+) {
     const insertedFingerprints = new Set<string>()
     const insertLogsNew = vi.fn(
         async (
@@ -43,6 +45,7 @@ function setup(options: { sinkThrows?: boolean } = {}) {
     const repository: RuntimeLogsRepositoryShape = {
         page: vi.fn(),
         explore: vi.fn(),
+        streamPage: vi.fn(),
         latestByContainer: vi.fn(() => Promise.resolve(new Map())),
         insertLogs: vi.fn(),
         insertLogsNew,
@@ -78,6 +81,7 @@ function setup(options: { sinkThrows?: boolean } = {}) {
     }
     const collector = new RuntimeLogsCollector.live({
         now: () => NOW.getTime(),
+        ...(options.nodeId === undefined ? {} : { nodeId: options.nodeId }),
     })
     const run = () =>
         Effect.runPromise(
@@ -151,5 +155,26 @@ describe('RuntimeLogsCollector log-drain feed', () => {
         expect(sink.record).toHaveBeenCalledTimes(1)
         expect(repository.insertLogsNew).toHaveBeenCalledTimes(1)
         expect(repository.prune).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('RuntimeLogsCollector node attribution', () => {
+    it('stamps every collected line with the real node id when one is bound', async () => {
+        const { run, insertLogsNew } = setup({ nodeId: () => 'node-7' })
+        await run()
+        const lines = (
+            insertLogsNew.mock.calls[0] as unknown[] | undefined
+        )?.[0] as readonly ParsedRuntimeLog[] | undefined
+        expect(lines?.length).toBe(2)
+        expect(lines?.every((line) => line.nodeId === 'node-7')).toBe(true)
+    })
+
+    it('stores null when no node identity is bound instead of fabricating one', async () => {
+        const { run, insertLogsNew } = setup({ nodeId: () => '   ' })
+        await run()
+        const lines = (
+            insertLogsNew.mock.calls[0] as unknown[] | undefined
+        )?.[0] as readonly ParsedRuntimeLog[] | undefined
+        expect(lines?.every((line) => line.nodeId === null)).toBe(true)
     })
 })

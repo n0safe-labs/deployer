@@ -1,0 +1,167 @@
+---
+title: Runtime API v1 (protocol)
+description: 'How a deployed workload calls the local node agent over the Unix socket: auth, versions, canonical errors, SSE, OpenAPI and conformance vectors.'
+order: 6
+---
+
+Every workload deployed by Deployer gets a local node-agent API on a Unix
+domain socket. It is the app-facing door: identity, service discovery, config,
+feature flags, logs, metrics, usage, health, storage, databases, secrets,
+processes, jobs, schedules, events, peer workload auth and own-service access
+logs. There is no TCP listener and no control-plane credential involved.
+
+## Connect
+
+| Setting         | Default                              | Notes                                                                                                                                                                            |
+| --------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Socket path     | `/run/deployer-runtime/runtime.sock` | `DEPLOYER_RUNTIME_SOCKET` overrides; a blank value counts as unset.                                                                                                              |
+| Workload token  | none                                 | `DEPLOYER_RUNTIME_TOKEN`; fallback is the token file (`DEPLOYER_RUNTIME_TOKEN_FILE`, fallback `/run/deployer-runtime/token`), re-read on every request so rotation is picked up. |
+| Protocol header | sent by SDKs                         | `x-deployer-runtime-version: 1` on every request.                                                                                                                                |
+
+Deployer mounts the token directory read-only at `/run/deployer-runtime-token`
+and injects `DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token` and
+`DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS=/run/deployer-runtime-token/token.previous`
+for rotation overlap. `DEPLOYER_RUNTIME_TOKEN` remains for compatibility.
+
+Every request is HTTP/1.1 over the Unix socket with
+`Authorization: Bearer <workload-token>`, `x-deployer-runtime-version: 1`, and
+optional `x-request-id`, `x-deployer-timeout-ms`, `idempotency-key`,
+`x-deployer-subject-id` and `traceparent` headers. Procedures are mounted under
+`/api/v1/`.
+
+The tenant/service/deployment identity always comes from the authenticated
+workload token; paths never accept a caller-supplied tenant id.
+
+## Start with two calls
+
+```bash
+# on a deployed workload
+curl --unix-socket "$DEPLOYER_RUNTIME_SOCKET" \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "x-deployer-runtime-version: 1" \
+  http://deployer/api/v1/meta
+
+curl --unix-socket "$DEPLOYER_RUNTIME_SOCKET" \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "x-deployer-runtime-version: 1" \
+  http://deployer/api/v1/meta/whoami
+```
+
+`GET /api/v1/meta` returns the protocol range and the advertised feature list.
+`GET /api/v1/meta/whoami` returns the workload identity and scopes. Clients
+should negotiate `meta` lazily and fail locally when a procedure's feature or
+scope is not advertised.
+
+## Procedure registry
+
+`runtimeProcedureRegistry` in `@deployer/runtime-app-contracts` is the single
+source of truth for every procedure: id, method, `/v1/...` path, feature gate,
+token scope, serving surface and stream/mutation flags. The generated
+`protocol/openapi.json`, JSON Schemas (`protocol/schema/*.json`), conformance
+vectors (`protocol/vectors/*.json`), the reference fake agent and the SDKs all
+derive from or are checked against that registry. See
+[Conformance and registry coverage](/docs/guides/runtime-conformance).
+
+## Canonical errors
+
+Every error body is JSON with `code` and `message`, plus optional `reason`,
+`details`, `requestId`, `retryable`, `retryAfterMs`, `minVersion`,
+`maxVersion`, `actualVersion` and `feature`.
+
+| Code                  | Default HTTP                   | Retryable |
+| --------------------- | ------------------------------ | --------- |
+| `INVALID_ARGUMENT`    | 400                            | no        |
+| `UNAUTHENTICATED`     | 401                            | no        |
+| `PERMISSION_DENIED`   | 403                            | no        |
+| `NOT_FOUND`           | 404                            | no        |
+| `ABORTED`             | 408                            | no        |
+| `CONFLICT`            | 409                            | no        |
+| `FAILED_PRECONDITION` | 412 (426 version mismatch)     | no        |
+| `RESOURCE_EXHAUSTED`  | 429 (413 body limit too large) | yes       |
+| `INTERNAL`            | 500                            | yes       |
+| `UNAVAILABLE`         | 503                            | yes       |
+| `DEADLINE_EXCEEDED`   | 504                            | no        |
+
+SDKs map these codes onto one typed error class/enum and redact the workload
+token from messages, bodies and details. A missing socket or token is a typed
+platform-absent/unavailable failure before any I/O, never a silent success.
+
+## Streaming
+
+`logs.stream`, `logs.historyStream`, `config.watch` and `flags.watch` answer
+`text/event-stream`. Frames use `event: message`, an opaque durable `id` and
+JSON `data`; comment lines (`:`) are heartbeats; streams end with `event:
+close` or `event: error`. Clients resume with `Last-Event-ID` (and the
+procedure's `after` query where supported), bound reconnect attempts and
+heartbeat silence, and apply backpressure to slow consumers.
+
+## Peer workload auth
+
+Workloads authenticate to a peer service with short-lived, audience-bound
+assertions derived from the caller's verified workload credential; caller
+identity headers are never trusted.
+
+- `auth.peerAssertion` — `POST /api/v1/auth/peer-assertion`, feature `auth`,
+  scope `auth.peer`, mutation. Body `{ audience, targetServiceId, scopes,
+ttlSeconds? }` (`ttlSeconds` 1..120, default 60, clamped to 120 s). Returns
+  `{ assertion, tokenType: "Bearer", audience, sourceServiceId,
+targetServiceId, expiresAt, keyId, keyGeneration }`. A service cannot mint
+  for itself, needs an active grant for the target/audience/scope, and
+  `Idempotency-Key` replays the original assertion.
+- `auth.peerVerify` — `POST /api/v1/auth/peer/verify`, feature `auth`, scope
+  `auth.verify`, mutation. Body `{ assertion, audience }` returns
+  `{ verified: true, audience, sourceServiceId, targetServiceId,
+organizationId, projectId, environmentId, environment, deploymentId,
+workloadId, scopes, keyId, keyGeneration, jti, requestId, traceparent,
+issuedAt, expiresAt }`. Verification is fail-closed: malformed/signature/
+  issuer/TTL/expiry/key failures are `401 UNAUTHENTICATED`; audience, self-
+  target, target/identity mismatch, missing/revoked grant or ungranted scope
+  are `403 PERMISSION_DENIED`; missing platform secret/key/store is
+  `503 UNAVAILABLE` (retryable) with canonical `reason`/`details`. Error
+  responses never echo the assertion or key material.
+
+The delegated internal routes are `POST /app/v1/runtime/peer/assertion` and
+`POST /app/v1/runtime/peer/verify` (audience `runtime`, workload scope
+`identity`) and are not part of the app-facing `/api/v1` socket surface.
+
+## Access log query
+
+`accessLog.query` — `GET /api/v1/access-log`, feature `access_log`, scope
+`access_log.read` — returns aggregates and a bounded event sample for the
+caller's own service only. Query parameters: `window` (`1h|6h|24h|7d`, default
+`1h`), optional `hostname` (exact or leading wildcard `*.example.com`),
+optional `cursor` and `limit` (1..200, default 100). The response includes
+`statusClasses`, `hostnames`, `paths`, `latency` and redacted `events` (no
+client address, user agent, raw query strings or credentials). Host
+attribution comes only from ingress routes and service domains owned by the
+caller's service.
+
+Fail-closed refusals: invalid `window` → `400 INVALID_ARGUMENT`
+(`invalid_window`), malformed cursor → `400 INVALID_ARGUMENT`
+(`invalid_cursor`), expired/foreign cursor → `412 FAILED_PRECONDITION`
+(`cursor_expired`), invalid hostname → `403 PERMISSION_DENIED` (`invalid_host`),
+unowned host → `403 PERMISSION_DENIED` (`host_not_owned`), unconfigured source
+→ `412 FAILED_PRECONDITION` (`access_log_source_unconfigured` with
+`details.dependency: "traefik-access-log"` and `details.manualPath`), and store
+outage → `503 UNAVAILABLE` (`access_log_unavailable`, retryable). The delegated
+internal route is `GET /app/v1/runtime/access-log`.
+
+See `examples/runtime-sdk/peer-discovery/` and
+`examples/runtime-sdk/access-log/` for typed client usage, and the normative
+[`docs/protocol/runtime-v1.md`](https://github.com/n0safe-labs/deployer/blob/main/docs/protocol/runtime-v1.md) §4.16–4.17
+for the full claim, grant and error taxonomy.
+
+## Normative specs and generated artifacts
+
+- `protocol/openapi.json` — OpenAPI 3.1.0 document for every procedure.
+- `protocol/schema/manifest.json` and `protocol/schema/*.json` — draft 2020-12
+  JSON Schemas generated from the Zod contracts.
+- `protocol/vectors/*.json` — language-neutral conformance vectors across
+  unary, error, auth, version, pagination, idempotency, unicode, body-limit,
+  SSE, rate-limit, deadline and socket categories.
+- `docs/protocol/runtime-v1.md` — normative protocol v1 specification
+  (peer workload auth §4.16, access-log query §4.17, error taxonomy §5).
+
+See [Runtime SDK (TypeScript)](/docs/guides/runtime-sdk),
+[Runtime SDK (Python)](/docs/guides/runtime-sdk-python) and
+[Runtime SDK (Go)](/docs/guides/runtime-sdk-go) for client usage.

@@ -165,6 +165,40 @@ export class AccessReviewNotReviewerError extends domainError(
 }
 
 /**
+ * The caller is named on the campaign but is no longer an organization owner or admin.
+ *
+ * `forbidden` (403): the live membership role is checked rather than trusting a campaign row
+ * frozen when the review was composed. A removed member or a downgraded role cannot act.
+ */
+export class AccessReviewReviewerCapabilityError extends domainError(
+    'AccessReviewReviewerCapabilityError',
+    'forbidden'
+)<{ readonly reason: string }>() {
+    override publicMessage(): string {
+        return this.reason
+    }
+}
+
+/**
+ * A reminder was requested while no mail transport can send it.
+ *
+ * `dependency_missing` (424): the attempt is persisted as `refused` first, then this refusal
+ * names the missing dependency and the manual path. Never `sent` without a real transport.
+ */
+export class AccessReviewReminderUnavailableError extends domainError(
+    'AccessReviewReminderUnavailableError',
+    'dependency_missing'
+)<{
+    readonly dependency: string
+    readonly reason: string
+    readonly reminderId: string
+}>() {
+    override publicMessage(): string {
+        return this.reason
+    }
+}
+
+/**
  * A campaign was composed with no reviewer.
  *
  * `validation` (400): a review nobody is named to decide cannot be completed honestly. The

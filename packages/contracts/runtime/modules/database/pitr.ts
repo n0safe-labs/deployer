@@ -46,6 +46,7 @@ export const databasePitrRestorePointStatusSchema = z.enum([
     'running',
     'completed',
     'failed',
+    'rolled_back',
 ])
 export type DatabasePitrRestorePointStatus = z.output<
     typeof databasePitrRestorePointStatusSchema
@@ -246,6 +247,64 @@ export const databasePitrRestoreResultSchema = z.object({
 })
 export type DatabasePitrRestoreResult = z.output<
     typeof databasePitrRestoreResultSchema
+>
+
+/** Persisted record of one PITR restore attempt, completion and rollback state. */
+export const databasePitrRestorePointSchema = z.object({
+    id: z.uuid(),
+    databaseId: z.uuid(),
+    status: databasePitrRestorePointStatusSchema,
+    targetTime: z.date(),
+    baseBackupId: z.uuid().nullable(),
+    plan: z.record(z.string(), z.unknown()).nullable(),
+    verification: z.record(z.string(), z.unknown()).nullable(),
+    error: z.string().nullable(),
+    recoveredVolume: z.string().nullable(),
+    previousVolume: z.string().nullable(),
+    timeline: z.number().int().nonnegative().nullable(),
+    systemIdentifier: z.string().nullable(),
+    rolledBackAt: z.date().nullable(),
+    rollbackOfRestorePointId: z.uuid().nullable(),
+    rollbackRequestedBy: z.string().nullable(),
+    requestedAt: z.date(),
+    finishedAt: z.date().nullable(),
+    createdAt: z.date(),
+})
+export type DatabasePitrRestorePoint = z.output<
+    typeof databasePitrRestorePointSchema
+>
+
+export const databasePitrRestoreHistoryResponseSchema = z.object({
+    databaseId: z.uuid(),
+    engine: managedDatabaseEngineSchema,
+    restores: z.array(databasePitrRestorePointSchema),
+})
+export type DatabasePitrRestoreHistoryResponse = z.output<
+    typeof databasePitrRestoreHistoryResponseSchema
+>
+
+export const databasePitrRollbackInputSchema = z.object({
+    /** A rollback overwrites the live volume with the kept previous volume. */
+    confirm: z.boolean().default(false),
+    /** Omitted = the newest completed restore point with a kept previous volume. */
+    restorePointId: z.uuid().optional(),
+})
+export type DatabasePitrRollbackInput = z.input<
+    typeof databasePitrRollbackInputSchema
+>
+
+export const databasePitrRollbackResultSchema = z.object({
+    databaseId: z.uuid(),
+    restorePointId: z.uuid(),
+    /** The kept previous volume that is now live again. */
+    restoredVolume: z.string().min(1),
+    /** The volume that was live immediately before this rollback. */
+    leftVolume: z.string().min(1),
+    rolledBackAt: z.date(),
+    message: z.string(),
+})
+export type DatabasePitrRollbackResult = z.output<
+    typeof databasePitrRollbackResultSchema
 >
 
 export const databasePitrWalStatusResponseSchema = z.object({

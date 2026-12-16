@@ -114,6 +114,9 @@ export function composeSourceFromServer(
     return {
         provider: 'github',
         appId: view.appId === '' ? fallback.appId : view.appId,
+        ...(fallback.connectionId === undefined
+            ? {}
+            : { connectionId: fallback.connectionId }),
         owner: view.owner === '' ? fallback.owner : view.owner,
         repo: view.repo === '' ? fallback.repo : view.repo,
         branch: view.branch,

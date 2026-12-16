@@ -33,6 +33,8 @@ export const runbookActionKindSchema = z.enum([
     'rollback',
     'run_command',
     'webhook',
+    'approval',
+    'wait',
 ])
 
 export const runbookRunStatusSchema = z.enum([
@@ -81,6 +83,8 @@ export const runbookApprovalSchema = z.object({
     id: z.uuid(),
     runbookId: z.uuid(),
     runId: z.uuid(),
+    /** Set for a step-level `approval` action gate; null for the run-level gate. */
+    actionRunId: z.uuid().nullable(),
     requestedBy: z.string().nullable(),
     approverUserIds: z.array(z.string()),
     status: runbookApprovalStatusSchema,

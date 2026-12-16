@@ -5,6 +5,11 @@
         "coming-from-other-platforms",
         "cli",
         "mcp",
-        "sdk"
+        "sdk",
+        "runtime-protocol",
+        "runtime-sdk",
+        "runtime-sdk-python",
+        "runtime-sdk-go",
+        "runtime-conformance"
     ]
 }

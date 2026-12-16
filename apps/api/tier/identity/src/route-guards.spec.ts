@@ -31,6 +31,10 @@ const PUBLIC_ALLOWLIST = new Set<string>([
     // SSO provider picker: the sign-in screen runs before a session exists. The answer is
     // name/domains only — never a client id, endpoint or secret (`SEC-080`).
     'ssoContract.publicProviders',
+    // Account recovery: transport status only, account-agnostic request, and token-credentialed reset.
+    'passwordRecoveryStatusContract',
+    'requestPasswordResetContract',
+    'confirmPasswordResetContract',
 ])
 
 function controllerFiles(directory: string): string[] {
@@ -73,13 +77,20 @@ describe('identity route guards', () => {
 
     it('authenticates every procedure, except the explicit public allowlist', () => {
         // A procedure is authenticated by a USER session, by a signed SYSTEM-ACTOR claim a peer
-        // service made (`requireSystemActor`): a peer call has no browser session, and the handler says which trust it rests on.
+        // service made (`requireSystemActor`), or by a signed WORKLOAD_ASSERTION delegation whose
+        // signature the handler verifies (`authenticateDomainAssertion`): a peer/workload call has
+        // no browser session, and the handler says which trust it rests on. Requiring the explicit
+        // verifier alongside `accessDelegated(` keeps the delegated marker alone from opening a route.
         const unguarded = mounted
             .filter((procedure) => !PUBLIC_ALLOWLIST.has(procedure.contract))
             .filter(
                 (procedure) =>
                     !procedure.body.includes('requireAuth()') &&
-                    !procedure.body.includes('requireSystemActor(')
+                    !procedure.body.includes('requireSystemActor(') &&
+                    !(
+                        procedure.body.includes('accessDelegated(') &&
+                        procedure.body.includes('authenticateDomainAssertion(')
+                    )
             )
             .map((procedure) => `${procedure.file} → ${procedure.contract}`)
 

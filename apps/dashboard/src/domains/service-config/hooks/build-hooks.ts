@@ -53,11 +53,9 @@ export function toBuildConfig(overview: ServiceBuildOverview): BuildConfig {
         cache: false,
         watchPaths: build.watchPaths,
         autoDeploy: build.autoDeploy ?? false,
-        // ponytail: internal defaults keep the shared validator happy. The screen neither
-        // renders nor saves them; add real fields here when the service row stores them.
-        timeoutMinutes: 20,
-        buildCpu: 2,
-        buildMemoryMiB: 4096,
+        timeoutMinutes: build.timeoutMinutes ?? 20,
+        buildCpu: build.buildCpu ?? 2,
+        buildMemoryMiB: build.buildMemoryMiB ?? 4096,
     }
 }
 
@@ -73,6 +71,9 @@ export function toSaveInput(build: BuildConfig): ServiceBuildSaveInput {
                 .filter((arg) => arg.key.trim() !== '')
                 .map((arg) => [arg.key.trim(), arg.value])
         ),
+        timeoutMinutes: build.timeoutMinutes,
+        buildCpu: build.buildCpu,
+        buildMemoryMiB: build.buildMemoryMiB,
     }
 }
 

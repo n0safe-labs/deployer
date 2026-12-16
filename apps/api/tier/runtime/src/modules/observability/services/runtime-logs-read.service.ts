@@ -1,10 +1,12 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Stream } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type {
     LogsExplorerPage,
     LogsExplorerQuery,
+    LogsStreamEvent,
+    LogsStreamQuery,
 } from '@deployer/runtime-contracts/modules/logs'
 import type {
     RuntimeLogsPage,
@@ -15,8 +17,13 @@ import { runtimeLogRetentionCutoffFor } from '../logs.parse'
 import { RuntimeLogsRepositoryPort, type RuntimeLogRecord } from '../logs.ports'
 import { RuntimeLogRetention } from './runtime-log-retention.service'
 
+/** How long the durable stream waits before querying for newly persisted lines. */
+export const RUNTIME_LOG_STREAM_POLL_MS = 1_000
+
 export type RuntimeLogsReadOptions = {
     readonly now?: () => Date
+    /** Test seam for the durable stream's wait between empty store queries. */
+    readonly streamPollMs?: number
 }
 
 export type RuntimeLogsReadShape = {
@@ -33,6 +40,13 @@ export type RuntimeLogsReadShape = {
         LogsExplorerPage,
         unknown,
         RuntimeLogsRepositoryPort | RuntimeLogRetention
+    >
+    readonly stream: (
+        query: LogsStreamQuery
+    ) => Effect.Effect<
+        Stream.Stream<LogsStreamEvent, unknown>,
+        unknown,
+        RuntimeLogsRepositoryPort
     >
 }
 
@@ -56,6 +70,7 @@ export class RuntimeLogsReadService extends Context.Service<
                 id: line.id,
                 containerId: line.containerId,
                 containerName: line.containerName,
+                nodeId: line.nodeId ?? null,
                 serviceId: line.serviceId,
                 deploymentId: line.deploymentId,
                 projectId: line.projectId,
@@ -132,6 +147,75 @@ export class RuntimeLogsReadService extends Context.Service<
                     now,
                     retention
                 ) satisfies LogsExplorerPage
+            })
+        }
+
+        stream(
+            query: LogsStreamQuery
+        ): ReturnType<RuntimeLogsReadShape['stream']> {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeLogsRepositoryPort
+                const pollMs =
+                    this.options.streamPollMs ?? RUNTIME_LOG_STREAM_POLL_MS
+
+                const batch = (
+                    after: Date | undefined,
+                    afterId: string | undefined,
+                    emitted: number
+                ): Stream.Stream<LogsStreamEvent, unknown> =>
+                    Stream.unwrap(
+                        fromAbortable(
+                            async (signal) => {
+                                signal.throwIfAborted()
+                                const lines = await repository.streamPage({
+                                    ...query,
+                                    ...(after === undefined ? {} : { after }),
+                                    ...(afterId === undefined
+                                        ? {}
+                                        : { afterId }),
+                                })
+                                signal.throwIfAborted()
+                                return lines
+                            },
+                            (cause) => cause
+                        ).pipe(
+                            Effect.map((lines) => {
+                                if (lines.length > 0) {
+                                    const last = lines[lines.length - 1]
+                                    if (last === undefined) return Stream.empty
+                                    return Stream.concat(
+                                        Stream.fromIterable(
+                                            lines.map((line) => ({
+                                                type: 'line' as const,
+                                                line: this.toLine(line),
+                                            }))
+                                        ),
+                                        batch(
+                                            last.occurredAt,
+                                            last.id,
+                                            emitted + lines.length
+                                        )
+                                    )
+                                }
+                                if (!query.follow) {
+                                    return Stream.make({
+                                        type: 'end' as const,
+                                        emitted,
+                                        reason: 'caught-up' as const,
+                                    })
+                                }
+                                return Stream.fromEffect(
+                                    Effect.sleep(pollMs)
+                                ).pipe(
+                                    Stream.flatMap(() =>
+                                        batch(after, afterId, emitted)
+                                    )
+                                )
+                            })
+                        )
+                    )
+
+                return batch(query.after, query.afterId, 0)
             })
         }
     }

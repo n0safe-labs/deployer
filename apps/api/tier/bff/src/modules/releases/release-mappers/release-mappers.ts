@@ -517,18 +517,21 @@ export function toQueueProjects(
     jobs: readonly DeploymentQueueJob[],
     projectIdOf: (job: DeploymentQueueJob) => string | null,
     nameOf: (projectId: string | null) => string | null,
-    now: number
+    now: number,
+    limitOf: (projectId: string) => number | null = () => null
 ): ReleaseQueueProject[] {
     const usage = new Map<string, ReleaseQueueProject>()
     for (const job of jobs) {
         const projectId = projectIdOf(job)
         const key = projectId ?? ''
+        const limit = projectId === null ? null : limitOf(projectId)
         const entry = usage.get(key) ?? {
             projectId,
             name: nameOf(projectId),
             running: 0,
             waiting: 0,
             blocked: 0,
+            ...(limit === null ? {} : { limit }),
         }
         if (isRunningJob(job.status)) entry.running += 1
         else if (job.status === 'queued') {

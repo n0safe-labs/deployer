@@ -1,0 +1,30 @@
+{
+    "name": "unary-jobs-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/jobs/00000000-0000-4000-8000-0000000000f3",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f3",
+            "name": "conformance-job",
+            "status": "completed",
+            "payload": {
+                "ok": true
+            },
+            "result": {
+                "ok": true
+            },
+            "error": null,
+            "completedAt": "2026-01-02T00:00:00.000Z",
+            "cancelledAt": null
+        }
+    },
+    "requires": "fake-agent"
+}

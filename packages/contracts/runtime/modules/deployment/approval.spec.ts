@@ -41,8 +41,9 @@ describe('deployment approval contract', () => {
         expect(parsed.approvals).toBe(1)
         expect(parsed.rejected).toBe(false)
         expect(parsed.votes).toHaveLength(1)
-        // Caller-specific: the service sets it, the wire default omits it.
+        // Caller-specific: the service sets them, the wire default omits them.
         expect(parsed.breakGlassAllowed).toBeUndefined()
+        expect(parsed.canApprove).toBeUndefined()
     })
 
     it('accepts every vote decision and refuses an unknown one', () => {

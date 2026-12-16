@@ -36,6 +36,8 @@ import { MeteringModule } from './modules/metering/metering.module'
 import { ObservabilityModule } from './modules/observability/observability.module'
 import { RegistryDomainModule } from './modules/registry/registry.module'
 import { RequestsModule } from './modules/requests/requests.module'
+import { RuntimeAppGovernanceModule } from './modules/runtime-app/runtime-app-governance.module'
+import { RuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
 import { WebhooksModule } from './modules/webhooks/webhooks.module'
@@ -131,6 +133,8 @@ export class RuntimeServiceModule extends createModuleContext({
         StorageProductModule,
         ObservabilityModule,
         RequestsModule,
+        RuntimeAppRouteModule,
+        RuntimeAppGovernanceModule,
         WebhooksModule,
         SecretsProvidersModule,
         RegistryDomainModule,

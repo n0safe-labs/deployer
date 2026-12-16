@@ -233,6 +233,9 @@ export function buildMembers(
 
 // ── service creation ─────────────────────────────────────────────────────────
 
+export type ServiceCreateGitProvider =
+    'github' | 'gitlab' | 'bitbucket' | 'gitea'
+
 export interface ServiceCreateFields {
     name: string
     description?: string | undefined
@@ -240,6 +243,8 @@ export interface ServiceCreateFields {
     repositoryUrl?: string | undefined
     /** The GitHub app (or PAT) a private repository is cloned with. */
     providerAppId?: string | undefined
+    /** Which git provider owns the repository; absent keeps the `github` default. */
+    provider?: ServiceCreateGitProvider | undefined
     branch?: string | undefined
     dockerfilePath?: string | undefined
     image?: string | undefined
@@ -497,7 +502,9 @@ export function buildServiceCreate(
         projectId,
         name: fields.name.trim(),
         type: fields.kind ?? 'application',
-        providerId: isGit ? 'github' : 'container-registry',
+        providerId: isGit
+            ? (fields.provider ?? 'github')
+            : 'container-registry',
         providerConfig:
             providerConfig as ServiceCreateInputInput['providerConfig'],
         builderId: isCompose

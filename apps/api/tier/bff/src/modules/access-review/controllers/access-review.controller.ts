@@ -174,6 +174,33 @@ export class AccessReviewController {
             })
     }
 
+    @Implement(review.reminders)
+    reminders() {
+        return procedure(review.reminders)
+            .use(requireAuth())
+            .use(accessRequired(AccessReview.can('read')))
+            .effect(function* ({ input }) {
+                const reviews = yield* AccessReviewService
+                return yield* reviews.reminders(input.params.id)
+            })
+    }
+
+    @Implement(review.remind)
+    remind() {
+        return procedure(review.remind)
+            .use(requireAuth())
+            .use(requirePlatformRole([...REVIEW_OPERATOR_ROLES]))
+            .use(accessRequired(AccessReview.can('export')))
+            .effect(function* ({ context, input }) {
+                const reviews = yield* AccessReviewService
+                return yield* reviews.remind(
+                    actorOf(context.auth),
+                    input.params.id,
+                    input.body ?? {}
+                )
+            })
+    }
+
     @Implement(review.export)
     export() {
         return procedure(review.export)

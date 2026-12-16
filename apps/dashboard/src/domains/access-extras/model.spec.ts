@@ -2,22 +2,26 @@ import { describe, expect, it } from 'vitest'
 
 import {
     actionGroupOf,
-    auditToCsv,
-    auditToJson,
+    auditCorrelationFields,
+    auditServerFilters,
+    blockedReviewersOf,
     buildDirectory,
-    csvCell,
+    canAssignReviewer,
     daysUntil,
     describeRole,
     expiringSoon,
     expiryPresets,
-    filterAudit,
     isRealSubjectUserId,
-    parseSavedFilters,
     rangeBounds,
+    reminderDependencyNote,
+    reminderRefusalReason,
+    reminderStatusLabel,
     resolveActor,
     resolveTarget,
     resourceOf,
     recurrenceLabel,
+    reviewerBlockedReason,
+    reviewerCapabilityLabel,
     reviewerLabel,
     reviewersLabel,
     reviewersOf,
@@ -27,18 +31,13 @@ import {
     reviewOverdue,
     reviewProgress,
     reviewStatusLabel,
-    upsertSavedFilter,
-    type AuditExportRow,
+    type AuditFilterState,
 } from './model'
 
 const NOW = new Date('2026-11-25T12:00:00Z')
 const directory = buildDirectory([
     { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com' },
 ])
-
-function daysAgo(days: number): string {
-    return new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString()
-}
 
 describe('resolveActor', () => {
     it('names a user the directory knows', () => {
@@ -100,121 +99,193 @@ describe('action families', () => {
     })
 })
 
-describe('rangeBounds and filterAudit', () => {
-    const rows = [
-        {
-            action: 'role-change',
-            result: 'success' as const,
-            createdAt: daysAgo(1),
-        },
-        {
-            action: 'api-key-revoke',
-            result: 'refused' as const,
-            createdAt: daysAgo(10),
-        },
-        {
-            action: 'user-login',
-            result: 'success' as const,
-            createdAt: daysAgo(40),
-        },
-    ]
+describe('rangeBounds and auditServerFilters', () => {
+    const baseState: AuditFilterState = {
+        action: '',
+        actorId: '',
+        targetId: '',
+        group: 'all',
+        resource: 'all',
+        outcome: 'all',
+        range: 'any',
+        from: '',
+        to: '',
+    }
 
     it('has no bounds for any time', () => {
         expect(rangeBounds('any', NOW)).toEqual({ from: null, to: null })
+        expect(
+            auditServerFilters(
+                {
+                    ...baseState,
+                    range: 'any',
+                    from: '2026-11-01',
+                    to: '2026-11-02',
+                },
+                NOW
+            )
+        ).toEqual({})
     })
 
-    it('keeps rows inside a 30 day preset', () => {
-        const kept = filterAudit(rows, {
-            group: 'all',
-            resource: 'all',
-            outcome: 'all',
-            bounds: rangeBounds('30d', NOW),
-        })
-        expect(kept).toHaveLength(2)
-    })
-
-    it('combines outcome and resource', () => {
-        const kept = filterAudit(rows, {
-            group: 'all',
-            resource: 'keys',
+    it('maps raw fields and enum filters to server query fields', () => {
+        expect(
+            auditServerFilters(
+                {
+                    ...baseState,
+                    action: 'role-change',
+                    actorId: 'u-1',
+                    targetId: 'u-2',
+                    group: 'changed',
+                    resource: 'roles',
+                    outcome: 'refused',
+                },
+                NOW
+            )
+        ).toEqual({
+            action: 'role-change',
+            actorId: 'u-1',
+            targetId: 'u-2',
+            group: 'changed',
+            resource: 'roles',
             outcome: 'refused',
-            bounds: { from: null, to: null },
         })
-        expect(kept.map((row) => row.action)).toEqual(['api-key-revoke'])
     })
 
-    it('reads custom days as inclusive and ignores garbage', () => {
-        const bounds = rangeBounds('custom', NOW, '2026-11-01', '2026-11-02')
-        expect(bounds.to).toBeGreaterThan(bounds.from ?? 0)
-        expect(rangeBounds('custom', NOW, 'nope', '')).toEqual({
+    it('converts presets to ISO bounds and ignores from/to outside custom', () => {
+        const week = auditServerFilters(
+            {
+                ...baseState,
+                range: '7d',
+                from: '2020-01-01',
+                to: '2020-01-02',
+            },
+            NOW
+        )
+        expect(week).toEqual({
+            from: new Date(
+                NOW.getTime() - 7 * 24 * 60 * 60 * 1000
+            ).toISOString(),
+        })
+        const month = auditServerFilters(
+            {
+                ...baseState,
+                range: '30d',
+                from: '2020-01-01',
+                to: '2020-01-02',
+            },
+            NOW
+        )
+        expect(month).toEqual({
+            from: new Date(
+                NOW.getTime() - 30 * 24 * 60 * 60 * 1000
+            ).toISOString(),
+        })
+        const today = auditServerFilters(
+            {
+                ...baseState,
+                range: 'today',
+                from: '2020-01-01',
+                to: '2020-01-02',
+            },
+            NOW
+        )
+        expect(Object.keys(today)).toEqual(['from'])
+        expect(new Date(today.from ?? '').getHours()).toBe(0)
+        expect(today.to).toBeUndefined()
+    })
+
+    it('reads custom days as inclusive ISO bounds and omits garbage', () => {
+        const custom = auditServerFilters(
+            {
+                ...baseState,
+                range: 'custom',
+                from: '2026-11-01',
+                to: '2026-11-02',
+            },
+            NOW
+        )
+        expect(custom.from).toBeDefined()
+        expect(custom.to).toBeDefined()
+        expect(Date.parse(custom.to ?? '')).toBeGreaterThan(
+            Date.parse(custom.from ?? '')
+        )
+        expect(
+            auditServerFilters(
+                { ...baseState, range: 'custom', from: 'nope', to: '' },
+                NOW
+            )
+        ).toEqual({})
+    })
+
+    it('rejects impossible custom calendar dates instead of rolling them over', () => {
+        expect(rangeBounds('custom', NOW, '2026-02-31', '')).toEqual({
             from: null,
             to: null,
         })
-    })
-})
-
-describe('saved filters', () => {
-    it('drops malformed storage instead of throwing', () => {
-        expect(parseSavedFilters(null)).toEqual([])
-        expect(parseSavedFilters('{not json')).toEqual([])
-        expect(parseSavedFilters('{"a":1}')).toEqual([])
-    })
-
-    it('repairs unknown option values and replaces by name', () => {
-        const raw = JSON.stringify([
-            { name: 'Refusals', values: { outcome: 'bogus', action: 'x' } },
-        ])
-        const list = parseSavedFilters(raw)
-        expect(list[0]?.values.outcome).toBe('all')
-        expect(list[0]?.values.action).toBe('x')
-        const next = upsertSavedFilter(list, {
-            name: 'refusals',
-            values: list[0]!.values,
+        expect(rangeBounds('custom', NOW, '2026-13-01', '')).toEqual({
+            from: null,
+            to: null,
         })
-        expect(next).toHaveLength(1)
-    })
-})
-
-describe('csv and json export', () => {
-    const row: AuditExportRow = {
-        id: 7,
-        action: 'role-change',
-        sentence: 'Ada said "hi", then left',
-        actor: { kind: 'user', id: 'u1', label: 'User u1' },
-        targetId: null,
-        result: 'success',
-        ip: null,
-        userAgent: null,
-        detail: [
-            { key: 'role', value: 'admin', redacted: false },
-            { key: 'token', value: null, redacted: true },
-        ],
-        createdAt: '2026-11-24T10:00:00.000Z',
-    }
-
-    it('escapes quotes and commas', () => {
-        expect(csvCell('a,b')).toBe('"a,b"')
-        expect(csvCell('say "x"')).toBe('"say ""x"""')
-        expect(csvCell(null)).toBe('')
-    })
-
-    it('defuses spreadsheet formulas', () => {
-        expect(csvCell('=SUM(A1)')).toBe("'=SUM(A1)")
+        expect(
+            auditServerFilters(
+                {
+                    ...baseState,
+                    range: 'custom',
+                    from: '2026-02-31',
+                    to: '2026-11-02',
+                },
+                NOW
+            )
+        ).toEqual({
+            to: new Date(
+                new Date(2026, 10, 2).getTime() + 24 * 60 * 60 * 1000 - 1
+            ).toISOString(),
+        })
+        expect(
+            auditServerFilters(
+                {
+                    ...baseState,
+                    range: 'custom',
+                    from: '2026-13-01',
+                    to: '2026-02-31',
+                },
+                NOW
+            )
+        ).toEqual({})
     })
 
-    it('writes a header, resolved names and hidden detail', () => {
-        const csv = auditToCsv([row], directory)
-        const [header, line] = csv.split('\n')
-        expect(header).toContain('actor_id')
-        expect(line).toContain('Ada Lovelace')
-        expect(line).toContain('[hidden]')
-        expect(line).not.toContain('User u1')
+    it('omits both bounds for an inverted custom range', () => {
+        expect(
+            auditServerFilters(
+                {
+                    ...baseState,
+                    range: 'custom',
+                    from: '2026-11-05',
+                    to: '2026-11-01',
+                },
+                NOW
+            )
+        ).toEqual({})
     })
 
-    it('writes JSON with the resolved actor', () => {
-        const parsed: unknown = JSON.parse(auditToJson([row], directory))
-        expect(parsed).toMatchObject([
-            { actor: { name: 'Ada Lovelace' }, detail: { token: '[hidden]' } },
+    it('lists only correlation fields that are present', () => {
+        expect(
+            auditCorrelationFields({
+                correlationId: null,
+                requestId: null,
+                traceparent: null,
+            })
+        ).toEqual([])
+        expect(
+            auditCorrelationFields({
+                correlationId: 'corr-1',
+                requestId: 'req-1',
+                traceparent: '00-abc-def-01',
+            })
+        ).toEqual([
+            { label: 'Correlation id', value: 'corr-1' },
+            { label: 'Request id', value: 'req-1' },
+            { label: 'Traceparent', value: '00-abc-def-01' },
         ])
     })
 })
@@ -396,6 +467,96 @@ describe('access review dates and labels', () => {
         expect(reviewLastUsedLabel('2026-12-01T10:30:00.000Z')).toBe(
             '2026-12-01T10:30:00.000Z'
         )
+    })
+
+    it('shows reviewer capability blocks from the directory', () => {
+        expect(canAssignReviewer({ canReview: true })).toBe(true)
+        expect(canAssignReviewer({ canReview: false })).toBe(false)
+        expect(reviewerBlockedReason({ canReview: true })).toBeNull()
+        expect(
+            reviewerBlockedReason({
+                canReview: false,
+                reviewBlockedReason: 'Only owners and admins can review.',
+            })
+        ).toBe('Only owners and admins can review.')
+        expect(
+            reviewerBlockedReason({
+                canReview: false,
+                reviewBlockedReason: null,
+            })
+        ).toBe('This member cannot act as a reviewer.')
+        expect(reviewerCapabilityLabel({ canReview: true })).toBe('Can review')
+        expect(
+            reviewerCapabilityLabel({
+                canReview: false,
+                reviewBlockedReason: 'Needs admin',
+            })
+        ).toBe('Needs admin')
+        const reviewers = [
+            {
+                id: 'u1',
+                name: 'Ada Lovelace',
+                email: 'ada@example.com',
+                role: 'admin',
+                roleLabel: 'Admin',
+                canReview: true,
+                reviewBlockedReason: null,
+            },
+            {
+                id: 'u2',
+                name: 'Grace Hopper',
+                email: 'grace@example.com',
+                role: 'member',
+                roleLabel: 'Member',
+                canReview: false,
+                reviewBlockedReason: 'Only owners and admins can review.',
+            },
+        ]
+        expect(blockedReviewersOf(['u1', 'u2', 'ghost'], reviewers)).toEqual([
+            {
+                id: 'u2',
+                name: 'Grace Hopper',
+                reason: 'Only owners and admins can review.',
+            },
+        ])
+    })
+
+    it('words reminder persistence and refusal reasons honestly', () => {
+        expect(reminderStatusLabel('sent')).toBe('Sent')
+        expect(reminderStatusLabel('refused')).toBe('Refused')
+        expect(reminderStatusLabel('pending')).toBe('pending')
+        expect(
+            reminderDependencyNote({
+                status: 'refused',
+                dependency: 'mail_transport_missing',
+            })
+        ).toBe('Missing dependency: mail_transport_missing')
+        expect(
+            reminderDependencyNote({ status: 'sent', dependency: null })
+        ).toBe('No dependency recorded')
+        expect(
+            reminderRefusalReason({
+                status: 'refused',
+                reason: 'No mail transport is configured.',
+                dependency: 'mail_transport_missing',
+            })
+        ).toBe('No mail transport is configured.')
+        expect(
+            reminderRefusalReason({
+                status: 'refused',
+                reason: '',
+                dependency: 'mail_transport_missing',
+            })
+        ).toBe(
+            'The reminder was refused because mail_transport_missing is missing.'
+        )
+        expect(
+            reminderRefusalReason({
+                status: 'sent',
+                reason: 'accepted',
+                dependency: null,
+            })
+        ).toBeNull()
     })
 })
 

@@ -19,9 +19,12 @@ import {
     conditionDraftIsComplete,
     conditionDraftsFromRule,
     dryRunConditionMark,
+    dryRunRefusalOf,
     dryRunSubjectMark,
     dryRunSummaryLine,
     dryRunVerdict,
+    ruleSubjectKindWord,
+    subjectKindOptions,
     emptyConditionDraft,
     evaluatorHealth,
     evaluatorLease,
@@ -86,6 +89,7 @@ const healthyRule = (overrides: Partial<AlertRule> = {}): AlertRule => ({
     projectId: null,
     serviceId: 'svc-1',
     environmentId: null,
+    subjectKind: 'service',
     condition: {
         kind: 'metric',
         eventType: null,
@@ -285,6 +289,8 @@ describe('signal vocabulary hints and options', () => {
             'slo',
             'budget',
             'engine',
+            'database',
+            'node',
         ])
         expect(signalKeyOptions('metric')).toEqual([])
         expect(signalKeyOptions('health')).toEqual([
@@ -566,6 +572,51 @@ describe('dry-run verdicts and per-subject wording', () => {
         expect(line).toContain(copy.dryRun.verdict.incomplete)
         expect(line).toContain('2 subjects')
         expect(line).toContain('1 not checked')
+    })
+})
+
+describe('G09 subject kind and dry-run refusal wording', () => {
+    it('words the subject kinds and exposes the legacy platform_alert option', () => {
+        expect(subjectKindOptions.map((option) => option.value)).toEqual([
+            'service',
+            'service_environment',
+            'project',
+            'platform',
+            'platform_alert',
+        ])
+        expect(
+            ruleSubjectKindWord({ subjectKind: 'service_environment' })
+        ).toBe('Service + environment')
+        expect(ruleSubjectKindWord({ subjectKind: 'platform_alert' })).toBe(
+            'Platform alert'
+        )
+    })
+
+    it('recognises a typed event dry-run refusal and returns null for unrelated errors', () => {
+        expect(
+            dryRunRefusalOf(
+                new Error(
+                    'AlertRuleDryRunRefused (event_rule_not_dry_runnable). Manual path: Save the event rule first.'
+                )
+            )
+        ).toEqual({
+            title: copy.dryRun.refused.title,
+            reason: 'event_rule_not_dry_runnable',
+            manualPath: 'Save the event rule first.',
+        })
+        expect(
+            dryRunRefusalOf({
+                data: {
+                    message: 'refused',
+                    reason: 'event_rule_not_dry_runnable',
+                    manualPath: 'manual path copy',
+                },
+            })
+        ).toMatchObject({
+            reason: 'event_rule_not_dry_runnable',
+            manualPath: 'manual path copy',
+        })
+        expect(dryRunRefusalOf(new Error('network down'))).toBeNull()
     })
 })
 

@@ -128,6 +128,8 @@ export type DevSessionLedgerEventType =
     | 'token_revoked'
     | 'expired'
     | 'stop_workload_failed'
+    | 'command'
+    | 'exit'
 
 export type DevSessionLedgerEvent = {
     readonly id: string
@@ -136,6 +138,32 @@ export type DevSessionLedgerEvent = {
     readonly actor: string
     readonly reason: string | null
     readonly at: Date
+    /** Redacted command/exit metadata for `command`/`exit` ledger rows. */
+    readonly metadata?: Record<string, unknown> | null
+}
+
+export type DevSessionHistoryEventView = {
+    readonly id: string
+    readonly sessionId: string
+    readonly eventType: string
+    readonly actor: string
+    readonly reason: string | null
+    readonly at: string
+    readonly metadata: Record<string, unknown> | null
+}
+
+export type DevSessionHistoryCommandView = {
+    readonly id: string
+    readonly sessionId: string
+    readonly command: string | null
+    readonly exitCode: number | null
+    readonly at: string
+}
+
+export type DevSessionHistoryResult = {
+    readonly session: DevSessionPublicView
+    readonly events: readonly DevSessionHistoryEventView[]
+    readonly commands: readonly DevSessionHistoryCommandView[]
 }
 
 /**

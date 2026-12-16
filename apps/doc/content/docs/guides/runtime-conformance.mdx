@@ -1,0 +1,104 @@
+---
+title: Runtime conformance and release checks
+description: 'Registry-driven protocol coverage, conformance vectors, the real node-agent harness, and @deployer/runtime-sdk publishability checks.'
+order: 10
+---
+
+The runtime protocol has four generated or checked surfaces that must stay in
+lockstep with `runtimeProcedureRegistry`:
+
+- `protocol/openapi.json` — OpenAPI 3.1.0 operations per procedure;
+- `protocol/schema/manifest.json` + `protocol/schema/*.json` — JSON Schemas;
+- `protocol/vectors/*.json` — language-neutral conformance vectors;
+- the reference fake agent (`packages/contracts/runtime-protocol`) and the
+  SDK fake agent.
+
+The current registry has 64 procedures covered by 185 vectors, including the
+G05 `auth.peerAssertion`, `auth.peerVerify` and `accessLog.query` fixtures
+(success paths, missing-scope 403, peer grant/malformed refusals and access-log
+cursor/host/source/unavailable errors). `@deployer/runtime-sdk/testing` runs
+every vector through its fake agent; unsupported conformance-only paths are
+reported as typed skips, never passes.
+
+## Registry coverage check
+
+`scripts/g05/check-registry-coverage.ts` verifies per-procedure coverage (not
+just per-category): every registry procedure needs at least one matching
+success vector, an OpenAPI operation with a 2xx response schema, and a fake
+agent route that does not fall through to the unknown-route 404. It also checks
+the JSON Schema manifest and generated artifacts.
+
+```bash
+bun --bun scripts/g05/check-registry-coverage.ts
+bun --bun scripts/g05/check-registry-coverage.ts --json
+bun --bun scripts/g05/check-registry-coverage.ts --write scripts/g05/protocol-coverage.json
+```
+
+It exits 1 while any procedure gap remains and prints the exact procedure ids;
+add the missing vectors under `protocol/vectors/` (success path plus error/auth
+cases) and regenerate the artifacts.
+
+## Vectors across languages
+
+The conformance CLI runs the checked-in vectors against the reference fake
+agent or a live Unix socket:
+
+```bash
+bun --bun packages/contracts/runtime-protocol/scripts/conformance.ts --fake-agent --json
+bun --bun packages/contracts/runtime-protocol/scripts/conformance.ts --socket /path/to/runtime.sock --json
+```
+
+The TypeScript testing entry (`@deployer/runtime-sdk/testing`), the Python SDK
+(`deployer_runtime.vectors`) and the Go SDK (`RunVectors`) can also execute the
+vectors subset over a real Unix socket. Never treat an absent socket/token as a
+pass: unavailable and skipped vectors produce exit code 2.
+
+## Real node-agent harness
+
+`scripts/g05/runtime-conformance-real.ts` wraps a real node-agent process (or
+an existing socket): it spawns the command, waits for a `READY <unix-socket>`
+line within a bounded timeout, verifies the socket is live, then invokes the
+existing conformance CLI with `--socket <path>`.
+
+```bash
+bun --bun scripts/g05/runtime-conformance-real.ts \
+  --command "<node-agent command that prints READY /path/to/runtime.sock>" \
+  --json
+
+bun --bun scripts/g05/runtime-conformance-real.ts \
+  --socket /run/deployer-runtime/runtime.sock --filter unary --json
+```
+
+Exit codes are explicit:
+
+- `0` — every vector passed;
+- `1` — conformance assertions failed;
+- `2` — unavailable dependency, printed as
+  `UNAVAILABLE [<reason-code>] <message>` (missing command, spawn failure,
+  agent exited before READY, READY timeout, missing/stale socket, or the
+  conformance script/runtime missing).
+
+There is no fake-pass mode. `.github/workflows/runtime-conformance-nightly.yml`
+runs this harness nightly (or on demand) against a real agent command/socket
+from repository secrets/variables, uploads the JSON report, and fails the job
+when the harness is unavailable or vectors fail.
+
+## SDK 1.0 publishability
+
+`scripts/g05/check-runtime-sdk-publish.ts` checks
+`packages/runtime-sdk/package.json` and `pkg-build.config.ts` offline: public
+publish config and provenance, license/repository metadata, concrete semver
+dependencies (no private `@deployer/*` workspace deps, no `catalog:` specs),
+and bundling of private workspace code instead of externalizing it. After a
+build it imports `dist/esm/index.mjs` and `dist/esm/testing/index.mjs` and
+scans the output for private workspace imports.
+
+```bash
+bun --bun scripts/g05/check-runtime-sdk-publish.ts
+bun --bun scripts/g05/check-runtime-sdk-publish.ts --require-dist --json
+```
+
+`.github/workflows/publish-runtime-sdk.yml` runs on `runtime-sdk-v*` tags (or
+manual dispatch): installs, builds, runs the publishability check with
+`--require-dist`, dry-runs `npm pack`, then publishes with
+`npm publish --access public --provenance` unless `dry_run` is true.

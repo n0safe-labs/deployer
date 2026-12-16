@@ -36,6 +36,8 @@ export type OpenBuildAttemptRecorderInput = {
     readonly builderRequested: string | null
     readonly sourceRef: string | null
     readonly secrets: readonly string[]
+    /** Persisted beside the attempt (e.g. the resolved build limits). */
+    readonly metadata?: Record<string, unknown> | null
 }
 
 export type BuildAttemptFailure = {
@@ -130,6 +132,9 @@ export class BuildAttemptRecorder {
                                           : serviceId,
                                   builderRequested: input.builderRequested,
                                   sourceRef: input.sourceRef,
+                                  ...(input.metadata === undefined
+                                      ? {}
+                                      : { metadata: input.metadata }),
                               })
                           )
                           .pipe(

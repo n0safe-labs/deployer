@@ -18,6 +18,7 @@ import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { platformAuditEndpoints } from './endpoints'
 import { platformAuditInvalidations } from './invalidations'
+import { enforceOutcomesSummary, retentionRunFailedOrDegraded } from './model'
 
 /**
  * The platform audit screen's data.
@@ -35,6 +36,9 @@ export interface PlatformAuditFilters {
     resourceType: string
     projectId: string
     serviceId: string
+    correlationId: string
+    requestId: string
+    traceparent: string
     text: string
 }
 
@@ -75,6 +79,15 @@ export function auditListQuery(
         ...(filters.serviceId.trim() === ''
             ? {}
             : { serviceId: filters.serviceId.trim() }),
+        ...(filters.correlationId.trim() === ''
+            ? {}
+            : { correlationId: filters.correlationId.trim() }),
+        ...(filters.requestId.trim() === ''
+            ? {}
+            : { requestId: filters.requestId.trim() }),
+        ...(filters.traceparent.trim() === ''
+            ? {}
+            : { traceparent: filters.traceparent.trim() }),
         ...(filters.text.trim() === '' ? {} : { text: filters.text.trim() }),
     }
 }
@@ -152,7 +165,7 @@ export function useUpdateRetentionPolicy() {
     })
 }
 
-export function useEnforceRetention() {
+function useRetentionEnforcement(dryRun: boolean) {
     const qc = useQueryClient()
     const enhanced = wrapWithInvalidations(
         platformAuditEndpoints,
@@ -160,25 +173,17 @@ export function useEnforceRetention() {
         qc
     )
     return useMutationToast({
-        label: 'Run retention enforcement',
-        success: (data) => {
-            const degraded = data.runs.filter(
-                (run) => run.status === 'degraded'
-            ).length
-            const failed = data.runs.filter(
-                (run) => run.status === 'failed'
-            ).length
-            if (degraded === 0 && failed === 0) {
-                return 'Retention enforcement finished'
-            }
-            return `Retention enforcement finished with ${String(failed)} failed and ${String(degraded)} degraded scope${failed + degraded === 1 ? '' : 's'}`
-        },
+        label: dryRun
+            ? 'Dry-run retention enforcement'
+            : 'Run retention enforcement',
+        success: (data) => enforceOutcomesSummary(data.runs),
         successWhen: (data) =>
-            data.runs.every(
-                (run) => run.status !== 'failed' && run.status !== 'degraded'
-            ),
+            data.runs.every((run) => !retentionRunFailedOrDegraded(run)),
         failure: 'One or more retention scopes failed or could not be checked',
-        mutationFn: () => platformAuditEndpoints.retentionEnforceAll.call({}),
+        mutationFn: () =>
+            platformAuditEndpoints.retentionEnforceAll.call(
+                dryRun ? { dryRun: true } : {}
+            ),
         onSuccess: enhanced.retentionEnforceAll.withInvalidationOnSuccess(
             () => {
                 /* noop */
@@ -187,9 +192,18 @@ export function useEnforceRetention() {
     })
 }
 
+export function useEnforceRetention() {
+    return useRetentionEnforcement(false)
+}
+
+export function useDryRunRetention() {
+    return useRetentionEnforcement(true)
+}
+
 export function useLegalHolds(query: {
     scope?: 'platform_audit' | 'auth_audit'
     active?: 'true' | 'false'
+    organizationId?: string
 }) {
     return useQuery({
         ...platformAuditEndpoints.holds.queryOptions({
@@ -207,7 +221,7 @@ export function useCreateLegalHold() {
     )
     return useMutationToast({
         label: 'Create legal hold',
-        success: 'Legal hold created',
+        success: 'Legal hold requested; pending approval',
         mutationFn: (
             input: Parameters<typeof platformAuditEndpoints.holdCreate.call>[0]
         ) => platformAuditEndpoints.holdCreate.call(input),
@@ -233,6 +247,51 @@ export function useReleaseLegalHold() {
                 body: { reason: input.reason },
             }),
         onSuccess: enhanced.holdRelease.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
+    })
+}
+
+export function useApproveLegalHold() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Approve legal hold',
+        success: 'Legal hold approved',
+        mutationFn: (input: { id: string; reason?: string }) =>
+            platformAuditEndpoints.holdApprove.call({
+                params: { id: input.id },
+                body:
+                    input.reason === undefined || input.reason.trim() === ''
+                        ? {}
+                        : { reason: input.reason.trim() },
+            }),
+        onSuccess: enhanced.holdApprove.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
+    })
+}
+
+export function useRejectLegalHold() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        platformAuditEndpoints,
+        platformAuditInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Reject legal hold',
+        success: 'Legal hold rejected',
+        mutationFn: (input: { id: string; reason: string }) =>
+            platformAuditEndpoints.holdReject.call({
+                params: { id: input.id },
+                body: { reason: input.reason },
+            }),
+        onSuccess: enhanced.holdReject.withInvalidationOnSuccess(() => {
             /* noop */
         }),
     })

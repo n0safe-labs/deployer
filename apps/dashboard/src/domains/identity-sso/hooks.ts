@@ -2,7 +2,10 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import type { SsoProviderView } from '@deployer/bff-contracts/modules/identity-sso'
+import type {
+    ScimGroupView,
+    SsoProviderView,
+} from '@deployer/bff-contracts/modules/identity-sso'
 
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
@@ -14,6 +17,13 @@ import { identitySsoInvalidations } from './invalidations'
 export function useSsoProviders() {
     return useQuery({
         ...identitySsoEndpoints.providersList.queryOptions(),
+    })
+}
+
+/** Runtime revision/loaded state persisted for the provider catalogue. */
+export function useSsoStatus() {
+    return useQuery({
+        ...identitySsoEndpoints.providersStatus.queryOptions(),
     })
 }
 
@@ -70,12 +80,82 @@ export function useDeleteSsoProvider() {
     })
 }
 
+export type ProbeSsoInput = {
+    readonly kind?: 'oidc' | 'oauth2' | 'saml'
+    readonly discoveryUrl?: string
+    readonly metadataUrl?: string
+}
+
 export function useProbeSsoDiscovery() {
     return useMutation({
-        mutationFn: (discoveryUrl: string) =>
-            identitySsoEndpoints.providersProbe.call({
-                discoveryUrl,
-            }),
+        mutationFn: (input: ProbeSsoInput) =>
+            identitySsoEndpoints.providersProbe.call(input as never),
+    })
+}
+
+/** Ask the runtime to apply the current catalogue; the typed result says honestly whether it did. */
+export function useReloadSsoProviders() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: () =>
+            identitySsoEndpoints.providersReload.call({} as never),
+        onSuccess: enhanced.providersReload.withInvalidationOnSuccess(),
+    })
+}
+
+/** Email-domain ownership proofs (DNS TXT). */
+export function useSsoDomains() {
+    return useQuery({
+        ...identitySsoEndpoints.domainsList.queryOptions(),
+    })
+}
+
+export function useCreateSsoDomainChallenge() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: (domain: string) =>
+            identitySsoEndpoints.domainsCreateChallenge.call({
+                domain,
+            } as never),
+        onSuccess: enhanced.domainsCreateChallenge.withInvalidationOnSuccess(),
+    })
+}
+
+export function useVerifySsoDomain() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: (id: string) =>
+            identitySsoEndpoints.domainsVerify.call({ id } as never),
+        onSuccess: enhanced.domainsVerify.withInvalidationOnSuccess(),
+    })
+}
+
+export function useRemoveSsoDomain() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: (id: string) =>
+            identitySsoEndpoints.domainsRemove.call({ params: { id } }),
+        onSuccess: enhanced.domainsRemove.withInvalidationOnSuccess(),
     })
 }
 
@@ -86,6 +166,11 @@ export function useScimTokens() {
     })
 }
 
+export interface CreateScimTokenInput {
+    readonly name: string
+    readonly organizationId?: string | null | undefined
+}
+
 export function useCreateScimToken() {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
@@ -94,9 +179,49 @@ export function useCreateScimToken() {
         queryClient
     )
     return useMutation({
-        mutationFn: (name: string) =>
-            identitySsoEndpoints.scimTokensCreate.call({ name }),
+        mutationFn: (input: CreateScimTokenInput | string) => {
+            const name = typeof input === 'string' ? input : input.name
+            const organizationId =
+                typeof input === 'string' ? undefined : input.organizationId
+            return identitySsoEndpoints.scimTokensCreate.call({
+                name,
+                ...(organizationId === undefined || organizationId === null
+                    ? {}
+                    : { organizationId }),
+            })
+        },
         onSuccess: enhanced.scimTokensCreate.withInvalidationOnSuccess(),
+    })
+}
+
+/** SCIM groups and their role mappings, optionally narrowed to one tenant. */
+export function useScimGroups(organizationId?: string) {
+    return useQuery({
+        ...identitySsoEndpoints.scimGroupsList.queryOptions({
+            input: {
+                query:
+                    organizationId === undefined || organizationId === ''
+                        ? {}
+                        : { organizationId },
+            },
+        }),
+    })
+}
+
+export function useSetScimGroupRole() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: (input: { id: string; role: string | null }) =>
+            identitySsoEndpoints.scimGroupsSetRole.call({
+                params: { id: input.id },
+                body: { role: input.role },
+            }),
+        onSuccess: enhanced.scimGroupsSetRole.withInvalidationOnSuccess(),
     })
 }
 
@@ -136,4 +261,4 @@ export function useUpdateMfaPolicy() {
     })
 }
 
-export type { SsoProviderView }
+export type { ScimGroupView, SsoProviderView }

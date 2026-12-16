@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
     headersText,
     hostsText,
+    INGRESS_ENV_KIND_OPTIONS,
     parseHeaders,
     parseHosts,
+    parseIngressEnvKind,
     publishedRouterNames,
     routeNameIsValid,
     routeProtocolOptions,
@@ -82,6 +84,19 @@ describe('route name', () => {
         expect(routeNameIsValid('-leading')).toBe(false)
         expect(routeNameIsValid('Upper')).toBe(false)
         expect(routeNameIsValid('')).toBe(false)
+    })
+})
+
+describe('environment kinds', () => {
+    it('offers only the contract env kinds and parses select values', () => {
+        expect(INGRESS_ENV_KIND_OPTIONS.map((option) => option.value)).toEqual([
+            'production',
+            'staging',
+            'development',
+            'custom',
+        ])
+        expect(parseIngressEnvKind('staging')).toBe('staging')
+        expect(parseIngressEnvKind('qa')).toBeNull()
     })
 })
 

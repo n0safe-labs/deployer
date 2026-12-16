@@ -5,10 +5,12 @@ import {
     type AccessReviewCounts,
     type AccessReviewDetail,
     type AccessReviewItem,
+    type AccessReviewReminder,
 } from '@deployer/bff-contracts'
 import type {
     AccessReviewCampaignRow,
     AccessReviewItemRow,
+    AccessReviewReminderRow,
 } from '@deployer/schema/global/identity/access-review'
 
 import {
@@ -128,5 +130,18 @@ export function toDetail(
     return {
         campaign: toCampaign(campaign, countsOf(items), now),
         items: items.map(toItem),
+    }
+}
+
+/** One persisted reminder attempt; a refusal keeps its named dependency and sentence. */
+export function toReminder(row: AccessReviewReminderRow): AccessReviewReminder {
+    return {
+        id: row.id,
+        campaignId: row.campaignId,
+        requestedBy: row.requestedBy,
+        status: row.status,
+        dependency: row.dependency ?? null,
+        reason: row.reason,
+        createdAt: isoOf(row.createdAt),
     }
 }

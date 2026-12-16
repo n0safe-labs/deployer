@@ -19,6 +19,7 @@ import { networkEndpoints, type NetworkEndpoints } from './endpoints'
 const networkQueryKeys = (keys: NetworkEndpoints): QueryKey[] => [
     keys.overview.key(),
     keys.tunnels.key(),
+    keys.tunnelDetail.key(),
     keys.dnsProviders.key(),
     keys.inspectDomain.key(),
     keys.dnsZones.key(),

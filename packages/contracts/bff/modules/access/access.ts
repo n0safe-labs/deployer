@@ -252,6 +252,9 @@ export const accessGrantConditionKindSchema = z.enum([
     'environment',
     'time',
     'ip',
+    'cidr',
+    'ip-range',
+    'weekday',
 ])
 export type AccessGrantConditionKind = z.output<
     typeof accessGrantConditionKindSchema
@@ -412,7 +415,16 @@ export const accessRoleGrantExplanationSchema = z.object({
     notBefore: z.string().nullable(),
     condition: z
         .object({
-            kind: z.enum(['owner', 'environment', 'time', 'ip', 'unknown']),
+            kind: z.enum([
+                'owner',
+                'environment',
+                'time',
+                'ip',
+                'cidr',
+                'ip-range',
+                'weekday',
+                'unknown',
+            ]),
             summary: z.string(),
         })
         .nullable(),
@@ -505,7 +517,15 @@ export const accessSimulateChangeSchema = z.object({
     expiresAt: z.iso.datetime().nullable(),
     condition: z
         .object({
-            kind: z.enum(['owner', 'environment', 'time', 'ip']),
+            kind: z.enum([
+                'owner',
+                'environment',
+                'time',
+                'ip',
+                'cidr',
+                'ip-range',
+                'weekday',
+            ]),
             params: z.record(z.string(), z.unknown()),
         })
         .nullable(),
@@ -713,6 +733,9 @@ export const accessAuditEntrySchema = z.object({
             redacted: z.boolean(),
         })
     ),
+    correlationId: z.string().nullable(),
+    requestId: z.string().nullable(),
+    traceparent: z.string().nullable(),
     createdAt: z.string(),
 })
 export type AccessAuditEntry = z.output<typeof accessAuditEntrySchema>
@@ -848,6 +871,15 @@ export const accessUsersRevokeSessionContract = usersOps
             z.object({ id: z.string().min(1), sessionId: z.string().min(1) })
         )
     )
+    .output(z.object({ revoked: z.literal(true) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** End every session and API key of a person. A critical action. */
+export const accessUsersRevokeAllSessionsContract = usersOps
+    .create()
+    .path('/access/users/{id}/sessions/revoke-all')
+    .input((b) => b.params(idParams).body(z.object({})))
     .output(z.object({ revoked: z.literal(true) }))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -1131,6 +1163,15 @@ export const accessInvitationsRevokeContract = invitationOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** Rotate the token and extend a pending or expired invitation. The new token is shown once. */
+export const accessInvitationsResendContract = invitationOps
+    .create()
+    .path('/access/invitations/{id}/resend')
+    .input((b) => b.params(idParams).body(z.object({})))
+    .output(accessInvitationIssuedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /**
  * PUBLIC. The recipient has no account yet, so nothing here needs a session: the single-use,
  * expiring token in the link is the credential. The answer names only what the accept page greets
@@ -1247,11 +1288,44 @@ export const accessKeysRevokeContract = keyOps
     .build()
 
 /** The filters the log page and its export share. */
-export const accessAuditFiltersSchema = z.object({
-    action: z.string().optional(),
-    actorId: z.string().optional(),
-    targetId: z.string().optional(),
-})
+export const accessAuditFiltersSchema = z
+    .object({
+        action: z.string().optional(),
+        actorId: z.string().optional(),
+        targetId: z.string().optional(),
+        group: z
+            .enum(['sign-in', 'created', 'changed', 'removed', 'other'])
+            .optional(),
+        resource: z
+            .enum([
+                'people',
+                'roles',
+                'invitations',
+                'keys',
+                'sessions',
+                'other',
+            ])
+            .optional(),
+        outcome: z.enum(['success', 'refused']).optional(),
+        from: z.iso.datetime().optional(),
+        to: z.iso.datetime().optional(),
+        correlationId: z.string().trim().max(200).optional(),
+        requestId: z.string().trim().max(200).optional(),
+        traceparent: z.string().trim().max(200).optional(),
+    })
+    .superRefine((value, context) => {
+        if (
+            value.from !== undefined &&
+            value.to !== undefined &&
+            new Date(value.to).getTime() < new Date(value.from).getTime()
+        ) {
+            context.addIssue({
+                code: 'custom',
+                message: 'to must be on or after from',
+                path: ['to'],
+            })
+        }
+    })
 
 export const accessAuditListContract = auditOps
     .list()
@@ -1398,6 +1472,10 @@ export const accessReviewReviewerSchema = z.object({
     email: z.string(),
     role: z.string(),
     roleLabel: z.string(),
+    /** Whether this member's live organization role may act as a reviewer (owner or admin). */
+    canReview: z.boolean(),
+    /** Why this member cannot act as a reviewer; null exactly when `canReview` is true. */
+    reviewBlockedReason: z.string().nullable(),
 })
 export type AccessReviewReviewer = z.output<typeof accessReviewReviewerSchema>
 
@@ -1567,6 +1645,43 @@ export const accessReviewExportSchema = z.object({
 })
 export type AccessReviewExport = z.output<typeof accessReviewExportSchema>
 
+export const accessReviewReminderStatusSchema = z.enum(['sent', 'refused'])
+export type AccessReviewReminderStatus = z.output<
+    typeof accessReviewReminderStatusSchema
+>
+
+/**
+ * One persisted reminder attempt for a campaign.
+ *
+ * A refusal records why no reminder was sent: `dependency` names the missing channel or
+ * configuration and `reason` is the operator-facing sentence. `sent` is impossible until a
+ * mail transport actually accepts the message.
+ */
+export const accessReviewReminderSchema = z.object({
+    id: z.string(),
+    campaignId: z.string(),
+    requestedBy: z.string(),
+    status: accessReviewReminderStatusSchema,
+    dependency: z.string().nullable(),
+    reason: z.string(),
+    createdAt: z.string(),
+})
+export type AccessReviewReminder = z.output<typeof accessReviewReminderSchema>
+
+/** The persisted reminder attempts for one campaign, oldest first. */
+export const accessReviewRemindersSchema = z.object({
+    items: z.array(accessReviewReminderSchema),
+})
+export type AccessReviewReminders = z.output<typeof accessReviewRemindersSchema>
+
+/** The optional reminder note; the BFF records the attempt but has no transport to send it. */
+export const accessReviewReminderRequestSchema = z.object({
+    message: z.string().trim().max(1000).optional(),
+})
+export type AccessReviewReminderRequest = z.input<
+    typeof accessReviewReminderRequestSchema
+>
+
 const reviewCampaignOps = standard.zod(
     accessReviewCampaignSchema,
     'accessReviewCampaign'
@@ -1575,6 +1690,10 @@ const reviewItemOps = standard.zod(accessReviewItemSchema, 'accessReviewItem')
 const reviewReviewerOps = standard.zod(
     accessReviewReviewersSchema,
     'accessReviewReviewers'
+)
+const reviewReminderOps = standard.zod(
+    accessReviewReminderSchema,
+    'accessReviewReminder'
 )
 const reviewIdParams = z.object({ id: z.uuid() })
 const reviewItemParams = z.object({
@@ -1727,6 +1846,34 @@ export const accessReviewExportContract = reviewCampaignOps
     .errors(reviewErrors)
     .build()
 
+/** Reminder attempts persisted for a campaign, oldest first. Refusals name the missing dependency. */
+export const accessReviewRemindersContract = reviewReminderOps
+    .list()
+    .path('/access/review/{id}/reminders')
+    .input((b) => b.params(reviewIdParams))
+    .output(accessReviewRemindersSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
+/**
+ * Ask for a reminder to be sent to the campaign's reviewers.
+ *
+ * The BFF has no mail transport: the attempt is persisted as `refused` with dependency
+ * `mail_transport_missing` and the route fails with a typed refusal carrying the same reason.
+ * A `sent` reminder is impossible until a transport exists.
+ */
+export const accessReviewRemindContract = reviewReminderOps
+    .create()
+    .path('/access/review/{id}/remind')
+    .input((b) =>
+        b.params(reviewIdParams).body(accessReviewReminderRequestSchema)
+    )
+    .output(accessReviewReminderSchema)
+    .tags('Access review')
+    .errors(reviewErrors)
+    .build()
+
 export const accessReviewContract = oc.router({
     list: accessReviewListContract,
     reviewers: accessReviewReviewersContract,
@@ -1738,6 +1885,8 @@ export const accessReviewContract = oc.router({
     retry: accessReviewRetryContract,
     cancel: accessReviewCancelContract,
     export: accessReviewExportContract,
+    reminders: accessReviewRemindersContract,
+    remind: accessReviewRemindContract,
 })
 export type AccessReviewContract = typeof accessReviewContract
 
@@ -1750,6 +1899,7 @@ export const accessContract = oc.router({
         setSuspension: accessUsersSetSuspensionContract,
         setPassword: accessUsersSetPasswordContract,
         revokeSession: accessUsersRevokeSessionContract,
+        revokeAllSessions: accessUsersRevokeAllSessionsContract,
         delete: accessUsersDeleteContract,
     }),
     roles: oc.router({
@@ -1772,6 +1922,7 @@ export const accessContract = oc.router({
         list: accessInvitationsListContract,
         create: accessInvitationsCreateContract,
         revoke: accessInvitationsRevokeContract,
+        resend: accessInvitationsResendContract,
         preview: accessInvitationPreviewContract,
         accept: accessInvitationAcceptContract,
     }),

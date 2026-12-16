@@ -1,4 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ApiKeyDomainModule } from '../api-key/api-key.module'
@@ -8,9 +9,11 @@ import { PushDomainModule } from '../push/push.module'
 import { RoleDomainModule } from '../role/role.module'
 import { StepUpDomainModule } from '../step-up/step-up.module'
 
+import { RecoveryController } from './controllers/recovery.controller'
 import { UserController } from './controllers/user.controller'
 import { UserRepository } from './repositories/user.repository'
 import { GrantsService } from './services/grants.service'
+import { PasswordRecoveryService } from './services/password-recovery.service'
 import { UserSecurityService } from './services/user-security.service'
 import { UserService } from './services/user.service'
 
@@ -23,8 +26,9 @@ import { UserService } from './services/user.service'
  */
 export class UserDomainModule extends createModuleContext(
     {
-        controllers: [UserController],
+        controllers: [UserController, RecoveryController],
         imports: [
+            AuthModule,
             StepUpDomainModule,
             RoleDomainModule,
             AuditDomainModule,
@@ -40,6 +44,10 @@ export class UserDomainModule extends createModuleContext(
             {
                 provide: UserSecurityService,
                 useClass: UserSecurityService.live,
+            },
+            {
+                provide: PasswordRecoveryService,
+                useClass: PasswordRecoveryService.live,
             },
         ],
     },

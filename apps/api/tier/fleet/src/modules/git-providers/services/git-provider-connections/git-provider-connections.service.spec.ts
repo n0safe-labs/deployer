@@ -352,7 +352,62 @@ describe('GitProviderConnectionsService.registerWebhook', () => {
     })
 })
 
+describe('GitProviderConnectionsService.registerWebhook for other providers', () => {
+    it('scopes the webhook path to Bitbucket and Gitea too', async () => {
+        for (const provider of ['bitbucket', 'gitea'] as const) {
+            const store = fakeStore([
+                row({
+                    provider,
+                    authKind: 'token',
+                    appId: null,
+                    privateKey: null,
+                    clientSecret: null,
+                    accessToken: 'token',
+                    username: null,
+                    accountLogin: 'acme',
+                }),
+            ])
+            const registry = fakeRegistry()
+            const service = new GitProviderConnectionsService.live()
+
+            const result = await run(
+                service.registerWebhook('conn-1', 'acme/app'),
+                { store: store.shape, registry: registry.shape }
+            )
+
+            expect(result.registered).toBe(true)
+            const register = registry.shape.registerWebhook as unknown as {
+                mock: { calls: [unknown, string, string][] }
+            }
+            expect(register.mock.calls.at(-1)?.[2]).toBe(
+                `https://api.example.com/webhooks/git-providers/${provider}`
+            )
+            expect(store.rows.get('conn-1')?.webhookUrl).toBe(
+                `https://api.example.com/webhooks/git-providers/${provider}`
+            )
+        }
+    })
+})
+
 describe('GitProviderConnectionsService reads', () => {
+    it('exposes the mirrored legacy app id on list and get', async () => {
+        const store = fakeStore([row({ legacyAppId: 'legacy-1' })])
+        const registry = fakeRegistry()
+        const service = new GitProviderConnectionsService.live()
+
+        const listed = await run(service.list(), {
+            store: store.shape,
+            registry: registry.shape,
+        })
+        const got = await run(service.get('conn-1'), {
+            store: store.shape,
+            registry: registry.shape,
+        })
+
+        expect(listed[0]?.legacyAppId).toBe('legacy-1')
+        expect(got.legacyAppId).toBe('legacy-1')
+    })
+
     it('refuses repository listing for a not_configured connection', async () => {
         const store = fakeStore([row({ status: 'not_configured' })])
         const registry = fakeRegistry()

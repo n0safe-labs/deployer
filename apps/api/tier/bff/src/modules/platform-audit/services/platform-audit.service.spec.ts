@@ -16,12 +16,14 @@ import type {
 } from '@deployer/schema/global/platform/retention'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { PlatformAuditLegalHoldForbiddenError } from '../platform-audit.legal-hold-forbidden.error'
 import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
 import { PlatformAuditRetentionUnavailableError } from '../platform-audit.retention-unavailable.error'
 import {
     PlatformAuditRetentionRepository,
     type LegalHoldCreate,
+    type LegalHoldVisibility,
     type PlatformAuditRetentionRepositoryShape,
     type RetentionPolicyUpsert,
     type RetentionRunRecord,
@@ -74,6 +76,9 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                 metadata: next.metadata ?? {},
                 ip: next.ip ?? null,
                 userAgent: next.userAgent ?? null,
+                correlationId: next.correlationId ?? null,
+                requestId: next.requestId ?? null,
+                traceparent: next.traceparent ?? null,
                 prevHash: next.prevHash ?? null,
                 hash: typeof next.hash === 'string' ? next.hash : '',
             } satisfies PlatformAuditRow
@@ -122,6 +127,24 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                         query.serviceId === undefined ||
                         query.serviceId === '' ||
                         row.serviceId === query.serviceId
+                )
+                .filter(
+                    (row) =>
+                        query.correlationId === undefined ||
+                        query.correlationId === '' ||
+                        row.correlationId === query.correlationId
+                )
+                .filter(
+                    (row) =>
+                        query.requestId === undefined ||
+                        query.requestId === '' ||
+                        row.requestId === query.requestId
+                )
+                .filter(
+                    (row) =>
+                        query.traceparent === undefined ||
+                        query.traceparent === '' ||
+                        row.traceparent === query.traceparent
                 )
                 .filter(
                     (row) =>
@@ -175,6 +198,24 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                         input.query.serviceId === undefined ||
                         input.query.serviceId === '' ||
                         row.serviceId === input.query.serviceId
+                )
+                .filter(
+                    (row) =>
+                        input.query.correlationId === undefined ||
+                        input.query.correlationId === '' ||
+                        row.correlationId === input.query.correlationId
+                )
+                .filter(
+                    (row) =>
+                        input.query.requestId === undefined ||
+                        input.query.requestId === '' ||
+                        row.requestId === input.query.requestId
+                )
+                .filter(
+                    (row) =>
+                        input.query.traceparent === undefined ||
+                        input.query.traceparent === '' ||
+                        row.traceparent === input.query.traceparent
                 )
                 .filter(
                     (row) =>
@@ -377,6 +418,7 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
 class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRepositoryShape {
     policyRow: RetentionPolicyRow | null = null
     readonly runRows: RetentionEnforcementRunRow[] = []
+    lastListHoldsVisibility: LegalHoldVisibility | undefined
     private nextRunId = 1
 
     constructor(readonly holds: AuditLegalHoldRow[] = []) {}
@@ -417,16 +459,30 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
     }
 
     listHolds(
-        query: PlatformAuditLegalHoldsQuery
+        query: PlatformAuditLegalHoldsQuery,
+        visibility?: LegalHoldVisibility
     ): ReturnType<PlatformAuditRetentionRepositoryShape['listHolds']> {
-        return Effect.sync(() =>
-            this.holds.filter(
-                (hold) =>
-                    (query.scope === undefined || hold.scope === query.scope) &&
-                    (query.active === undefined ||
-                        (hold.releasedAt === null) === query.active)
-            )
-        )
+        this.lastListHoldsVisibility = visibility
+        return Effect.sync(() => {
+            const visible = (hold: AuditLegalHoldRow): boolean =>
+                visibility === undefined ||
+                visibility.platformAdmin ||
+                hold.organizationId === null ||
+                visibility.organizationIds.includes(hold.organizationId)
+            return this.holds
+                .filter(
+                    (hold) =>
+                        visible(hold) &&
+                        (query.organizationId === undefined ||
+                            hold.organizationId === query.organizationId) &&
+                        (query.scope === undefined ||
+                            hold.scope === query.scope) &&
+                        (query.active === undefined ||
+                            (hold.status === 'active') === query.active)
+                )
+                .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+                .slice(0, 500)
+        })
     }
 
     activeHolds(
@@ -434,7 +490,10 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
     ): ReturnType<PlatformAuditRetentionRepositoryShape['activeHolds']> {
         return Effect.sync(() =>
             this.holds.filter(
-                (hold) => hold.scope === scope && hold.releasedAt === null
+                (hold) =>
+                    hold.scope === scope &&
+                    hold.status === 'active' &&
+                    hold.releasedAt === null
             )
         )
     }
@@ -445,6 +504,7 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
         return Effect.sync(() => {
             const row: AuditLegalHoldRow = {
                 id: randomUUID(),
+                organizationId: input.organizationId ?? null,
                 scope: input.scope,
                 actorUserId: input.actorUserId ?? null,
                 resourceType: input.resourceType ?? null,
@@ -460,6 +520,13 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
                         : new Date(input.windowTo),
                 reason: input.reason,
                 createdBy: input.createdBy,
+                requestedBy: input.createdBy,
+                approvedBy: null,
+                approvedAt: null,
+                rejectedBy: null,
+                rejectedAt: null,
+                rejectionReason: null,
+                status: 'pending',
                 releasedBy: null,
                 releasedAt: null,
                 createdAt: new Date('2026-12-07T12:00:00.000Z'),
@@ -477,6 +544,42 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
         )
     }
 
+    approveHold(input: {
+        readonly id: string
+        readonly approvedBy: string
+        readonly approvedAt: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['approveHold']> {
+        return Effect.sync(() => {
+            const row = this.holds.find(
+                (hold) => hold.id === input.id && hold.status === 'pending'
+            )
+            if (row === undefined) return null
+            row.status = 'active'
+            row.approvedBy = input.approvedBy
+            row.approvedAt = input.approvedAt
+            return row
+        })
+    }
+
+    rejectHold(input: {
+        readonly id: string
+        readonly rejectedBy: string
+        readonly rejectedAt: Date
+        readonly reason: string
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['rejectHold']> {
+        return Effect.sync(() => {
+            const row = this.holds.find(
+                (hold) => hold.id === input.id && hold.status === 'pending'
+            )
+            if (row === undefined) return null
+            row.status = 'rejected'
+            row.rejectedBy = input.rejectedBy
+            row.rejectedAt = input.rejectedAt
+            row.rejectionReason = input.reason
+            return row
+        })
+    }
+
     releaseHold(input: {
         readonly id: string
         readonly releasedBy: string
@@ -484,9 +587,13 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
     }): ReturnType<PlatformAuditRetentionRepositoryShape['releaseHold']> {
         return Effect.sync(() => {
             const row = this.holds.find(
-                (hold) => hold.id === input.id && hold.releasedAt === null
+                (hold) =>
+                    hold.id === input.id &&
+                    hold.status === 'active' &&
+                    hold.releasedAt === null
             )
             if (row === undefined) return null
+            row.status = 'released'
             row.releasedBy = input.releasedBy
             row.releasedAt = input.releasedAt
             return row
@@ -503,6 +610,18 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
         readonly cutoff: Date
     }): ReturnType<PlatformAuditRetentionRepositoryShape['pruneScope']> {
         return Effect.succeed({ deleted: 0 })
+    }
+
+    countScopeBefore(_input: {
+        readonly scope:
+            | 'metric_samples'
+            | 'metric_rollups'
+            | 'docker_activity'
+            | 'request_events'
+            | 'log_drain_deliveries'
+        readonly cutoff: Date
+    }): ReturnType<PlatformAuditRetentionRepositoryShape['countScopeBefore']> {
+        return Effect.succeed({ eligible: 0 })
     }
 
     latestRun(
@@ -621,6 +740,16 @@ function harness(pruneRowCap?: number) {
 
 const DAY_MS = 86_400_000
 const oldInstant = (days = 100): Date => new Date(Date.now() - days * DAY_MS)
+const ADMIN_ACTOR = {
+    userId: 'admin-1',
+    label: 'Ada Lovelace',
+    role: 'admin',
+} as const
+const SECOND_ADMIN_ACTOR = {
+    userId: 'admin-2',
+    label: 'Grace Hopper',
+    role: 'admin',
+} as const
 
 beforeEach(() => {
     vi.stubEnv(PLATFORM_AUDIT_RETENTION_ENV, undefined)
@@ -944,6 +1073,87 @@ describe('the platform audit export', () => {
             first: null,
             last: null,
         })
+    })
+})
+
+describe('platform audit correlation fields', () => {
+    const TRACEPARENT =
+        '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+
+    it('stores sanitized correlation fields without hashing them', async () => {
+        const { repository, service, provide } = harness()
+        const first = await provide(
+            service.append(
+                event({
+                    correlationId: ' corr-1 ',
+                    requestId: 'req-1',
+                    traceparent: TRACEPARENT,
+                })
+            )
+        )
+        expect(first).toMatchObject({
+            correlationId: 'corr-1',
+            requestId: 'req-1',
+            traceparent: TRACEPARENT,
+        })
+        const invalid = await provide(
+            service.append(
+                event({
+                    action: 'service.update',
+                    correlationId: 'corr-2',
+                    requestId: 'req-2',
+                    traceparent: 'not-a-traceparent',
+                })
+            )
+        )
+        expect(invalid.traceparent).toBeNull()
+        expect(invalid.correlationId).toBe('corr-2')
+
+        const stored = repository.rows[0]
+        if (stored === undefined) throw new Error('expected a row')
+        repository.rows[0] = { ...stored, correlationId: 'rewritten' }
+        const verification = await provide(service.verify({ limit: 100 }))
+        expect(verification).toMatchObject({ ok: true, broken: null })
+    })
+
+    it('filters list and export by correlation identifiers', async () => {
+        const { service, provide } = harness()
+        await provide(
+            service.append(
+                event({
+                    summary: 'Correlated',
+                    correlationId: 'corr-1',
+                    requestId: 'req-1',
+                    traceparent: TRACEPARENT,
+                })
+            )
+        )
+        await provide(
+            service.append(
+                event({ action: 'service.update', summary: 'Plain' })
+            )
+        )
+
+        const byCorrelation = await provide(
+            service.list({ correlationId: 'corr-1', limit: 50 })
+        )
+        expect(byCorrelation.items).toHaveLength(1)
+        expect(byCorrelation.items[0]?.summary).toBe('Correlated')
+
+        const byRequest = await provide(
+            service.list({ requestId: 'req-1', limit: 50 })
+        )
+        expect(byRequest.items).toHaveLength(1)
+
+        const byTrace = await provide(
+            service.export({
+                traceparent: TRACEPARENT,
+                format: 'ndjson',
+                limit: 10,
+            })
+        )
+        expect(byTrace.manifest.count).toBe(1)
+        expect(byTrace.text).toContain('"correlationId":"corr-1"')
     })
 })
 
@@ -1527,7 +1737,7 @@ describe('the platform audit verify checkpoint anchors', () => {
 describe('the platform audit legal-hold prune', () => {
     it('stops at the first held row and reports what the hold blocked', async () => {
         process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
-        const { repository, retention, service, provide } = harness()
+        const { repository, service, provide } = harness()
         const first = await provide(
             service.append(event({ occurredAt: oldInstant(100) }))
         )
@@ -1545,14 +1755,22 @@ describe('the platform audit legal-hold prune', () => {
         const recent = await provide(
             service.append(event({ occurredAt: new Date() }))
         )
+        const requested = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceType: 'service',
+                    resourceId: 'svc-held',
+                    reason: 'Litigation hold',
+                },
+                ADMIN_ACTOR
+            )
+        )
         await provide(
-            retention.createHold({
-                scope: 'platform_audit',
-                resourceType: 'service',
-                resourceId: 'svc-held',
-                reason: 'Litigation hold',
-                createdBy: 'admin-1',
-            })
+            service.approveHold(
+                { id: requested.id, reason: 'Approved for matter' },
+                SECOND_ADMIN_ACTOR
+            )
         )
 
         const result = await provide(
@@ -1571,16 +1789,17 @@ describe('the platform audit legal-hold prune', () => {
         })
         // The held row and the rows after it remain, even though all three are
         // older than the cutoff: deleting around the hold would break the chain.
-        expect(repository.rows.map((row) => row.id)).toEqual([
+        expect(repository.rows.map((row) => row.id).slice(0, 3)).toEqual([
             held.id,
             third.id,
             recent.id,
         ])
+        expect(repository.rows.some((row) => row.id === first.id)).toBe(false)
     })
 
     it('never deletes a held row, even with confirm: true on a later run', async () => {
         process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
-        const { repository, retention, service, provide } = harness()
+        const { repository, service, provide } = harness()
         await provide(
             service.append(
                 event({
@@ -1592,13 +1811,18 @@ describe('the platform audit legal-hold prune', () => {
         const later = await provide(
             service.append(event({ occurredAt: oldInstant(90) }))
         )
+        const requested = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-held',
+                    reason: 'Litigation hold',
+                },
+                ADMIN_ACTOR
+            )
+        )
         await provide(
-            retention.createHold({
-                scope: 'platform_audit',
-                resourceId: 'svc-held',
-                reason: 'Litigation hold',
-                createdBy: 'admin-1',
-            })
+            service.approveHold({ id: requested.id }, SECOND_ADMIN_ACTOR)
         )
 
         const first = await provide(
@@ -1610,7 +1834,10 @@ describe('the platform audit legal-hold prune', () => {
 
         expect(first).toMatchObject({ deleted: 0, blockedByHold: 2 })
         expect(second).toMatchObject({ deleted: 0, blockedByHold: 2 })
-        expect(repository.rows.map((row) => row.id)).toEqual([1, later.id])
+        expect(repository.rows.map((row) => row.id).slice(0, 2)).toEqual([
+            1,
+            later.id,
+        ])
         expect(
             repository.rows.some((row) => row.resourceId === 'svc-held')
         ).toBe(true)
@@ -1618,7 +1845,7 @@ describe('the platform audit legal-hold prune', () => {
 
     it('reports an intact chain when a checkpoint ends just before a held row', async () => {
         process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
-        const { retention, service, provide } = harness()
+        const { service, provide } = harness()
         const first = await provide(
             service.append(event({ occurredAt: oldInstant(100) }))
         )
@@ -1631,13 +1858,18 @@ describe('the platform audit legal-hold prune', () => {
             )
         )
         await provide(service.append(event({ occurredAt: new Date() })))
+        const requested = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-held',
+                    reason: 'Litigation hold',
+                },
+                ADMIN_ACTOR
+            )
+        )
         await provide(
-            retention.createHold({
-                scope: 'platform_audit',
-                resourceId: 'svc-held',
-                reason: 'Litigation hold',
-                createdBy: 'admin-1',
-            })
+            service.approveHold({ id: requested.id }, SECOND_ADMIN_ACTOR)
         )
 
         const pruned = await provide(
@@ -1767,9 +1999,8 @@ describe('the platform audit retention policy row', () => {
         ).rejects.toThrow('retentionHours is only configurable')
     })
 
-    it('creates and releases a hold, recording both decisions', async () => {
+    it('requests, approves and releases a hold, recording every decision', async () => {
         const { repository, service, provide } = harness()
-        const actor = { userId: 'admin-1', label: 'Ada Lovelace' }
 
         const created = await provide(
             service.createHold(
@@ -1778,37 +2009,51 @@ describe('the platform audit retention policy row', () => {
                     actorUserId: 'user-1',
                     reason: 'Litigation hold',
                 },
-                actor
+                ADMIN_ACTOR
             )
         )
         expect(created).toMatchObject({
             scope: 'platform_audit',
             actorUserId: 'user-1',
-            active: true,
+            status: 'pending',
+            active: false,
+            requestedBy: 'admin-1',
+            approvedBy: null,
         })
+
+        const approved = await provide(
+            service.approveHold(
+                { id: created.id, reason: 'Approved for matter' },
+                SECOND_ADMIN_ACTOR
+            )
+        )
+        expect(approved).toMatchObject({
+            status: 'active',
+            active: true,
+            approvedBy: 'admin-2',
+        })
+        expect(approved.approvedAt).not.toBeNull()
 
         const released = await provide(
             service.releaseHold(
                 { id: created.id, reason: 'Matter closed' },
-                actor
+                ADMIN_ACTOR
             )
         )
         expect(released).toMatchObject({
+            status: 'released',
             active: false,
             releasedBy: 'admin-1',
         })
 
-        expect(repository.rows.map((row) => row.action)).toContain(
-            'legal-hold.created'
-        )
-        expect(repository.rows.map((row) => row.action)).toContain(
-            'legal-hold.released'
-        )
+        const actions = repository.rows.map((row) => row.action)
+        expect(actions).toContain('legal-hold.requested')
+        expect(actions).toContain('legal-hold.approved')
+        expect(actions).toContain('legal-hold.released')
     })
 
-    it('refuses a second release of the same hold', async () => {
+    it('refuses self-approval and self-rejection', async () => {
         const { service, provide } = harness()
-        const actor = { userId: 'admin-1', label: 'Ada Lovelace' }
         const created = await provide(
             service.createHold(
                 {
@@ -1816,19 +2061,256 @@ describe('the platform audit retention policy row', () => {
                     resourceId: 'svc-1',
                     reason: 'Litigation hold',
                 },
-                actor
+                ADMIN_ACTOR
             )
+        )
+        await expect(
+            provide(service.approveHold({ id: created.id }, ADMIN_ACTOR))
+        ).rejects.toBeInstanceOf(PlatformAuditLegalHoldForbiddenError)
+        await expect(
+            provide(
+                service.rejectHold(
+                    { id: created.id, reason: 'Not valid' },
+                    ADMIN_ACTOR
+                )
+            )
+        ).rejects.toBeInstanceOf(PlatformAuditLegalHoldForbiddenError)
+    })
+
+    it('rejects a pending hold with a mandatory reason and records it', async () => {
+        const { repository, service, provide } = harness()
+        const created = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-1',
+                    reason: 'Litigation hold',
+                },
+                ADMIN_ACTOR
+            )
+        )
+        const rejected = await provide(
+            service.rejectHold(
+                { id: created.id, reason: 'No legal basis' },
+                SECOND_ADMIN_ACTOR
+            )
+        )
+        expect(rejected).toMatchObject({
+            status: 'rejected',
+            active: false,
+            rejectedBy: 'admin-2',
+            rejectionReason: 'No legal basis',
+        })
+        expect(repository.rows.map((row) => row.action)).toContain(
+            'legal-hold.rejected'
+        )
+        await expect(
+            provide(service.approveHold({ id: created.id }, SECOND_ADMIN_ACTOR))
+        ).rejects.toThrow('Only a pending legal hold can be approved')
+    })
+
+    it('refuses to release a pending hold', async () => {
+        const { service, provide } = harness()
+        const created = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-1',
+                    reason: 'Litigation hold',
+                },
+                ADMIN_ACTOR
+            )
+        )
+        await expect(
+            provide(
+                service.releaseHold(
+                    { id: created.id, reason: 'Matter closed' },
+                    ADMIN_ACTOR
+                )
+            )
+        ).rejects.toThrow('Only an active legal hold can be released')
+    })
+
+    it('scopes organization holds to members and hides other organizations', async () => {
+        const { retention, service, provide } = harness()
+        const orgAdmin = {
+            ...ADMIN_ACTOR,
+            organizationIds: ['org-a'],
+        }
+        const otherOrgAdmin = {
+            ...SECOND_ADMIN_ACTOR,
+            organizationIds: ['org-b'],
+        }
+        const otherOrgRequest = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    organizationId: 'org-b',
+                    resourceId: 'svc-b',
+                    reason: 'Org B matter',
+                },
+                otherOrgAdmin
+            )
+        )
+        await expect(
+            provide(
+                service.createHold(
+                    {
+                        scope: 'platform_audit',
+                        organizationId: 'org-b',
+                        resourceId: 'svc-b2',
+                        reason: 'Cross-org request',
+                    },
+                    orgAdmin
+                )
+            )
+        ).rejects.toBeInstanceOf(PlatformAuditLegalHoldForbiddenError)
+
+        const own = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    organizationId: 'org-a',
+                    resourceId: 'svc-a',
+                    reason: 'Org A matter',
+                },
+                orgAdmin
+            )
+        )
+        const listed = await provide(service.holds({}, orgAdmin))
+        expect(listed.items.map((item) => item.id)).toContain(own.id)
+        expect(listed.items.map((item) => item.id)).not.toContain(
+            otherOrgRequest.id
+        )
+        expect(retention.lastListHoldsVisibility).toEqual({
+            platformAdmin: false,
+            organizationIds: ['org-a'],
+        })
+        await expect(
+            provide(service.approveHold({ id: otherOrgRequest.id }, orgAdmin))
+        ).rejects.toBeInstanceOf(PlatformAuditLegalHoldForbiddenError)
+        await expect(
+            provide(
+                service.releaseHold(
+                    { id: otherOrgRequest.id, reason: 'Cross-org release' },
+                    orgAdmin
+                )
+            )
+        ).rejects.toBeInstanceOf(PlatformAuditLegalHoldForbiddenError)
+    })
+
+    it('applies hold visibility before the list limit and allows superAdmin across orgs', async () => {
+        const { retention, service, provide } = harness()
+        const base = new Date('2026-12-07T12:00:00.000Z')
+        const seed = (organizationId: string, index: number) => ({
+            id: randomUUID(),
+            organizationId,
+            scope: 'platform_audit' as const,
+            actorUserId: null,
+            resourceType: null,
+            resourceId: `svc-${String(index)}`,
+            projectId: null,
+            windowFrom: null,
+            windowTo: null,
+            reason: 'Seeded hold',
+            createdBy: 'admin-1',
+            requestedBy: 'admin-1',
+            approvedBy: 'admin-2',
+            approvedAt: base,
+            rejectedBy: null,
+            rejectedAt: null,
+            rejectionReason: null,
+            status: 'active' as const,
+            releasedBy: null,
+            releasedAt: null,
+            createdAt: new Date(base.getTime() + index),
+        })
+        for (let index = 0; index < 500; index += 1) {
+            retention.holds.push(seed('org-b', index + 2))
+        }
+        const own = seed('org-a', 1)
+        retention.holds.push(own)
+
+        const orgAdmin = { ...ADMIN_ACTOR, organizationIds: ['org-a'] }
+        const listed = await provide(service.holds({}, orgAdmin))
+        expect(listed.items.map((item) => item.id)).toEqual([own.id])
+        expect(retention.lastListHoldsVisibility).toEqual({
+            platformAdmin: false,
+            organizationIds: ['org-a'],
+        })
+
+        const superAdmin = {
+            userId: 'root-1',
+            label: 'Root',
+            role: 'superAdmin',
+            organizationIds: [],
+        }
+        const all = await provide(service.holds({}, superAdmin))
+        expect(all.items).toHaveLength(500)
+        expect(retention.lastListHoldsVisibility).toEqual({
+            platformAdmin: true,
+            organizationIds: [],
+        })
+    })
+
+    it('does not let a pending hold block pruning', async () => {
+        process.env[PLATFORM_AUDIT_RETENTION_ENV] = '30'
+        const { repository, service, provide } = harness()
+        await provide(
+            service.append(
+                event({
+                    occurredAt: oldInstant(100),
+                    resourceId: 'svc-held',
+                })
+            )
+        )
+        await provide(service.append(event({ occurredAt: new Date() })))
+        await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-held',
+                    reason: 'Pending only',
+                },
+                ADMIN_ACTOR
+            )
+        )
+        const result = await provide(
+            service.prune({ dryRun: false, confirm: true })
+        )
+        expect(result).toMatchObject({ deleted: 1, blockedByHold: 0 })
+        expect(repository.rows.some((row) => row.id === 1)).toBe(false)
+        expect(repository.rows).toHaveLength(2)
+    })
+
+    it('refuses a second release of the same hold', async () => {
+        const { service, provide } = harness()
+        const created = await provide(
+            service.createHold(
+                {
+                    scope: 'platform_audit',
+                    resourceId: 'svc-1',
+                    reason: 'Litigation hold',
+                },
+                ADMIN_ACTOR
+            )
+        )
+        await provide(
+            service.approveHold({ id: created.id }, SECOND_ADMIN_ACTOR)
         )
         await provide(
             service.releaseHold(
                 { id: created.id, reason: 'Matter closed' },
-                actor
+                ADMIN_ACTOR
             )
         )
 
         await expect(
             provide(
-                service.releaseHold({ id: created.id, reason: 'Again' }, actor)
+                service.releaseHold(
+                    { id: created.id, reason: 'Again' },
+                    ADMIN_ACTOR
+                )
             )
         ).rejects.toBeInstanceOf(PlatformAuditLegalHoldReleasedError)
     })

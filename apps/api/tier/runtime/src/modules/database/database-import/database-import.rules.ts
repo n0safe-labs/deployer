@@ -49,7 +49,7 @@ export function databaseImportRefusal(
     engine: ManagedDatabaseEngine
 ): string | null {
     return engine === 'redis'
-        ? 'Redis stores an RDB snapshot, not a SQL dump. Restore Redis from a platform backup rather than importing a dump into the running server.'
+        ? "engine_unsupported: dump import is not supported for 'redis' databases (Redis stores an RDB snapshot, not a SQL dump). Restore Redis from a platform backup rather than importing a dump into the running server."
         : null
 }
 

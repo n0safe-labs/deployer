@@ -84,6 +84,7 @@ export class ManagedDatabaseRotationTarget extends Context.Service<
                     username: row.username,
                     databaseName: row.databaseName,
                     password: newPassword,
+                    previousPassword: row.password,
                 })
                 if (!command.supported) {
                     return {
@@ -148,6 +149,7 @@ export class ManagedDatabaseRotationTarget extends Context.Service<
                     username: row.username,
                     databaseName: row.databaseName,
                     password: row.password,
+                    previousPassword: newPassword,
                 })
                 let rollbackNote = 'the previous password could not be restored'
                 if (rollback.supported) {

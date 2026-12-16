@@ -1,5 +1,8 @@
+import { sql } from 'drizzle-orm'
 import {
+    bigint,
     bigserial,
+    check,
     index,
     integer,
     numeric,
@@ -156,3 +159,82 @@ export const meteringRollups = pgTable(
         ),
     ]
 )
+
+/**
+ * Per-service runtime usage samples (`G02`).
+ *
+ * One row is one deduplicated sample keyed by `sample_key`, so a replayed
+ * collector tick upserts instead of double-counting. All counters are
+ * non-negative by CHECK.
+ */
+export const runtimeUsageSamples = pgTable(
+    'runtime_usage_samples',
+    {
+        id: bigserial('id', { mode: 'number' }).primaryKey(),
+        sampleKey: text('sample_key').notNull(),
+        organizationId: text('organization_id').notNull(),
+        projectId: uuid('project_id'),
+        serviceId: uuid('service_id').notNull(),
+        deploymentId: text('deployment_id').notNull(),
+        environment: text('environment').notNull(),
+        nodeId: text('node_id'),
+        bucketStart: timestamp('bucket_start', {
+            withTimezone: true,
+        }).notNull(),
+        procedure: text('procedure').notNull().default(''),
+        requests: integer('requests').notNull().default(0),
+        mutations: integer('mutations').notNull().default(0),
+        streamOpens: integer('stream_opens').notNull().default(0),
+        rateLimitRefusals: integer('rate_limit_refusals').notNull().default(0),
+        bytesIn: bigint('bytes_in', { mode: 'number' }).notNull().default(0),
+        bytesOut: bigint('bytes_out', { mode: 'number' }).notNull().default(0),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('runtime_usage_samples_sample_key_uidx').on(
+            table.sampleKey
+        ),
+        index('runtime_usage_samples_org_bucket_idx').on(
+            table.organizationId,
+            table.bucketStart.desc()
+        ),
+        index('runtime_usage_samples_service_deployment_bucket_idx').on(
+            table.serviceId,
+            table.deploymentId,
+            table.bucketStart.desc()
+        ),
+        index('runtime_usage_samples_deployment_bucket_idx').on(
+            table.deploymentId,
+            table.bucketStart.desc()
+        ),
+        check(
+            'runtime_usage_samples_requests_check',
+            sql`${table.requests} >= 0`
+        ),
+        check(
+            'runtime_usage_samples_mutations_check',
+            sql`${table.mutations} >= 0`
+        ),
+        check(
+            'runtime_usage_samples_stream_opens_check',
+            sql`${table.streamOpens} >= 0`
+        ),
+        check(
+            'runtime_usage_samples_rate_limit_refusals_check',
+            sql`${table.rateLimitRefusals} >= 0`
+        ),
+        check(
+            'runtime_usage_samples_bytes_in_check',
+            sql`${table.bytesIn} >= 0`
+        ),
+        check(
+            'runtime_usage_samples_bytes_out_check',
+            sql`${table.bytesOut} >= 0`
+        ),
+    ]
+)
+
+export type RuntimeUsageSampleRow = typeof runtimeUsageSamples.$inferSelect
+export type NewRuntimeUsageSampleRow = typeof runtimeUsageSamples.$inferInsert

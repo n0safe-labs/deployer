@@ -105,3 +105,98 @@ export const organizationInvitationPreviewSchema = z.object({
 export type OrganizationInvitationPreview = z.infer<
     typeof organizationInvitationPreviewSchema
 >
+
+// ─── Role bindings ──────────────────────────────────────────────────────────
+
+export const organizationRoleBindingSubjectTypeSchema = z.enum([
+    'user',
+    'group',
+    'service',
+])
+
+export type OrganizationRoleBindingSubjectType = z.infer<
+    typeof organizationRoleBindingSubjectTypeSchema
+>
+
+export const organizationRoleBindingScopeTypeSchema = z.enum([
+    'organization',
+    'project',
+    'environment',
+    'service',
+])
+
+export type OrganizationRoleBindingScopeType = z.infer<
+    typeof organizationRoleBindingScopeTypeSchema
+>
+
+/** One persisted role binding. `scopeId` is null only for organization scope. */
+export const organizationRoleBindingSchema = z.object({
+    id: z.string(),
+    organizationId: z.string(),
+    subjectType: organizationRoleBindingSubjectTypeSchema,
+    subjectId: z.string(),
+    role: organizationRoleSchema,
+    scopeType: organizationRoleBindingScopeTypeSchema,
+    scopeId: z.string().nullable(),
+    grantedBy: z.string().nullable(),
+    createdAt: z.coerce.date(),
+    updatedAt: z.coerce.date(),
+})
+
+export type OrganizationRoleBinding = z.infer<
+    typeof organizationRoleBindingSchema
+>
+
+/** The organization capability vocabulary the effective-access answer speaks. */
+export const organizationPermissionSchema = z.enum([
+    'organization:read',
+    'organization:update',
+    'organization:delete',
+    'organization:members:manage',
+    'organization:invitations:manage',
+    'organization:role-bindings:manage',
+    'organization:ownership:transfer',
+    'project:read',
+    'project:write',
+])
+
+export type OrganizationPermission = z.infer<
+    typeof organizationPermissionSchema
+>
+
+/** Where one contributing grant came from (the membership row or one binding). */
+export const organizationEffectiveAccessSourceSchema = z.object({
+    kind: z.enum(['membership', 'binding']),
+    bindingId: z.string().nullable(),
+    subjectType: organizationRoleBindingSubjectTypeSchema.nullable(),
+    subjectId: z.string().nullable(),
+    role: organizationRoleSchema,
+    scopeType: organizationRoleBindingScopeTypeSchema,
+    scopeId: z.string().nullable(),
+})
+
+export type OrganizationEffectiveAccessSource = z.infer<
+    typeof organizationEffectiveAccessSourceSchema
+>
+
+/**
+ * What one subject effectively holds at a target scope.
+ *
+ * `role` is null when neither membership nor an applicable binding grants one;
+ * `roleRank` is then -1 and `permissions` is empty. `scopeType`/`scopeId` echo
+ * the queried target, never the winning binding's narrower scope.
+ */
+export const organizationEffectiveAccessSchema = z.object({
+    organizationId: z.string(),
+    subjectId: z.string(),
+    role: organizationRoleSchema.nullable(),
+    roleRank: z.number().int(),
+    scopeType: organizationRoleBindingScopeTypeSchema,
+    scopeId: z.string().nullable(),
+    permissions: z.array(organizationPermissionSchema),
+    sources: z.array(organizationEffectiveAccessSourceSchema),
+})
+
+export type OrganizationEffectiveAccess = z.infer<
+    typeof organizationEffectiveAccessSchema
+>

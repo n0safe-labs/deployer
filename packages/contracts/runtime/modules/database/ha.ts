@@ -51,6 +51,7 @@ export const databaseHaEventKindSchema = z.enum([
     'enable',
     'disable',
     'reconcile',
+    'update',
     'failover',
     'promotion',
     'fence',
@@ -163,6 +164,17 @@ export const databaseHaEnableInputSchema = z
     })
     .default({ standbyCount: 1, autoFailover: false })
 export type DatabaseHaEnableInput = z.input<typeof databaseHaEnableInputSchema>
+
+/**
+ * Update the persisted HA policy/topology without a full disable/re-enable:
+ * `autoFailover` flips the policy, `standbyCount` resizes the replica set and
+ * the service reconciles standbys. At least one field is required.
+ */
+export const databaseHaUpdateInputSchema = z.object({
+    standbyCount: z.number().int().min(1).max(3).optional(),
+    autoFailover: z.boolean().optional(),
+})
+export type DatabaseHaUpdateInput = z.input<typeof databaseHaUpdateInputSchema>
 
 export const databaseHaFailoverInputSchema = z.object({
     /** A real failover stops the old primary and promotes a standby. */

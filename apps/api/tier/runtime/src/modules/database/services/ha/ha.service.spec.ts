@@ -10,7 +10,10 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
-import { RuntimeConflict } from '../../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+} from '../../../../core/runtime.errors'
 import { provideTo } from '../../../runners/testing'
 import { RuntimeHaRefused } from '../../ha-refused.error'
 import { RuntimeHaUnsupported } from '../../ha-unsupported.error'
@@ -1051,5 +1054,131 @@ describe('HA service', () => {
         expect(
             state.members.find((member) => member.role === 'standby')?.status
         ).toBe('failed')
+    })
+
+    it('updates autoFailover policy and persists an audit event without resizing', async () => {
+        const state = memory({
+            set: replicaSet(),
+            members: [primary(), standby()],
+        })
+        const store = fakeStore(state)
+        const docker = fakeDocker()
+        const ha = service()
+        const status = await runService(ha, store, docker, (provided) =>
+            provided.update(DATABASE_ID, { autoFailover: true }, 'operator-1')
+        )
+        expect(state.set?.autoFailover).toBe(true)
+        expect(state.set?.standbyCount).toBe(1)
+        expect(status.autoFailover).toBe(true)
+        expect(
+            state.events.some(
+                (event) =>
+                    event.kind === 'update' &&
+                    event.outcome === 'succeeded' &&
+                    event.actor === 'operator-1'
+            )
+        ).toBe(true)
+        expect(docker.reconciled).toEqual([])
+    })
+
+    it('refuses an HA resize the cluster cannot place with typed not_enough_nodes', async () => {
+        const state = memory({
+            set: replicaSet(),
+            members: [primary(), standby()],
+        })
+        const store = fakeStore(state)
+        const docker = fakeDocker({
+            nodes: [
+                {
+                    ID: 'node-a',
+                    Status: { State: 'ready' },
+                    Spec: { Availability: 'active' },
+                },
+                {
+                    ID: 'node-b',
+                    Status: { State: 'ready' },
+                    Spec: { Availability: 'active' },
+                },
+            ],
+        })
+        const ha = service()
+        const error = await runService(ha, store, docker, (provided) =>
+            Effect.flip(provided.update(DATABASE_ID, { standbyCount: 2 }))
+        )
+        expect(error).toBeInstanceOf(RuntimeHaUnsupported)
+        expect((error as RuntimeHaUnsupported).code).toBe('not_enough_nodes')
+        expect(state.set?.standbyCount).toBe(1)
+        expect(docker.reconciled).toEqual([])
+    })
+
+    it('reconciles a real standby added when resizing the topology', async () => {
+        const state = memory({
+            set: replicaSet(),
+            members: [primary(), standby()],
+        })
+        const store = fakeStore(state)
+        const docker = fakeDocker({
+            nodes: [
+                {
+                    ID: 'node-a',
+                    Status: { State: 'ready' },
+                    Spec: { Availability: 'active' },
+                },
+                {
+                    ID: 'node-b',
+                    Status: { State: 'ready' },
+                    Spec: { Availability: 'active' },
+                },
+                {
+                    ID: 'node-c',
+                    Status: { State: 'ready' },
+                    Spec: { Availability: 'active' },
+                },
+            ],
+            standbyNames: [`${SERVICE}-standby-1`, `${SERVICE}-standby-2`],
+        })
+        const ha = service()
+        const status = await runService(ha, store, docker, (provided) =>
+            provided.update(DATABASE_ID, { standbyCount: 2 }, 'operator-1')
+        )
+        expect(state.set?.standbyCount).toBe(2)
+        expect(
+            state.members.filter((member) => member.role === 'standby')
+        ).toHaveLength(2)
+        expect(
+            docker.reconciled.some((spec) => spec.name.endsWith('-standby-2'))
+        ).toBe(true)
+        expect(status.standbyCount).toBe(2)
+    })
+
+    it('refuses an HA update for a non-Postgres engine with typed engine_unsupported', async () => {
+        const state = memory({
+            database: { ...DATABASE, engine: 'mysql' },
+            set: replicaSet(),
+            members: [primary(), standby()],
+        })
+        const store = fakeStore(state)
+        const docker = fakeDocker()
+        const ha = service()
+        const error = await runService(ha, store, docker, (provided) =>
+            Effect.flip(provided.update(DATABASE_ID, { autoFailover: true }))
+        )
+        expect(error).toBeInstanceOf(RuntimeHaUnsupported)
+        expect((error as RuntimeHaUnsupported).code).toBe('engine_unsupported')
+        expect((error as RuntimeHaUnsupported).reason).toContain('mysql')
+    })
+
+    it('refuses an empty HA update body', async () => {
+        const state = memory({
+            set: replicaSet(),
+            members: [primary(), standby()],
+        })
+        const store = fakeStore(state)
+        const docker = fakeDocker()
+        const ha = service()
+        const error = await runService(ha, store, docker, (provided) =>
+            Effect.flip(provided.update(DATABASE_ID, {}))
+        )
+        expect(error).toBeInstanceOf(RuntimeInvalid)
     })
 })

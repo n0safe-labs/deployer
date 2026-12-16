@@ -194,6 +194,12 @@ export type InstallEnvKey =
     | 'AUTH_SECRET'
     | 'MANAGED_GLOBAL_DB_PASSWORD'
     | 'SETUP_CLAIM_TOKEN'
+    | 'NODE_AGENT_RUNTIME_ENABLED'
+    | 'NODE_AGENT_RUNTIME_SOCKET'
+    | 'NODE_AGENT_RUNTIME_VOLUME'
+    | 'NODE_AGENT_RUNTIME_TOKEN_PATH'
+    | 'NODE_AGENT_SOCKET_UID'
+    | 'NODE_AGENT_SOCKET_GID'
 
 export type InstallEnvResult = {
     readonly envFile: string
@@ -208,6 +214,8 @@ export type InstallEnvInput = {
     /** `--project`; the explicit flag wins over every other source. */
     readonly requestedProject?: string
     readonly env: NodeJS.ProcessEnv
+    /** Optional runtime-door env entries from `deployer install --runtime`. */
+    readonly runtimeEnv?: Readonly<Record<string, string>> | undefined
 }
 
 /** A refused env file: a placeholder or short secret, or an unreadable file. */
@@ -371,6 +379,11 @@ export function ensureInstallEnv(input: InstallEnvInput): InstallEnvResult {
             key: 'SETUP_CLAIM_TOKEN',
             value: generateClaimToken(),
         })
+    }
+    for (const [key, value] of Object.entries(input.runtimeEnv ?? {})) {
+        if (!installEnvHasKey(text, key)) {
+            additions.push({ key: key as InstallEnvKey, value })
+        }
     }
 
     if (additions.length > 0) {

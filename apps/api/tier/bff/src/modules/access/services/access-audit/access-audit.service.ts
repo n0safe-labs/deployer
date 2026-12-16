@@ -6,11 +6,23 @@ import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import { toAuditEntry } from '../../access.mapper'
 
+export type AuditGroup = 'sign-in' | 'created' | 'changed' | 'removed' | 'other'
+export type AuditResource =
+    'people' | 'roles' | 'invitations' | 'keys' | 'sessions' | 'other'
+
 /** The log filters as the screen asks for them; a blank filter is simply absent. */
 export interface AuditFilters {
     action?: string | undefined
     actorId?: string | undefined
     targetId?: string | undefined
+    group?: AuditGroup | undefined
+    resource?: AuditResource | undefined
+    outcome?: 'success' | 'refused' | undefined
+    from?: string | undefined
+    to?: string | undefined
+    correlationId?: string | undefined
+    requestId?: string | undefined
+    traceparent?: string | undefined
 }
 
 export interface AuditPageQuery extends AuditFilters {
@@ -18,18 +30,30 @@ export interface AuditPageQuery extends AuditFilters {
     limit: number
 }
 
+function nonEmpty<T extends string>(value: T | undefined): value is T {
+    return value !== undefined && value !== ''
+}
+
 /** Only the filters that are set: the service treats a present value as an exact match. */
 function present(filters: AuditFilters) {
     return {
-        ...(filters.action === undefined || filters.action === ''
-            ? {}
-            : { action: filters.action }),
-        ...(filters.actorId === undefined || filters.actorId === ''
-            ? {}
-            : { actorId: filters.actorId }),
-        ...(filters.targetId === undefined || filters.targetId === ''
-            ? {}
-            : { targetId: filters.targetId }),
+        ...(nonEmpty(filters.action) ? { action: filters.action } : {}),
+        ...(nonEmpty(filters.actorId) ? { actorId: filters.actorId } : {}),
+        ...(nonEmpty(filters.targetId) ? { targetId: filters.targetId } : {}),
+        ...(nonEmpty(filters.group) ? { group: filters.group } : {}),
+        ...(nonEmpty(filters.resource) ? { resource: filters.resource } : {}),
+        ...(nonEmpty(filters.outcome) ? { outcome: filters.outcome } : {}),
+        ...(nonEmpty(filters.from) ? { from: filters.from } : {}),
+        ...(nonEmpty(filters.to) ? { to: filters.to } : {}),
+        ...(nonEmpty(filters.correlationId)
+            ? { correlationId: filters.correlationId }
+            : {}),
+        ...(nonEmpty(filters.requestId)
+            ? { requestId: filters.requestId }
+            : {}),
+        ...(nonEmpty(filters.traceparent)
+            ? { traceparent: filters.traceparent }
+            : {}),
     }
 }
 

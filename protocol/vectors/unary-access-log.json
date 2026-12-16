@@ -1,0 +1,69 @@
+{
+    "name": "unary-access-log",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/access-log?window=1h&limit=2",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "window": "1h",
+            "from": "2026-01-01T23:00:00.000Z",
+            "to": "2026-01-02T00:00:00.000Z",
+            "generatedAt": "2026-01-02T00:00:00.000Z",
+            "totalRequests": 1,
+            "sampleCount": 1,
+            "truncated": false,
+            "nextCursor": null,
+            "statusClasses": {
+                "1xx": 0,
+                "2xx": 1,
+                "3xx": 0,
+                "4xx": 0,
+                "5xx": 0
+            },
+            "hostnames": [{ "hostname": "api.example.com", "requests": 1 }],
+            "paths": [{ "path": "/api/orders", "requests": 1 }],
+            "latency": {
+                "count": 1,
+                "avgMs": 12,
+                "p50Ms": 12,
+                "p95Ms": 12,
+                "maxMs": 12,
+                "buckets": [
+                    { "label": "<10ms", "count": 0 },
+                    { "label": "<50ms", "count": 1 },
+                    { "label": "<100ms", "count": 0 },
+                    { "label": "<250ms", "count": 0 },
+                    { "label": "<500ms", "count": 0 },
+                    { "label": "<1000ms", "count": 0 },
+                    { "label": "<2500ms", "count": 0 },
+                    { "label": ">=2500ms", "count": 0 }
+                ]
+            },
+            "events": [
+                {
+                    "id": "al_1",
+                    "occurredAt": "2026-01-01T23:59:00.000Z",
+                    "method": "GET",
+                    "hostname": "api.example.com",
+                    "path": "/api/orders",
+                    "status": 200,
+                    "statusClass": "2xx",
+                    "durationMs": 12,
+                    "bytes": 128
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

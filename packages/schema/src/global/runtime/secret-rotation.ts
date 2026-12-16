@@ -39,7 +39,12 @@ import { encryptedText } from '../../codecs/codec-registry'
  * the identity service cannot return a second time — needs this column.
  */
 
-/** What a policy rotates. `provider_credential` is reported unsupported, never retried forever. */
+/**
+ * What a policy rotates. `provider_credential` is dispatched to the configured
+ * Vault/Infisical write adapter; a missing or unsupported provider produces a
+ * typed terminal `unsupported` outcome rather than a blanket refusal. Managed
+ * database rotation includes Redis via `redis-cli CONFIG SET requirepass`.
+ */
 export type SecretRotationTargetKind =
     | 'environment_variable'
     | 'managed_database_user'

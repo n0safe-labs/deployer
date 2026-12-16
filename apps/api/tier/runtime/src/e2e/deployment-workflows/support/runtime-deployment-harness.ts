@@ -140,6 +140,7 @@ export function sealedManifest(input: {
         // DEPLOY-054: this fixture seals a replayable manifest for a rollback, which never runs a
         // release phase — the harness stays generic by declaring the absent form.
         lifecycleCommands: null,
+        buildResources: null,
         securityScan: DEFAULT_SECURITY_SCAN_POLICY,
         patches: [],
         effectiveConfig: {},

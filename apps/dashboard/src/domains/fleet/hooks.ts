@@ -79,6 +79,7 @@ export function useFleetContainers(args: {
     direction: 'asc' | 'desc'
     limit: number
     offset: number
+    nodeId?: string | undefined
     /** Defaults to true; false keeps the query idle (the platform-services fallback). */
     enabled?: boolean
 }) {
@@ -109,6 +110,9 @@ export function useFleetContainers(args: {
                     ...(args.q === '' ? {} : { q: args.q }),
                     ...(status === undefined ? {} : { status }),
                     ...(sort === undefined ? {} : { sort }),
+                    ...(args.nodeId === undefined || args.nodeId === ''
+                        ? {}
+                        : { nodeId: args.nodeId }),
                 },
             },
         }),
@@ -153,6 +157,7 @@ export function useFleetVolumes(args: {
     q: string
     limit: number
     offset: number
+    nodeId?: string | undefined
 }) {
     return useQuery({
         ...fleetEndpoints.volumes.queryOptions({
@@ -161,6 +166,9 @@ export function useFleetVolumes(args: {
                     limit: args.limit,
                     offset: args.offset,
                     ...(args.q === '' ? {} : { q: args.q }),
+                    ...(args.nodeId === undefined || args.nodeId === ''
+                        ? {}
+                        : { nodeId: args.nodeId }),
                 },
             },
         }),

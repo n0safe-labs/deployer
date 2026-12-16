@@ -35,7 +35,8 @@ import { authzGrants } from './authz'
  * `expires_at` / `not_before` stay on `authz_grants`: they are grant lifetime, not a
  * condition, and the live-grant indexes already read them.
  */
-export type AuthzGrantConditionKind = 'owner' | 'environment' | 'time' | 'ip'
+export type AuthzGrantConditionKind =
+    'owner' | 'environment' | 'time' | 'ip' | 'cidr' | 'ip-range' | 'weekday'
 
 export const authzGrantConditions = pgTable(
     'authz_grant_conditions',
@@ -62,7 +63,7 @@ export const authzGrantConditions = pgTable(
         index('authz_grant_conditions_kind_idx').on(table.kind),
         check(
             'authz_grant_conditions_kind_check',
-            sql`${table.kind} in ('owner', 'environment', 'time', 'ip')`
+            sql`${table.kind} in ('owner', 'environment', 'time', 'ip', 'cidr', 'ip-range', 'weekday')`
         ),
     ]
 )

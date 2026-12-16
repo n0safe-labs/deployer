@@ -80,6 +80,9 @@ function serverRow(overrides: Partial<CloudServerRow> = {}): CloudServerRow {
         },
         status: 'running',
         lastError: null,
+        adoptionProofHash: null,
+        adoptedAt: null,
+        adoptedBy: null,
         ipv4: '203.0.113.5',
         ipv6: null,
         createdAt: now,
@@ -125,16 +128,28 @@ function setup(
         findById: vi.fn((id: string) =>
             Effect.succeed(servers.find((entry) => entry.id === id) ?? null)
         ),
-        findByProviderServerId: vi.fn(),
+        findByProviderServerId: vi.fn(
+            (provider: string, providerServerId: string) =>
+                Effect.succeed(
+                    servers.find(
+                        (entry) =>
+                            entry.provider === provider &&
+                            entry.providerServerId === providerServerId
+                    ) ?? null
+                )
+        ),
         create: vi.fn((values: Partial<CloudServerRow>) => {
             const created = serverRow({
                 ...values,
                 id: values.id ?? SERVER_ID,
                 status: values.status ?? 'requested',
-                providerServerId: null,
-                ipv4: null,
-                ipv6: null,
-                lastError: null,
+                providerServerId: values.providerServerId ?? null,
+                ipv4: values.ipv4 ?? null,
+                ipv6: values.ipv6 ?? null,
+                lastError: values.lastError ?? null,
+                adoptionProofHash: values.adoptionProofHash ?? null,
+                adoptedAt: values.adoptedAt ?? null,
+                adoptedBy: values.adoptedBy ?? null,
                 destroyedAt: null,
             })
             servers.push(created)
@@ -573,5 +588,194 @@ describe('CloudProvisioningService.reconcile', () => {
         expect(result.failures).toHaveLength(1)
         expect(result.failures[0]?.accountLabel).toBe('main')
         expect(result.checked).toBe(0)
+    })
+})
+
+describe('CloudProvisioningService.adoptServer', () => {
+    const proof = 'adopt-proof-2026'
+    const remote = {
+        providerId: '77',
+        name: 'unowned-1',
+        status: 'running',
+        ipv4: '203.0.113.77',
+        ipv6: null,
+        ownership: { 'deployer-adopt-proof': proof },
+        region: 'fsn1',
+        size: 'cx22',
+        image: 'ubuntu-24.04',
+        createdAt: null,
+    }
+
+    it('adopts an unowned provider server when the proof matches and persists the proof hash', async () => {
+        const { service, servers, api } = setup({
+            api: { getServer: vi.fn(() => Promise.resolve(remote)) },
+        })
+
+        const adopted = await run(
+            service.adoptServer({
+                accountId: ACCOUNT_ID,
+                providerServerId: '77',
+                proof,
+            })
+        )
+
+        expect(api.getServer).toHaveBeenCalledWith('77')
+        expect(servers).toHaveLength(1)
+        expect(servers[0]).toMatchObject({
+            accountId: ACCOUNT_ID,
+            provider: 'hetzner',
+            providerServerId: '77',
+            name: 'unowned-1',
+            status: 'running',
+            ipv4: '203.0.113.77',
+        })
+        expect(servers[0]?.adoptionProofHash).toMatch(/^[0-9a-f]{64}$/)
+        expect(servers[0]?.adoptionProofHash).not.toContain(proof)
+        expect(servers[0]?.adoptedAt).toBeInstanceOf(Date)
+        expect(adopted).toMatchObject({
+            providerServerId: '77',
+            adoptedAt: expect.any(String),
+        })
+    })
+
+    it('refuses adoption without a matching ownership proof and writes no row', async () => {
+        const { service, servers } = setup({
+            api: {
+                getServer: vi.fn(() =>
+                    Promise.resolve({
+                        ...remote,
+                        ownership: { 'deployer-adopt-proof': 'someone-else' },
+                    })
+                ),
+            },
+        })
+
+        const failure = await run(
+            service.adoptServer({
+                accountId: ACCOUNT_ID,
+                providerServerId: '77',
+                proof,
+            })
+        ).catch((error: unknown) => error)
+
+        expect(failure).toBeInstanceOf(FleetConflict)
+        expect((failure as Error).message).toContain('ownership proof')
+        expect((failure as Error).message).toContain('deployer-adopt-proof')
+        expect((failure as Error).message).toContain('manually')
+        expect(servers).toHaveLength(0)
+    })
+
+    it('refuses adoption when the provider server is missing from that account', async () => {
+        const { service, servers } = setup({
+            api: {
+                getServer: vi.fn(() =>
+                    Promise.reject(
+                        new CloudProviderError('not_found', 'gone', 404)
+                    )
+                ),
+            },
+        })
+
+        await expect(
+            run(
+                service.adoptServer({
+                    accountId: ACCOUNT_ID,
+                    providerServerId: 'missing',
+                    proof,
+                })
+            )
+        ).rejects.toThrow(/No hetzner server/)
+        expect(servers).toHaveLength(0)
+    })
+
+    it('refuses adopting a provider server already claimed by another local row', async () => {
+        const existing = serverRow({ providerServerId: '77' })
+        const { service, api } = setup({
+            servers: [existing],
+            api: { getServer: vi.fn(() => Promise.resolve(remote)) },
+        })
+
+        await expect(
+            run(
+                service.adoptServer({
+                    accountId: ACCOUNT_ID,
+                    providerServerId: '77',
+                    proof,
+                })
+            )
+        ).rejects.toBeInstanceOf(FleetConflict)
+        expect(api.getServer).not.toHaveBeenCalled()
+    })
+
+    it('refuses adoption for a disabled account before calling the provider', async () => {
+        const { service, api } = setup({
+            account: accountRow({ isActive: false }),
+            api: { getServer: vi.fn(() => Promise.resolve(remote)) },
+        })
+
+        await expect(
+            run(
+                service.adoptServer({
+                    accountId: ACCOUNT_ID,
+                    providerServerId: '77',
+                    proof,
+                })
+            )
+        ).rejects.toBeInstanceOf(FleetInvalid)
+        expect(api.getServer).not.toHaveBeenCalled()
+    })
+
+    it('reconcile and destroy trust an adopted row only while the stored proof still matches', async () => {
+        const adopted = serverRow({
+            providerServerId: '77',
+            status: 'running',
+            ipv4: '203.0.113.77',
+            adoptionProofHash: (
+                await import('../../providers/cloud-ownership')
+            ).adoptionProofHash(proof),
+            adoptedAt: now,
+            adoptedBy: 'operator-1',
+        })
+        const { service, servers, api } = setup({
+            servers: [adopted],
+            api: {
+                listServers: vi.fn(() => Promise.resolve([remote])),
+                getServer: vi.fn(() => Promise.resolve(remote)),
+            },
+        })
+
+        const reconciled = await run(service.reconcile())
+        expect(reconciled.checked).toBe(1)
+        expect(reconciled.unowned).toBe(0)
+        expect(reconciled.failures).toEqual([])
+
+        await run(service.destroyServer(adopted.id, true))
+        expect(api.deleteServer).toHaveBeenCalledWith('77')
+        expect(servers[0]?.status).toBe('destroyed')
+    })
+
+    it('destroy refuses an adopted row whose provider proof was removed', async () => {
+        const adopted = serverRow({
+            providerServerId: '77',
+            status: 'running',
+            adoptionProofHash: (
+                await import('../../providers/cloud-ownership')
+            ).adoptionProofHash(proof),
+            adoptedAt: now,
+            adoptedBy: 'operator-1',
+        })
+        const { service, api } = setup({
+            servers: [adopted],
+            api: {
+                listServers: vi.fn(() => Promise.resolve([])),
+                getServer: vi.fn(() =>
+                    Promise.resolve({ ...remote, ownership: {} })
+                ),
+            },
+        })
+        await expect(
+            run(service.destroyServer(adopted.id, true))
+        ).rejects.toBeInstanceOf(FleetConflict)
+        expect(api.deleteServer).not.toHaveBeenCalled()
     })
 })

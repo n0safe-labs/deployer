@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect, Result } from 'effect'
+import { Context, Effect, Option, Result } from 'effect'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
@@ -16,19 +16,21 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
+import { DatabaseBackupDestinationNotConfigured } from '../../backup/backup-destination.error'
 import { loadVerifiedBackupArtifact } from '../../backup/backup-artifact'
 import { openBackup } from '../../backup/backup.rules'
 import {
     managedDatabaseDrillDatabase,
+    managedDatabaseDrillRefusal,
     parseManagedDatabaseDrillProbe,
     planManagedDatabaseDrill,
     safeManagedDatabaseDrillError,
-    supportsManagedDatabaseDrill,
     type ManagedDatabaseDrillEngine,
 } from '../../managed-database-drill/managed-database-drill.rules'
+import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
-import { databaseBackupRoot } from '../database-backup.service'
+import { requireDatabaseBackupRoot } from '../database-backup.service'
 import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl
@@ -37,7 +39,7 @@ export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl
 const DRILL_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 export type DatabaseBackupDrillServiceOptions = {
-    /** Overridable in a spec; defaults to `DATABASE_BACKUP_DIR` or `storage/backups`. */
+    /** Overridable in a spec; defaults to the required `DATABASE_BACKUP_DIR`. */
     readonly root?: string
     readonly now?: () => Date
     readonly generateToken?: () => string
@@ -69,15 +71,21 @@ function reasonOf(cause: unknown): string {
  * the history shows a failed drill (a corrupt artifact, a missing key, a failed
  * restore) instead of only a failed request.
  */
+const DRILL_LEASE_TTL_MS = 30 * 60 * 1_000
+
 export class DatabaseBackupDrillServiceImpl {
-    private readonly root: string
+    private readonly root: string | undefined
     private readonly now: () => Date
     private readonly generateToken: () => string
-    /** One drill per database at a time; a schedule and a person can race. */
-    private readonly inFlight = new Set<string>()
+    /**
+     * Local fallback when no DatabaseOperationStore is provided (unit tests);
+     * production/DI always acquires the durable cross-replica drill lease in
+     * `database_operations` (see `acquireDrillLease`).
+     */
+    private readonly localInFlight = new Set<string>()
 
     constructor(options: DatabaseBackupDrillServiceOptions = {}) {
-        this.root = options.root ?? databaseBackupRoot()
+        this.root = options.root
         this.now = options.now ?? (() => new Date())
         this.generateToken =
             options.generateToken ??
@@ -93,16 +101,6 @@ export class DatabaseBackupDrillServiceImpl {
         readonly databaseId: string
         readonly executionId?: string | undefined
     }) {
-        // Claimed before the first yield, so a person and a scheduled sweep
-        // cannot both start a drill for the same database in the same tick.
-        if (this.inFlight.has(input.databaseId)) {
-            return Effect.fail(
-                new RuntimeConflict({
-                    reason: `A restore drill for database "${input.databaseId}" is already running`,
-                })
-            )
-        }
-        this.inFlight.add(input.databaseId)
         return Effect.gen({ self: this }, function* () {
             const store = yield* ManagedDatabaseStore
             const database = yield* store.findById(input.databaseId)
@@ -113,15 +111,66 @@ export class DatabaseBackupDrillServiceImpl {
                     })
                 )
             }
-            if (!supportsManagedDatabaseDrill(database.engine)) {
+            const engineRefusal = managedDatabaseDrillRefusal(database.engine)
+            if (engineRefusal !== null) {
                 return yield* Effect.fail(
-                    new RuntimeInvalid({
-                        reason: `Managed database "${database.name}" is Redis: an RDB snapshot has no logical scratch-database restore path, so a restore drill is not supported for this engine.`,
-                    })
+                    new RuntimeInvalid({ reason: engineRefusal.reason })
                 )
             }
-
-            return yield* Effect.gen({ self: this }, function* () {
+            const root =
+                this.root ??
+                (yield* Effect.try({
+                    try: () => requireDatabaseBackupRoot(),
+                    catch: (cause) =>
+                        cause instanceof DatabaseBackupDestinationNotConfigured
+                            ? cause
+                            : new RuntimeConflict({
+                                  reason: `The backup destination is unavailable: ${reasonOf(cause)}`,
+                              }),
+                }))
+            const optionalOperations = yield* Effect.serviceOption(
+                DatabaseOperationStore
+            )
+            let operationId: string | null = null
+            let owner: string | null = null
+            if (!Option.isNone(optionalOperations)) {
+                const operations = optionalOperations.value
+                owner = `drill:${randomUUID()}`
+                const claimed = yield* operations
+                    .acquireDrillLease({
+                        databaseId: database.id,
+                        projectId: database.projectId,
+                        serviceId: database.serviceId,
+                        databaseName: database.name,
+                        params: {
+                            ...(input.executionId === undefined
+                                ? {}
+                                : { executionId: input.executionId }),
+                        },
+                        owner,
+                        ttlMs: DRILL_LEASE_TTL_MS,
+                        now: this.now(),
+                    })
+                    .pipe(Effect.result)
+                if (Result.isFailure(claimed) || claimed.success === null) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `A restore drill for database "${input.databaseId}" is already running`,
+                        })
+                    )
+                }
+                operationId = claimed.success.id
+            } else {
+                if (this.localInFlight.has(database.id)) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `A restore drill for database "${input.databaseId}" is already running`,
+                        })
+                    )
+                }
+                this.localInFlight.add(database.id)
+            }
+            const outcome = yield* Effect.gen({ self: this }, function* () {
                 const execution =
                     input.executionId === undefined
                         ? yield* store.latestSucceededExecution(database.id)
@@ -150,8 +199,7 @@ export class DatabaseBackupDrillServiceImpl {
                         })
                     )
                 }
-
-                const drill = yield* this.runDrill(database, execution)
+                const drill = yield* this.runDrill(database, execution, root)
                 const updated = yield* store.recordDrill(execution.id, drill)
                 if (drill.status === 'failed') {
                     return yield* Effect.fail(
@@ -163,14 +211,34 @@ export class DatabaseBackupDrillServiceImpl {
                     drill,
                     message: drill.message,
                 } satisfies DatabaseBackupDrillOutcome
-            })
-        }).pipe(
-            Effect.ensuring(
-                Effect.sync(() => {
-                    this.inFlight.delete(input.databaseId)
-                })
-            )
-        )
+            }).pipe(Effect.result)
+            if (operationId !== null && !Option.isNone(optionalOperations)) {
+                const operations = optionalOperations.value
+                if (Result.isSuccess(outcome)) {
+                    yield* operations
+                        .succeed(operationId, {
+                            executionId: outcome.success.execution.id,
+                            status: outcome.success.drill.status,
+                        })
+                        .pipe(Effect.ignore)
+                } else {
+                    yield* operations
+                        .fail(
+                            operationId,
+                            'backup_failed',
+                            reasonOf(outcome.failure)
+                        )
+                        .pipe(Effect.ignore)
+                }
+            }
+            if (owner === null) {
+                this.localInFlight.delete(database.id)
+            }
+            if (Result.isFailure(outcome)) {
+                return yield* Effect.fail(outcome.failure)
+            }
+            return outcome.success
+        })
     }
 
     /**
@@ -221,7 +289,8 @@ export class DatabaseBackupDrillServiceImpl {
     /** Run the drill and return its result; NEVER throws for a failed drill. */
     private runDrill(
         database: ManagedDatabase,
-        execution: DatabaseBackupExecutionDetail
+        execution: DatabaseBackupExecutionDetail,
+        root: string
     ) {
         return Effect.gen({ self: this }, function* () {
             const startedAt = this.now()
@@ -237,6 +306,7 @@ export class DatabaseBackupDrillServiceImpl {
                 execution,
                 scratch,
                 observed,
+                root,
             }).pipe(Effect.result)
 
             const finishedAt = this.now()
@@ -278,6 +348,7 @@ export class DatabaseBackupDrillServiceImpl {
             artifactSource?: 'local' | 'primary' | 'secondary'
             remoteVerified?: boolean | null
         }
+        readonly root: string
     }) {
         return Effect.gen({ self: this }, function* () {
             const recorded = input.execution.checksum
@@ -290,7 +361,7 @@ export class DatabaseBackupDrillServiceImpl {
             }
 
             const loaded = yield* loadVerifiedBackupArtifact({
-                root: this.root,
+                root: input.root,
                 execution: input.execution,
                 verifyRemoteWhenLocalPresent: true,
             }).pipe(Effect.result)

@@ -6,6 +6,7 @@ import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import type {
     RunbookActionRow,
     RunbookActionRunRow,
+    RunbookApprovalRow,
     RunbookRow,
     RunbookRunRow,
 } from '@deployer/schema/global/runtime/runbook'
@@ -106,6 +107,7 @@ function harness(input: {
 }) {
     let run = input.run ?? runRow()
     const actionRuns: RunbookActionRunRow[] = []
+    const approvals: RunbookApprovalRow[] = []
     const events: { kind: string; detail: Record<string, unknown> }[] = []
     const terminal = new Set([
         'succeeded',
@@ -124,6 +126,7 @@ function harness(input: {
             run = { ...run, status: 'running', startedAt }
             return Effect.succeed(run)
         }),
+        findApprovalForRun: vi.fn(() => Effect.succeed(null)),
         createActionRun: vi.fn(
             (row: Omit<RunbookActionRunRow, 'id' | 'createdAt'>) => {
                 const created: RunbookActionRunRow = {
@@ -135,6 +138,48 @@ function harness(input: {
                 return Effect.succeed(created)
             }
         ),
+        listActionRuns: vi.fn(() => Effect.succeed([...actionRuns])),
+        createApproval: vi.fn(
+            (
+                row: Omit<
+                    RunbookApprovalRow,
+                    | 'id'
+                    | 'status'
+                    | 'decidedBy'
+                    | 'decidedAt'
+                    | 'comment'
+                    | 'createdAt'
+                >
+            ) => {
+                const created: RunbookApprovalRow = {
+                    ...row,
+                    actionRunId: row.actionRunId ?? null,
+                    id: `approval-${String(approvals.length + 1)}`,
+                    status: 'pending',
+                    decidedBy: null,
+                    decidedAt: null,
+                    comment: null,
+                    createdAt: new Date(),
+                }
+                approvals.push(created)
+                return Effect.succeed(created)
+            }
+        ),
+        findApprovalForActionRun: vi.fn((actionRunId: string) =>
+            Effect.succeed(
+                approvals.find(
+                    (approval) => approval.actionRunId === actionRunId
+                ) ?? null
+            )
+        ),
+        parkRunForApproval: vi.fn((id: string) => {
+            if (run.id !== id) return Effect.succeed(null)
+            if (run.status !== 'queued' && run.status !== 'running') {
+                return Effect.succeed(null)
+            }
+            run = { ...run, status: 'pending_approval' }
+            return Effect.succeed(run)
+        }),
         updateActionRun: vi.fn(
             (id: string, patch: Partial<RunbookActionRunRow>) => {
                 const index = actionRuns.findIndex((row) => row.id === id)
@@ -223,7 +268,11 @@ function harness(input: {
             get run() {
                 return run
             },
+            setRun(next: RunbookRunRow) {
+                run = next
+            },
             actionRuns,
+            approvals,
             events,
         },
     }
@@ -436,5 +485,114 @@ describe('RunbookExecutor', () => {
         expect(
             (h.state.actionRuns[0]?.outcome as { timedOut: boolean }).timedOut
         ).toBe(true)
+    })
+
+    it('parks an approval action, persists a step approval, and resumes only after the decision', async () => {
+        const h = harness({
+            actions: [
+                actionRow('approval', {
+                    id: 'action-approval',
+                    config: {
+                        approverUserIds: ['approver-1'],
+                        ttlSeconds: 600,
+                    },
+                }),
+                actionRow('wait', {
+                    id: 'action-wait',
+                    position: 1,
+                    config: { seconds: 1 },
+                }),
+            ],
+        })
+
+        await Effect.runPromise(execute(h))
+
+        expect(h.state.run.status).toBe('pending_approval')
+        expect(h.state.actionRuns.map((row) => row.status)).toEqual(['pending'])
+        expect(h.state.approvals).toHaveLength(1)
+        expect(h.state.approvals[0]).toMatchObject({
+            runId: 'run-1',
+            actionRunId: 'action-run-1',
+            approverUserIds: ['approver-1'],
+            status: 'pending',
+        })
+        expect(
+            h.state.events.some(
+                (event) => event.kind === 'runbook.approval-requested'
+            )
+        ).toBe(true)
+        expect(
+            h.state.events.some(
+                (event) =>
+                    event.kind === 'runbook.status-changed' &&
+                    event.detail.status === 'pending_approval'
+            )
+        ).toBe(true)
+        // No side effect happened before the approval decision.
+        expect(h.state.actionRuns).toHaveLength(1)
+
+        const approval = h.state.approvals[0]!
+        h.state.approvals[0] = {
+            ...approval,
+            status: 'approved',
+            decidedBy: 'approver-1',
+            decidedAt: new Date(),
+        }
+        h.state.setRun({ ...h.state.run, status: 'queued' })
+
+        await Effect.runPromise(execute(h))
+
+        expect(h.state.run.status).toBe('succeeded')
+        expect(h.state.actionRuns.map((row) => row.status)).toEqual([
+            'succeeded',
+            'succeeded',
+        ])
+        expect(h.state.actionRuns[0]?.outcome?.summary).toContain(
+            'Approved by approver-1'
+        )
+        expect(h.state.actionRuns[1]?.kind).toBe('wait')
+    })
+
+    it('fails an approval action with empty approvers as approval_unavailable and never auto-approves', async () => {
+        const h = harness({
+            actions: [
+                actionRow('approval', {
+                    config: { approverUserIds: [] },
+                }),
+            ],
+        })
+
+        await Effect.runPromise(execute(h))
+
+        expect(h.state.run.status).toBe('failed')
+        expect(h.state.actionRuns[0]?.status).toBe('failed')
+        expect(h.state.actionRuns[0]?.error).toContain('approval_unavailable')
+        expect(h.state.approvals).toHaveLength(0)
+        expect(h.state.run.status).not.toBe('pending_approval')
+    })
+
+    it('plans approval and wait as dry_run without persisting an approval gate', async () => {
+        const h = harness({
+            actions: [
+                actionRow('approval', {
+                    config: { approverUserIds: ['approver-1'] },
+                }),
+                actionRow('wait', {
+                    id: 'action-wait',
+                    position: 1,
+                    config: { seconds: 5 },
+                }),
+            ],
+            run: runRow({ dryRun: true }),
+        })
+
+        await Effect.runPromise(execute(h))
+
+        expect(h.state.run.status).toBe('dry_run')
+        expect(h.state.actionRuns.map((row) => row.status)).toEqual([
+            'dry_run',
+            'dry_run',
+        ])
+        expect(h.state.approvals).toHaveLength(0)
     })
 })

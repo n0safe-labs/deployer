@@ -33,7 +33,8 @@ export type ScimTokenServiceShape = {
         Ambient | DatabasePort | ScimTokenRepository
     >
     readonly create: (
-        name: string
+        name: string,
+        organizationId?: string | null
     ) => Effect.Effect<
         IssuedScimToken,
         ScimFailure,
@@ -79,7 +80,10 @@ export class ScimTokenService extends Context.Service<
             })
         }
 
-        create(name: string): ReturnType<ScimTokenServiceShape['create']> {
+        create(
+            name: string,
+            organizationId?: string | null
+        ): ReturnType<ScimTokenServiceShape['create']> {
             const repository = this.repository
             return Effect.gen(function* () {
                 const actor = actorFromCurrent(yield* CurrentActor)
@@ -99,13 +103,17 @@ export class ScimTokenService extends Context.Service<
                     name: trimmed,
                     tokenHash: hashScimToken(token),
                     createdBy: actor.userId,
+                    organizationId: organizationId ?? null,
                 })
                 const audit = yield* AuditService
                 yield* audit.record({
                     action: 'scim-token-created',
                     actorId: actor.userId,
                     targetId: item.id,
-                    detail: { name: trimmed },
+                    detail: {
+                        name: trimmed,
+                        organizationId: organizationId ?? null,
+                    },
                 })
                 return { item, token }
             })

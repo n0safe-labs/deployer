@@ -80,23 +80,24 @@ function harness(
                 readonly organizationId?: string
             }) =>
                 Effect.succeed(
-                    books
-                        .filter(
-                            (book) =>
-                                book.enabled &&
-                                book.triggerKind === filter.triggerKind &&
-                                book.triggerConfig.dedupeKey ===
-                                    filter.dedupeKey &&
-                                (filter.organizationId === undefined ||
-                                    book.organizationId ===
-                                        filter.organizationId)
-                        )
-                        .sort(
-                            (left, right) =>
-                                left.createdAt.getTime() -
-                                right.createdAt.getTime()
-                        )
-                        .slice(0, 50)
+                    filter.organizationId === undefined
+                        ? []
+                        : books
+                              .filter(
+                                  (book) =>
+                                      book.enabled &&
+                                      book.triggerKind === filter.triggerKind &&
+                                      book.organizationId ===
+                                          filter.organizationId &&
+                                      typeof book.triggerConfig.dedupeKey ===
+                                          'string'
+                              )
+                              .sort(
+                                  (left, right) =>
+                                      left.createdAt.getTime() -
+                                      right.createdAt.getTime()
+                              )
+                              .slice(0, 50)
                 )
         ),
         createRun: vi.fn((row: Omit<RunbookRunRow, 'id' | 'createdAt'>) => {
@@ -122,6 +123,7 @@ function harness(
             ) => {
                 const created: RunbookApprovalRow = {
                     ...row,
+                    actionRunId: row.actionRunId ?? null,
                     id: `approval-${String(approvals.length + 1)}`,
                     status: 'pending',
                     decidedBy: null,
@@ -133,6 +135,25 @@ function harness(
                 return Effect.succeed(created)
             }
         ),
+        updateActionRun: vi.fn((id: string, patch: Record<string, unknown>) =>
+            Effect.succeed({ id, ...patch })
+        ),
+        parkRunForApproval: vi.fn((id: string) => {
+            const index = runs.findIndex((run) => run.id === id)
+            const current = runs[index]
+            if (
+                current === undefined ||
+                (current.status !== 'queued' && current.status !== 'running')
+            ) {
+                return Effect.succeed(null)
+            }
+            const updated: RunbookRunRow = {
+                ...current,
+                status: 'pending_approval',
+            }
+            runs[index] = updated
+            return Effect.succeed(updated)
+        }),
         attachApproval: vi.fn((id: string, approvalId: string) => {
             const index = runs.findIndex((run) => run.id === id)
             const current = runs[index]
@@ -163,9 +184,50 @@ function harness(
         }),
         findApprovalForRun: vi.fn((runId: string) => {
             const found =
-                approvals.find((approval) => approval.runId === runId) ?? null
+                approvals.find(
+                    (approval) =>
+                        approval.runId === runId &&
+                        (approval.actionRunId === null ||
+                            approval.actionRunId === undefined)
+                ) ?? null
             return Effect.succeed(found)
         }),
+        findApprovalForActionRun: vi.fn((actionRunId: string) => {
+            const found =
+                approvals.find(
+                    (approval) => approval.actionRunId === actionRunId
+                ) ?? null
+            return Effect.succeed(found)
+        }),
+        findPendingActionApprovalForRun: vi.fn((runId: string) => {
+            const found =
+                approvals.find(
+                    (approval) =>
+                        approval.runId === runId &&
+                        typeof approval.actionRunId === 'string' &&
+                        approval.status === 'pending'
+                ) ?? null
+            return Effect.succeed(found)
+        }),
+        findLatestApprovalForRun: vi.fn((runId: string) => {
+            const found =
+                approvals
+                    .filter((approval) => approval.runId === runId)
+                    .at(-1) ?? null
+            return Effect.succeed(found)
+        }),
+        findServiceScope: vi.fn((serviceId: string) =>
+            Effect.succeed(
+                serviceId === 'service-1'
+                    ? { projectId: 'project-1', organizationId: ORG }
+                    : null
+            )
+        ),
+        findProjectScope: vi.fn((projectId: string) =>
+            Effect.succeed(
+                projectId === 'project-1' ? { organizationId: ORG } : null
+            )
+        ),
         decideApproval: vi.fn(
             (
                 id: string,
@@ -642,6 +704,7 @@ describe('RunbookService system dispatch', () => {
                     dedupeKey: 'metric-rule:r1',
                     reason: 'cpu high',
                     eventType: 'platform.health.down',
+                    organizationId: ORG,
                 })
             })
         )
@@ -738,6 +801,7 @@ describe('RunbookService system dispatch', () => {
                     trigger: 'alert',
                     dedupeKey: 'cpu-high',
                     reason: 'cpu high',
+                    organizationId: ORG,
                 })
             })
         )
@@ -804,6 +868,7 @@ describe('RunbookService system dispatch', () => {
                     trigger: 'alert',
                     dedupeKey: 'iso',
                     reason: 'cpu high',
+                    organizationId: ORG,
                 })
             })
         )
@@ -816,5 +881,283 @@ describe('RunbookService system dispatch', () => {
         expect(result.failures[0]).toMatchObject({ runbookId: 'runbook-bad' })
         expect(result.failures[0]?.reason).toContain('disabled')
         expect(h.state.dispatched).toEqual(['run-1'])
+    })
+})
+
+describe('RunbookService wildcard and organization dispatch', () => {
+    it('matches wildcard configured dedupe keys and keeps exact matching', async () => {
+        const h = harness({
+            runbooks: [
+                runbookRow({
+                    id: 'runbook-wildcard',
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'service:prod:*' },
+                }),
+                runbookRow({
+                    id: 'runbook-exact',
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'alert:cpu-high' },
+                }),
+                runbookRow({
+                    id: 'runbook-no-key',
+                    triggerKind: 'alert',
+                    triggerConfig: {},
+                }),
+            ],
+        })
+        const wildcard = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'service:prod:api',
+                    reason: 'down',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(wildcard.matched).toBe(1)
+        expect(wildcard.runs.map((entry) => entry.runbookId)).toEqual([
+            'runbook-wildcard',
+        ])
+
+        const exact = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'alert:cpu-high',
+                    reason: 'high cpu',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(exact.matched).toBe(1)
+        expect(exact.runs.map((entry) => entry.runbookId)).toEqual([
+            'runbook-exact',
+        ])
+
+        const unmatched = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'service:staging:api',
+                    reason: 'down',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(unmatched).toEqual({ matched: 0, runs: [], failures: [] })
+    })
+
+    it('matches organization-wide runbooks within the derived organization scope', async () => {
+        const h = harness({
+            runbooks: [
+                runbookRow({
+                    id: 'runbook-org-wide',
+                    projectId: null,
+                    serviceId: null,
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'alert:*' },
+                }),
+                runbookRow({
+                    id: 'runbook-sibling-project',
+                    projectId: 'project-2',
+                    serviceId: null,
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: 'alert:*' },
+                }),
+            ],
+        })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'alert:disk-full',
+                    reason: 'disk',
+                    projectId: 'project-1',
+                    serviceId: 'service-1',
+                })
+            })
+        )
+        expect(result.matched).toBe(1)
+        expect(result.runs.map((entry) => entry.runbookId)).toEqual([
+            'runbook-org-wide',
+        ])
+    })
+
+    it('never matches another tenant and refuses an org-less cross-tenant sweep', async () => {
+        const otherOrg = '00000000-0000-0000-0000-000000000002'
+        const h = harness({
+            runbooks: [
+                runbookRow({
+                    id: 'runbook-org-a',
+                    organizationId: ORG,
+                    triggerKind: 'alert',
+                    triggerConfig: { dedupeKey: '*' },
+                }),
+            ],
+        })
+        const crossTenant = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'alert:x',
+                    reason: 'x',
+                    organizationId: otherOrg,
+                })
+            })
+        )
+        expect(crossTenant).toEqual({ matched: 0, runs: [], failures: [] })
+
+        const mismatchedScope = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'alert:x',
+                    reason: 'x',
+                    organizationId: otherOrg,
+                    serviceId: 'service-1',
+                })
+            })
+        )
+        expect(mismatchedScope).toEqual({ matched: 0, runs: [], failures: [] })
+
+        const noScope = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'alert:x',
+                    reason: 'x',
+                })
+            })
+        )
+        expect(noScope).toEqual({ matched: 0, runs: [], failures: [] })
+        expect(h.state.dispatched).toEqual([])
+    })
+
+    it('bounds the candidate set so a wildcard cannot fan out unbounded', async () => {
+        const books = Array.from({ length: 55 }, (_, index) =>
+            runbookRow({
+                id: `runbook-${String(index)}`,
+                name: `book-${String(index)}`,
+                triggerKind: 'alert',
+                triggerConfig: { dedupeKey: 'alert:*' },
+            })
+        )
+        const h = harness({ runbooks: books })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.dispatchSystem({
+                    trigger: 'alert',
+                    dedupeKey: 'alert:storm',
+                    reason: 'storm',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(result.matched).toBe(50)
+        expect(result.runs).toHaveLength(50)
+    })
+})
+
+describe('RunbookService action-level approval decisions', () => {
+    const pendingRun = (): RunbookRunRow => ({
+        id: 'run-action',
+        runbookId: 'runbook-1',
+        organizationId: ORG,
+        status: 'pending_approval',
+        trigger: 'manual',
+        dryRun: false,
+        actor: { userId: 'user-1' },
+        approvalId: null,
+        startedAt: AT,
+        finishedAt: null,
+        error: null,
+        summary: {
+            total: 0,
+            succeeded: 0,
+            failed: 0,
+            skipped: 0,
+            unsupported: 0,
+            dryRun: 0,
+        },
+        createdAt: AT,
+    })
+
+    const seedActionApproval = (h: ReturnType<typeof harness>) => {
+        h.state.runs.push(pendingRun())
+        h.state.approvals.push({
+            id: 'approval-action',
+            runbookId: 'runbook-1',
+            runId: 'run-action',
+            actionRunId: 'action-run-1',
+            requestedBy: 'user-1',
+            approverUserIds: ['approver-1'],
+            status: 'pending',
+            decidedBy: null,
+            decidedAt: null,
+            comment: null,
+            expiresAt: new Date(Date.now() + 600_000),
+            createdAt: AT,
+        })
+    }
+
+    it('approves a step approval and dispatches the parked run', async () => {
+        const h = harness()
+        seedActionApproval(h)
+        const approved = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.approve({
+                    id: 'runbook-1',
+                    runId: 'run-action',
+                    requesterId: 'approver-1',
+                    comment: 'go',
+                })
+            })
+        )
+        expect(approved.status).toBe('queued')
+        expect(h.state.approvals[0]?.status).toBe('approved')
+        expect(h.state.dispatched).toEqual(['run-action'])
+    })
+
+    it('rejects a step approval, fails the pending action run, and cancels the run', async () => {
+        const h = harness()
+        seedActionApproval(h)
+        const rejected = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.reject({
+                    id: 'runbook-1',
+                    runId: 'run-action',
+                    requesterId: 'approver-1',
+                    comment: 'no',
+                })
+            })
+        )
+        expect(rejected.status).toBe('cancelled')
+        expect(h.state.approvals[0]?.status).toBe('rejected')
+        expect(h.repository.updateActionRun).toHaveBeenCalledWith(
+            'action-run-1',
+            expect.objectContaining({ status: 'failed' })
+        )
+        expect(h.state.dispatched).toEqual([])
     })
 })

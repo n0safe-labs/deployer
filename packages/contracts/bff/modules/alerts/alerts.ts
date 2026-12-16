@@ -1,7 +1,11 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    standard,
+    standardDomainErrorContracts,
+    standardDomainErrorPayloadSchema,
+} from '@deployer/orpc-utils'
 
 /**
  * Alerts → maintenance windows, rules and silences.
@@ -210,6 +214,8 @@ export const alertRuleConditionKindSchema = z.enum([
     'slo',
     'budget',
     'engine',
+    'database',
+    'node',
 ])
 export type AlertRuleConditionKind = z.output<
     typeof alertRuleConditionKindSchema
@@ -222,8 +228,25 @@ export const alertRuleSignalKindSchema = z.enum([
     'slo',
     'budget',
     'engine',
+    'database',
+    'node',
 ])
 export type AlertRuleSignalKind = z.output<typeof alertRuleSignalKindSchema>
+
+/**
+ * What a rule targets. `service_environment` narrows one service to its
+ * environment; `platform_alert` is the normalized legacy `platform.alert.*`
+ * metric-rule subject, kept explicit so old rows migrate without changing
+ * their evaluation path.
+ */
+export const alertRuleSubjectKindSchema = z.enum([
+    'service',
+    'service_environment',
+    'project',
+    'platform',
+    'platform_alert',
+])
+export type AlertRuleSubjectKind = z.output<typeof alertRuleSubjectKindSchema>
 
 export const alertRuleComparatorSchema = z.enum([
     'gt',
@@ -343,6 +366,25 @@ export type AlertEvaluatorNotChecked = z.output<
     typeof alertEvaluatorNotCheckedSchema
 >
 
+/**
+ * Background credential presence for the evaluator's platform snapshot.
+ *
+ * A missing `OBSERVABILITY_BACKGROUND_API_KEY` is `notChecked` (never
+ * `configured`/healthy); the copy names the manual provisioning path.
+ */
+export const alertEvaluatorCredentialStatusSchema = z.object({
+    status: z.enum(['configured', 'notChecked', 'denied']),
+    envVar: z.literal('OBSERVABILITY_BACKGROUND_API_KEY'),
+    /** Only true when the variable is actually present; never a health claim. */
+    checked: z.boolean(),
+    reason: z.string().nullable(),
+    manualPath: z.string(),
+    checkedAt: z.string(),
+})
+export type AlertEvaluatorCredentialStatus = z.output<
+    typeof alertEvaluatorCredentialStatusSchema
+>
+
 export const alertEvaluatorStatusSchema = z.object({
     running: z.boolean(),
     leaseHeld: z.boolean(),
@@ -357,6 +399,8 @@ export const alertEvaluatorStatusSchema = z.object({
     platformDenied: z.array(z.string()),
     /** Per-condition source-unavailable facts from the last successful tick. */
     notChecked: z.array(alertEvaluatorNotCheckedSchema),
+    /** Honest background credential presence/copy, persisted by the tick. */
+    credential: alertEvaluatorCredentialStatusSchema.optional(),
     generatedAt: z.string(),
 })
 export type AlertEvaluatorStatus = z.output<typeof alertEvaluatorStatusSchema>
@@ -369,6 +413,8 @@ export const alertRuleSchema = z.object({
     projectId: z.string().nullable(),
     serviceId: z.string().nullable(),
     environmentId: z.string().nullable(),
+    /** Persisted subject kind, derived compatibly for pre-0312 rows. */
+    subjectKind: alertRuleSubjectKindSchema,
     condition: alertRuleConditionSchema,
     /** The AND conditions, ordered by `position`; empty for a legacy rule. */
     conditions: z.array(alertRuleConditionEntrySchema),
@@ -394,6 +440,8 @@ export const alertRuleShape = z.object({
     projectId: z.string().min(1).nullable().default(null),
     serviceId: z.string().min(1).nullable().default(null),
     environmentId: z.string().min(1).nullable().default(null),
+    /** Defaults from the scope/environment when absent. */
+    subjectKind: alertRuleSubjectKindSchema.optional(),
     /** The legacy single condition; optional when `conditions` is used. */
     condition: alertRuleConditionSchema.optional(),
     /** The AND conditions; empty/absent means the legacy `condition` path. */
@@ -527,6 +575,7 @@ export const alertRuleUpdateSchema = z.object({
     projectId: z.string().min(1).nullable().optional(),
     serviceId: z.string().min(1).nullable().optional(),
     environmentId: z.string().min(1).nullable().optional(),
+    subjectKind: alertRuleSubjectKindSchema.optional(),
     condition: alertRuleConditionSchema.optional(),
     /** When supplied, replaces the rule's whole AND list. */
     conditions: z.array(alertRuleConditionInputSchema).max(8).optional(),
@@ -683,6 +732,27 @@ export type AlertSilenceDeleteResult = z.output<
 >
 
 // ─── Rule dry-run / test preview and match history ──────────────────────────
+
+/**
+ * Typed refusal facts for event-rule dry-runs.
+ *
+ * Event rules are delivered from the event dispatcher (`alert_rules` has no
+ * signal series to preview), so a dry-run never fabricates an empty preview:
+ * it fails with `AlertRuleDryRunRefused` naming the reason and the manual path.
+ */
+export const ALERT_RULE_DRY_RUN_REFUSED_REASON =
+    'event_rule_not_dry_runnable' as const
+export const ALERT_RULE_DRY_RUN_REFUSED_MANUAL_PATH =
+    'Save the event rule, then trigger or wait for its event in the Notifications inbox; event rules have no stored signal series to preview.' as const
+
+export const alertRuleDryRunRefusedErrorSchema =
+    standardDomainErrorPayloadSchema.extend({
+        reason: z.literal(ALERT_RULE_DRY_RUN_REFUSED_REASON).optional(),
+        manualPath: z.string().optional(),
+    })
+export type AlertRuleDryRunRefusedErrorPayload = z.output<
+    typeof alertRuleDryRunRefusedErrorSchema
+>
 
 export const alertRuleDryRunInputSchema = z
     .object({
@@ -995,12 +1065,28 @@ const ruleDryRunOps = standard.zod(
 )
 const ruleHistoryOps = standard.zod(alertRuleHistorySchema, 'alertRuleHistory')
 
+type AlertDomainErrorBuilder = Parameters<
+    typeof standardDomainErrorContracts
+>[0]
+
+function alertRuleDryRunRefused(e: AlertDomainErrorBuilder) {
+    return e('BAD_REQUEST')
+        .message(
+            `AlertRuleDryRunRefused (${ALERT_RULE_DRY_RUN_REFUSED_REASON}): ${ALERT_RULE_DRY_RUN_REFUSED_MANUAL_PATH}`
+        )
+        .status(400)
+        .data(alertRuleDryRunRefusedErrorSchema)
+}
+
 export const alertRuleDryRunContract = ruleDryRunOps
     .create()
     .path('/alerts/rules/dry-run')
     .input((b) => b.body(alertRuleDryRunInputSchema))
     .output(alertRuleDryRunResultSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        alertRuleDryRunRefused(e),
+    ])
     .build()
 
 export const alertRuleHistoryContract = ruleHistoryOps

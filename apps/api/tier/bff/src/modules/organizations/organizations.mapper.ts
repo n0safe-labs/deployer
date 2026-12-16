@@ -2,10 +2,15 @@ import { isPlatformAdministrator } from '@deployer/auth/authz'
 import type {
     OrganizationCapabilities,
     OrganizationContext,
+    OrganizationEffectiveAccess,
     OrganizationInvitation,
     OrganizationInvitationPreview,
     OrganizationInvitationStatus,
     OrganizationMember,
+    OrganizationRoleBinding,
+    OrganizationRoleBindingRole,
+    OrganizationRoleBindingScopeType,
+    OrganizationRoleBindingSubjectType,
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
@@ -260,5 +265,134 @@ export function toInvitationPreview(
         invitedBy: null,
         expiresAt: iso(row.expiresAt),
         state: row.status,
+    }
+}
+
+// ── Role bindings and effective access ──────────────────────────────────────
+
+function bindingRoleOf(
+    role: string | null | undefined
+): OrganizationRoleBindingRole {
+    const normalized = organizationRoleOf(role)
+    return normalized === 'owner' ||
+        normalized === 'admin' ||
+        normalized === 'member' ||
+        normalized === 'viewer'
+        ? normalized
+        : 'viewer'
+}
+
+function bindingSubjectTypeOf(
+    value: string | null | undefined
+): OrganizationRoleBindingSubjectType {
+    return value === 'group' || value === 'service' ? value : 'user'
+}
+
+function bindingScopeTypeOf(
+    value: string | null | undefined
+): OrganizationRoleBindingScopeType {
+    return value === 'project' || value === 'environment' || value === 'service'
+        ? value
+        : 'organization'
+}
+
+const BINDING_ROLE_RANK: Readonly<Record<OrganizationRoleBindingRole, number>> =
+    {
+        owner: 3,
+        admin: 2,
+        member: 1,
+        viewer: 0,
+    }
+
+/** One role binding as identity returns it. */
+export interface OrganizationRoleBindingRow {
+    id: string
+    organizationId: string
+    subjectType?: string | null
+    subjectId: string
+    role?: string | null
+    scopeType?: string | null
+    scopeId?: string | null
+    grantedBy?: string | null
+    createdAt: DateLike
+    updatedAt: DateLike
+}
+
+export function toRoleBinding(
+    row: OrganizationRoleBindingRow
+): OrganizationRoleBinding {
+    const role = bindingRoleOf(row.role)
+    return {
+        id: row.id,
+        organizationId: row.organizationId,
+        subjectType: bindingSubjectTypeOf(row.subjectType),
+        subjectId: row.subjectId,
+        role,
+        roleLabel: organizationRoleLabelOf(role),
+        scopeType: bindingScopeTypeOf(row.scopeType),
+        scopeId: row.scopeId ?? null,
+        grantedBy: row.grantedBy ?? null,
+        createdAt: iso(row.createdAt),
+        updatedAt: iso(row.updatedAt),
+    }
+}
+
+/** One contributing grant as identity's effective-access answer lists it. */
+export interface OrganizationEffectiveAccessSourceRow {
+    kind?: string | null
+    bindingId?: string | null
+    subjectType?: string | null
+    subjectId?: string | null
+    role?: string | null
+    scopeType?: string | null
+    scopeId?: string | null
+}
+
+export interface OrganizationEffectiveAccessRow {
+    organizationId: string
+    subjectId: string
+    role?: string | null
+    roleRank?: number | null
+    scopeType?: string | null
+    scopeId?: string | null
+    permissions?: readonly string[] | null
+    sources?: readonly OrganizationEffectiveAccessSourceRow[] | null
+}
+
+export function toEffectiveAccess(
+    row: OrganizationEffectiveAccessRow
+): OrganizationEffectiveAccess {
+    const role = row.role == null ? null : bindingRoleOf(row.role)
+    const roleRank =
+        typeof row.roleRank === 'number'
+            ? row.roleRank
+            : role === null
+              ? -1
+              : BINDING_ROLE_RANK[role]
+    return {
+        organizationId: row.organizationId,
+        subjectId: row.subjectId,
+        role,
+        roleLabel: role === null ? null : organizationRoleLabelOf(role),
+        roleRank,
+        scopeType: bindingScopeTypeOf(row.scopeType),
+        scopeId: row.scopeId ?? null,
+        permissions: [...(row.permissions ?? [])],
+        sources: (row.sources ?? []).map((source) => {
+            const normalizedRole = bindingRoleOf(source.role)
+            return {
+                kind: source.kind === 'membership' ? 'membership' : 'binding',
+                bindingId: source.bindingId ?? null,
+                subjectType:
+                    source.subjectType == null
+                        ? null
+                        : bindingSubjectTypeOf(source.subjectType),
+                subjectId: source.subjectId ?? null,
+                role: normalizedRole,
+                roleLabel: organizationRoleLabelOf(normalizedRole),
+                scopeType: bindingScopeTypeOf(source.scopeType),
+                scopeId: source.scopeId ?? null,
+            }
+        }),
     }
 }

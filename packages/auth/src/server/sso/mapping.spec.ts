@@ -99,12 +99,26 @@ describe('mapSsoProfile', () => {
         })
     })
 
-    it('refuses a missing or unverified email and a foreign domain', () => {
+    it('refuses a missing email and a foreign domain, and never forces email verification', () => {
         expect(() => mapSsoProfile(provider(), {})).toThrow(SsoSignInRefused)
-        expect(() =>
+        expect(
             mapSsoProfile(provider(), {
                 email: 'a@acme.com',
                 emailVerified: false,
+            }).emailVerified
+        ).toBe(false)
+        expect(
+            mapSsoProfile(provider(), { email: 'a@acme.com' }).emailVerified
+        ).toBe(false)
+        expect(() =>
+            mapSsoProfile(provider({ requireVerifiedEmail: true }), {
+                email: 'a@acme.com',
+                emailVerified: false,
+            })
+        ).toThrow(/not verified/)
+        expect(() =>
+            mapSsoProfile(provider({ requireVerifiedEmail: true }), {
+                email: 'a@acme.com',
             })
         ).toThrow(/not verified/)
         expect(() =>
@@ -112,6 +126,30 @@ describe('mapSsoProfile', () => {
                 email: 'a@evil.test',
             })
         ).toThrow(/cannot sign in/)
+    })
+
+    it('demotes to the default or user role when a mapped group disappears', () => {
+        const mappedProvider = provider({
+            roleMappings: [{ value: 'acme-ops', role: 'operator' }],
+        })
+        expect(
+            mapSsoProfile(mappedProvider, {
+                email: 'a@acme.com',
+                groups: ['unmapped'],
+            }).role
+        ).toBe('user')
+        expect(
+            mapSsoProfile(
+                provider({
+                    roleMappings: [{ value: 'acme-ops', role: 'operator' }],
+                    defaultRole: 'viewer',
+                }),
+                { email: 'a@acme.com', groups: [] }
+            ).role
+        ).toBe('viewer')
+        expect(
+            mapSsoProfile(provider(), { email: 'a@acme.com' }).role
+        ).toBeUndefined()
     })
 
     it('falls back to the local part when the IdP sends no name', () => {

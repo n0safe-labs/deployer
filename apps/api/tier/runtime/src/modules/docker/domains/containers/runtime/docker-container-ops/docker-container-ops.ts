@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { Context, Effect, Stream } from 'effect'
+import { Context, Effect, Result, Stream } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -10,18 +10,25 @@ import type {
     DockerFileEntry,
 } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import type {
-    DockerContainerCreateDirectoryBodyInput,
-    DockerContainerDeletePathBodyInput,
-    DockerContainerFilesQueryInput,
-    DockerContainerLogsStreamQueryInput,
-    DockerContainerProcessLogsStreamQueryInput,
-    DockerContainerProcessesQueryInput,
-    DockerContainerReadFileQueryInput,
-    DockerContainerRenamePathBodyInput,
-    DockerContainerWriteFileBodyInput,
+import {
+    DOCKER_CONTAINER_FILE_MAX_BYTES,
+    DOCKER_CONTAINER_PROCESS_SIGNALS,
+    type DockerContainerCreateDirectoryBodyInput,
+    type DockerContainerDeletePathBodyInput,
+    type DockerContainerFilesQueryInput,
+    type DockerContainerLogsStreamQueryInput,
+    type DockerContainerProcessLogsStreamQueryInput,
+    type DockerContainerProcessesQueryInput,
+    type DockerContainerProcessSignalBodyInput,
+    type DockerContainerReadFileQueryInput,
+    type DockerContainerRenamePathBodyInput,
+    type DockerContainerWriteFileBodyInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
+import {
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../../../core/runtime.errors'
 import { buildFileListing, type FileMutationAck } from '../container-file-ops'
 import {
     parseContainerLogEntries,
@@ -30,6 +37,7 @@ import {
 } from '../container-ops-parsing/container-ops-parsing'
 import {
     escapeShellArg,
+    formatError,
     logMatchesProcess,
     normalizeContainerPath,
 } from '../container-runtime-helpers/container-runtime-helpers'
@@ -125,6 +133,17 @@ export type DockerContainerOpsShape = {
             generatedAt: string
             encoding: 'utf8'
             content: string
+        },
+        unknown,
+        DockerEngine
+    >
+    readonly signalProcess: (
+        input: DockerContainerProcessSignalBodyInput
+    ) => Effect.Effect<
+        FileMutationAck & {
+            containerId: string
+            pid: number
+            signal: DockerContainerProcessSignalBodyInput['signal']
         },
         unknown,
         DockerEngine
@@ -288,12 +307,90 @@ export class DockerContainerOps extends Context.Service<
                 }
             })
 
+        signalProcess = (input: DockerContainerProcessSignalBodyInput) =>
+            Effect.gen(function* () {
+                if (!Number.isInteger(input.pid) || input.pid <= 0) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Invalid process id '${String(input.pid)}': pid must be a positive integer.`,
+                        })
+                    )
+                }
+                if (
+                    !(
+                        DOCKER_CONTAINER_PROCESS_SIGNALS as readonly string[]
+                    ).includes(input.signal)
+                ) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Signal '${input.signal}' is not allowed; allowed signals are ${DOCKER_CONTAINER_PROCESS_SIGNALS.join(', ')}.`,
+                        })
+                    )
+                }
+                const script = `kill -s ${escapeShellArg(input.signal)} -- ${escapeShellArg(String(input.pid))}`
+                const result = yield* Effect.result(
+                    runShell(input.containerId, script)
+                )
+                if (Result.isFailure(result)) {
+                    const message = formatError(result.failure)
+                    if (/no such process|esrch/i.test(message)) {
+                        return yield* Effect.fail(
+                            new RuntimeNotFound({
+                                reason: `Process ${String(input.pid)} was not found in container '${input.containerId}' (kill: no such process): ${message}`,
+                            })
+                        )
+                    }
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not send ${input.signal} to process ${String(input.pid)} in container '${input.containerId}' via docker exec: ${message}`,
+                        })
+                    )
+                }
+                return {
+                    ...ack(),
+                    containerId: input.containerId,
+                    pid: input.pid,
+                    signal: input.signal,
+                }
+            })
+
         writeFile = (input: DockerContainerWriteFileBodyInput) =>
             Effect.gen(function* () {
                 const containerPath = normalizeContainerPath(input.path)
-                const encoded = Buffer.from(input.content, 'utf8').toString(
-                    'base64'
-                )
+                const encoding = input.encoding ?? 'utf8'
+                let bytes: Buffer
+                if (encoding === 'base64') {
+                    const normalized = input.content
+                    const validBase64 =
+                        normalized.length % 4 === 0 &&
+                        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(
+                            normalized
+                        )
+                    if (!validBase64) {
+                        return yield* Effect.fail(
+                            new RuntimeInvalid({
+                                reason: `Invalid base64 content for '${containerPath}': expected canonical padded base64.`,
+                            })
+                        )
+                    }
+                    bytes = Buffer.from(normalized, 'base64')
+                } else if (encoding === 'utf8') {
+                    bytes = Buffer.from(input.content, 'utf8')
+                } else {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Unsupported file encoding '${String(encoding)}'; expected 'utf8' or 'base64'.`,
+                        })
+                    )
+                }
+                if (bytes.byteLength > DOCKER_CONTAINER_FILE_MAX_BYTES) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `File content for '${containerPath}' is ${String(bytes.byteLength)} bytes, above the ${String(DOCKER_CONTAINER_FILE_MAX_BYTES)} byte limit.`,
+                        })
+                    )
+                }
+                const encoded = bytes.toString('base64')
                 const mkdirPrefix = input.createParents
                     ? `mkdir -p ${escapeShellArg(path.posix.dirname(containerPath))} && `
                     : ''

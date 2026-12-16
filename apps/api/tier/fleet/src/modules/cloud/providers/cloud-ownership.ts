@@ -1,7 +1,12 @@
+import { createHash } from 'node:crypto'
+
 import type { CloudProviderServer } from './cloud-provider.types'
 
 /** The label/tag every platform-created machine carries. */
 export const CLOUD_MANAGED_LABEL = 'deployer-managed'
+
+/** The provider label/tag an operator writes to prove ownership before adoption. */
+export const CLOUD_ADOPT_PROOF_LABEL = 'deployer-adopt-proof'
 
 /** The label/tag that names the local `cloud_servers` row that owns a machine. */
 export function cloudServerLabel(serverId: string): string {
@@ -46,4 +51,53 @@ export function isOwnedByPlatform(
         server.ownership[CLOUD_MANAGED_LABEL] === 'true' &&
         server.ownership[cloudServerLabel(localServerId)] === 'true'
     )
+}
+
+/**
+ * The adoption proof an operator wrote onto the provider's labels/tags, or null.
+ *
+ * Hetzner labels have a value: `deployer-adopt-proof: <proof>`. DigitalOcean tags have no
+ * value, so the proof is encoded in the tag name read back as `{ [tag]: 'true' }`:
+ * `deployer-adopt-proof:<proof>`. Anything else is not a proof.
+ */
+export function providerAdoptionProofOf(
+    server: CloudProviderServer
+): string | null {
+    const direct = server.ownership[CLOUD_ADOPT_PROOF_LABEL]
+    if (typeof direct === 'string' && direct.trim() !== '') {
+        return direct.trim()
+    }
+    const prefix = `${CLOUD_ADOPT_PROOF_LABEL}:`
+    for (const [key, value] of Object.entries(server.ownership)) {
+        if (key.startsWith(prefix) && value === 'true') {
+            const proof = key.slice(prefix.length).trim()
+            if (proof !== '') return proof
+        }
+    }
+    return null
+}
+
+/** Hash the stored proof so the raw nonce is never kept in the database. */
+export function adoptionProofHash(proof: string): string {
+    return createHash('sha256').update(proof).digest('hex')
+}
+
+/** Whether the provider-reported machine carries the exact proof the operator supplied. */
+export function hasAdoptionProof(
+    server: CloudProviderServer,
+    proof: string
+): boolean {
+    const reported = providerAdoptionProofOf(server)
+    return reported !== null && reported === proof
+}
+
+/** Whether a remote machine still matches the proof hash persisted when it was adopted. */
+export function hasStoredAdoptionProof(
+    server: CloudProviderServer,
+    storedHash: string | null | undefined
+): boolean {
+    if (storedHash === null || storedHash === undefined || storedHash === '')
+        return false
+    const reported = providerAdoptionProofOf(server)
+    return reported !== null && adoptionProofHash(reported) === storedHash
 }

@@ -13,6 +13,7 @@ const AT = new Date('2026-12-09T12:00:00.000Z')
 
 const hold = (patch: Partial<LegalHoldWindow> = {}): LegalHoldWindow => ({
     scope: 'platform_audit',
+    status: 'active',
     actorUserId: null,
     resourceType: null,
     resourceId: null,
@@ -109,10 +110,33 @@ describe('the legal-hold matcher', () => {
     it('never matches a released hold, whatever its selectors', () => {
         const released = hold({
             actorUserId: 'user-1',
+            status: 'released',
             releasedAt: new Date('2026-12-08T00:00:00.000Z'),
         })
         expect(legalHoldIsActive(released)).toBe(false)
         expect(holdCoversEvent(released, event())).toBe(false)
+    })
+
+    it('requires both active status and no release instant', () => {
+        expect(legalHoldIsActive(hold({ status: 'active' }))).toBe(true)
+        expect(legalHoldIsActive(hold({ status: 'pending' }))).toBe(false)
+        expect(legalHoldIsActive(hold({ status: 'rejected' }))).toBe(false)
+        expect(
+            legalHoldIsActive(
+                hold({ status: 'active', releasedAt: new Date(AT) })
+            )
+        ).toBe(false)
+        expect(
+            legalHoldIsActive(
+                hold({ status: 'released', releasedAt: new Date(AT) })
+            )
+        ).toBe(false)
+        expect(holdCoversEvent(hold({ status: 'pending' }), event())).toBe(
+            false
+        )
+        expect(holdCoversEvent(hold({ status: 'rejected' }), event())).toBe(
+            false
+        )
     })
 
     it('never matches across scopes', () => {

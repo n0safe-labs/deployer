@@ -1,0 +1,35 @@
+{
+    "name": "unary-processes-task-run",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/tasks",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-task-run"
+        },
+        "body": "{\"command\":[\"echo\",\"hello\"],\"ttlSeconds\":60}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "image": "ghcr.io/deployer/conformance@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "status": "succeeded",
+            "exitCode": 0,
+            "output": "conformance task output\n",
+            "outputTruncated": false,
+            "timedOut": false,
+            "timeoutMs": 10000,
+            "ttlSeconds": 60,
+            "maxOutputBytes": 65536,
+            "error": null
+        }
+    },
+    "requires": "fake-agent"
+}

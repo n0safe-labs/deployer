@@ -1,17 +1,23 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
-import type { RequirementsOf } from '@n0safe-labs/effect-core'
+import { CurrentActor, type RequirementsOf } from '@n0safe-labs/effect-core'
 
 import type {
     CloudAccountValidation,
+    CloudAccountValidationRecord,
     CloudAccountView,
     CloudProvider,
     CreateCloudAccountInput,
     UpdateCloudAccountInput,
 } from '@deployer/fleet-contracts'
-import type { CloudAccountRow } from '@deployer/schema/global/fleet/cloud'
+import type {
+    CloudAccountRow,
+    CloudAccountValidationRow,
+} from '@deployer/schema/global/fleet/cloud'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { attempt, describeFailure } from '@deployer/shared/core/utils/effects'
 
+import { FleetDb } from '@/core/database/fleet-db'
 import { FleetConflict, FleetNotFound } from '@/core/fleet.errors'
 
 import { CloudProviderApis } from '../../providers/cloud-provider-apis.service'
@@ -37,6 +43,20 @@ function toView(row: CloudAccountRow): CloudAccountView {
         isActive: row.isActive,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+function toValidationRecord(
+    row: CloudAccountValidationRow
+): CloudAccountValidationRecord {
+    return {
+        id: row.id,
+        accountId: row.accountId,
+        valid: row.valid,
+        detail: row.detail,
+        checkedAt: row.checkedAt.toISOString(),
+        actorId: row.actorId,
+        createdAt: row.createdAt.toISOString(),
     }
 }
 
@@ -70,6 +90,14 @@ export type CloudAccountsServiceShape = {
         unknown,
         CloudAccountRequirements
     >
+    readonly listValidations: (
+        id: string,
+        limit?: number
+    ) => Effect.Effect<
+        CloudAccountValidationRecord[],
+        unknown,
+        CloudAccountRequirements
+    >
 }
 
 /**
@@ -84,6 +112,37 @@ export class CloudAccountsService extends Context.Service<
     CloudAccountsServiceShape
 >()('fleet/CloudAccountsService') {
     static readonly live = class CloudAccountsServiceImpl implements CloudAccountsServiceShape {
+        private actorId(): Effect.Effect<string | null> {
+            return Effect.serviceOption(CurrentActor).pipe(
+                Effect.map((actor) =>
+                    Option.isSome(actor) ? actor.value.id : null
+                )
+            )
+        }
+
+        private recordValidation(
+            store: CloudAccountsStoreShape,
+            input: {
+                readonly accountId: string
+                readonly valid: boolean
+                readonly detail: string | null
+                readonly checkedAt: Date
+                readonly actorId: string | null
+            }
+        ): Effect.Effect<
+            CloudAccountValidationRow,
+            unknown,
+            FleetDb | DatabasePort
+        > {
+            return store.recordValidation({
+                accountId: input.accountId,
+                valid: input.valid,
+                detail: input.detail,
+                checkedAt: input.checkedAt,
+                actorId: input.actorId,
+            })
+        }
+
         list(): ReturnType<CloudAccountsServiceShape['list']> {
             return Effect.gen(function* () {
                 const store = yield* CloudAccountsStore
@@ -95,7 +154,7 @@ export class CloudAccountsService extends Context.Service<
         create(
             input: CreateCloudAccountInput
         ): ReturnType<CloudAccountsServiceShape['create']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const store = yield* CloudAccountsStore
                 const apis = yield* CloudProviderApis
 
@@ -147,6 +206,14 @@ export class CloudAccountsService extends Context.Service<
                                 )
                         )
                     )
+                const actorId = yield* this.actorId()
+                yield* this.recordValidation(store, {
+                    accountId: row.id,
+                    valid: true,
+                    detail: null,
+                    checkedAt: new Date(),
+                    actorId,
+                })
                 return toView(row)
             })
         }
@@ -155,7 +222,7 @@ export class CloudAccountsService extends Context.Service<
             id: string,
             input: UpdateCloudAccountInput
         ): ReturnType<CloudAccountsServiceShape['update']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const store = yield* CloudAccountsStore
                 const apis = yield* CloudProviderApis
                 const current = yield* store.findById(id)
@@ -180,19 +247,45 @@ export class CloudAccountsService extends Context.Service<
                 }
 
                 const token = input.apiToken
+                const actorId = yield* this.actorId()
                 if (token !== undefined) {
+                    const checkedAt = new Date()
                     yield* attempt(() =>
                         apis
                             .forToken(current.provider as CloudProvider, token)
                             .validateToken()
                     ).pipe(
-                        Effect.mapError((cause) =>
-                            cloudProviderFailure(
-                                cause,
-                                `Could not validate the ${current.provider} API token`,
-                                token
-                            )
-                        )
+                        Effect.matchEffect({
+                            onFailure: (cause) =>
+                                Effect.gen({ self: this }, function* () {
+                                    const detail = redactSecret(
+                                        describeFailure(cause),
+                                        token
+                                    )
+                                    yield* this.recordValidation(store, {
+                                        accountId: id,
+                                        valid: false,
+                                        detail,
+                                        checkedAt,
+                                        actorId,
+                                    })
+                                    return yield* Effect.fail(
+                                        cloudProviderFailure(
+                                            cause,
+                                            `Could not validate the ${current.provider} API token`,
+                                            token
+                                        )
+                                    )
+                                }),
+                            onSuccess: () =>
+                                this.recordValidation(store, {
+                                    accountId: id,
+                                    valid: true,
+                                    detail: null,
+                                    checkedAt,
+                                    actorId,
+                                }).pipe(Effect.asVoid),
+                        })
                     )
                 }
 
@@ -243,7 +336,7 @@ export class CloudAccountsService extends Context.Service<
         validate(
             id: string
         ): ReturnType<CloudAccountsServiceShape['validate']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const store = yield* CloudAccountsStore
                 const apis = yield* CloudProviderApis
                 const row = yield* store.findById(id)
@@ -252,12 +345,23 @@ export class CloudAccountsService extends Context.Service<
                         new FleetNotFound({ reason: `No cloud account ${id}` })
                     )
                 }
+                const actorId = yield* this.actorId()
+                const checkedAt = new Date()
                 if (row.apiToken.length === 0) {
+                    const detail =
+                        'The account has no API token. Set a new credential.'
+                    yield* this.recordValidation(store, {
+                        accountId: row.id,
+                        valid: false,
+                        detail,
+                        checkedAt,
+                        actorId,
+                    })
                     return {
                         valid: false,
-                        detail: 'The account has no API token. Set a new credential.',
-                        checkedAt: new Date().toISOString(),
-                    }
+                        detail,
+                        checkedAt: checkedAt.toISOString(),
+                    } satisfies CloudAccountValidation
                 }
                 const result = yield* attempt(() =>
                     apis
@@ -275,10 +379,34 @@ export class CloudAccountsService extends Context.Service<
                         onSuccess: () => ({ valid: true, detail: null }),
                     })
                 )
+                yield* this.recordValidation(store, {
+                    accountId: row.id,
+                    valid: result.valid,
+                    detail: result.detail,
+                    checkedAt,
+                    actorId,
+                })
                 return {
                     ...result,
-                    checkedAt: new Date().toISOString(),
+                    checkedAt: checkedAt.toISOString(),
                 } satisfies CloudAccountValidation
+            })
+        }
+
+        listValidations(
+            id: string,
+            limit?: number
+        ): ReturnType<CloudAccountsServiceShape['listValidations']> {
+            return Effect.gen(function* () {
+                const store = yield* CloudAccountsStore
+                const row = yield* store.findById(id)
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new FleetNotFound({ reason: `No cloud account ${id}` })
+                    )
+                }
+                const rows = yield* store.listValidations(id, limit ?? 50)
+                return rows.map(toValidationRecord)
             })
         }
     }

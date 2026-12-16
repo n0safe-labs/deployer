@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "assertion": {
+      "maxLength": 16384,
+      "minLength": 1,
+      "type": "string"
+    },
+    "audience": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "assertion",
+    "audience"
+  ],
+  "type": "object"
+}

@@ -48,9 +48,10 @@ const mint = (claims: {
         v: 1,
         jti: claims.jti,
         gen: 1,
-        org: 'org-1',
+        org: ORG_ID,
         project: 'proj-1',
         environment: 'production',
+        environmentId: ENV_ID,
         service: claims.service,
         sub: claims.service,
         workload: claims.workload,
@@ -67,12 +68,15 @@ const mint = (claims: {
     return `${signingInput}.${signature}`
 }
 
+const ORG_ID = '00000000-0000-4000-8000-000000000001'
+const ENV_ID = '00000000-0000-4000-8000-000000000002'
+
 const fullToken = mint({
     jti: 'credential-full',
     service: 'api',
     workload: 'api:production',
     deployment: 'dep-api-1',
-    scopes: ['identity', 'discovery'],
+    scopes: ['identity', 'discovery', 'config.read', 'flags.read'],
 })
 
 const limitedToken = mint({
@@ -90,14 +94,14 @@ const storedCredentials = [
     {
         credentialId: 'credential-full',
         tokenHash: sha256(fullToken),
-        organizationId: 'org-1',
+        organizationId: ORG_ID,
         projectId: 'proj-1',
         workloadId: 'api:production',
         serviceId: 'api',
         deploymentId: 'dep-api-1',
         environment: 'production',
         nodeId: 'node-a',
-        scopes: ['identity', 'discovery'],
+        scopes: ['identity', 'discovery', 'config.read', 'flags.read'],
         status: 'active' as const,
         generation: 1,
         issuedAt: NOW_SECONDS * 1000,
@@ -109,7 +113,7 @@ const storedCredentials = [
     {
         credentialId: 'credential-limited',
         tokenHash: sha256(limitedToken),
-        organizationId: 'org-1',
+        organizationId: ORG_ID,
         projectId: 'proj-1',
         workloadId: 'limited:production',
         serviceId: 'limited',
@@ -143,6 +147,8 @@ const ENV_KEYS = [
     'MESH_NODE_ID',
     'NODE_AGENT_SOCKET_UID',
     'NODE_AGENT_SOCKET_GID',
+    'DEPLOYER_APP_ORIGIN_RUNTIME',
+    'NODE_AGENT_RUNTIME_POLICY_REMOTE',
 ] as const
 
 type EnvKey = (typeof ENV_KEYS)[number]
@@ -187,6 +193,7 @@ const setCommonEnv = (paths: {
     setEnv('MESH_NODE_ID', 'node-a')
     setEnv('NODE_AGENT_SOCKET_UID', String(process.getuid?.() ?? 1001))
     setEnv('NODE_AGENT_SOCKET_GID', String(process.getgid?.() ?? 1001))
+    setEnv('NODE_AGENT_RUNTIME_POLICY_REMOTE', 'false')
 }
 
 type BootedRuntime = {
@@ -233,8 +240,11 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
         await import('@deployer/nest-effect')
     const { Test } = await import('@nestjs/testing')
     const { UnixTransport } = await import('@deployer/effect-unix')
+    const { Effect } = await import('effect')
     const { MeshDirectory } =
         await import('../modules/mesh/services/directory/directory.service')
+    const { RuntimeDiscoveryHealth } =
+        await import('../modules/runtime/services/runtime-discovery-health.service')
     const { RuntimeGovernanceStore } =
         await import('../local/runtime-audit-store/runtime-audit-store')
     const { RuntimeTransportModule } =
@@ -246,7 +256,10 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
             EffectHostModule,
             RuntimeTransportModule,
         ],
-    }).compile()
+    })
+        .overrideProvider(RuntimeDiscoveryHealth)
+        .useValue({ probe: () => Effect.succeed(true) })
+        .compile()
     const app = moduleRef.createNestApplication()
     // `init()` runs the lifecycle that binds the Unix socket; there is no
     // TCP `listen()` — the transport is the only server here.
@@ -423,7 +436,25 @@ describe('runtime transport', () => {
                 protocolVersion: 1,
                 minProtocolVersion: 1,
                 maxProtocolVersion: 1,
-                features: ['identity', 'discovery', 'logs'],
+                features: [
+                    'identity',
+                    'discovery',
+                    'config',
+                    'flags',
+                    'logs',
+                    'metrics',
+                    'usage',
+                    'health',
+                    'storage',
+                    'database',
+                    'secrets',
+                    'processes',
+                    'jobs',
+                    'schedules',
+                    'events',
+                    'auth',
+                    'access_log',
+                ],
             })
         })
 
@@ -434,8 +465,10 @@ describe('runtime transport', () => {
                 deploymentId: 'dep-api-1',
                 projectId: 'proj-1',
                 environment: 'production',
+                organizationId: ORG_ID,
+                environmentId: ENV_ID,
                 node: 'node-a',
-                scopes: ['identity', 'discovery'],
+                scopes: ['identity', 'discovery', 'config.read', 'flags.read'],
                 protocolVersion: 1,
             })
         })
@@ -477,6 +510,8 @@ describe('runtime transport', () => {
                 deploymentId: 'dep-limited-1',
                 projectId: 'proj-1',
                 environment: 'production',
+                organizationId: ORG_ID,
+                environmentId: ENV_ID,
                 node: 'node-a',
                 scopes: ['identity'],
                 protocolVersion: 1,
@@ -487,6 +522,45 @@ describe('runtime transport', () => {
             expect(await httpStatusOf(limitedClient.discovery.list({}))).toBe(
                 403
             )
+        })
+
+        it('wires peer auth and access-log procedures with scope enforcement', async () => {
+            const authHeaders = {
+                authorization: `Bearer ${fullToken}`,
+                'x-deployer-runtime-version': '1',
+            }
+            const peer = await unixFetch(
+                enabledSocketPath,
+                '/api/v1/auth/peer-assertion',
+                {
+                    method: 'POST',
+                    headers: {
+                        ...authHeaders,
+                        'content-type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        audience: 'peer',
+                        targetServiceId: 'svc-other',
+                        scopes: ['peer.read'],
+                    }),
+                }
+            )
+            expect(peer.status).toBe(403)
+            expect(peer.json()).toMatchObject({
+                code: 'PERMISSION_DENIED',
+                requestId: peer.headers['x-request-id'],
+            })
+
+            const accessLog = await unixFetch(
+                enabledSocketPath,
+                '/api/v1/access-log',
+                { headers: authHeaders }
+            )
+            expect(accessLog.status).toBe(403)
+            expect(accessLog.json()).toMatchObject({
+                code: 'PERMISSION_DENIED',
+                requestId: accessLog.headers['x-request-id'],
+            })
         })
 
         // The successful read is covered at the service level: this boot has
@@ -549,26 +623,75 @@ describe('runtime transport', () => {
                 true
             )
             expect(paths).toEqual(
-                expect.arrayContaining(['/api/v1/meta', '/api/v1/logs/stream'])
+                expect.arrayContaining([
+                    '/api/v1/meta',
+                    '/api/v1/logs/stream',
+                    '/api/v1/storage/volumes',
+                    '/api/v1/storage/presign/get',
+                    '/api/v1/storage/presign/put',
+                    '/api/v1/storage/credentials/redeem',
+                    '/api/v1/databases',
+                    '/api/v1/databases/connection-helper',
+                    '/api/v1/databases/rotate-credentials',
+                    '/api/v1/databases/branches',
+                    '/api/v1/databases/branches/{branchId}',
+                    '/api/v1/secrets',
+                    '/api/v1/secrets/read',
+                    '/api/v1/secrets/rotate',
+                    '/api/v1/processes',
+                    '/api/v1/processes/{processId}',
+                    '/api/v1/processes/{processId}/stop',
+                    '/api/v1/processes/{processId}/restart',
+                    '/api/v1/processes/{processId}/logs',
+                    '/api/v1/processes/exec',
+                    '/api/v1/processes/tasks',
+                    '/api/v1/processes/tasks/{taskId}',
+                    '/api/v1/jobs',
+                    '/api/v1/jobs/{jobId}',
+                    '/api/v1/jobs/{jobId}/await',
+                    '/api/v1/schedules',
+                    '/api/v1/schedules/{scheduleId}',
+                    '/api/v1/schedules/{scheduleId}/update',
+                    '/api/v1/schedules/{scheduleId}/pause',
+                    '/api/v1/schedules/{scheduleId}/resume',
+                    '/api/v1/schedules/{scheduleId}/run-now',
+                    '/api/v1/schedules/{scheduleId}/runs',
+                    '/api/v1/schedules/{scheduleId}/runs/{runId}',
+                    '/api/v1/events',
+                    '/api/v1/events/lifecycle',
+                    '/api/v1/auth/peer-assertion',
+                    '/api/v1/auth/peer/verify',
+                    '/api/v1/access-log',
+                ])
             )
+            expect(doc.paths['/api/v1/databases/branches'].get).toBeDefined()
+            expect(doc.paths['/api/v1/databases/branches'].post).toBeDefined()
+            expect(
+                doc.paths['/api/v1/databases/branches/{branchId}'].delete
+            ).toBeDefined()
             expect(doc.components.parameters.RuntimeVersion).toMatchObject({
                 name: 'X-Deployer-Runtime-Version',
                 in: 'header',
                 required: true,
             })
             for (const path of paths) {
-                const operation = doc.paths[path].get
-                expect(operation.parameters).toEqual(
-                    expect.arrayContaining([
-                        { $ref: '#/components/parameters/RuntimeVersion' },
-                    ])
-                )
-                expect(operation.responses['403']).toEqual({
-                    $ref: '#/components/responses/PermissionDenied',
-                })
-                expect(operation.responses['426']).toEqual({
-                    $ref: '#/components/responses/VersionMismatch',
-                })
+                const operations = Object.entries(
+                    doc.paths[path] as Record<string, any>
+                ).filter(([key]) => key !== 'parameters')
+                expect(operations.length).toBeGreaterThan(0)
+                for (const [, operation] of operations) {
+                    expect(operation.parameters).toEqual(
+                        expect.arrayContaining([
+                            { $ref: '#/components/parameters/RuntimeVersion' },
+                        ])
+                    )
+                    expect(operation.responses['403']).toEqual({
+                        $ref: '#/components/responses/PermissionDenied',
+                    })
+                    expect(operation.responses['426']).toEqual({
+                        $ref: '#/components/responses/VersionMismatch',
+                    })
+                }
             }
             expect(doc.components.schemas.RuntimeErrorBody).toBeDefined()
             expect(doc.components.responses.VersionMismatch).toBeDefined()

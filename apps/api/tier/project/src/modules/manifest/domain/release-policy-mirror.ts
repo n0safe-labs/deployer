@@ -13,8 +13,9 @@ import {
  *   - `releases.freezeWindows` — consumed by `deployment-freeze.policy.ts`
  *   - `releases.approvals` / `releases.approvers` — consumed by
  *     `deployment-approval.policy.ts`
- *   - `releases.rollback` — the rollback queue gate (no consumer yet)
+ *   - `releases.rollback` — the rollback queue gate
  *   - `releases.mode` — the trigger gate's mode (also mirrored per provider)
+ *   - `releases.concurrency` — allow | queue | cancel, enforced by the deployment queue
  */
 export const RELEASE_POLICY_SETTING_KEYS = {
     freezeWindows: 'releases.freezeWindows',
@@ -22,6 +23,7 @@ export const RELEASE_POLICY_SETTING_KEYS = {
     approvers: 'releases.approvers',
     rollback: 'releases.rollback',
     mode: 'releases.mode',
+    concurrency: 'releases.concurrency',
 } as const
 
 export type ReleasePolicySettingKey =
@@ -104,6 +106,7 @@ export function releasePolicyMirror(
             [RELEASE_POLICY_SETTING_KEYS.approvers]: policy.approvalsRequired,
             [RELEASE_POLICY_SETTING_KEYS.rollback]: policy.rollback,
             [RELEASE_POLICY_SETTING_KEYS.mode]: policy.mode,
+            [RELEASE_POLICY_SETTING_KEYS.concurrency]: policy.concurrency,
         },
     }
 }

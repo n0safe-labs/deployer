@@ -345,7 +345,8 @@ export class GroupController {
                 return yield* settings.explain(
                     actorFromContext(context).userId,
                     input.params.groupId,
-                    input.query.key
+                    input.query.key,
+                    input.query.envKind ?? null
                 )
             })
     }

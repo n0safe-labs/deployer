@@ -3,6 +3,7 @@ import { Context, Effect } from 'effect'
 import type {
     mfaPolicyUpdateBody,
     ssoProviderCreateBody,
+    ssoProviderProbeBody,
     ssoProviderUpdateBody,
 } from '@deployer/bff-contracts'
 
@@ -12,20 +13,35 @@ import type z from 'zod/v4'
 
 type CreateProviderInput = z.input<typeof ssoProviderCreateBody>
 type UpdateProviderInput = z.input<typeof ssoProviderUpdateBody>
+type ProbeProviderInput = z.input<typeof ssoProviderProbeBody>
 type UpdateMfaPolicyInput = z.input<typeof mfaPolicyUpdateBody>
 
 /**
  * The SSO/SCIM administration screen.
  *
- * The identity service owns the policy: provider validation, sealed secrets, the restart flag and
- * the SCIM token digest. This service forwards the caller's credentials and lets a refusal arrive
- * as the identity service's typed error — re-checking a capability here would be a second policy.
+ * The identity service owns the policy: provider validation, sealed secrets, the runtime status and the SCIM token
+ * digest. This service forwards the caller's credentials and lets a refusal arrive as the identity service's typed
+ * error — re-checking a capability here would be a second policy.
  */
 class IdentitySsoServiceImpl {
     list() {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
             return yield* identity.effect.sso.providers.list()
+        })
+    }
+
+    status() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.providers.status()
+        })
+    }
+
+    reload() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.providers.reload({})
         })
     }
 
@@ -54,10 +70,10 @@ class IdentitySsoServiceImpl {
         })
     }
 
-    probe(discoveryUrl: string) {
+    probe(body: ProbeProviderInput) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
-            return yield* identity.effect.sso.providers.probe({ discoveryUrl })
+            return yield* identity.effect.sso.providers.probe(body)
         })
     }
 
@@ -68,6 +84,39 @@ class IdentitySsoServiceImpl {
         })
     }
 
+    listDomains() {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.domains.list()
+        })
+    }
+
+    createDomainChallenge(domain: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.domains.createChallenge({
+                domain,
+            })
+        })
+    }
+
+    verifyDomain(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.domains.verify({ id })
+        })
+    }
+
+    removeDomain(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.sso.domains.remove({
+                params: { id },
+            })
+            return { deleted: true as const }
+        })
+    }
+
     listScimTokens() {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
@@ -75,10 +124,13 @@ class IdentitySsoServiceImpl {
         })
     }
 
-    createScimToken(name: string) {
+    createScimToken(name: string, organizationId?: string | null) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
-            return yield* identity.effect.sso.scimTokens.create({ name })
+            return yield* identity.effect.sso.scimTokens.create({
+                name,
+                ...(organizationId === undefined ? {} : { organizationId }),
+            })
         })
     }
 
@@ -87,6 +139,25 @@ class IdentitySsoServiceImpl {
             const identity = yield* IdentityReadsPort
             yield* identity.effect.sso.scimTokens.revoke({ params: { id } })
             return { revoked: true as const }
+        })
+    }
+
+    listScimGroups(organizationId?: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.scimGroups.list({
+                query: organizationId === undefined ? {} : { organizationId },
+            })
+        })
+    }
+
+    setScimGroupRole(id: string, role: string | null) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.sso.scimGroups.setRole({
+                params: { id },
+                body: { role },
+            })
         })
     }
 

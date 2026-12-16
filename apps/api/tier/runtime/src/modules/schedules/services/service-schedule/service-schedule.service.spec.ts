@@ -30,6 +30,7 @@ const schedule = (
     overlap: 'skip',
     command: 'node scripts/backup.js',
     steps: null,
+    placement: { provider: 'docker' },
     retries: 0,
     pausedAt: null,
     pausedBy: null,

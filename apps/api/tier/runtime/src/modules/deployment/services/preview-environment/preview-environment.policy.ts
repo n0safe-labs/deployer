@@ -5,6 +5,8 @@ import {
     resolvePreviewPolicy,
     type PreviewPolicy,
     type PreviewRunPlan,
+    type PreviewSecretClassificationValue,
+    type PreviewSecretInheritance,
     type PreviewSecretsPolicy,
 } from '@deployer/runtime-contracts'
 import type { PreviewEnvOverlayStrategy } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
@@ -66,6 +68,18 @@ export function previewEnvironmentOverlay(input: {
     secretsPolicy?: PreviewSecretsPolicy
     /** F05 preview-secret bindings resolved from `preview_secret_bindings`. */
     bindingValues?: Record<string, string>
+    /** Explicit inheritance rule; legacy `secretsPolicy` keeps its old default when absent. */
+    secretInheritance?: PreviewSecretInheritance
+    /** Explicit per-key classification; unclassified keys are treated as secrets. */
+    secretClassification?: Readonly<
+        Record<string, PreviewSecretClassificationValue>
+    >
+    /** Classification of a binding value (`sealed` refs are preserved verbatim). */
+    bindingClassification?: Readonly<
+        Record<string, PreviewSecretClassificationValue>
+    >
+    /** Bindings that come from the baseline: only applied when inheritance allows the key. */
+    bindingInheritFromBaseline?: Readonly<Record<string, boolean>>
 }): {
     base: Record<string, string>
     overlay: Record<string, string>
@@ -79,32 +93,53 @@ export function previewEnvironmentOverlay(input: {
     if (input.secretsPolicy === undefined) {
         return { base: input.base, overlay: input.overlay, strategy: 'merge' }
     }
-    const bindings = input.bindingValues ?? {}
-    switch (input.secretsPolicy) {
-        case 'inherit-baseline':
-            // Borrowed baseline values plus preview-scoped bindings; bindings win.
-            return {
-                base: input.base,
-                overlay: { ...input.overlay, ...bindings },
-                strategy: 'merge',
-            }
-        case 'preview-scoped':
-            // The runtime only has flat maps and cannot classify base keys as
-            // secrets, so preview-scoped withholds the whole baseline and keeps
-            // the preview environment's own variables plus preview bindings.
-            return {
-                base: {},
-                overlay: { ...input.overlay, ...bindings },
-                strategy: 'merge',
-            }
-        case 'none':
-            // No secrets at all: withhold the baseline and every secret binding;
-            // the preview environment's own (non-secret) variables still apply.
-            return {
-                base: {},
-                overlay: input.overlay,
-                strategy: 'merge',
-            }
+    const classification = input.secretClassification
+    const explicitInheritance = input.secretInheritance !== undefined
+    const mode: 'none' | 'allow-list' | 'all' =
+        input.secretInheritance?.mode ??
+        (input.secretsPolicy === 'inherit-baseline'
+            ? classification === undefined
+                ? // Legacy compatibility: inherit-baseline without explicit
+                  // classification keeps inheriting the whole baseline.
+                  'all'
+                : 'allow-list'
+            : 'none')
+    const allowKeys = new Set(input.secretInheritance?.allowKeys ?? [])
+    const baselineAllowed = (key: string): boolean => {
+        if (input.secretsPolicy === 'none') return false
+        if (mode === 'all') return true
+        if (classification?.[key] === 'non-secret') return true
+        if (mode === 'allow-list' && allowKeys.has(key)) return true
+        return false
+    }
+
+    // Withhold baseline secrets unless the explicit inheritance/classification
+    // allows the key. Baseline values are never rewritten, only selected.
+    const base: Record<string, string> = {}
+    for (const [key, value] of Object.entries(input.base)) {
+        if (baselineAllowed(key)) base[key] = value
+    }
+
+    const bindings: Record<string, string> = {}
+    if (input.secretsPolicy !== 'none') {
+        for (const [key, value] of Object.entries(input.bindingValues ?? {})) {
+            const inheritsFromBaseline =
+                input.bindingInheritFromBaseline?.[key] === true
+            if (inheritsFromBaseline && !baselineAllowed(key)) continue
+            // Sealed references stay exactly as stored; resolution happens at
+            // deploy time and never exposes a value here.
+            bindings[key] = value
+        }
+    }
+
+    // Preview-scoped overlay values and bindings win over baseline values.
+    return {
+        base,
+        overlay: {
+            ...input.overlay,
+            ...bindings,
+        },
+        strategy: 'merge',
     }
 }
 

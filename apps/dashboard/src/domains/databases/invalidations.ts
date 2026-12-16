@@ -27,7 +27,10 @@ type DatabasesQueryKeyFactories = Pick<
     | 'backupExecutionList'
     | 'pitrStatus'
     | 'pitrWal'
+    | 'pitrRestoreHistory'
     | 'haStatus'
+    | 'volumeBackupScheduleList'
+    | 'volumeBackupScheduleRuns'
     | 'branchList'
     | 'branchListForSource'
     | 'branchGet'
@@ -48,7 +51,10 @@ const databasesQueryKeys = (keys: DatabasesQueryKeyFactories): QueryKey[] => [
     keys.backupExecutionList(),
     keys.pitrStatus(),
     keys.pitrWal(),
+    keys.pitrRestoreHistory(),
     keys.haStatus(),
+    keys.volumeBackupScheduleList(),
+    keys.volumeBackupScheduleRuns(),
     keys.branchList(),
     keys.branchListForSource(),
     keys.branchGet(),
@@ -94,9 +100,15 @@ export const databasesInvalidations = defineInvalidations(databasesEndpoints, {
     pitrDisable: ({ keys }) => databasesQueryKeys(keys),
     pitrBaseBackup: ({ keys }) => databasesQueryKeys(keys),
     pitrRestore: ({ keys }) => databasesQueryKeys(keys),
+    pitrRollback: ({ keys }) => databasesQueryKeys(keys),
     haEnable: ({ keys }) => databasesQueryKeys(keys),
     haDisable: ({ keys }) => databasesQueryKeys(keys),
     haFailover: ({ keys }) => databasesQueryKeys(keys),
+    haUpdate: ({ keys }) => databasesQueryKeys(keys),
+    volumeBackupScheduleCreate: ({ keys }) => databasesQueryKeys(keys),
+    volumeBackupScheduleUpdate: ({ keys }) => databasesQueryKeys(keys),
+    volumeBackupScheduleDelete: ({ keys }) => databasesQueryKeys(keys),
+    volumeBackupScheduleRun: ({ keys }) => databasesQueryKeys(keys),
     branchCreate: ({ keys }) => databasesQueryKeys(keys),
     branchDelete: ({ keys }) => databasesQueryKeys(keys),
     branchClone: ({ keys }) => databasesQueryKeys(keys),

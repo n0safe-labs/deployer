@@ -56,3 +56,17 @@ export function mayImpersonatePerson(
     }
     return target.roleRank < viewer.rank
 }
+
+/** Revoking every session is a critical admin action: capability, rank, and step-up gate it. */
+export function mayRevokeAllSessions(input: {
+    readonly viewer: ViewerAuthority | undefined
+    readonly target: TargetAuthority
+    readonly canDeleteSessions: boolean
+    readonly blocked: boolean
+}): boolean {
+    return (
+        input.canDeleteSessions &&
+        !input.blocked &&
+        mayAdministerPerson(input.viewer, input.target)
+    )
+}

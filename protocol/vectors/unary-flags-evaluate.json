@@ -1,0 +1,31 @@
+{
+    "name": "unary-flags-evaluate",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/flags/evaluate",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-flags-evaluate"
+        },
+        "body": "{\"key\":\"checkout.new\",\"fallback\":false,\"subjectId\":\"subject-1\"}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "key": "checkout.new",
+            "value": true,
+            "kind": "boolean",
+            "source": "flag",
+            "reason": "matched",
+            "flagId": "flag_1",
+            "scopeKind": "platform"
+        }
+    },
+    "requires": "fake-agent"
+}

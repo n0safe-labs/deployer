@@ -6,6 +6,7 @@ import {
     isCleanPatch,
     issuesByKey,
     needsSaveConfirmation,
+    originDisplay,
     previewBlocksSave,
     sameSettingsPatch,
 } from './model'
@@ -225,5 +226,65 @@ describe('needsSaveConfirmation', () => {
                 impact({ confirmations: ['This recreates the container.'] })
             )
         ).toBe(true)
+    })
+})
+
+describe('originDisplay', () => {
+    const explanation = {
+        key: 'runtime.replicas',
+        value: 3,
+        source: 'service',
+        steps: [
+            {
+                layer: 'service',
+                action: 'set',
+                value: 3,
+                why: 'set on this service',
+            },
+        ],
+    } as const
+
+    it('keeps non-secret values and every step', () => {
+        expect(originDisplay(explanation, false)).toMatchObject({
+            key: 'runtime.replicas',
+            value: 3,
+            source: 'service',
+            steps: [
+                {
+                    layer: 'service',
+                    action: 'set',
+                    value: 3,
+                    why: 'set on this service',
+                },
+            ],
+        })
+    })
+
+    it('strips values for a secret setting even if a payload carried one', () => {
+        const display = originDisplay(
+            {
+                key: 'runtime.startCommand',
+                value: 'super-secret',
+                source: 'group',
+                steps: [
+                    {
+                        layer: 'group',
+                        action: 'set',
+                        value: 'super-secret',
+                        why: 'from the group',
+                    },
+                    {
+                        layer: 'service',
+                        action: 'skip-locked',
+                        why: 'locked above',
+                    },
+                ],
+            },
+            true
+        )
+        expect('value' in display).toBe(false)
+        expect(display.steps.every((step) => !('value' in step))).toBe(true)
+        expect(JSON.stringify(display)).not.toContain('super-secret')
+        expect(display.steps).toHaveLength(2)
     })
 })

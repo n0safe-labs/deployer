@@ -14,6 +14,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useGithubDetect } from '@/domains/integrations/hooks'
+import type { SourceConnection } from '@/domains/source/model'
 import {
     bestDetection,
     detectSummary,
@@ -153,6 +154,7 @@ export function BuildEditor({
     onChange,
     onDetected,
     context,
+    connections = [],
 }: {
     build: BuildDecl
     source: SourceDecl
@@ -161,10 +163,24 @@ export function BuildEditor({
     onDetected?: (detected: DetectedBuilder) => void
     /** The values a build will actually see, for the preview under a dynamic value. */
     context?: VariableContext
+    /** Connected accounts, to resolve the legacy GitHub app id the detector keys on. */
+    connections?: readonly SourceConnection[]
 }) {
     const repository = splitRepository(source.location)
+    const connection =
+        source.connectionId === null
+            ? undefined
+            : connections.find((entry) => entry.id === source.connectionId)
+    // The detector still reads the legacy GitHub app row; a unified connection
+    // carries that mirror id. A connection with no mirror cannot run detection.
+    const legacyAppId =
+        source.connectionId === null
+            ? null
+            : connection === undefined
+              ? source.connectionId
+              : (connection.legacyAppId ?? null)
     const detect = useGithubDetect(
-        source.connectionId,
+        legacyAppId,
         repository.owner,
         repository.repo,
         { ref: source.ref }
@@ -192,7 +208,7 @@ export function BuildEditor({
     ])
     const canDetect =
         source.provider === 'github' &&
-        source.connectionId !== null &&
+        legacyAppId !== null &&
         repository.owner !== '' &&
         repository.repo !== ''
 

@@ -5,10 +5,10 @@ import type {
     AlertRuleComparator,
     AlertRuleCondition,
     AlertRuleConditionEntry,
-    AlertRuleConditionKind,
     AlertRuleMatch,
     AlertRuleRouting,
     AlertRuleSeverity,
+    AlertRuleSubjectKind,
     AlertSilence,
     PlatformAlert,
     PlatformAlertCode,
@@ -72,7 +72,7 @@ const EVENT_TYPE_BY_CODE: Readonly<Record<PlatformAlertCode, string>> = {
 }
 
 const CONDITION_KIND_BY_CODE: Readonly<
-    Record<PlatformAlertCode, AlertRuleConditionKind>
+    Record<PlatformAlertCode, AlertSignal['kind']>
 > = {
     'node-down': 'engine',
     'deployment-failure-streak': 'metric',
@@ -135,13 +135,60 @@ export function platformAlertMetric(code: PlatformAlertCode): string {
     return `${PLATFORM_ALERT_METRIC_PREFIX}${code}`
 }
 
+/** The platform alert code named by a legacy `platform.alert.<code>` metric rule. */
+export function platformAlertCodeOfMetric(
+    metric: string | null
+): string | null {
+    if (!metric?.startsWith(PLATFORM_ALERT_METRIC_PREFIX)) return null
+    const code = metric.slice(PLATFORM_ALERT_METRIC_PREFIX.length).trim()
+    return code === '' ? null : code
+}
+
+/** The known platform alert code named by a legacy `platform.alert.<code>` metric. */
+export function platformAlertCodeKnown(
+    metric: string | null
+): PlatformAlertCode | null {
+    const code = platformAlertCodeOfMetric(metric)
+    return code !== null && Object.hasOwn(EVENT_TYPE_BY_CODE, code)
+        ? (code as PlatformAlertCode)
+        : null
+}
+
+/**
+ * Subject kind for a rule row, compatible with pre-0312 rows that have no
+ * `alert_rule_subjects` row: legacy `platform.alert.*` metric rules normalize
+ * to `platform_alert`, service+environment narrows to `service_environment`,
+ * and every other row derives from its scope.
+ */
+export function deriveAlertRuleSubjectKind(
+    row: {
+        readonly scope: 'platform' | 'project' | 'service'
+        readonly environmentId: string | null
+        readonly metric: string | null
+    },
+    stored?: AlertRuleSubjectKind | null
+): AlertRuleSubjectKind {
+    if (platformAlertCodeOfMetric(row.metric) !== null) return 'platform_alert'
+    if (
+        stored === 'service' ||
+        stored === 'service_environment' ||
+        stored === 'project' ||
+        stored === 'platform' ||
+        stored === 'platform_alert'
+    )
+        return stored
+    if (row.scope === 'service' && row.environmentId !== null)
+        return 'service_environment'
+    return row.scope
+}
+
 export function platformAlertEventType(code: PlatformAlertCode): string {
     return EVENT_TYPE_BY_CODE[code]
 }
 
 export function platformAlertConditionKind(
     code: PlatformAlertCode
-): AlertRuleConditionKind {
+): AlertSignal['kind'] {
     return CONDITION_KIND_BY_CODE[code]
 }
 
@@ -246,8 +293,10 @@ export function toAlertRuleView(
     row: AlertRuleRow,
     firing: boolean,
     conditions: readonly AlertRuleConditionRow[] = [],
-    escalationPolicyId: string | null = null
+    escalationPolicyId: string | null = null,
+    storedSubjectKind?: AlertRuleSubjectKind | null
 ): AlertRule {
+    const subjectKind = deriveAlertRuleSubjectKind(row, storedSubjectKind)
     const routing: AlertRuleRouting = {
         channelIds: [...row.routing.channelIds],
         allChannels: row.routing.allChannels,
@@ -268,6 +317,7 @@ export function toAlertRuleView(
         projectId: row.projectId,
         serviceId: row.serviceId,
         environmentId: row.environmentId,
+        subjectKind,
         condition,
         conditions: conditions.map((entry): AlertRuleConditionEntry => ({
             id: entry.id,

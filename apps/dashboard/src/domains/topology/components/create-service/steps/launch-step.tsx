@@ -22,7 +22,10 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { useGithubBranches, useGithubRepos } from '@/domains/integrations/hooks'
+import {
+    useConnectionBranches,
+    useConnectionRepositories,
+} from '@/domains/previews/git-connections/hooks'
 import {
     bestDetection,
     messageOf,
@@ -32,7 +35,9 @@ import { useSourceConnections } from '@/domains/source/hooks'
 import {
     defaultBuild,
     emptySource,
+    providerKind,
     sourceFromImage,
+    type SourceConnection,
 } from '@/domains/source/model'
 import { useTemplates } from '@/domains/templates/hooks'
 import type { TemplateEntry, TemplateService } from '@/domains/templates/model'
@@ -306,7 +311,7 @@ export function draftsFor(launch: Launch): ComponentDraft[] {
                 const source = builds
                     ? {
                           ...emptySource('github'),
-                          connectionId: repo.appId,
+                          connectionId: repo.connectionId ?? repo.appId,
                           location: `${repo.owner}/${repo.repo}`,
                           refType: 'branch' as const,
                           ref:
@@ -585,17 +590,36 @@ export function LaunchStep({
     const [reading, setReading] = useState(false)
 
     const { connections } = useSourceConnections()
-    const accounts = connections.filter((entry) => entry.kind === 'github')
-    const location = splitRepository(repository)
-    const repos = useGithubRepos(
-        accountId === '' ? null : accountId,
-        accountId !== ''
+    const accounts = connections.filter(
+        (
+            entry
+        ): entry is SourceConnection & {
+            kind: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
+        } =>
+            entry.kind === 'github' ||
+            entry.kind === 'gitlab' ||
+            entry.kind === 'bitbucket' ||
+            entry.kind === 'gitea'
     )
-    const branches = useGithubBranches(
+    const account =
+        accountId === ''
+            ? undefined
+            : accounts.find((entry) => entry.id === accountId)
+    const accountLabel =
+        account === undefined
+            ? 'Git provider'
+            : providerKind(account.kind).label
+    const browseEnabled = account !== undefined && account.refusal == null
+    const location = splitRepository(repository)
+    const repos = useConnectionRepositories(
+        accountId === '' ? null : accountId,
+        browseEnabled
+    )
+    const branches = useConnectionBranches(
         accountId === '' ? null : accountId,
         location.owner,
         location.repo,
-        accountId !== '' && location.repo !== ''
+        browseEnabled && location.repo !== ''
     )
 
     // The one connected account is the account, as everywhere else in the form.
@@ -610,7 +634,7 @@ export function LaunchStep({
         setRepository(fullName)
         setComposeProposal(null)
         setComposeError(null)
-        const chosen = repos.data?.repos.find(
+        const chosen = repos.data?.repositories.find(
             (entry) => entry.fullName === fullName
         )
         setBranch(chosen?.defaultBranch ?? '')
@@ -710,20 +734,33 @@ export function LaunchStep({
     /**
      * Read the compose file through the provider. The same detector the Builder uses also
      * parses a compose file and returns its services, so the proposal is built from what
-     * GitHub actually contains, not from a paste that might be stale.
+     * the repository actually contains, not from a paste that might be stale.
      */
     const readRepository = async (options: { composeFile?: string } = {}) => {
         if (accountId === '' || location.owner === '' || location.repo === '') {
             setComposeError('Choose an account and a repository first.')
             return
         }
+        if (account === undefined) {
+            setComposeError(
+                'Choose a connected git account before reading a repository.'
+            )
+            return
+        }
+        if (account.kind !== 'github') {
+            setComposeError(
+                `${accountLabel} repositories can be browsed, but reading a compose file from a repository is only available for GitHub connections. Paste the compose file instead.`
+            )
+            return
+        }
+        const credentialId = account.legacyAppId ?? account.id
         setReading(true)
         setComposeError(null)
         setComposeProposal(null)
         try {
             const data = await orpcClient.integrations.githubDetect({
                 params: {
-                    id: accountId,
+                    id: credentialId,
                     owner: location.owner,
                     repo: location.repo,
                 },
@@ -790,10 +827,12 @@ export function LaunchStep({
         if (composeProposal === null) return
         const compose =
             composeMode === 'repository' &&
-            accountId !== '' &&
+            account !== undefined &&
+            account.kind === 'github' &&
             location.repo !== ''
                 ? composeSourceFrom({
-                      appId: accountId,
+                      appId: account.legacyAppId ?? account.id,
+                      connectionId: account.id,
                       owner: location.owner,
                       repo: location.repo,
                       branch,
@@ -984,8 +1023,8 @@ export function LaunchStep({
                             </Button>
                         </>
                     ) : accounts.length === 0 ? (
-                        <InlineAlert tone="warn" title="No GitHub account">
-                            Connect a GitHub app in{' '}
+                        <InlineAlert tone="warn" title="No git account">
+                            Connect a Git provider in{' '}
                             <AppLink
                                 href={SettingsIntegrations()}
                                 className="underline"
@@ -997,10 +1036,21 @@ export function LaunchStep({
                         </InlineAlert>
                     ) : (
                         <div className="space-y-4">
+                            {account?.refusal === null ||
+                            account?.refusal === undefined ? null : (
+                                <InlineAlert
+                                    tone="warn"
+                                    title={account.refusal}
+                                >
+                                    The last probe did not prove this account.
+                                    Probe it again in Integrations, or choose
+                                    another account.
+                                </InlineAlert>
+                            )}
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <Field
                                     label="Account"
-                                    hint="The GitHub app or token that can read the repository."
+                                    hint="The connected git account that can read the repository."
                                 >
                                     <Select
                                         value={
@@ -1019,7 +1069,7 @@ export function LaunchStep({
                                         options={accounts.map((entry) => ({
                                             value: entry.id,
                                             label: entry.name,
-                                            description: entry.detail,
+                                            description: `${providerKind(entry.kind).label} · ${entry.detail}`,
                                         }))}
                                     />
                                 </Field>
@@ -1027,8 +1077,9 @@ export function LaunchStep({
                                     label="Repository"
                                     hint="The repository that holds the compose file."
                                 >
-                                    {repos.data !== undefined &&
-                                    repos.data.repos.length > 0 ? (
+                                    {browseEnabled &&
+                                    repos.data !== undefined &&
+                                    repos.data.repositories.length > 0 ? (
                                         <Select
                                             value={
                                                 repository === ''
@@ -1037,7 +1088,7 @@ export function LaunchStep({
                                             }
                                             onValueChange={chooseRepository}
                                             placeholder="Choose a repository"
-                                            options={repos.data.repos.map(
+                                            options={repos.data.repositories.map(
                                                 (entry) => ({
                                                     value: entry.fullName,
                                                     label: entry.fullName,
@@ -1068,7 +1119,8 @@ export function LaunchStep({
                                     label="Branch"
                                     hint="The file is read at this branch and watched there."
                                 >
-                                    {branches.data !== undefined &&
+                                    {browseEnabled &&
+                                    branches.data !== undefined &&
                                     branches.data.branches.length > 0 ? (
                                         <Select
                                             value={
@@ -1114,14 +1166,14 @@ export function LaunchStep({
                                     </Button>
                                 </div>
                             </div>
-                            {repos.error !== null ? (
+                            {browseEnabled && repos.error !== null ? (
                                 <InlineAlert
                                     tone="warn"
                                     title="The repositories could not be listed"
                                 >
                                     {messageOf(
                                         repos.error,
-                                        'GitHub did not answer. Type the repository above.'
+                                        `${accountLabel} did not answer. Type the repository above.`
                                     )}
                                 </InlineAlert>
                             ) : null}

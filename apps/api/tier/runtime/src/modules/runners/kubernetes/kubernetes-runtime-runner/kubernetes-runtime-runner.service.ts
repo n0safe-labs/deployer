@@ -25,9 +25,18 @@ import { resolveContainerImage } from '../../base/container-image.guard'
 import { mountSourceViolation } from '../../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../../base/pod-guard/pod-guard'
 import {
+    isRuntimeDoorMountTarget,
+    isTrustedWorkloadTokenFileMount,
     resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
     workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
+    type WorkloadRuntimeProvisioning,
 } from '../../base/workload-runtime.guard'
+import {
+    buildWorkloadHardening,
+    failedPrecondition,
+} from '../../base/workload-hardening'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
@@ -70,6 +79,7 @@ import type {
     RuntimeExecutionResult,
 } from '../../runtime-runner.interface'
 import type { ServiceHealthCheckConfig } from '../../runtime-runner.interface'
+import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 const RUNNER_TYPE = 'kubernetes' as const
 const GIB = 1_073_741_824
@@ -133,6 +143,8 @@ type KubernetesDeploymentOptions = {
     readonly storageClass?: string | undefined
     readonly secretRefs?: readonly string[] | undefined
     readonly autoscaling?: KubernetesAutoscalingOptions | undefined
+    readonly runtimeDoor?:
+        { readonly hostPath?: string | undefined } | undefined
 }
 
 type KubernetesVolumePlan = {
@@ -140,6 +152,7 @@ type KubernetesVolumePlan = {
     readonly emptyDirs: KubernetesEmptyDirConfig[]
     readonly environment: Record<string, string>
     readonly labels: Record<string, string>
+    readonly runtimeTokenHostPath: string | null
 }
 
 type RolloutSnapshot = {
@@ -372,12 +385,27 @@ function tmpfsVolumeName(source: string, target: string): string {
 function planVolumes(
     input: RuntimeExecutionInput,
     config: KubernetesClusterConfig,
-    options: KubernetesDeploymentOptions
+    options: KubernetesDeploymentOptions,
+    env: EnvService,
+    runtimeProvisioning: WorkloadRuntimeProvisioning
 ): KubernetesVolumePlan {
-    const mountViolation = mountSourceViolation([
-        ...(input.deployment.mounts ?? []),
+    const tokenMountContext = {
+        deploymentId: input.deployment.deploymentId,
+        serviceId: input.deployment.serviceId,
+        env,
+    }
+    const trustedTokenMount = selectWorkloadTokenFileMount(
+        input.deployment.mounts,
+        tokenMountContext
+    )
+    const userMounts = [
+        ...(input.deployment.mounts ?? []).filter(
+            (mount) =>
+                !isTrustedWorkloadTokenFileMount(mount, tokenMountContext)
+        ),
         ...(input.runtimeRunnerOptions?.mounts ?? []),
-    ])
+    ]
+    const mountViolation = mountSourceViolation(userMounts)
     if (mountViolation !== null) throw mountViolation
     const storage: KubernetesStorageConfig[] = []
     const emptyDirs: KubernetesEmptyDirConfig[] = []
@@ -419,10 +447,7 @@ function planVolumes(
         string,
         NonNullable<RuntimeExecutionInput['deployment']['mounts']>[number]
     >()
-    for (const mount of [
-        ...(input.deployment.mounts ?? []),
-        ...(input.runtimeRunnerOptions?.mounts ?? []),
-    ]) {
+    for (const mount of userMounts) {
         mounts.set(`${mount.type}:${mount.source}:${mount.target}`, mount)
     }
     for (const mount of mounts.values()) {
@@ -431,6 +456,7 @@ function planVolumes(
                 reason: `Mount '${mount.source}' targets '${mount.target}', but a Kubernetes volumeMount path must be absolute`,
             })
         }
+        if (isRuntimeDoorMountTarget(mount.target)) continue
         if (mount.type === 'bind') {
             throw new RuntimeInvalid({
                 reason: `The kubernetes runner cannot bind the host path '${mount.source}' at '${mount.target}': a pod cannot mount a host path declared by the service. Use a 'volume' or 'tmpfs' mount, or deploy with docker_compose.`,
@@ -488,7 +514,16 @@ function planVolumes(
         }
         names.add(entry.name)
     }
-    return { storage, emptyDirs, environment, labels }
+    return {
+        storage,
+        emptyDirs,
+        environment,
+        labels,
+        runtimeTokenHostPath:
+            runtimeProvisioning.enabled && trustedTokenMount !== null
+                ? trustedTokenMount.source
+                : null,
+    }
 }
 
 function normalizeAutoscaling(
@@ -676,13 +711,6 @@ export class KubernetesRuntimeRunner extends Context.Service<
                                   reason: `Invalid workload runtime door configuration: ${String(cause)}`,
                               }),
                 })
-                if (runtimeProvisioning.enabled) {
-                    return yield* Effect.fail(
-                        new RuntimeInvalid({
-                            reason: 'The kubernetes runner cannot mount the node-local workload runtime socket volume; disable NODE_AGENT_RUNTIME_ENABLED or deploy this service with docker_compose',
-                        })
-                    )
-                }
                 yield* Effect.try({
                     try: () => {
                         assertSingleContainerRunnerSupportsPod(
@@ -697,6 +725,55 @@ export class KubernetesRuntimeRunner extends Context.Service<
                     input.runtimeRunnerOptions?.runner === 'kubernetes'
                         ? (input.runtimeRunnerOptions.kubernetes ?? {})
                         : {}
+                const configuredRuntimeHostPath = (
+                    options.runtimeDoor?.hostPath ??
+                    (env as { get(key: string): string | undefined }).get(
+                        'KUBERNETES_RUNTIME_DOOR_HOST_PATH'
+                    ) ??
+                    ''
+                ).trim()
+                if (runtimeProvisioning.enabled) {
+                    if (
+                        configuredRuntimeHostPath === '' ||
+                        !configuredRuntimeHostPath.startsWith('/') ||
+                        configuredRuntimeHostPath.includes('..') ||
+                        /\s/.test(configuredRuntimeHostPath)
+                    ) {
+                        return yield* Effect.fail(
+                            failedPrecondition(
+                                `kubernetes runtime socket door is not configured: the kubernetes runner requires an explicit hostPath mounted from the node-local runtime socket volume; apply the deployer-runtime runtime door manifests (DaemonSet/ConfigMap) or Helm chart and set KUBERNETES_RUNTIME_DOOR_HOST_PATH (an absolute host path such as /var/lib/deployer/node-agent/runtime), or disable NODE_AGENT_RUNTIME_ENABLED or deploy with docker_compose`
+                            )
+                        )
+                    }
+                }
+                const runtimeDoorHostPath =
+                    runtimeProvisioning.enabled &&
+                    configuredRuntimeHostPath !== ''
+                        ? configuredRuntimeHostPath
+                        : null
+                const trustedTokenMount = selectWorkloadTokenFileMount(
+                    input.deployment.mounts,
+                    {
+                        deploymentId: input.deployment.deploymentId,
+                        serviceId: input.deployment.serviceId,
+                        env,
+                    }
+                )
+                const tokenFileMount = runtimeProvisioning.enabled
+                    ? trustedTokenMount
+                    : null
+                const tokenDeliveryViolation =
+                    workloadTokenFileDeliveryViolation({
+                        provisioning: runtimeProvisioning,
+                        environmentVariables:
+                            input.executorOptions?.environmentVariables,
+                        tokenMount: tokenFileMount,
+                        deploymentId: input.deployment.deploymentId,
+                        serviceId: input.deployment.serviceId,
+                    })
+                if (tokenDeliveryViolation !== null) {
+                    return yield* Effect.fail(tokenDeliveryViolation)
+                }
                 const image = yield* Effect.try({
                     try: () =>
                         resolveContainerImage(
@@ -747,7 +824,14 @@ export class KubernetesRuntimeRunner extends Context.Service<
                     catch: (cause) => cause,
                 })
                 const volumePlan = yield* Effect.try({
-                    try: () => planVolumes(input, config, options),
+                    try: () =>
+                        planVolumes(
+                            input,
+                            config,
+                            options,
+                            env,
+                            runtimeProvisioning
+                        ),
                     catch: (cause) =>
                         cause instanceof RuntimeInvalid
                             ? cause
@@ -826,6 +910,33 @@ export class KubernetesRuntimeRunner extends Context.Service<
                     input.deployment.deploymentStrategy
                         ?.progressDeadlineSeconds ?? 900
                 )
+                const hardening = buildWorkloadHardening({
+                    ...(runtimeProvisioning.enabled
+                        ? {
+                              uid: runtimeProvisioning.socketUid,
+                              gid: runtimeProvisioning.socketGid,
+                          }
+                        : {}),
+                    ...(typeof input.deployment.memoryLimitBytes === 'number' &&
+                    input.deployment.memoryLimitBytes > 0
+                        ? {
+                              memoryLimitBytes:
+                                  input.deployment.memoryLimitBytes,
+                          }
+                        : {}),
+                    ...(typeof input.deployment.cpuShares === 'number' &&
+                    input.deployment.cpuShares > 0
+                        ? {
+                              nanoCpus: Math.trunc(
+                                  input.deployment.cpuShares * 1_000_000_000
+                              ),
+                          }
+                        : {}),
+                    // K8s hardening still drops caps/root/escalation/read-only
+                    // rootfs; tmpfs volumes are opt-in via the builder/chart so
+                    // workloads with explicit storage keep their exact mounts.
+                    tmpfs: false,
+                })
                 const manifests = buildKubernetesManifests({
                     name,
                     namespace: config.namespace,
@@ -869,6 +980,24 @@ export class KubernetesRuntimeRunner extends Context.Service<
                     emptyDirs: volumePlan.emptyDirs,
                     secretRefs,
                     autoscaling,
+                    hardening,
+                    runtimeTokenHostPath: volumePlan.runtimeTokenHostPath,
+                    runtimeDoor:
+                        runtimeDoorHostPath === null
+                            ? null
+                            : {
+                                  hostPath: runtimeDoorHostPath,
+                                  ...(runtimeProvisioning.enabled
+                                      ? {
+                                            socketPath:
+                                                runtimeProvisioning.socketPath,
+                                            tokenPath:
+                                                runtimeProvisioning.tokenPath,
+                                            uid: runtimeProvisioning.socketUid,
+                                            gid: runtimeProvisioning.socketGid,
+                                        }
+                                      : {}),
+                              },
                 })
 
                 const client = new KubernetesApiClient(config)

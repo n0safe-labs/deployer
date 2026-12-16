@@ -71,6 +71,9 @@ export const serviceObservabilityLogLineSchema = z.object({
     id: z.string(),
     containerId: z.string(),
     containerName: z.string(),
+    /** The node that collected/owns the line; null when unknown (live local tail). */
+    nodeId: z.string().nullable(),
+    nodeName: z.string().nullable(),
     at: z.string(),
     stream: z.enum(['stdout', 'stderr']),
     level: z.enum(['info', 'warn', 'error']),
@@ -81,6 +84,8 @@ export type ServiceObservabilityLogLine = z.output<
 >
 
 export const serviceObservabilityLogsQuerySchema = z.object({
+    /** Narrow to one node's lines; absent means every node. */
+    nodeId: z.string().trim().min(1).max(128).optional(),
     /**
      * Narrow the read to the containers of one deployment; absent means every container of
      * the service. A release page passes this so it shows its own replicas only.
@@ -93,6 +98,8 @@ export const serviceObservabilityLogsQuerySchema = z.object({
 })
 
 export const serviceObservabilityLogsStreamQuerySchema = z.object({
+    /** Narrow to one node's persisted lines; absent means every node. */
+    nodeId: z.string().trim().min(1).max(128).optional(),
     /** Absent means every container of the service; set it to follow one deployment's replicas. */
     deploymentId: z.uuid().optional(),
     containers: z.array(z.string().min(1)).max(100).optional(),
@@ -132,6 +139,7 @@ export type ServiceObservabilityLogs = z.output<
  * the store, so `search` is a literal case-insensitive substring, not a regex.
  */
 export const serviceObservabilityLogsHistoryQuerySchema = z.object({
+    nodeId: z.string().trim().min(1).max(128).optional(),
     deploymentId: z.uuid().optional(),
     environment: z.string().trim().min(1).max(100).optional(),
     containers: z.array(z.string().min(1)).max(100).optional(),
@@ -208,6 +216,121 @@ export const serviceObservabilityMetricSampleSchema = z.object({
 })
 export type ServiceObservabilityMetricSample = z.output<
     typeof serviceObservabilityMetricSampleSchema
+>
+
+// ─── Service metric history (G09) ───────────────────────────────────────────
+
+/**
+ * Persisted per-service metric history.
+ *
+ * The live tabs have no range; this reads the runtime collector's
+ * `service_metric_samples`/`service_metric_rollups` for one service, scoped to
+ * the caller's organization via the same tenancy gate as the live tabs. An
+ * empty range is `status: 'no_data'`, never a row of synthesized zeros.
+ */
+export const serviceObservabilityMetricHistoryQuerySchema = z.object({
+    from: z.coerce.date(),
+    to: z.coerce.date(),
+    metric: z.string().trim().min(1).max(200).optional(),
+    environment: z.string().trim().min(1).max(100).optional(),
+    stepSeconds: z.coerce.number().int().min(60).max(86_400).default(300),
+})
+export type ServiceObservabilityMetricHistoryQuery = z.output<
+    typeof serviceObservabilityMetricHistoryQuerySchema
+>
+
+export const serviceObservabilityMetricHistoryBucketSchema = z.object({
+    at: z.string(),
+    min: z.number(),
+    max: z.number(),
+    avg: z.number(),
+    sum: z.number(),
+    samples: z.number().int().positive(),
+})
+export type ServiceObservabilityMetricHistoryBucket = z.output<
+    typeof serviceObservabilityMetricHistoryBucketSchema
+>
+
+export const serviceObservabilityMetricsHistorySchema = z.object({
+    serviceId: z.string(),
+    metric: z.string().nullable(),
+    environment: z.string().nullable(),
+    /** `none` is an honest empty answer, never a zero-filled series. */
+    source: z.enum(['rollup', 'raw', 'none']),
+    status: z.enum(['available', 'no_data', 'not_checked']),
+    buckets: z.array(serviceObservabilityMetricHistoryBucketSchema),
+    from: z.string(),
+    to: z.string(),
+    retentionFrom: z.string().nullable(),
+    notChecked: z.array(z.string()),
+    denied: z.array(z.string()),
+    generatedAt: z.string(),
+})
+export type ServiceObservabilityMetricsHistory = z.output<
+    typeof serviceObservabilityMetricsHistorySchema
+>
+
+// ─── Trace query (G09) ──────────────────────────────────────────────────────
+
+/**
+ * Service-scoped trace query answer.
+ *
+ * When `OBSERVABILITY_TRACE_QUERY_URL` is absent/blank the answer is the typed
+ * `unconfigured` state naming the dependency and manual path; an upstream
+ * failure is `unavailable` with a bounded reason. Neither returns fabricated
+ * spans; only `ok` carries traces parsed from the real Tempo response.
+ */
+export const serviceObservabilityTraceQuerySchema = z.object({
+    service: z.string().trim().min(1).max(200).optional(),
+    operation: z.string().trim().min(1).max(200).optional(),
+    minDurationMs: z.coerce.number().int().min(0).optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+})
+export type ServiceObservabilityTraceQuery = z.output<
+    typeof serviceObservabilityTraceQuerySchema
+>
+
+export const serviceObservabilityTraceSummarySchema = z.object({
+    traceId: z.string().min(1),
+    rootName: z.string(),
+    rootServiceName: z.string(),
+    startedAt: z.string(),
+    durationMs: z.number(),
+    spanCount: z.number().int().nonnegative(),
+    errorCount: z.number().int().nonnegative(),
+})
+export type ServiceObservabilityTraceSummary = z.output<
+    typeof serviceObservabilityTraceSummarySchema
+>
+
+export const serviceObservabilityTraceResultSchema = z.discriminatedUnion(
+    'status',
+    [
+        z.object({
+            status: z.literal('unconfigured'),
+            dependency: z.literal('OBSERVABILITY_TRACE_QUERY_URL'),
+            manualPath: z.string(),
+            generatedAt: z.string(),
+        }),
+        z.object({
+            status: z.literal('unavailable'),
+            dependency: z.literal('OBSERVABILITY_TRACE_QUERY_URL'),
+            reason: z.string(),
+            generatedAt: z.string(),
+        }),
+        z.object({
+            status: z.literal('ok'),
+            dependency: z.literal('OBSERVABILITY_TRACE_QUERY_URL'),
+            traces: z.array(serviceObservabilityTraceSummarySchema),
+            truncated: z.boolean(),
+            generatedAt: z.string(),
+        }),
+    ]
+)
+export type ServiceObservabilityTraceResult = z.output<
+    typeof serviceObservabilityTraceResultSchema
 >
 
 // ─── Procedures ─────────────────────────────────────────────────────────────
@@ -291,12 +414,50 @@ export const serviceObservabilityMetricsStreamContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const serviceObservabilityMetricsHistoryContract = standard
+    .zod(
+        serviceObservabilityMetricsHistorySchema,
+        'serviceObservabilityMetricsHistory'
+    )
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/metrics/history`
+            )
+            .query(serviceObservabilityMetricHistoryQuerySchema)
+    )
+    .output(serviceObservabilityMetricsHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceObservabilityTraceQueryContract = standard
+    .zod(
+        serviceObservabilityTraceResultSchema,
+        'serviceObservabilityTraceQuery'
+    )
+    .list()
+    .path('/services/:serviceId/traces')
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/services/${p('serviceId', serviceIdSchema)}/traces`
+            )
+            .query(serviceObservabilityTraceQuerySchema)
+    )
+    .output(serviceObservabilityTraceResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const serviceObservabilityContract = oc.router({
     logs: serviceObservabilityLogsContract,
     logsHistory: serviceObservabilityLogsHistoryContract,
     logsStream: serviceObservabilityLogsStreamContract,
     metrics: serviceObservabilityMetricsContract,
     metricsStream: serviceObservabilityMetricsStreamContract,
+    metricsHistory: serviceObservabilityMetricsHistoryContract,
+    traceQuery: serviceObservabilityTraceQueryContract,
 })
 
 export type ServiceObservabilityContract = typeof serviceObservabilityContract

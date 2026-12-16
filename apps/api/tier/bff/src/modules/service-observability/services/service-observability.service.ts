@@ -5,13 +5,20 @@ import type {
     ServiceObservabilityLogs,
     ServiceObservabilityLogsHistory,
     ServiceObservabilityMetrics,
+    ServiceObservabilityMetricsHistory,
     ServiceObservabilitySample,
+    ServiceObservabilityTraceResult,
 } from '@deployer/bff-contracts'
+import { clusterContract } from '@deployer/fleet-contracts'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import {
     dockerContract,
     observabilityContract,
 } from '@deployer/runtime-contracts'
+import type { LogsStreamEvent } from '@deployer/runtime-contracts/modules/logs'
+import { logsContract as runtimeLogsServiceContract } from '@deployer/runtime-contracts/modules/logs'
+import { serviceMetricHistoryRouter } from '@deployer/runtime-contracts/modules/observability/metrics-history'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import { ServiceObservabilityClientsPort } from '../service-observability.clients.port'
@@ -21,9 +28,12 @@ import {
     toLiveMetricSample,
     toLogLine,
     toObservabilityContainer,
+    toPersistedLogLine,
     toSample,
     type ObservabilityContainerSource,
 } from '../service-observability.mappers'
+
+import { runServiceTraceQuery } from './service-trace-query'
 
 /** How long a metrics read waits for the live feed before answering with what it has. */
 const SAMPLE_WAIT = Duration.seconds(3)
@@ -40,6 +50,79 @@ function reasonOf(error: unknown): string {
 
 function unique(values: readonly string[]): string[] {
     return [...new Set(values)]
+}
+
+/** Resolve fleet node ids to display names; unavailable inventory yields an empty map. */
+function fleetNodeNames(
+    clients: ServiceObservabilityClientsPort['Service']
+): Effect.Effect<ReadonlyMap<string, string>> {
+    return Effect.suspend(() => {
+        try {
+            return clients
+                .effectFor('fleet', clusterContract)
+                .listNodes({ includeDown: true })
+                .pipe(
+                    Effect.map(
+                        (nodes) =>
+                            new Map(
+                                nodes.map((node) => [
+                                    node.nodeId,
+                                    node.hostname !== ''
+                                        ? node.hostname
+                                        : node.nodeId.slice(0, 8),
+                                ])
+                            )
+                    ),
+                    Effect.catch(() =>
+                        Effect.succeed(new Map<string, string>())
+                    )
+                )
+        } catch {
+            return Effect.succeed(new Map<string, string>())
+        }
+    })
+}
+
+/** The runtime's durable fleet-wide log stream, or an empty fallback when unavailable. */
+function durableLogStream(
+    clients: ServiceObservabilityClientsPort['Service'],
+    query: {
+        serviceIds: string[]
+        deploymentId?: string
+        containers?: string[]
+        nodeId?: string
+        since?: Date
+        until?: Date
+        after?: Date
+        afterId?: string
+        levels?: ('info' | 'warn' | 'error')[]
+        streams?: ('stdout' | 'stderr')[]
+        follow: boolean
+        limit: number
+    }
+): Effect.Effect<Stream.Stream<LogsStreamEvent, unknown>> {
+    return Effect.suspend(() => {
+        try {
+            const client = clients.effectFor(
+                'runtime',
+                runtimeLogsServiceContract
+            )
+            if (typeof client.stream !== 'function') {
+                return Effect.succeed(Stream.empty)
+            }
+            return client.stream({ query }).pipe(
+                Effect.map((observable) =>
+                    Stream.fromAsyncIterable(
+                        toAsyncIteratorFromObservable(observable),
+                        (error) => error
+                    )
+                ),
+                Effect.catch(() => Effect.succeed(Stream.empty))
+            )
+        } catch {
+            return Effect.succeed(Stream.empty)
+        }
+    })
 }
 
 /**
@@ -122,6 +205,7 @@ class ServiceObservabilityServiceImpl {
         serviceId: string
         deploymentId?: string | undefined
         containers?: readonly string[] | undefined
+        nodeId?: string | undefined
         since?: Date | undefined
         limit: number
     }) {
@@ -190,6 +274,11 @@ class ServiceObservabilityServiceImpl {
                               toLogLine(container, entry)
                           )
                 })
+                .filter(
+                    (line) =>
+                        input.nodeId === undefined ||
+                        line.nodeId === input.nodeId
+                )
                 .sort((left, right) => left.at.localeCompare(right.at))
                 .slice(-input.limit)
 
@@ -216,6 +305,7 @@ class ServiceObservabilityServiceImpl {
         serviceId: string
         deploymentId?: string | undefined
         environment?: string | undefined
+        nodeId?: string | undefined
         containers?: readonly string[] | undefined
         levels?: readonly ('info' | 'warn' | 'error')[] | undefined
         search?: string | undefined
@@ -231,6 +321,7 @@ class ServiceObservabilityServiceImpl {
             // resolving the service asserts the caller's project role.
             yield* screenRead.findService(input.serviceId)
             const runtime = clients.effectFor('runtime', observabilityContract)
+            const nodeNames = yield* fleetNodeNames(clients)
             const notChecked: string[] = []
             const denied: string[] = []
             const page = yield* readBlock(
@@ -240,6 +331,9 @@ class ServiceObservabilityServiceImpl {
                 runtime.logs({
                     query: {
                         serviceId: input.serviceId,
+                        ...(input.nodeId === undefined
+                            ? {}
+                            : { nodeId: input.nodeId }),
                         ...(input.deploymentId === undefined
                             ? {}
                             : { deploymentId: input.deploymentId }),
@@ -269,15 +363,14 @@ class ServiceObservabilityServiceImpl {
                 })
             )
             const result: ServiceObservabilityLogsHistory = {
-                lines: (page?.lines ?? []).map((line) => ({
-                    id: `${line.containerId}:${line.id}`,
-                    containerId: line.containerId,
-                    containerName: line.containerName,
-                    at: line.occurredAt,
-                    stream: line.stream,
-                    level: line.level,
-                    text: line.message,
-                })),
+                lines: (page?.lines ?? []).map((line) =>
+                    toPersistedLogLine(
+                        line,
+                        line.nodeId === null
+                            ? null
+                            : (nodeNames.get(line.nodeId) ?? null)
+                    )
+                ),
                 nextCursor: page?.nextCursor ?? null,
                 truncated: page?.truncated ?? false,
                 retentionFrom: page?.retentionFrom ?? now(),
@@ -289,11 +382,19 @@ class ServiceObservabilityServiceImpl {
         })
     }
 
-    /** Every selected container's live output, merged as it arrives. */
+    /**
+     * Persisted fleet-wide lines plus the local container live tail.
+     *
+     * The durable half streams rows from the runtime's `runtime_logs` store across every node
+     * (with node attribution), so a service whose replicas live on another node still streams.
+     * The Docker container tail remains the freshest local tail when this node's engine has
+     * the service's containers; a failure of that local source does not hide durable lines.
+     */
     logsStream(input: {
         serviceId: string
         deploymentId?: string | undefined
         containers?: readonly string[] | undefined
+        nodeId?: string | undefined
     }) {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
@@ -302,19 +403,50 @@ class ServiceObservabilityServiceImpl {
             // stream has no later checkpoint at which to deny.
             yield* screenRead.findService(input.serviceId)
             const docker = clients.effectFor('runtime', dockerContract)
-            const page = yield* docker.containers.list({
-                query: {
-                    limit: CONTAINER_PAGE,
-                    offset: 0,
-                    filter: containerListFilter(input),
-                },
-            })
+            const nodeNames = yield* fleetNodeNames(clients)
+            const durable = (yield* durableLogStream(clients, {
+                serviceIds: [input.serviceId],
+                ...(input.deploymentId === undefined
+                    ? {}
+                    : { deploymentId: input.deploymentId }),
+                ...(input.containers === undefined ||
+                input.containers.length === 0
+                    ? {}
+                    : { containers: [...input.containers] }),
+                ...(input.nodeId === undefined ? {} : { nodeId: input.nodeId }),
+                follow: true,
+                after: new Date(),
+                limit: 500,
+            })).pipe(
+                Stream.filterMap((event) => {
+                    if (event.type !== 'line') return Result.fail(undefined)
+                    const line = toPersistedLogLine(
+                        event.line,
+                        event.line.nodeId === null
+                            ? null
+                            : (nodeNames.get(event.line.nodeId) ?? null)
+                    )
+                    return Result.succeed(withEventMeta(line, { id: line.id }))
+                })
+            )
+
+            const page = yield* docker.containers
+                .list({
+                    query: {
+                        limit: CONTAINER_PAGE,
+                        offset: 0,
+                        filter: containerListFilter(input),
+                    },
+                })
+                .pipe(
+                    Effect.catch(() => Effect.succeed({ data: [] as never[] }))
+                )
             const containers = selectContainers(page.data, input.containers)
             if (containers.length === 0) {
-                return Stream.empty
+                return durable
             }
 
-            const streams = yield* Effect.all(
+            const localStreams = yield* Effect.all(
                 containers.map((container) =>
                     Effect.map(
                         docker.containers.streams.logs({
@@ -337,7 +469,9 @@ class ServiceObservabilityServiceImpl {
                 ),
                 { concurrency: 'unbounded' }
             )
-            return Stream.mergeAll(streams, { concurrency: 'unbounded' })
+            return Stream.mergeAll([durable, ...localStreams], {
+                concurrency: 'unbounded',
+            })
         })
     }
 
@@ -447,6 +581,123 @@ class ServiceObservabilityServiceImpl {
                 denied: unique(denied),
                 generatedAt: now(),
             }
+            return result
+        })
+    }
+
+    /**
+     * Persisted per-service metric history (G09).
+     *
+     * The same tenancy gate as the live tabs (`findService`) runs before the
+     * runtime read. The request organization is forwarded so the runtime query
+     * is tenant-scoped; a failed/refused read leaves `buckets: []` with typed
+     * `not_checked` and never a zero-filled series.
+     */
+    metricsHistory(input: {
+        serviceId: string
+        from: Date
+        to: Date
+        metric?: string | undefined
+        environment?: string | undefined
+        stepSeconds: number
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceObservabilityClientsPort
+            const screenRead = yield* ScreenReadService
+            yield* screenRead.findService(input.serviceId)
+            const runtime = clients.effectFor(
+                'runtime',
+                serviceMetricHistoryRouter
+            )
+            const notChecked: string[] = []
+            const denied: string[] = []
+            const page = yield* readBlock(
+                notChecked,
+                denied,
+                'metrics_history',
+                runtime.history({
+                    query: {
+                        organizationId: currentOrganizationId(),
+                        serviceId: input.serviceId,
+                        ...(input.metric === undefined
+                            ? {}
+                            : { metric: input.metric }),
+                        ...(input.environment === undefined
+                            ? {}
+                            : { environment: input.environment }),
+                        from: input.from,
+                        to: input.to,
+                        stepSeconds: input.stepSeconds,
+                        limit: 1_000,
+                    },
+                })
+            )
+            const result: ServiceObservabilityMetricsHistory = {
+                serviceId: input.serviceId,
+                metric: input.metric ?? null,
+                environment: input.environment ?? null,
+                source: page?.source ?? 'none',
+                status:
+                    page === null
+                        ? 'not_checked'
+                        : page.status === 'available' && page.buckets.length > 0
+                          ? 'available'
+                          : 'no_data',
+                buckets: page?.buckets ?? [],
+                from: input.from.toISOString(),
+                to: input.to.toISOString(),
+                retentionFrom: page?.retentionFrom ?? null,
+                notChecked: unique(notChecked),
+                denied: unique(denied),
+                generatedAt: page?.generatedAt ?? now(),
+            }
+            return result
+        })
+    }
+
+    /**
+     * Service-scoped trace query (G09).
+     *
+     * The tenancy gate runs first (a cross-organization service is refused).
+     * An absent `OBSERVABILITY_TRACE_QUERY_URL` returns the typed `unconfigured`
+     * state naming the dependency/manual path; an upstream failure returns
+     * `unavailable`; neither fabricates spans.
+     */
+    traceQuery(input: {
+        serviceId: string
+        service?: string | undefined
+        operation?: string | undefined
+        minDurationMs?: number | undefined
+        from?: Date | undefined
+        to?: Date | undefined
+        limit: number
+    }) {
+        return Effect.gen(function* () {
+            const screenRead = yield* ScreenReadService
+            const service = yield* screenRead.findService(input.serviceId)
+            const result: ServiceObservabilityTraceResult =
+                yield* Effect.promise(() =>
+                    runServiceTraceQuery({
+                        serviceId: input.serviceId,
+                        serviceName: service?.name ?? null,
+                        query: {
+                            ...(input.service === undefined
+                                ? {}
+                                : { service: input.service }),
+                            ...(input.operation === undefined
+                                ? {}
+                                : { operation: input.operation }),
+                            ...(input.minDurationMs === undefined
+                                ? {}
+                                : { minDurationMs: input.minDurationMs }),
+                            ...(input.from === undefined
+                                ? {}
+                                : { from: input.from }),
+                            ...(input.to === undefined ? {} : { to: input.to }),
+                            limit: input.limit,
+                        },
+                    })
+                )
             return result
         })
     }

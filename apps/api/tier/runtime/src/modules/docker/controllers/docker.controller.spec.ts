@@ -234,6 +234,16 @@ describe('DockerController authorization', () => {
             () => controller.closeContainerTerminalSession(),
             { sessionId: 's1' },
         ],
+        [
+            'process signal',
+            () => controller.signalContainerProcess(),
+            { containerId: 'c1', pid: 42, signal: 'SIGTERM' },
+        ],
+        [
+            'terminal resize',
+            () => controller.resizeContainerTerminalSession(),
+            { sessionId: 's1', cols: 120, rows: 30 },
+        ],
     ]
 
     it.each(MUTATIONS)(

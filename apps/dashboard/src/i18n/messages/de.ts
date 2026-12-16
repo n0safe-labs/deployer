@@ -11,6 +11,9 @@ export const de: Record<MessageKey, string> = {
     // ── Navigation: daily work ──────────────────────────────────────────────
     'nav.board': 'Übersicht',
     'nav.board.description': 'Was gerade ausgerollt wird und was dich braucht',
+    'nav.search': 'Suche',
+    'nav.search.description':
+        'Projekte, Dienste, Releases, Datenbanken und mehr finden',
     'nav.groups': 'Gruppen',
     'nav.groups.description':
         'Der Baum aus Gruppen und Diensten, von der Firma bis nach unten',

@@ -280,6 +280,46 @@ describe('grant condition params', () => {
     it('omits an empty parameter instead of sending an empty string', () => {
         expect(grantConditionParams('owner', { ownerId: '  ' })).toEqual({})
         expect(grantConditionParams('ip', { ip: '' })).toEqual({})
+        expect(grantConditionParams('cidr', { cidr: '  ' })).toEqual({})
+        expect(
+            grantConditionParams('ip-range', { ipFrom: '', ipTo: ' ' })
+        ).toEqual({})
+        expect(grantConditionParams('weekday', { weekdays: [] })).toEqual({})
+    })
+
+    it('sends cidr, ip-range and weekday params in the identity shape', () => {
+        expect(
+            grantConditionParams('cidr', { cidr: ' 198.51.100.0/24 ' })
+        ).toEqual({ cidr: '198.51.100.0/24' })
+        expect(
+            grantConditionParams('ip-range', {
+                ipFrom: ' 203.0.113.0 ',
+                ipTo: '203.0.113.255',
+            })
+        ).toEqual({ from: '203.0.113.0', to: '203.0.113.255' })
+        expect(
+            grantConditionParams('ip-range', { ipFrom: '203.0.113.0' })
+        ).toEqual({ from: '203.0.113.0' })
+        expect(
+            grantConditionParams('weekday', {
+                weekdays: [5, 1, 5, 9, -1, 1.5, 0],
+            })
+        ).toEqual({ days: [0, 1, 5] })
+        expect(GRANT_CONDITION_HINT.cidr).toContain('refuses')
+        expect(GRANT_CONDITION_HINT['ip-range']).toContain('refuses')
+        expect(GRANT_CONDITION_HINT.weekday).toContain('UTC')
+        for (const kind of [
+            'owner',
+            'environment',
+            'time',
+            'ip',
+            'cidr',
+            'ip-range',
+            'weekday',
+        ] as const) {
+            expect(GRANT_CONDITION_HINT[kind].length).toBeGreaterThan(0)
+            expect(grantConditionParams(kind, {})).toEqual({})
+        }
     })
 })
 

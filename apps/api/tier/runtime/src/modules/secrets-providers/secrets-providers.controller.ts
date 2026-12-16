@@ -2,7 +2,10 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { secretsProviderContract } from '@deployer/runtime-contracts/modules/secrets-providers'
+import {
+    platformSecretsContract,
+    secretsProviderContract,
+} from '@deployer/runtime-contracts/modules/secrets-providers'
 import {
     requireAuth,
     requirePlatformRole,
@@ -27,6 +30,11 @@ const WRITE_DELEGATED =
 
 const READ_DELEGATED =
     'the runtime owns the sealed provider document and the live probe; the BFF forwards the caller'
+
+const SECRET_WRITE_ROLES = ['superAdmin', 'admin', 'operator'] as const
+const SECRET_REVEAL_ROLES = ['superAdmin', 'admin'] as const
+const SECRET_DELEGATED =
+    'the runtime owns the tenant-scoped named-secret store, sealed versions, reveal and local audit ledger; the BFF forwards the caller and re-checks the platform role'
 
 @Controller()
 export class SecretsProvidersController {
@@ -130,6 +138,122 @@ export class SecretsProvidersController {
                 return yield* providers.rotate(
                     input.params.provider,
                     input.body,
+                    context.auth.user.id
+                )
+            })
+    }
+
+    @Implement(platformSecretsContract.list)
+    listPlatformSecrets() {
+        return procedure(platformSecretsContract.list)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.listPlatformSecrets(input.query)
+            })
+    }
+
+    @Implement(platformSecretsContract.create)
+    createPlatformSecret() {
+        return procedure(platformSecretsContract.create)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input, context }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.createPlatformSecret(
+                    input,
+                    context.auth.user.id
+                )
+            })
+    }
+
+    @Implement(platformSecretsContract.get)
+    getPlatformSecret() {
+        return procedure(platformSecretsContract.get)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.getPlatformSecret(input.params.secretId)
+            })
+    }
+
+    @Implement(platformSecretsContract.update)
+    updatePlatformSecret() {
+        return procedure(platformSecretsContract.update)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input, context }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.updatePlatformSecret(
+                    input.params.secretId,
+                    input.body ?? {},
+                    context.auth.user.id
+                )
+            })
+    }
+
+    @Implement(platformSecretsContract.rotate)
+    rotatePlatformSecret() {
+        return procedure(platformSecretsContract.rotate)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input, context }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.rotatePlatformSecret(
+                    input.params.secretId,
+                    input.body,
+                    context.auth.user.id
+                )
+            })
+    }
+
+    @Implement(platformSecretsContract.reveal)
+    revealPlatformSecret() {
+        return procedure(platformSecretsContract.reveal)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_REVEAL_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input, context }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.revealPlatformSecret(
+                    input.params.secretId,
+                    context.auth.user.id,
+                    new Date()
+                )
+            })
+    }
+
+    @Implement(platformSecretsContract.history)
+    historyPlatformSecret() {
+        return procedure(platformSecretsContract.history)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.historyPlatformSecret(
+                    input.params.secretId
+                )
+            })
+    }
+
+    @Implement(platformSecretsContract.delete)
+    deletePlatformSecret() {
+        return procedure(platformSecretsContract.delete)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SECRET_WRITE_ROLES]))
+            .use(accessDelegated(SECRET_DELEGATED))
+            .effect(function* ({ input, context }) {
+                const providers = yield* SecretsProviders
+                return yield* providers.removePlatformSecret(
+                    input.params.secretId,
                     context.auth.user.id
                 )
             })

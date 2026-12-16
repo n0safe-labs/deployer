@@ -6,6 +6,7 @@ import {
     provenanceDetailText,
     taskEventKindLabel,
     taskHistorySinceIso,
+    taskSourceLabel,
     taskStateTransition,
 } from './task-history-model'
 
@@ -76,6 +77,12 @@ describe('task history helpers', () => {
         )
         expect(taskEventKindLabel('state-change')).toBe('State change')
         expect(taskEventKindLabel('observed')).toBe('Observed')
+    })
+
+    it('labels the observation source honestly, including legacy rows', () => {
+        expect(taskSourceLabel('docker-event')).toBe('Docker event')
+        expect(taskSourceLabel('poll')).toBe('Poll snapshot')
+        expect(taskSourceLabel(null)).toBe('Not recorded')
     })
 
     it('normalizes a since value only when parseable', () => {

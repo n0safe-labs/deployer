@@ -14,6 +14,7 @@ import { orpc } from '@/lib/orpc'
  */
 export const devSessionsEndpoints = {
     current: orpc.devSessions.current,
+    history: orpc.devSessions.history,
     start: orpc.devSessions.start,
     stop: orpc.devSessions.stop,
     heartbeat: orpc.devSessions.heartbeat,

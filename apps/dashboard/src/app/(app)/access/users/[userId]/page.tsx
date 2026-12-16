@@ -25,6 +25,8 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { describeDevice } from '@/domains/access/models/format'
+import { mayRevokeAllSessions } from '@/domains/access/models/person-model'
+import { ACCESS_SECURITY_COPY } from '@/domains/access/models/security-actions-copy'
 import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useAccessCapabilities,
@@ -173,6 +175,15 @@ export default function PersonPage() {
         },
     })
     const canRevoke = caps.can('session:revoke') && !blocked
+    const canRevokeAll = mayRevokeAllSessions({
+        viewer: caps.viewer,
+        target: {
+            roleRank: person.roleRank,
+            isYou: person.isYou || viewingSelf,
+        },
+        canDeleteSessions: caps.can('session:delete'),
+        blocked,
+    })
 
     return (
         <PageFrame>
@@ -376,7 +387,25 @@ export default function PersonPage() {
                     rowActionsLabel={(row) =>
                         `Actions for the session on ${describeDevice(row.device)}`
                     }
-                    toolbar={<p className="font-medium">Sessions</p>}
+                    toolbar={
+                        <div className="flex flex-wrap items-center gap-3">
+                            <p className="font-medium">Sessions</p>
+                            <Button
+                                size="sm"
+                                variant="danger"
+                                className="ml-auto"
+                                disabled={!canRevokeAll}
+                                onClick={() => {
+                                    setTarget({
+                                        person,
+                                        action: 'sessions',
+                                    })
+                                }}
+                            >
+                                {ACCESS_SECURITY_COPY.revokeAllSessions}
+                            </Button>
+                        </div>
+                    }
                 />
             ) : (
                 <Panel title="Sessions" padded>

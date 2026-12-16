@@ -27,6 +27,15 @@ export type IngressScopeKind = z.output<typeof ingressScopeKindSchema>
  */
 export const INGRESS_SECRET_MASK = '***'
 
+/** Mirrors the DB check constraint on middleware_values and ingress_config_snapshots. */
+export const ingressEnvKindSchema = z.enum([
+    'production',
+    'staging',
+    'development',
+    'custom',
+])
+export type IngressEnvKind = z.output<typeof ingressEnvKindSchema>
+
 export const ingressKindSchema = z.object({
     id: z.string().min(1),
     traefikKey: z.string().min(1),
@@ -109,7 +118,7 @@ export const ingressValueSchema = z.object({
     scopeKind: ingressScopeKindSchema,
     groupId: z.uuid().nullable(),
     serviceId: z.uuid().nullable(),
-    envKind: z.string().nullable(),
+    envKind: ingressEnvKindSchema.nullable(),
     /**
      * For a secret kind this is the MASKED delta: `users: ['alice:***']`. Echo a masked entry on
      * upsert to keep the stored hash; a new `user:hash` replaces it. The sentinel is never stored.
@@ -126,7 +135,7 @@ export const ingressUpsertValueSchema = z
         scopeKind: ingressScopeKindSchema.default('global'),
         groupId: z.uuid().nullable().optional(),
         serviceId: z.uuid().nullable().optional(),
-        envKind: z.string().min(1).nullable().optional(),
+        envKind: ingressEnvKindSchema.nullable().optional(),
         /**
          * A delta over the definition's config. For a secret kind, echo a masked entry
          * (`user:***`) to keep the stored hash, or supply a genuine `user:hash` to replace it.
@@ -278,7 +287,7 @@ export const ingressPreviewContract = previewOps
     .input((b) =>
         b.body(
             z.object({
-                envKind: z.string().min(1),
+                envKind: ingressEnvKindSchema,
                 groupId: z.uuid().nullable().optional(),
                 serviceId: z.uuid().nullable().optional(),
                 definitionIds: z.array(z.uuid()).optional(),
@@ -426,7 +435,7 @@ export const ingressChainPreviewContract = chainPreviewOps
             .params((p) => p`/ingress/chains/${p('id', z.uuid())}/preview`)
             .body(
                 z.object({
-                    envKind: z.string().min(1),
+                    envKind: ingressEnvKindSchema,
                     groupId: z.uuid().nullable().optional(),
                     serviceId: z.uuid().nullable().optional(),
                 })
@@ -576,7 +585,7 @@ export const ingressUpdateRouteSchema = z
 export type IngressUpdateRoute = z.output<typeof ingressUpdateRouteSchema>
 
 export const ingressCompiledSchema = z.object({
-    envKind: z.string().min(1),
+    envKind: ingressEnvKindSchema,
     snapshotId: z.uuid(),
     hash: z.string().min(1),
     /** The published lane documents; secret middleware credentials are masked on read. */
@@ -586,7 +595,7 @@ export type IngressCompiled = z.output<typeof ingressCompiledSchema>
 
 export const ingressSnapshotSchema = z.object({
     id: z.uuid(),
-    envKind: z.string().min(1),
+    envKind: ingressEnvKindSchema,
     hash: z.string().min(1),
     reason: z.string().min(1),
     actor: z.string().nullable(),
@@ -600,7 +609,7 @@ export type IngressSnapshot = z.output<typeof ingressSnapshotSchema>
 export const ingressPublishResultSchema = z.object({
     snapshotId: z.uuid(),
     hash: z.string().min(1),
-    envKind: z.string().min(1),
+    envKind: ingressEnvKindSchema,
     createdAt: z.string(),
     noop: z.boolean(),
 })
@@ -653,7 +662,7 @@ const compiledOps = standard.zod(ingressCompiledSchema, 'ingressCompiled')
 const compiled = compiledOps
     .read()
     .path('/ingress/compiled')
-    .input((b) => b.query(z.object({ envKind: z.string().min(1) })))
+    .input((b) => b.query(z.object({ envKind: ingressEnvKindSchema })))
     .output(ingressCompiledSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -668,7 +677,7 @@ const publish = publishOps
     .input((b) =>
         b.body(
             z.object({
-                envKind: z.string().min(1),
+                envKind: ingressEnvKindSchema,
                 lane: z.string().min(1).optional(),
                 reason: z.string().min(1).max(500),
             })
@@ -685,7 +694,7 @@ const snapshots = snapshotOps
     .input((b) =>
         b.query(
             z.object({
-                envKind: z.string().min(1).optional(),
+                envKind: ingressEnvKindSchema.optional(),
                 limit: z.number().int().min(1).max(200).optional(),
             })
         )

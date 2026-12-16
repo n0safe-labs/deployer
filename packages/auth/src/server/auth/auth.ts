@@ -27,6 +27,7 @@ import {
     useTwoFactor,
 } from '../plugins'
 import { passkeyCoordinates } from '../plugins/securityPlugins'
+import { credentialGuard } from '../plugins/credentialGuard'
 import { impersonationWriteGuard } from '../impersonation-write-guard/impersonation-write-guard'
 import {
     renderEmailChangeEmail,
@@ -49,6 +50,22 @@ const TRUST_DEVICE_MAX_AGE_SECONDS = SESSION_LIFETIME_DAYS * 24 * 60 * 60
 /** The credential policy the invite/admin sign-up path enforces: 8..128. */
 const PASSWORD_MIN_LENGTH = 8
 const PASSWORD_MAX_LENGTH = 128
+
+/** Per-endpoint brute-force windows (`AUTH-012`); `request-password-reset` is Better Auth's path. */
+export const CREDENTIAL_RATE_LIMITS = {
+    '/sign-in/email': { window: 60, max: 10 },
+    '/sign-up/email': { window: 60, max: 5 },
+    '/request-password-reset': { window: 300, max: 5 },
+    '/reset-password': { window: 300, max: 10 },
+    '/send-verification-email': { window: 300, max: 5 },
+    '/change-email': { window: 300, max: 5 },
+    '/two-factor/disable': { window: 300, max: 5 },
+    '/two-factor/generate-backup-codes': { window: 300, max: 10 },
+    '/passkey/delete-passkey': { window: 300, max: 10 },
+    '/invite/create': { window: 60, max: 20 },
+    '/invite/validate': { window: 60, max: 10 },
+    '/device/approve': { window: 60, max: 20 },
+} as const
 
 /** The environment the factory reads. One named shape, shared by every helper. */ export interface AuthFactoryEnv {
     DEV_AUTH_KEY: string | undefined
@@ -355,6 +372,20 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             disableSignUp: true,
             minPasswordLength: PASSWORD_MIN_LENGTH,
             maxPasswordLength: PASSWORD_MAX_LENGTH,
+            // A reset is a credential change: sessions from the old password must not survive it.
+            revokeSessionsOnPasswordReset: true,
+            ...(options.audit === undefined
+                ? {}
+                : {
+                      onPasswordReset: ({ user }: { user: { id: string } }) => {
+                          options.audit?.record({
+                              action: 'password-changed',
+                              targetId: user.id,
+                              detail: { via: 'password-reset' },
+                          })
+                          return Promise.resolve()
+                      },
+                  }),
             ...(options.mail === undefined
                 ? {}
                 : {
@@ -484,14 +515,7 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // Session checks are cheap and a single operator tab asks often; the sign-in rules below
             // keep the real brute-force surface narrow. `AUTH_RATE_LIMIT_MAX` overrides it.
             max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 2000),
-            customRules: {
-                '/sign-in/email': { window: 60, max: 10 },
-                '/sign-up/email': { window: 60, max: 5 },
-                '/forget-password': { window: 300, max: 5 },
-                '/invite/create': { window: 60, max: 20 },
-                '/invite/validate': { window: 60, max: 10 },
-                '/device/approve': { window: 60, max: 20 },
-            },
+            customRules: { ...CREDENTIAL_RATE_LIMITS },
         },
         plugins: [
             // The platform's own `user` columns. Declared as a plugin, not `user.additionalFields`, because
@@ -606,9 +630,13 @@ function buildAuthConfig<TSchema extends AnyRelations>(
 function beforeGuards(options: AuthFactoryOptions) {
     const signUp = signUpGuard(options)
     const impersonation = impersonationWriteGuard()
+    const credential = credentialGuard(
+        options.hasStepUp === undefined ? {} : { hasStepUp: options.hasStepUp }
+    )
     return createAuthMiddleware(async (ctx) => {
         await signUp(ctx)
         await impersonation(ctx)
+        await credential(ctx)
     })
 }
 

@@ -53,6 +53,64 @@ export function webhookEventTypesFor(
         : [normalized, 'deployment.status.updated']
 }
 
+export type WebhookEventScope = {
+    readonly projectId: string | null
+    readonly environmentId: string | null
+}
+
+const stringOrNull = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() !== '' ? value : null
+
+/**
+ * The project/environment an event belongs to, read only from explicit fields.
+ * A missing field stays null: a scoped subscription never matches a null scope,
+ * so an event that does not name its project cannot leak to a scoped hook.
+ */
+export function webhookEventScope(
+    event: CoreDomainEventEnvelope
+): WebhookEventScope {
+    const metadata =
+        event.metadata !== null &&
+        typeof event.metadata === 'object' &&
+        event.metadata !== undefined
+            ? (event.metadata as Record<string, unknown>)
+            : {}
+    const payload =
+        event.payload !== null && typeof event.payload === 'object'
+            ? (event.payload as Record<string, unknown>)
+            : {}
+    return {
+        projectId:
+            stringOrNull(payload.projectId) ?? stringOrNull(metadata.projectId),
+        environmentId:
+            stringOrNull(payload.environmentId) ??
+            stringOrNull(metadata.environmentId),
+    }
+}
+
+/** Does this subscription's scope include the event? Unscoped matches all. */
+export function webhookSubscriptionMatchesScope(
+    subscription: {
+        readonly projectId: string | null
+        readonly environmentId: string | null
+    },
+    scope: WebhookEventScope
+): boolean {
+    if (
+        subscription.projectId !== null &&
+        subscription.projectId !== scope.projectId
+    ) {
+        return false
+    }
+    if (
+        subscription.environmentId !== null &&
+        subscription.environmentId !== scope.environmentId
+    ) {
+        return false
+    }
+    return true
+}
+
 /** The payload snapshot stored on the delivery and signed on every attempt. */
 export function buildWebhookDeliveryPayload(
     event: CoreDomainEventEnvelope

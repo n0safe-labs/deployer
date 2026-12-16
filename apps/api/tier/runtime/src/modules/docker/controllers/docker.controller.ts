@@ -11,6 +11,8 @@ import {
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
+import { RuntimeNotFound } from '../../../core/runtime.errors'
+
 import { DockerCatalog } from '../catalog/docker-catalog'
 import { DockerCleanup } from '../domains/cleanup/docker-cleanup/docker-cleanup.service'
 import { DockerContainerResolution } from '../domains/containers/orchestration/docker-container-resolution/docker-container-resolution'
@@ -175,6 +177,48 @@ export class DockerController {
                     ...snapshot,
                     generatedAt: timestampOf(snapshot.generatedAt),
                 }
+            })
+    }
+
+    @Implement(dockerContract.containers.processes.signal)
+    signalContainerProcess() {
+        return procedure(dockerContract.containers.processes.signal)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('exec')))
+            .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.containerId,
+                    actor: context.auth.user,
+                    level: 'write',
+                })
+                const containers = yield* DockerContainers
+                const ack = yield* containers.signalProcess(input)
+                return {
+                    status: 201,
+                    body: {
+                        ...ack,
+                        timestamp: timestampOf(ack.timestamp),
+                    },
+                }
+            })
+    }
+
+    @Implement(dockerContract.containers.metricsHistory)
+    containerMetricsHistory() {
+        return procedure(dockerContract.containers.metricsHistory)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.query.containerId,
+                    actor: context.auth.user,
+                    level: 'read',
+                })
+                const containers = yield* DockerContainers
+                return yield* containers.metricsHistory(input.query)
             })
     }
 
@@ -412,6 +456,69 @@ export class DockerController {
                         timestamp: timestampOf(ack.timestamp),
                     },
                 }
+            })
+    }
+
+    @Implement(dockerContract.containers.terminal.resize)
+    resizeContainerTerminalSession() {
+        return procedure(dockerContract.containers.terminal.resize)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('exec')))
+            .use(requirePlatformRole(DOCKER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const containers = yield* DockerContainers
+                const ack = yield* containers.resizeTerminal(input)
+                return {
+                    status: 201,
+                    body: {
+                        ...ack,
+                        timestamp: timestampOf(ack.timestamp),
+                    },
+                }
+            })
+    }
+
+    @Implement(dockerContract.containers.terminal.sessions)
+    listContainerTerminalSessions() {
+        return procedure(dockerContract.containers.terminal.sessions)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* ({ input, context }) {
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: input.query.containerId,
+                    actor: context.auth.user,
+                    level: 'read',
+                })
+                const containers = yield* DockerContainers
+                return yield* containers.terminalSessions(input.query)
+            })
+    }
+
+    @Implement(dockerContract.containers.terminal.history)
+    readContainerTerminalHistory() {
+        return procedure(dockerContract.containers.terminal.history)
+            .use(requireAuth())
+            .use(accessRequired(Container.can('read')))
+            .effect(function* ({ input, context }) {
+                const containers = yield* DockerContainers
+                const session = yield* containers.getTerminalSession(
+                    input.query.sessionId
+                )
+                if (session === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Terminal session '${input.query.sessionId}' not found`,
+                        })
+                    )
+                }
+                const tenancy = yield* ContainerTenancy
+                yield* tenancy.assertAccess({
+                    containerId: session.containerId,
+                    actor: context.auth.user,
+                    level: 'read',
+                })
+                return yield* containers.terminalHistory(input.query)
             })
     }
 

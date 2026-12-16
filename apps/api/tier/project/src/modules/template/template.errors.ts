@@ -157,3 +157,32 @@ export class TemplateInstallCompensationFailed extends domainError(
         return this.reason
     }
 }
+
+/**
+ * A real verification/rollout/registry operation needed an external capability
+ * that is not configured or not reachable (deployment runner, service target,
+ * registry URL/network, signing key, verification key). The refusal names the
+ * dependency so the caller can act on it, and any persisted record says
+ * `refused`, never `passed` or `applied`.
+ */
+export class TemplateDependencyUnavailable extends domainError(
+    'TemplateDependencyUnavailable',
+    'dependency_missing'
+)<{ readonly dependency: string; readonly reason: string }>() {
+    override publicData() {
+        return { dependency: this.dependency }
+    }
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+/** A registry manifest carried a signature that did not verify. */
+export class TemplateSignatureInvalid extends domainError(
+    'TemplateSignatureInvalid',
+    'validation'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return this.reason
+    }
+}

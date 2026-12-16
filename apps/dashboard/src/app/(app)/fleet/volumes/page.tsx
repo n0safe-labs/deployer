@@ -14,11 +14,16 @@ import {
     Pagination,
     ReadError,
     SearchInput,
+    Select,
     StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
 
-import { useFleetVolumes, useRemoveVolume } from '@/domains/fleet/hooks'
+import {
+    useFleetOverview,
+    useFleetVolumes,
+    useRemoveVolume,
+} from '@/domains/fleet/hooks'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 
@@ -26,13 +31,31 @@ import { FleetTabs } from '../_components/fleet-tabs'
 
 const LIST = {
     q: param.string(),
+    nodeId: param.string(),
     offset: param.int(0, { min: 0 }),
     limit: param.int(50, { min: 1, max: 200 }),
 }
 
 export default function FleetVolumesPage() {
     const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
-    const query = useFleetVolumes(state)
+    const overview = useFleetOverview()
+    const nodeOptions = [
+        { value: '', label: 'All nodes' },
+        ...(overview.data?.nodes ?? []).map((node) => ({
+            value: node.id,
+            label: node.name,
+        })),
+        ...(state.nodeId !== '' &&
+        !(overview.data?.nodes ?? []).some((node) => node.id === state.nodeId)
+            ? [{ value: state.nodeId, label: state.nodeId }]
+            : []),
+    ]
+    const query = useFleetVolumes({
+        q: state.q,
+        nodeId: state.nodeId,
+        offset: state.offset,
+        limit: state.limit,
+    })
     const data = query.data
     const retry = () => void query.refetch()
     const remove = useRemoveVolume()
@@ -74,6 +97,13 @@ export default function FleetVolumesPage() {
                         header: 'Volume',
                         primary: true,
                         cell: (volume) => volume.name,
+                    },
+                    {
+                        id: 'node',
+                        header: 'Node',
+                        hideBelow: 'md',
+                        cell: (volume) =>
+                            volume.nodeName ?? volume.nodeId ?? 'Not recorded',
                     },
                     {
                         id: 'driver',
@@ -133,16 +163,25 @@ export default function FleetVolumesPage() {
                     },
                 ]}
                 toolbar={
-                    <SearchInput
-                        className="max-w-xs"
-                        aria-label="Search volumes"
-                        placeholder="Search by name"
-                        value={state.q}
-                        onValueChange={(q) => {
-                            set({ q })
-                        }}
-                        debounceMs={250}
-                    />
+                    <div className="flex flex-wrap items-center gap-3">
+                        <SearchInput
+                            className="max-w-xs"
+                            aria-label="Search volumes"
+                            placeholder="Search by name"
+                            value={state.q}
+                            onValueChange={(q) => {
+                                set({ q })
+                            }}
+                            debounceMs={250}
+                        />
+                        <Select
+                            value={state.nodeId}
+                            onValueChange={(nodeId) => {
+                                set({ nodeId })
+                            }}
+                            options={nodeOptions}
+                        />
+                    </div>
                 }
                 loading={query.isPending}
                 error={

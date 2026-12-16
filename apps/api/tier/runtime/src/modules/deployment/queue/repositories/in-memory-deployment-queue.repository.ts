@@ -10,7 +10,16 @@ import type {
     DeploymentQueueFailInput,
     DeploymentQueueHeartbeatInput,
     DeploymentQueueJob,
+    DeploymentRetryPolicyUpdateInput,
 } from '@deployer/contracts-entities'
+
+import {
+    defaultDeploymentRetryPolicyRecords,
+    DeploymentRetryPolicyService,
+    type DeploymentRetryPolicyRecord,
+    type DeploymentRetryPolicyStoreShape,
+    type DeploymentRetryPolicyUpdateOutcome,
+} from '../deployment-queue-policy/deployment-retry-policy.service'
 
 import {
     DEFAULT_RETRY_DELAY_MS,
@@ -48,6 +57,55 @@ const claimable = (
 export class InMemoryDeploymentQueueRepository implements DeploymentQueueRepositoryShape {
     private readonly jobs = new Map<string, DeploymentQueueJob>()
     private readonly deadLetters = new Map<string, DeploymentDeadLetterJob>()
+    private readonly retryPolicies = new Map<
+        string,
+        DeploymentRetryPolicyRecord
+    >(
+        defaultDeploymentRetryPolicyRecords().map((record) => [
+            record.policy.id,
+            record,
+        ])
+    )
+    private readonly retryPolicyStore: DeploymentRetryPolicyStoreShape = {
+        list: () =>
+            Promise.resolve(
+                [...this.retryPolicies.values()]
+                    .map((record) => structuredClone(record))
+                    .sort((a, b) => a.policy.id.localeCompare(b.policy.id))
+            ),
+        update: (
+            id: string,
+            policy: DeploymentRetryPolicyRecord['policy'],
+            expectedRevision: number,
+            updatedBy: string | null
+        ): Promise<DeploymentRetryPolicyUpdateOutcome> => {
+            const existing = this.retryPolicies.get(id)
+            if (existing === undefined) {
+                return Promise.resolve({
+                    ok: false,
+                    reason: 'not_found' as const,
+                })
+            }
+            if (existing.revision !== expectedRevision) {
+                return Promise.resolve({
+                    ok: false,
+                    reason: 'conflict' as const,
+                    current: structuredClone(existing),
+                })
+            }
+            const record: DeploymentRetryPolicyRecord = {
+                policy: { ...policy, revision: expectedRevision + 1 },
+                revision: expectedRevision + 1,
+                updatedAt: new Date().toISOString(),
+                updatedBy,
+            }
+            this.retryPolicies.set(id, record)
+            return Promise.resolve({
+                ok: true,
+                record: structuredClone(record),
+            })
+        },
+    }
 
     private claimOne(
         job: DeploymentQueueJob,
@@ -193,7 +251,8 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
             if (!held(job, input.workerId, input.lockToken)) return null
             const now = new Date()
             const attempts = job.attempts + 1
-            if (input.retryable && attempts < job.maxAttempts) {
+            const maxAttempts = input.maxAttempts ?? job.maxAttempts
+            if (input.retryable && attempts < maxAttempts) {
                 const retry: DeploymentQueueJob = {
                     ...job,
                     status: 'queued',
@@ -238,7 +297,7 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
                     ? 'max_attempts_exceeded'
                     : 'non_retryable_error',
                 attempts: failed.attempts,
-                maxAttempts: failed.maxAttempts,
+                maxAttempts,
                 lastError: input.error,
                 movedAt: now.toISOString(),
                 movedBy: input.workerId,
@@ -420,6 +479,43 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
                 (job) =>
                     job.payload.deploymentId === deploymentId &&
                     ['queued', 'claimed', 'running'].includes(job.status)
+            )
+        )
+    }
+
+    queuedJobsForService(
+        serviceId: string,
+        excludeIdempotencyKey?: string
+    ): ReturnType<DeploymentQueueRepositoryShape['queuedJobsForService']> {
+        return Effect.sync(() =>
+            [...this.jobs.values()].filter(
+                (job) =>
+                    job.status === 'queued' &&
+                    job.payload.serviceId === serviceId &&
+                    (excludeIdempotencyKey === undefined ||
+                        job.idempotencyKey !== excludeIdempotencyKey)
+            )
+        )
+    }
+
+    listRetryPolicies(): ReturnType<
+        DeploymentQueueRepositoryShape['listRetryPolicies']
+    > {
+        return Effect.promise(() =>
+            new DeploymentRetryPolicyService(this.retryPolicyStore).list()
+        )
+    }
+
+    updateRetryPolicy(
+        id: string,
+        input: DeploymentRetryPolicyUpdateInput,
+        updatedBy: string | null
+    ): ReturnType<DeploymentQueueRepositoryShape['updateRetryPolicy']> {
+        return Effect.promise(() =>
+            new DeploymentRetryPolicyService(this.retryPolicyStore).update(
+                id,
+                input,
+                updatedBy
             )
         )
     }

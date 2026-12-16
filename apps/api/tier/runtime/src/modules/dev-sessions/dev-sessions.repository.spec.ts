@@ -610,6 +610,59 @@ describe('DevSessionRepositoryImpl — ledger', () => {
         expect(events[0]?.reason).toBe('docker daemon unreachable')
     })
 
+    it('persists command/exit metadata on real rows and reads it back through listEvents', async () => {
+        const { fake, repository, run } = makeRepository()
+        await run(repository.create(sessionRecord()))
+        await run(
+            repository.appendEvent({
+                id: 'evt-cmd',
+                sessionId: 'session-1',
+                eventType: 'command',
+                actor: ACTOR,
+                reason: null,
+                at: T0,
+                metadata: { command: 'echo --token=[REDACTED]' },
+            })
+        )
+        await run(
+            repository.appendEvent({
+                id: 'evt-exit',
+                sessionId: 'session-1',
+                eventType: 'exit',
+                actor: ACTOR,
+                reason: null,
+                at: new Date(T0.getTime() + 1_000),
+                metadata: { exitCode: 0 },
+            })
+        )
+        const rows = fake.rowsOf(devSessionEvents)
+        expect(rows.map((row) => row.eventType)).toEqual(['command', 'exit'])
+        expect(rows[0]?.metadata).toEqual({
+            command: 'echo --token=[REDACTED]',
+        })
+        const events = await run(repository.listEvents('session-1'))
+        expect(events).toEqual([
+            {
+                id: 'evt-cmd',
+                sessionId: 'session-1',
+                eventType: 'command',
+                actor: ACTOR,
+                reason: null,
+                at: T0,
+                metadata: { command: 'echo --token=[REDACTED]' },
+            },
+            {
+                id: 'evt-exit',
+                sessionId: 'session-1',
+                eventType: 'exit',
+                actor: ACTOR,
+                reason: null,
+                at: new Date(T0.getTime() + 1_000),
+                metadata: { exitCode: 0 },
+            },
+        ])
+    })
+
     it('refuses to ledger an event for a session that does not exist', async () => {
         const { fake, repository, failure } = makeRepository()
         const error = await failure(

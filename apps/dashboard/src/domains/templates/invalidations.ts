@@ -35,4 +35,62 @@ export const templatesInvalidations = defineInvalidations(templatesEndpoints, {
         keys.detail(),
         orpc.template.key(),
     ],
+    rolloutVersion: ({ keys }) => [
+        keys.catalogue(),
+        keys.detail(),
+        keys.listRollouts(),
+        orpc.template.key(),
+        orpc.services.key(),
+    ],
+    create: ({ keys }) => [
+        keys.catalogue(),
+        keys.detail(),
+        orpc.template.key(),
+    ],
+    update: ({ keys }) => [
+        keys.catalogue(),
+        keys.detail(),
+        orpc.template.key(),
+    ],
+    delete: ({ keys }) => [keys.catalogue(), orpc.template.key()],
+    importRegistryManifest: ({ keys }) => [
+        keys.catalogue(),
+        keys.detail(),
+        keys.listRegistryManifests(),
+        keys.listRegistrySources(),
+        keys.listRegistryEvents(),
+        orpc.template.key(),
+    ],
+    createRegistrySource: ({ keys }) => [
+        keys.listRegistrySources(),
+        keys.listRegistryEvents(),
+        orpc.template.key(),
+    ],
+    updateRegistrySource: ({ keys }) => [
+        keys.listRegistrySources(),
+        keys.listRegistryEvents(),
+        orpc.template.key(),
+    ],
+    deleteRegistrySource: ({ keys }) => [
+        keys.listRegistrySources(),
+        keys.listRegistryEvents(),
+        orpc.template.key(),
+    ],
+    syncRegistrySource: ({ keys }) => [
+        keys.catalogue(),
+        keys.detail(),
+        keys.listRegistrySources(),
+        keys.listRegistryEvents(),
+        keys.browseCatalogue(),
+        orpc.template.key(),
+    ],
+    publishRegistryManifest: ({ keys }) => [
+        keys.listRegistrySources(),
+        keys.listRegistryEvents(),
+        orpc.template.key(),
+    ],
+    verifyRegistrySignature: ({ keys }) => [
+        keys.listRegistryEvents(),
+        orpc.template.key(),
+    ],
 })

@@ -49,3 +49,65 @@ export function verifyWebhookSignature(input: {
 export function webhookTimestampSeconds(now: number = Date.now()): string {
     return String(Math.floor(now / 1000))
 }
+
+/**
+ * Which secrets sign a request at `nowMs`: the current one always, the previous
+ * one only while its persisted grace expiry is still in the future.
+ */
+export function webhookSigningSecrets(
+    subscription: {
+        readonly secret: string
+        readonly previousSecret: string | null
+        readonly previousSecretExpiresAt: Date | null
+    },
+    nowMs: number
+): { readonly current: string; readonly previous: string | null } {
+    const active =
+        subscription.previousSecret !== null &&
+        subscription.previousSecretExpiresAt !== null &&
+        subscription.previousSecretExpiresAt.getTime() > nowMs
+    return {
+        current: subscription.secret,
+        previous: active ? subscription.previousSecret : null,
+    }
+}
+
+/**
+ * Receiver-side verification with rotation overlap: accept the current
+ * signature, or the previous-secret signature only while the grace has not
+ * expired at `nowMs`. Both headers are bound to the same timestamp/event/body.
+ */
+export function verifyWebhookRequestWithRotation(input: {
+    readonly subscription: {
+        readonly secret: string
+        readonly previousSecret: string | null
+        readonly previousSecretExpiresAt: Date | null
+    }
+    readonly signature: string
+    readonly signaturePrevious: string | null
+    readonly timestamp: string
+    readonly eventId: string
+    readonly body: string
+    readonly nowMs: number
+}): boolean {
+    const secrets = webhookSigningSecrets(input.subscription, input.nowMs)
+    if (
+        verifyWebhookSignature({
+            secret: secrets.current,
+            signature: input.signature,
+            timestamp: input.timestamp,
+            eventId: input.eventId,
+            body: input.body,
+        })
+    )
+        return true
+    if (secrets.previous === null || input.signaturePrevious === null)
+        return false
+    return verifyWebhookSignature({
+        secret: secrets.previous,
+        signature: input.signaturePrevious,
+        timestamp: input.timestamp,
+        eventId: input.eventId,
+        body: input.body,
+    })
+}

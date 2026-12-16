@@ -8,6 +8,8 @@ import {
     buildServerContract,
     buildsContract,
     databaseContract,
+    runtimeGovernanceContract,
+    runtimeQuotaPolicyResolutionContract,
     deploymentContract,
     deploymentPeerContract,
     devSessionsContract,
@@ -30,9 +32,13 @@ import {
     scheduleContract,
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
+import { runtimeDomainAppContract } from '@deployer/runtime-app-contracts'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
-import { secretsProviderContract } from '@deployer/runtime-contracts/modules/secrets-providers'
+import {
+    platformSecretsContract,
+    secretsProviderContract,
+} from '@deployer/runtime-contracts/modules/secrets-providers'
 import { storageBucketContract } from '@deployer/runtime-contracts/modules/storage-buckets'
 import { storageProductContract } from '@deployer/runtime-contracts/modules/storage'
 import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
@@ -77,8 +83,12 @@ const contract = oc.router({
     requests: requestsContract,
     webhooks: webhookContract,
     secretsProviders: secretsProviderContract,
+    platformSecrets: platformSecretsContract,
+    runtimeAppDomain: runtimeDomainAppContract,
     storageBuckets: storageBucketContract,
     storageProducts: storageProductContract,
+    runtimeGovernance: runtimeGovernanceContract,
+    runtimeQuotaPolicyResolution: runtimeQuotaPolicyResolutionContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

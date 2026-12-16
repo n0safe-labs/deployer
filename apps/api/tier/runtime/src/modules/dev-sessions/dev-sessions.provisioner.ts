@@ -279,6 +279,18 @@ export function createRunnerDevSessionProvisioner(
                 Effect.catch(() => Effect.succeed([] as readonly string[]))
             )
         },
+        probeCapability: () => {
+            const supported =
+                runner.runnerType === 'docker' || runner.runnerType === 'swarm'
+            return Effect.succeed(
+                supported
+                    ? { isolationSupported: true }
+                    : {
+                          isolationSupported: false,
+                          reason: `runner '${runner.runnerType}' has no isolated dev-session provisioner (egress none/no route is implemented by the Docker/Swarm runners only)`,
+                      }
+            )
+        },
     }
 }
 

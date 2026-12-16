@@ -30,6 +30,7 @@ export const releasesInvalidations = defineInvalidations(releasesEndpoints, {
     previewExtend: ({ keys }) => [keys.list(), orpc.releases.key()],
     previewDestroy: ({ keys }) => [keys.list(), orpc.releases.key()],
     queueReplayDeadLetter: ({ keys }) => [keys.list(), orpc.releases.key()],
+    queueUpdateRetryPolicy: ({ keys }) => [keys.list(), orpc.releases.key()],
     createSet: ({ keys }) => [keys.list(), orpc.releases.key()],
     rollbackSet: ({ keys }) => [keys.list(), orpc.releases.key()],
     scaleApply: ({ keys }) => [keys.list(), orpc.releases.key()],

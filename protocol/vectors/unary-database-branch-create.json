@@ -1,0 +1,45 @@
+{
+    "name": "unary-database-branch-create",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/databases/branches",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"feature-a\",\"mode\":\"live\",\"ttlSeconds\":3600}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000b2",
+            "sourceDatabaseId": "00000000-0000-4000-8000-0000000000d1",
+            "name": "feature-a",
+            "databaseName": "app_feature_a",
+            "engine": "postgres",
+            "mode": "live",
+            "status": "ready",
+            "usable": true,
+            "expiresAt": "2026-01-02T01:00:00.000Z",
+            "createdBy": "wl_conformance",
+            "lastError": null,
+            "metadata": null,
+            "connection": {
+                "engine": "postgres",
+                "host": "postgres.internal",
+                "port": 5432,
+                "database": "app_feature_a",
+                "username": "app_user",
+                "credentialRef": "database-branch-credentials:feature-a"
+            },
+            "createdAt": "2026-01-02T00:00:00.000Z",
+            "updatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

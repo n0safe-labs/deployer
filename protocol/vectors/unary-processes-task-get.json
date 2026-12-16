@@ -1,0 +1,26 @@
+{
+    "name": "unary-processes-task-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/processes/tasks/00000000-0000-4000-8000-0000000000f2",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "taskId": "00000000-0000-4000-8000-0000000000f2",
+            "serviceId": "svc_conformance",
+            "status": "succeeded",
+            "exitCode": 0,
+            "timeoutMs": 10000,
+            "ttlSeconds": 600,
+            "maxOutputBytes": 65536,
+            "createdAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

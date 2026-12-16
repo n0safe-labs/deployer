@@ -78,13 +78,17 @@ export type ConditionField =
     | 'branch'
     | 'baseBranch'
     | 'label'
+    | 'labels'
     | 'author'
     | 'team'
+    | 'teams'
     | 'path'
+    | 'paths'
     | 'title'
     | 'draft'
     | 'fork'
     | 'comment'
+    | 'comments'
 
 export type ConditionOp =
     'is' | 'is_not' | 'in' | 'glob' | 'regex' | 'contains' | 'exists'
@@ -285,10 +289,21 @@ export interface JobsPolicy {
     webhooks: 'off' | 'rewrite' | 'on'
 }
 
+export type SecretClassification = 'secret' | 'non-secret' | 'sealed'
+
+export interface SecretInheritancePolicy {
+    mode: 'none' | 'allow-list' | 'all'
+    allowKeys: string[]
+}
+
 export interface SecretsPolicy {
     source: 'preview-scoped' | 'inherit-baseline' | 'none'
     /** What a pull request from a fork gets. */
     forks: 'deny' | 'no-secrets' | 'approval'
+    /** Explicit baseline inheritance rule; legacy `source` stays compatible. */
+    inheritance: SecretInheritancePolicy
+    /** Per-key classification; unclassified keys are treated as secrets. */
+    classification: Record<string, SecretClassification>
 }
 
 export interface ApprovalPolicy {

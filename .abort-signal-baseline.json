@@ -284,7 +284,7 @@
         {
             "file": "apps/api/tier/identity/src/modules/api-key/api-key.repository.ts",
             "hash": "b90a35361e7aec99f4e7d0879525aba3d6cbd9449d4b788476c84b61dd7e9a60",
-            "line": 176
+            "line": 175
         },
         {
             "file": "apps/api/tier/identity/src/modules/approval/approval.repository.ts",
@@ -294,12 +294,12 @@
         {
             "file": "apps/api/tier/identity/src/modules/authz/permission-resolver.service.ts",
             "hash": "ed345f9b6051a3a69ee411c8f9e35e47dd94f4bbdd1dbeb620fdbc6a66fe6c19",
-            "line": 210
+            "line": 211
         },
         {
             "file": "apps/api/tier/identity/src/modules/authz/permission-resolver.service.ts",
             "hash": "feb593f01db7c80fc53913a00f7e735e9a297ad32b0bdfd58fd71342714223e5",
-            "line": 219
+            "line": 220
         },
         {
             "file": "apps/api/tier/identity/src/modules/push/repositories/push.repository.utils.ts",
@@ -309,7 +309,7 @@
         {
             "file": "apps/api/tier/identity/src/modules/role/invitations/invitation.repository.ts",
             "hash": "a433c22e7f1f9517f07088db965884e4b60fa4cb3aca221da6333edd2487cc4f",
-            "line": 189
+            "line": 209
         },
         {
             "file": "apps/api/tier/identity/src/modules/user/repositories/user.repository.utils.ts",
@@ -469,7 +469,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/database-backup.service.ts",
             "hash": "f47be1378f6eaea59347e87397fd85ebf4ac8e716e3e0c11e3b201986d301179",
-            "line": 630
+            "line": 733
         },
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
@@ -542,11 +542,6 @@
             "line": 781
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/deployment/services/preview-run/preview-run.database.ts",
-            "hash": "0744f00cd101df195f4dd2477d83979184c66eb14a23c339ec271488e3f0535b",
-            "line": 235
-        },
-        {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest/registry-image-digest.service.ts",
             "hash": "f122864084f76f23197d6a9f945de408ac4b1cab4bfd886b7230abf399b4a8c8",
             "line": 257
@@ -599,7 +594,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/docker-terminal-sessions.ts",
             "hash": "e4936ba37b55cefcd1e4c70910141514a1ead97d44f534db31ff67c76b56610f",
-            "line": 92
+            "line": 101
         },
         {
             "file": "apps/api/tier/runtime/src/modules/docker/domains/containers/runtime/mesh-fallback/mesh-fallback.ts",
@@ -629,7 +624,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/runners/compose/local-compose-realizer.ts",
             "hash": "3050055995d917df99744f2f1a8bffb964c5c8a98479143e961466d5847d25fb",
-            "line": 94
+            "line": 116
         },
         {
             "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",

@@ -2,7 +2,11 @@
 
 import { useState } from 'react'
 
-import type { IngressChain, IngressKind } from '@deployer/bff-contracts'
+import type {
+    IngressChain,
+    IngressEnvKind,
+    IngressKind,
+} from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -21,6 +25,7 @@ import {
 import { GroupPicker } from '@/domains/tree/components/groups-projects/group-picker'
 import { useTree } from '@/domains/tree/core/store'
 
+import { INGRESS_ENV_KIND_OPTIONS, parseIngressEnvKind } from './routes-model'
 import {
     useCreateIngressChain,
     useDeleteIngressChain,
@@ -463,18 +468,20 @@ function ChainPreview({
     kinds: readonly IngressKind[]
 }) {
     const preview = usePreviewIngressChain()
-    const [envKind, setEnvKind] = useState('production')
+    const [envKind, setEnvKind] = useState<IngressEnvKind>('production')
 
     return (
         <div className="grid gap-3 border-t pt-3">
             <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-48 flex-1">
                     <Field label="Preview environment">
-                        <TextInput
+                        <Select
                             value={envKind}
-                            onChange={(event) => {
-                                setEnvKind(event.target.value)
+                            onValueChange={(next) => {
+                                const parsed = parseIngressEnvKind(next)
+                                if (parsed !== null) setEnvKind(parsed)
                             }}
+                            options={INGRESS_ENV_KIND_OPTIONS}
                         />
                     </Field>
                 </div>

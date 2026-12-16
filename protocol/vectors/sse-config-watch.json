@@ -1,0 +1,44 @@
+{
+    "name": "sse-config-watch",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/config/watch",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "rev_conformance_1",
+                    "data": {
+                        "revision": "rev_conformance_1",
+                        "etag": "cfg_conformance_1",
+                        "updatedAt": "2026-01-01T00:00:00.000Z",
+                        "changedKeys": ["logLevel"],
+                        "env": {
+                            "DEPLOYER_ENV": "test"
+                        },
+                        "settings": {
+                            "logLevel": "info"
+                        },
+                        "redactedKeys": ["DATABASE_URL"]
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

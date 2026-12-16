@@ -205,6 +205,58 @@ export const getDevSessionResponseSchema = z.object({
 })
 export type GetDevSessionResponse = z.output<typeof getDevSessionResponseSchema>
 
+// ── History / timeline ──────────────────────────────────────────────────────
+
+/**
+ * One session's bounded, redacted ledger/timeline. Command and exit rows are
+ * ledger events (`eventType` `command`/`exit`) whose metadata carries the
+ * redacted command text or exit code; `commands` is the same history projected
+ * as command/exit entries for the console timeline.
+ */
+export const devSessionHistoryEventSchema = z.object({
+    id: z.string().min(1),
+    sessionId: z.string().min(1),
+    eventType: z.string().min(1),
+    actor: z.string(),
+    reason: z.string().nullable(),
+    at: z.string(),
+    metadata: z.record(z.string(), z.unknown()).nullable(),
+})
+export type DevSessionHistoryEvent = z.output<
+    typeof devSessionHistoryEventSchema
+>
+
+export const devSessionHistoryCommandSchema = z.object({
+    id: z.string().min(1),
+    sessionId: z.string().min(1),
+    command: z.string().nullable(),
+    exitCode: z.number().int().nullable(),
+    at: z.string(),
+})
+export type DevSessionHistoryCommand = z.output<
+    typeof devSessionHistoryCommandSchema
+>
+
+export const getDevSessionHistoryRequestSchema = z
+    .object({
+        serviceId: z.string().min(1),
+        sessionId: z.string().min(1),
+        limit: z.coerce.number().int().min(1).max(500).optional(),
+    })
+    .strict()
+export type GetDevSessionHistoryRequest = z.input<
+    typeof getDevSessionHistoryRequestSchema
+>
+
+export const getDevSessionHistoryResponseSchema = z.object({
+    session: devSessionSchema,
+    events: z.array(devSessionHistoryEventSchema),
+    commands: z.array(devSessionHistoryCommandSchema),
+})
+export type GetDevSessionHistoryResponse = z.output<
+    typeof getDevSessionHistoryResponseSchema
+>
+
 // ── Reap ────────────────────────────────────────────────────────────────────
 
 export const reapDevSessionsRequestSchema = z

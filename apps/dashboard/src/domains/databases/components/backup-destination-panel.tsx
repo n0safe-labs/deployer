@@ -7,6 +7,7 @@ import {
     Panel,
     ReadError,
     StatusMark,
+    Time,
     type KeyValueItem,
 } from '@deployer/ui/dashboard'
 
@@ -15,6 +16,8 @@ import { useDatabaseBackupDestinationStatus } from '../hooks'
 import {
     backupDestinationOverallMark,
     backupDestinationStatusMark,
+    localBackupDestinationDetail,
+    localBackupDestinationMark,
 } from '../models/backup-model'
 
 type DestinationSide = DatabaseBackupDestinationStatus['primary']
@@ -93,6 +96,46 @@ export function BackupDestinationPanel({ databaseId }: { databaseId: string }) {
                     <p className="text-muted-foreground text-sm">
                         {copy.configureHint}
                     </p>
+                )}
+                {data.local === undefined ? null : (
+                    <section className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-medium">{copy.localTitle}</h3>
+                            <StatusMark
+                                {...localBackupDestinationMark(data.local)}
+                            />
+                        </div>
+                        <p className="text-muted-foreground text-sm">
+                            {copy.localDescription}
+                        </p>
+                        <KeyValueList
+                            items={[
+                                {
+                                    label: copy.localEnvVar,
+                                    value: data.local.envVar,
+                                    mono: true,
+                                },
+                                {
+                                    label: copy.localPath,
+                                    value:
+                                        data.local.path ?? copy.localManualPath,
+                                    mono: data.local.path !== null,
+                                },
+                                {
+                                    label: copy.localCheckedAt,
+                                    value: (
+                                        <Time value={data.local.checkedAt} />
+                                    ),
+                                },
+                            ]}
+                        />
+                        {localBackupDestinationDetail(data.local) === null ||
+                        data.local.configured ? null : (
+                            <p className="text-fault text-sm">
+                                {localBackupDestinationDetail(data.local)}
+                            </p>
+                        )}
+                    </section>
                 )}
                 <div className="grid gap-5 md:grid-cols-2">
                     <DestinationSidePanel

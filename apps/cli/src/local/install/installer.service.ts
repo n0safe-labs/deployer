@@ -8,15 +8,27 @@ import { nonEmptyString } from '@n0safe-labs/type-guards'
 
 import { CliOutput } from '../../runtime/output-errors/cli-output'
 import { CliError } from '../../runtime/output-errors/errors'
-
 import {
     ComposeStack,
     type ComposeStackShape,
 } from '../lifecycle/compose-stack'
 import {
+    DEFAULT_PROJECT_NAME,
+    lifecycleSettings,
+    readDotEnvValue,
+    resolveComposeSettings,
+} from '../state/project-paths'
+
+import {
     InstallPreflight,
     type InstallPreflightReport,
 } from './install-preflight'
+import {
+    InstallRuntimeError,
+    installRuntimeEnv,
+    parseInstallRuntimeOptions,
+    type InstallRuntimeOptions,
+} from './install-runtime'
 import {
     beginInstallStep,
     ensureInstallEnv,
@@ -31,15 +43,9 @@ import {
     type InstallStepId,
     type InstallStepRecord,
 } from './install-state'
-import {
-    DEFAULT_PROJECT_NAME,
-    lifecycleSettings,
-    readDotEnvValue,
-    resolveComposeSettings,
-} from '../state/project-paths'
 
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type { LocalStack } from '../../runtime/config/config'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 /**
  * The one-command production installer.
@@ -63,6 +69,12 @@ export type InstallInput = {
     readonly setupUrl?: string
     /** `--project`; the Compose project name written to `.env`. */
     readonly project?: string
+    /** `--runtime`; enable the workload runtime socket door in the deployment env. */
+    readonly runtime?: boolean | undefined
+    /** `--runtime-uid`; non-root workload/socket owner uid (default 1001). */
+    readonly runtimeUid?: string | number | undefined
+    /** `--runtime-gid`; non-root workload/socket owner gid (default 1001). */
+    readonly runtimeGid?: string | number | undefined
     /**
      * `deployer start` on a node whose install record is missing but whose
      * containers are running: adopt the existing stack instead of refusing it
@@ -565,6 +577,32 @@ class InstallerImpl implements InstallerShape {
             // ── env ──────────────────────────────────────────────────────
             begin('env', `ensuring the deployment env in ${envFile}`)
             yield* persist('in_progress')
+            let runtimeOptions: InstallRuntimeOptions
+            try {
+                runtimeOptions = parseInstallRuntimeOptions({
+                    runtime: input.runtime,
+                    runtimeUid: input.runtimeUid,
+                    runtimeGid: input.runtimeGid,
+                })
+            } catch (cause) {
+                const refusal =
+                    cause instanceof InstallRuntimeError
+                        ? cause
+                        : new InstallRuntimeError(
+                              cause instanceof Error
+                                  ? cause.message
+                                  : String(cause)
+                          )
+                finish(
+                    'env',
+                    'failed',
+                    refusal.reason,
+                    'INSTALL_RUNTIME_INVALID'
+                )
+                yield* persist('failed')
+                return failure(3, refusal.reason, refusal.hint)
+            }
+            const runtimeEnv = installRuntimeEnv(runtimeOptions)
             const envOutcome = yield* Effect.result(
                 Effect.try({
                     try: () =>
@@ -573,6 +611,7 @@ class InstallerImpl implements InstallerShape {
                             ...(input.project === undefined
                                 ? {}
                                 : { requestedProject: input.project }),
+                            ...(runtimeOptions.enabled ? { runtimeEnv } : {}),
                             env,
                         }),
                     catch: (cause) => cause,

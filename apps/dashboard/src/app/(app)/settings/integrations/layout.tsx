@@ -14,15 +14,15 @@ import { AppLink } from '@/lib/nav/app-link'
 import type { ReactNode } from 'react'
 import {
     Settings,
-    SettingsIntegrations,
     SettingsIntegrationsChatops,
     SettingsIntegrationsDeliveries,
+    SettingsIntegrationsGit,
     SettingsIntegrationsNotifications,
     SettingsIntegrationsWebhooks,
 } from '@/routes'
 
 const TABS = [
-    { href: SettingsIntegrations(), label: 'Git providers', exact: true },
+    { href: SettingsIntegrationsGit(), label: 'Git connections', exact: true },
     { href: SettingsIntegrationsNotifications(), label: 'Notifications' },
     { href: SettingsIntegrationsChatops(), label: 'ChatOps' },
     { href: SettingsIntegrationsWebhooks(), label: 'Webhooks' },

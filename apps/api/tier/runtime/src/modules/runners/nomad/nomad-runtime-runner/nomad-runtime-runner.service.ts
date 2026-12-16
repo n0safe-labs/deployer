@@ -11,9 +11,18 @@ import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { resolveContainerImage } from '../../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../../base/pod-guard/pod-guard'
 import {
+    isTrustedWorkloadTokenFileMount,
     resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
+    WORKLOAD_TOKEN_MOUNT_DIR,
     workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
 } from '../../base/workload-runtime.guard'
+import {
+    buildWorkloadHardening,
+    failedPrecondition,
+} from '../../base/workload-hardening'
+import { NODE_AGENT_RUNTIME_DIR } from '../../node-agent-runtime.consts'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
@@ -345,12 +354,29 @@ export class NomadRuntimeRunner extends Context.Service<
                                   reason: `Invalid workload runtime door configuration: ${String(cause)}`,
                               }),
                 })
+                const envReader = env as {
+                    get(key: string): string | undefined
+                }
+                const configuredRuntimeHostVolume = runtimeProvisioning.enabled
+                    ? (
+                          envReader.get('NOMAD_RUNTIME_HOST_VOLUME') ??
+                          envReader.get('NOMAD_HOST_VOLUME') ??
+                          ''
+                      ).trim()
+                    : ''
                 if (runtimeProvisioning.enabled) {
-                    return yield* Effect.fail(
-                        new RuntimeInvalid({
-                            reason: 'The nomad runner cannot mount the node-local workload runtime socket volume; disable NODE_AGENT_RUNTIME_ENABLED or deploy this service with docker_compose',
-                        })
-                    )
+                    if (
+                        configuredRuntimeHostVolume === '' ||
+                        !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(
+                            configuredRuntimeHostVolume
+                        )
+                    ) {
+                        return yield* Effect.fail(
+                            failedPrecondition(
+                                `nomad host volume for the workload runtime socket door is not configured: register a host_volume (for example host_volume "deployer-runtime" { path = "/var/lib/deployer/node-agent/runtime" }) on every Nomad client and set NOMAD_RUNTIME_HOST_VOLUME=deployer-runtime, or disable NODE_AGENT_RUNTIME_ENABLED or deploy with docker_compose`
+                            )
+                        )
+                    }
                 }
                 yield* Effect.try({
                     try: () => {
@@ -371,15 +397,46 @@ export class NomadRuntimeRunner extends Context.Service<
                         })
                     )
                 }
-                if (
-                    (input.deployment.mounts?.length ?? 0) > 0 ||
-                    (input.runtimeRunnerOptions?.mounts?.length ?? 0) > 0
-                ) {
+                const tokenMountContext = {
+                    deploymentId: input.deployment.deploymentId,
+                    serviceId: input.deployment.serviceId,
+                    env,
+                }
+                const trustedTokenMount = selectWorkloadTokenFileMount(
+                    input.deployment.mounts,
+                    tokenMountContext
+                )
+                const userMounts = [
+                    ...(input.deployment.mounts ?? []).filter(
+                        (mount) =>
+                            !isTrustedWorkloadTokenFileMount(
+                                mount,
+                                tokenMountContext
+                            )
+                    ),
+                    ...(input.runtimeRunnerOptions?.mounts ?? []),
+                ]
+                if (userMounts.length > 0) {
                     return yield* Effect.fail(
                         new RuntimeInvalid({
                             reason: 'The nomad runner does not implement user-declared mounts yet; remove the mounts or deploy this service with docker_compose',
                         })
                     )
+                }
+                const tokenFileMount = runtimeProvisioning.enabled
+                    ? trustedTokenMount
+                    : null
+                const tokenDeliveryViolation =
+                    workloadTokenFileDeliveryViolation({
+                        provisioning: runtimeProvisioning,
+                        environmentVariables:
+                            input.executorOptions?.environmentVariables,
+                        tokenMount: tokenFileMount,
+                        deploymentId: input.deployment.deploymentId,
+                        serviceId: input.deployment.serviceId,
+                    })
+                if (tokenDeliveryViolation !== null) {
+                    return yield* Effect.fail(tokenDeliveryViolation)
                 }
 
                 const options: NomadDeploymentOptions =
@@ -465,8 +522,46 @@ export class NomadRuntimeRunner extends Context.Service<
                     input.deployment.deploymentStrategy
                         ?.progressDeadlineSeconds ?? 900
                 )
+                const hardening = buildWorkloadHardening({
+                    ...(runtimeProvisioning.enabled
+                        ? {
+                              uid: runtimeProvisioning.socketUid,
+                              gid: runtimeProvisioning.socketGid,
+                          }
+                        : {}),
+                    ...(typeof input.deployment.memoryLimitBytes === 'number' &&
+                    input.deployment.memoryLimitBytes > 0
+                        ? {
+                              memoryLimitBytes:
+                                  input.deployment.memoryLimitBytes,
+                          }
+                        : {}),
+                    ...(typeof input.deployment.cpuShares === 'number' &&
+                    input.deployment.cpuShares > 0
+                        ? {
+                              nanoCpus: Math.trunc(
+                                  input.deployment.cpuShares * 1_000_000_000
+                              ),
+                          }
+                        : {}),
+                    tmpfs: false,
+                })
                 const spec = buildNomadJob({
                     jobName: jobId,
+                    hardening,
+                    runtimeVolume: runtimeProvisioning.enabled
+                        ? {
+                              name: configuredRuntimeHostVolume,
+                              mountPath: NODE_AGENT_RUNTIME_DIR,
+                          }
+                        : null,
+                    runtimeTokenMount:
+                        tokenFileMount === null
+                            ? null
+                            : {
+                                  source: tokenFileMount.source,
+                                  target: WORKLOAD_TOKEN_MOUNT_DIR,
+                              },
                     namespace: config.namespace,
                     datacenters: [config.datacenter],
                     image,

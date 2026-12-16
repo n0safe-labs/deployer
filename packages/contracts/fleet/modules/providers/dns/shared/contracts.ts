@@ -44,40 +44,51 @@ export const dnsProviderSchema = z.object({
     updatedAt: z.string(),
 })
 
-export const createDnsProviderInputSchema = z
-    .object({
-        name: z.string().min(1, 'Name is required'),
-        /**
-         * Which adapter creates the account. A plain string on purpose: the supported set is runtime
-         * state (the adapters the DNS registry has registered), not a list this package can name
-         * without going stale — the app service refuses anything it cannot serve.
-         */
-        providerType: z.string().min(1, 'Provider type is required'),
-        /** Cloudflare API token. */
-        apiToken: z.string().min(1).optional(),
-        accountEmail: z.email().optional(),
-        /** Route 53 access key credentials. */
-        accessKeyId: z.string().min(1).optional(),
-        secretAccessKey: z.string().min(1).optional(),
-        sessionToken: z.string().min(1).optional(),
-        /** Route 53 non-secret config. */
-        region: z.string().min(1).optional(),
-        endpoint: z.url().optional(),
-        hostedZoneId: z.string().min(1).optional(),
-        features: dnsProviderFeaturesSchema.partial().optional(),
-    })
-    .refine(
-        (value) =>
-            value.providerType.toLowerCase() === 'route53'
-                ? value.accessKeyId !== undefined &&
-                  value.secretAccessKey !== undefined
-                : value.apiToken !== undefined,
-        {
-            message:
-                'Cloudflare needs an API token; Route 53 needs an access key id and secret',
-            path: ['providerType'],
-        }
-    )
+/**
+ * Write-only credential fields accepted by a provider create/replace. Which ones a provider type
+ * needs is decided by its capability (the fleet service validates and verifies live before
+ * persisting); stored values are never returned.
+ */
+export const dnsProviderCredentialInputShape = {
+    /** Cloudflare API token. */
+    apiToken: z.string().min(1).optional(),
+    accountEmail: z.email().optional(),
+    /** Route 53 access key credentials. */
+    accessKeyId: z.string().min(1).optional(),
+    secretAccessKey: z.string().min(1).optional(),
+    sessionToken: z.string().min(1).optional(),
+    /** Route 53 non-secret config. */
+    region: z.string().min(1).optional(),
+    endpoint: z.url().optional(),
+    hostedZoneId: z.string().min(1).optional(),
+}
+
+/**
+ * What a provider type is able to author: the credential fields it accepts, the ones it requires,
+ * whether it can host tunnels, and how credentials are verified. Used by the console and tests;
+ * the fleet service refuses provider types without a capability entry.
+ */
+export const dnsProviderCapabilitySchema = z.object({
+    providerType: z.string().min(1),
+    supported: z.boolean(),
+    credentialFields: z.array(z.string()),
+    requiredCredentialFields: z.array(z.string()),
+    supportsTunnelManagement: z.boolean(),
+    validation: z.enum(['live-token', 'live-hosted-zones', 'unsupported']),
+})
+export type DnsProviderCapability = z.output<typeof dnsProviderCapabilitySchema>
+
+export const createDnsProviderInputSchema = z.object({
+    name: z.string().min(1, 'Name is required'),
+    /**
+     * Which adapter creates the account. A plain string on purpose: the supported set is runtime
+     * state (the adapters the DNS registry has registered), not a list this package can name
+     * without going stale — the app service refuses anything it cannot serve.
+     */
+    providerType: z.string().min(1, 'Provider type is required'),
+    ...dnsProviderCredentialInputShape,
+    features: dnsProviderFeaturesSchema.partial().optional(),
+})
 
 export const updateDnsProviderInputSchema = z.object({
     name: z.string().min(1).optional(),
@@ -85,9 +96,21 @@ export const updateDnsProviderInputSchema = z.object({
     features: dnsProviderFeaturesSchema.partial().optional(),
 })
 
-export const replaceDnsProviderTokenInputSchema = z.object({
-    apiToken: z.string().min(1, 'API token is required'),
-})
+export const replaceDnsProviderTokenInputSchema = z
+    .object({
+        ...dnsProviderCredentialInputShape,
+    })
+    .refine(
+        (value) =>
+            value.apiToken !== undefined ||
+            value.accessKeyId !== undefined ||
+            value.secretAccessKey !== undefined,
+        {
+            message:
+                'Provide new credentials for the provider (Cloudflare API token or Route 53 access key pair)',
+            path: ['apiToken'],
+        }
+    )
 
 const dnsProviderListOutputSchema = z.object({
     providers: z.array(dnsProviderSchema),

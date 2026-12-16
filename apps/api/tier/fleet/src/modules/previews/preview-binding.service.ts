@@ -21,25 +21,44 @@ import {
 } from '@deployer/runtime-contracts'
 import {
     previewDependencyBindings,
+    previewProtectionBindings,
     previewSecretBindings,
     type PreviewDependencyBindingMode,
     type PreviewDependencyBindingRow,
     type PreviewDependencyBindingSeed,
+    type PreviewProtectionBindingMode,
+    type PreviewProtectionBindingRow,
+    type PreviewProtectionTokenStatus,
+    type PreviewSecretBindingClassification,
     type PreviewSecretBindingRow,
     type PreviewSecretSource,
 } from '@deployer/schema/global/platform/preview-environment'
 import { services } from '@deployer/schema/global/project/deployment'
 import { environmentVariables } from '@deployer/schema/global/project/environment'
+import { middlewareDefinitions } from '@deployer/schema/global/traefik/ingress'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
 import { FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 
 import { PreviewPolicyResolver } from './preview-policy.service'
+import {
+    findServiceForProtectionBinding,
+    generatePreviewProtectionTokenHash,
+    hashPreviewProtectionToken,
+    middlewareDefinitionBelongsToService,
+    validatePreviewProtectionMiddleware,
+} from './preview-protection.adapter'
 
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 const ENV_KEY_PROBLEM =
     'must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 128 characters'
+
+function nonEmpty(value: string | undefined): string | undefined {
+    if (value === undefined) return undefined
+    if (value === '') return undefined
+    return value
+}
 
 export const PLATFORM_SECRET_UNAVAILABLE_REASON =
     'platform secret store (PlatformSecret) is not available for preview-scoped bindings; use a literal or environment-variable binding'
@@ -51,6 +70,19 @@ export type PreviewSecretBindingInput = {
     readonly value?: string
     readonly secretRef?: string
     readonly required?: boolean
+    readonly classification?: PreviewSecretBindingClassification
+    readonly inheritFromBaseline?: boolean
+}
+
+export type PreviewProtectionBindingInput = {
+    readonly serviceId: string
+    readonly mode: PreviewProtectionBindingMode
+    readonly authProviderRef?: string
+    readonly middlewareDefinitionId: string
+    readonly routerName?: string
+    readonly token?: string
+    readonly tokenStatus?: PreviewProtectionTokenStatus
+    readonly enabled?: boolean
 }
 
 export type PreviewDependencyBindingInput = {
@@ -72,6 +104,27 @@ export type PreviewSecretBindingView = {
     secretRef: string | null
     hasValue: boolean
     required: boolean
+    classification: PreviewSecretBindingClassification
+    inheritFromBaseline: boolean
+    createdBy: string
+    updatedBy: string | null
+    createdAt: string
+    updatedAt: string
+}
+
+/** Protection binding view: metadata only, never a token or token hash. */
+export type PreviewProtectionBindingView = {
+    id: string
+    serviceId: string
+    projectId: string
+    mode: PreviewProtectionBindingMode
+    authProviderRef: string | null
+    middlewareDefinitionId: string | null
+    middlewareName: string
+    routerName: string
+    tokenConfigured: boolean
+    tokenStatus: PreviewProtectionTokenStatus
+    enabled: boolean
     createdBy: string
     updatedBy: string | null
     createdAt: string
@@ -116,6 +169,30 @@ export function toPreviewSecretBindingView(
                 ? row.value !== null
                 : row.secretRef !== null,
         required: row.required,
+        classification: row.classification,
+        inheritFromBaseline: row.inheritFromBaseline,
+        createdBy: row.createdBy,
+        updatedBy: row.updatedBy,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+export function toPreviewProtectionBindingView(
+    row: PreviewProtectionBindingRow
+): PreviewProtectionBindingView {
+    return {
+        id: row.id,
+        serviceId: row.serviceId,
+        projectId: row.projectId,
+        mode: row.mode,
+        authProviderRef: row.authProviderRef,
+        middlewareDefinitionId: row.middlewareDefinitionId,
+        middlewareName: row.middlewareName,
+        routerName: row.routerName,
+        tokenConfigured: row.tokenHash !== null && row.tokenHash.length > 0,
+        tokenStatus: row.tokenStatus,
+        enabled: row.enabled,
         createdBy: row.createdBy,
         updatedBy: row.updatedBy,
         createdAt: row.createdAt.toISOString(),
@@ -150,7 +227,15 @@ export type SecretBindingValidationInput = {
     readonly secretRef?: string
     /** True when an existing literal row already has a stored value to keep. */
     readonly existingLiteralValue?: boolean
+    readonly classification?: PreviewSecretBindingClassification
+    readonly inheritFromBaseline?: boolean
 }
+
+const SECRET_CLASSIFICATIONS = new Set<PreviewSecretBindingClassification>([
+    'secret',
+    'non-secret',
+    'sealed',
+])
 
 /** Every input problem for a secret binding; empty means accepted. */
 export function secretBindingProblems(
@@ -159,6 +244,20 @@ export function secretBindingProblems(
     const problems: string[] = []
     if (input.key.length > 128 || !ENV_KEY_PATTERN.test(input.key)) {
         problems.push(`secret binding key ${ENV_KEY_PROBLEM}`)
+    }
+    if (
+        input.classification !== undefined &&
+        !SECRET_CLASSIFICATIONS.has(input.classification)
+    ) {
+        problems.push(
+            'secret binding classification must be one of secret, non-secret, sealed'
+        )
+    }
+    if (
+        input.inheritFromBaseline !== undefined &&
+        typeof input.inheritFromBaseline !== 'boolean'
+    ) {
+        problems.push('secret binding inheritFromBaseline must be a boolean')
     }
     switch (input.source) {
         case 'literal': {
@@ -328,6 +427,25 @@ export type PreviewBindingServiceShape = {
         id: string,
         confirm: boolean
     ) => Effect.Effect<PreviewBindingRemoved, unknown, FleetDb | DatabasePort>
+    readonly listProtectionBindings: (
+        serviceId: string
+    ) => Effect.Effect<
+        { bindings: PreviewProtectionBindingView[] },
+        unknown,
+        FleetDb | DatabasePort
+    >
+    readonly upsertProtectionBinding: (
+        input: PreviewProtectionBindingInput,
+        actorId: string
+    ) => Effect.Effect<
+        PreviewProtectionBindingView,
+        unknown,
+        FleetDb | DatabasePort
+    >
+    readonly removeProtectionBinding: (
+        id: string,
+        confirm: boolean
+    ) => Effect.Effect<PreviewBindingRemoved, unknown, FleetDb | DatabasePort>
 }
 
 export class PreviewBindingService extends Context.Service<
@@ -396,6 +514,12 @@ export class PreviewBindingService extends Context.Service<
                 const existingLiteralValue =
                     existing?.source === 'literal' && existing.value !== null
 
+                const classification =
+                    input.classification ?? existing?.classification ?? 'secret'
+                const inheritFromBaseline =
+                    input.inheritFromBaseline ??
+                    existing?.inheritFromBaseline ??
+                    false
                 const problems = secretBindingProblems({
                     key: input.key,
                     source: input.source,
@@ -406,6 +530,8 @@ export class PreviewBindingService extends Context.Service<
                         ? {}
                         : { secretRef: input.secretRef }),
                     existingLiteralValue,
+                    classification,
+                    inheritFromBaseline,
                 })
                 const [firstProblem] = problems
                 if (firstProblem !== undefined) {
@@ -463,6 +589,8 @@ export class PreviewBindingService extends Context.Service<
                     value: storedValue,
                     secretRef: storedSecretRef,
                     required,
+                    classification,
+                    inheritFromBaseline,
                     updatedBy: actorId,
                     updatedAt: now,
                 }
@@ -665,6 +793,229 @@ export class PreviewBindingService extends Context.Service<
                         .delete(previewDependencyBindings)
                         .where(eq(previewDependencyBindings.id, id))
                         .returning({ id: previewDependencyBindings.id })
+                    return row !== undefined
+                })
+                return removed
+                    ? { id, removed: true, alreadyGone: false }
+                    : { id, removed: false, alreadyGone: true }
+            })
+        }
+
+        listProtectionBindings(
+            serviceId: string
+        ): ReturnType<PreviewBindingServiceShape['listProtectionBindings']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDb
+                const rows = yield* database.use(async (db) =>
+                    db
+                        .select()
+                        .from(previewProtectionBindings)
+                        .where(
+                            eq(previewProtectionBindings.serviceId, serviceId)
+                        )
+                        .orderBy(
+                            asc(previewProtectionBindings.mode),
+                            asc(previewProtectionBindings.id)
+                        )
+                )
+                return { bindings: rows.map(toPreviewProtectionBindingView) }
+            })
+        }
+
+        upsertProtectionBinding(
+            input: PreviewProtectionBindingInput,
+            actorId: string
+        ): ReturnType<PreviewBindingServiceShape['upsertProtectionBinding']> {
+            return Effect.gen(function* () {
+                const mode: string = input.mode
+                if (mode !== 'sign-in' && mode !== 'token') {
+                    return yield* new FleetInvalid({
+                        reason: `preview protection mode '${mode}' is not supported`,
+                    })
+                }
+                if (
+                    input.mode === 'sign-in' &&
+                    (input.authProviderRef ?? '').trim() === ''
+                ) {
+                    return yield* new FleetInvalid({
+                        reason: "preview protection 'sign-in' binding requires an authProviderRef naming an auth provider",
+                    })
+                }
+                if (
+                    typeof input.middlewareDefinitionId !== 'string' ||
+                    input.middlewareDefinitionId.trim() === ''
+                ) {
+                    return yield* new FleetInvalid({
+                        reason: 'preview protection binding requires a middlewareDefinitionId naming a Traefik auth middleware definition',
+                    })
+                }
+                if (
+                    input.token !== undefined &&
+                    (input.token.length === 0 || input.token.length > 4096)
+                ) {
+                    return yield* new FleetInvalid({
+                        reason: 'preview protection token must be 1..4096 characters',
+                    })
+                }
+                const tokenStatusInput: string | undefined = input.tokenStatus
+                if (
+                    tokenStatusInput !== undefined &&
+                    tokenStatusInput !== 'active' &&
+                    tokenStatusInput !== 'revoked'
+                ) {
+                    return yield* new FleetInvalid({
+                        reason: "preview protection tokenStatus must be 'active' or 'revoked'",
+                    })
+                }
+                const database = yield* FleetDb
+                const service = yield* database.use((db) =>
+                    findServiceForProtectionBinding(db, input.serviceId)
+                )
+                if (service === null) {
+                    return yield* new FleetNotFound({
+                        reason: `service '${input.serviceId}' was not found`,
+                    })
+                }
+                const definition = yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(middlewareDefinitions)
+                        .where(
+                            eq(
+                                middlewareDefinitions.id,
+                                input.middlewareDefinitionId
+                            )
+                        )
+                        .limit(1)
+                    return row ?? null
+                })
+                if (definition === null) {
+                    return yield* new FleetNotFound({
+                        reason: `Traefik middleware definition '${input.middlewareDefinitionId}' was not found`,
+                    })
+                }
+                const validation = validatePreviewProtectionMiddleware(
+                    definition,
+                    input.mode
+                )
+                if (!validation.ok) {
+                    return yield* new FleetInvalid({
+                        reason: validation.reason,
+                    })
+                }
+                const belongs = yield* database.use((db) =>
+                    middlewareDefinitionBelongsToService(
+                        db,
+                        definition,
+                        service
+                    )
+                )
+                if (!belongs) {
+                    return yield* new FleetInvalid({
+                        reason: `Traefik middleware definition '${definition.name}' is scoped outside service '${input.serviceId}'`,
+                    })
+                }
+                const existing = yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(previewProtectionBindings)
+                        .where(
+                            and(
+                                eq(
+                                    previewProtectionBindings.serviceId,
+                                    input.serviceId
+                                ),
+                                eq(previewProtectionBindings.mode, input.mode)
+                            )
+                        )
+                        .limit(1)
+                    return row ?? null
+                })
+                const authProviderRef =
+                    input.authProviderRef?.trim() ??
+                    (input.mode === 'sign-in'
+                        ? null
+                        : (existing?.authProviderRef ?? null))
+                let tokenHash = existing?.tokenHash ?? null
+                if (input.mode === 'token') {
+                    if (input.token !== undefined) {
+                        tokenHash = hashPreviewProtectionToken(input.token)
+                    } else {
+                        // Generated tokens are never returned or logged; only
+                        // their SHA-256 hash is persisted.
+                        tokenHash ??= generatePreviewProtectionTokenHash()
+                    }
+                } else {
+                    tokenHash = null
+                }
+                const tokenStatus =
+                    input.tokenStatus ??
+                    (input.token !== undefined
+                        ? 'active'
+                        : (existing?.tokenStatus ?? 'active'))
+                const routerName =
+                    nonEmpty(input.routerName?.trim()) ??
+                    nonEmpty(existing?.routerName) ??
+                    `preview-${input.mode}-${input.serviceId.slice(0, 8)}`
+                const enabled = input.enabled ?? existing?.enabled ?? true
+                const now = new Date()
+                const updateValues = {
+                    authProviderRef,
+                    middlewareDefinitionId: definition.id,
+                    middlewareName: definition.name,
+                    routerName,
+                    tokenHash,
+                    tokenStatus,
+                    enabled,
+                    updatedBy: actorId,
+                    updatedAt: now,
+                }
+                const row = yield* database.use(async (db) => {
+                    const [saved] = await db
+                        .insert(previewProtectionBindings)
+                        .values({
+                            serviceId: input.serviceId,
+                            projectId: service.projectId,
+                            mode: input.mode,
+                            ...updateValues,
+                            createdBy: actorId,
+                            createdAt: now,
+                        })
+                        .onConflictDoUpdate({
+                            target: [
+                                previewProtectionBindings.serviceId,
+                                previewProtectionBindings.mode,
+                            ],
+                            set: updateValues,
+                        })
+                        .returning()
+                    return saved ?? null
+                })
+                if (row === null) {
+                    throw new Error(
+                        'preview_protection_bindings upsert returned no row'
+                    )
+                }
+                return toPreviewProtectionBindingView(row)
+            })
+        }
+
+        removeProtectionBinding(
+            id: string,
+            confirm: boolean
+        ): ReturnType<PreviewBindingServiceShape['removeProtectionBinding']> {
+            return Effect.gen(function* () {
+                if (!confirm) {
+                    return yield* new FleetInvalid({
+                        reason: 'removing a preview protection binding requires confirm: true',
+                    })
+                }
+                const database = yield* FleetDb
+                const removed = yield* database.use(async (db) => {
+                    const [row] = await db
+                        .delete(previewProtectionBindings)
+                        .where(eq(previewProtectionBindings.id, id))
+                        .returning({ id: previewProtectionBindings.id })
                     return row !== undefined
                 })
                 return removed

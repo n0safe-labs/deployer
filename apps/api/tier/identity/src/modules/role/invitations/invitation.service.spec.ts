@@ -19,10 +19,15 @@ import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import { EmailOutboxService } from './email/email-outbox.service'
 import {
+    AttemptThrottle,
+    type AttemptThrottleResult,
+} from './identity-attempt-throttle.service'
+import {
     InvitationAlreadyPending,
     InvitationForbidden,
     InvitationInvalid,
     InvitationNotFound,
+    InvitationRateLimited,
 } from './invitation.errors'
 import {
     InvitationRepository,
@@ -71,9 +76,14 @@ describe('InvitationService', () => {
         pendingByToken: vi.fn(),
         previewByToken: vi.fn(),
         inviterRole: vi.fn(),
+        findById: vi.fn(),
+        resend: vi.fn(),
         revoke: vi.fn(),
         accept: vi.fn(),
     }
+    const throttle = vi.fn((): Effect.Effect<AttemptThrottleResult> =>
+        Effect.succeed({ allowed: true, remaining: 0 })
+    )
     const roles = { isKnownPlatformRole: vi.fn(), platformRole: vi.fn() }
     const audit = { record: vi.fn(() => Effect.void) }
 
@@ -92,6 +102,20 @@ describe('InvitationService', () => {
             })
         )
         repo.inviterRole.mockImplementation(() => Effect.succeed('admin'))
+        repo.findById.mockImplementation(() => Effect.succeed(invitation()))
+        repo.resend.mockImplementation((input: { expiresAt: Date }) =>
+            Effect.succeed(
+                invitation({
+                    expiresAt: input.expiresAt,
+                    status: 'pending',
+                    emailDelivered: null,
+                })
+            )
+        )
+        throttle.mockClear()
+        throttle.mockImplementation(() =>
+            Effect.succeed({ allowed: true as const, remaining: 0 })
+        )
         repo.revoke.mockImplementation(() => Effect.succeed('revoked'))
         repo.accept.mockImplementation(() =>
             Effect.succeed({
@@ -134,6 +158,7 @@ describe('InvitationService', () => {
             | StepUpService
             | AuditService
             | EmailOutboxService
+            | AttemptThrottle
         >,
         stepUp: 'ok' | 'missing' = 'ok'
     ): Effect.Effect<A, E> =>
@@ -147,6 +172,12 @@ describe('InvitationService', () => {
                         InvitationService,
                         new InvitationService.live(repo, {
                             queueInvitation: () =>
+                                Effect.succeed({
+                                    outboxId: 'outbox-1',
+                                    delivered: true,
+                                    reason: null,
+                                }),
+                            queueMessage: () =>
                                 Effect.succeed({
                                     outboxId: 'outbox-1',
                                     delivered: true,
@@ -169,8 +200,17 @@ describe('InvitationService', () => {
                                 delivered: true,
                                 reason: null,
                             }),
+                        queueMessage: () =>
+                            Effect.succeed({
+                                outboxId: 'outbox-1',
+                                delivered: true,
+                                reason: null,
+                            }),
                         flush: () => Effect.succeed({ sent: 0, failed: 0 }),
                     } as unknown as EmailOutboxService['Service']),
+                    Layer.succeed(AttemptThrottle, {
+                        consume: throttle,
+                    } as unknown as AttemptThrottle['Service']),
                     Layer.succeed(StepUpService, {
                         assertCritical: () =>
                             stepUp === 'ok'
@@ -327,6 +367,177 @@ describe('InvitationService', () => {
             )
         )
         expect(inactive).toBeInstanceOf(InvitationInvalid)
+    })
+
+    describe('resend', () => {
+        it('rotates the token, extends expiry and re-queues the email', async () => {
+            let queued: Record<string, unknown> | null = null
+            const issued = await Effect.runPromise(
+                Effect.gen(function* () {
+                    const invitations = yield* InvitationService
+                    return yield* invitations.resend(
+                        '11111111-1111-4111-8111-111111111111'
+                    )
+                }).pipe(
+                    Effect.provide(
+                        Layer.mergeAll(
+                            Layer.succeed(EmailOutboxService, {
+                                queueInvitation: (input: unknown) => {
+                                    queued = input as Record<string, unknown>
+                                    return Effect.succeed({
+                                        outboxId: 'outbox-1',
+                                        delivered: false,
+                                        reason: 'smtp_not_configured: x',
+                                    })
+                                },
+                                queueMessage: () =>
+                                    Effect.succeed({
+                                        outboxId: 'outbox-1',
+                                        delivered: false,
+                                        reason: null,
+                                    }),
+                                flush: () =>
+                                    Effect.succeed({
+                                        sent: 0,
+                                        failed: 0,
+                                    }),
+                            } as never),
+                            Layer.succeed(InvitationRepository, repo as never),
+                            Layer.succeed(
+                                CurrentActor,
+                                Actor.user('a1', 'admin')
+                            ),
+                            Layer.succeed(Correlation, { id: 'test' }),
+                            Layer.succeed(HttpRequest, systemRequest),
+                            Layer.succeed(DatabasePort, {} as never),
+                            Layer.succeed(RoleService, roles as never),
+                            Layer.succeed(AuditService, audit as never),
+                            Layer.succeed(AttemptThrottle, {
+                                consume: throttle,
+                            } as never),
+                            Layer.succeed(StepUpService, {
+                                assertCritical: () => Effect.void,
+                                status: () => Effect.die(new Error('unused')),
+                            } as unknown as StepUpService['Service']),
+                            Layer.succeed(
+                                InvitationService,
+                                new InvitationService.live(repo, {
+                                    queueInvitation: (input: unknown) => {
+                                        queued = input as Record<
+                                            string,
+                                            unknown
+                                        >
+                                        return Effect.succeed({
+                                            outboxId: 'outbox-1',
+                                            delivered: false,
+                                            reason: 'smtp_not_configured: x',
+                                        })
+                                    },
+                                    queueMessage: () =>
+                                        Effect.succeed({
+                                            outboxId: 'outbox-1',
+                                            delivered: false,
+                                            reason: null,
+                                        }),
+                                    flush: () =>
+                                        Effect.succeed({
+                                            sent: 0,
+                                            failed: 0,
+                                        }),
+                                })
+                            )
+                        )
+                    )
+                )
+            )
+
+            expect(issued.token.length).toBeGreaterThanOrEqual(40)
+            expect(issued.token).not.toBe(invitation().id)
+            expect(issued.invitation.expiresAt.getTime()).toBeGreaterThan(
+                Date.now() + 71 * 60 * 60 * 1000
+            )
+            expect(issued.emailDelivered).toBe(false)
+            expect(issued.emailReason).toContain('smtp_not_configured')
+            expect(repo.resend).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    id: '11111111-1111-4111-8111-111111111111',
+                    tokenHash: hashInvitationToken(issued.token),
+                    expiresAt: expect.any(Date),
+                })
+            )
+            expect(
+                JSON.stringify(repo.resend.mock.calls[0]?.[0])
+            ).not.toContain(issued.token)
+            expect(queued).toMatchObject({
+                invitationId: '11111111-1111-4111-8111-111111111111',
+                refresh: true,
+                token: issued.token,
+            })
+            expect(audit.record).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'invite-created',
+                    detail: expect.objectContaining({ resend: true }),
+                })
+            )
+        })
+
+        it('enforces the cooldown/rate limit before rotating the token', async () => {
+            throttle.mockImplementationOnce(() =>
+                Effect.succeed({
+                    allowed: false as const,
+                    retryAfterSeconds: 45,
+                })
+            )
+            const failure = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (i) =>
+                        i.resend('11111111-1111-4111-8111-111111111111')
+                    )
+                )
+            )
+            expect(failure).toBeInstanceOf(InvitationRateLimited)
+            expect(failure).toMatchObject({ retryAfterSeconds: 45 })
+            expect(repo.resend).not.toHaveBeenCalled()
+        })
+
+        it('refuses non-inviters and invitations that are no longer resendable', async () => {
+            const denied = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('u1', 'user'), (i) =>
+                        i.resend('11111111-1111-4111-8111-111111111111')
+                    )
+                )
+            )
+            expect(denied).toBeInstanceOf(InvitationForbidden)
+
+            repo.findById.mockImplementationOnce(() =>
+                Effect.succeed(
+                    invitation({ status: 'used', usedAt: new Date() })
+                )
+            )
+            const used = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (i) =>
+                        i.resend('11111111-1111-4111-8111-111111111111')
+                    )
+                )
+            )
+            expect(used).toBeInstanceOf(InvitationInvalid)
+            expect(repo.resend).not.toHaveBeenCalled()
+
+            repo.findById.mockImplementationOnce(() =>
+                Effect.succeed(invitation({ role: 'admin' }))
+            )
+            const higherRole = await Effect.runPromise(
+                Effect.flip(
+                    run(Actor.user('a1', 'admin'), (i) =>
+                        i.resend('11111111-1111-4111-8111-111111111111')
+                    )
+                )
+            )
+            expect(higherRole).toBeInstanceOf(InvitationForbidden)
+            expect(repo.resend).not.toHaveBeenCalled()
+        })
     })
 
     it('previews a token in any state by its hash, and refuses an unknown one', async () => {

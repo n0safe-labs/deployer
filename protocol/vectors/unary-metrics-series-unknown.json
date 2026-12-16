@@ -1,0 +1,21 @@
+{
+    "name": "unary-metrics-series-unknown",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/series?metric=unknown.metric",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 404,
+        "errorCode": "NOT_FOUND",
+        "json": {
+            "code": "NOT_FOUND",
+            "reason": "unknown_metric"
+        }
+    },
+    "requires": "fake-agent"
+}

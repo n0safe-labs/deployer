@@ -37,6 +37,12 @@ export type DevSessionsRuntimeClient = {
         readonly serviceId: string
         readonly actor: string
     }) => Effect.Effect<unknown, unknown>
+    readonly history: (input: {
+        readonly serviceId: string
+        readonly sessionId: string
+        readonly actor: string
+        readonly limit?: number
+    }) => Effect.Effect<unknown, unknown>
     readonly getCapability: (input: {
         readonly serviceId: string
         readonly environment: string

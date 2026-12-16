@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
     boolean,
+    check,
     index,
     integer,
     jsonb,
@@ -50,6 +51,8 @@ export const groups = pgTable(
         }),
         /** `_internal`: hidden by default, read-only. */
         reserved: boolean('reserved').notNull().default(false),
+        /** Optimistic concurrency for whole-tree saves: bumped on every group tree mutation. */
+        version: integer('version').notNull().default(1),
         createdAt: timestamp('created_at')
             .$defaultFn(() => new Date())
             .notNull(),
@@ -67,6 +70,7 @@ export const groups = pgTable(
             sql`coalesce(${table.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
             table.slug
         ),
+        check('groups_version_check', sql`${table.version} >= 1`),
     ]
 )
 

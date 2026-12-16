@@ -122,6 +122,36 @@ export function parseSecretsProviderUrl(
 }
 
 /** A CA is optional; when present it must look like one or more PEM certificates. */
+const PEM_BEGIN = '-----BEGIN CERTIFICATE-----'
+const PEM_END = '-----END CERTIFICATE-----'
+
+function trimLeadingSlashes(value: string): string {
+    let start = 0
+    while (start < value.length && value[start] === '/') start += 1
+    return value.slice(start)
+}
+
+function trimTrailingSlashes(value: string): string {
+    let end = value.length
+    while (end > 0 && value[end - 1] === '/') end -= 1
+    return value.slice(0, end)
+}
+
+function isCertificateBase64(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        const ok =
+            (code >= 65 && code <= 90) ||
+            (code >= 97 && code <= 122) ||
+            (code >= 48 && code <= 57) ||
+            code === 43 ||
+            code === 47 ||
+            code === 61
+        if (!ok) return false
+    }
+    return true
+}
+
 export function secretsProviderCaProblem(
     value: string | null | undefined
 ): string | null {
@@ -129,25 +159,40 @@ export function secretsProviderCaProblem(
         return null
     }
     const pem = value.trim()
-    const blocks = pem.match(
-        /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g
-    )
-    if (blocks === null || blocks.length === 0) {
+    const blocks: string[] = []
+    let outside = ''
+    let cursor = 0
+    while (cursor < pem.length) {
+        const start = pem.indexOf(PEM_BEGIN, cursor)
+        if (start === -1) {
+            outside += pem.slice(cursor)
+            break
+        }
+        const end = pem.indexOf(PEM_END, start + PEM_BEGIN.length)
+        if (end === -1) {
+            return 'Enter a PEM certificate bundle (-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----)'
+        }
+        outside += pem.slice(cursor, start)
+        const blockEnd = end + PEM_END.length
+        blocks.push(pem.slice(start, blockEnd))
+        cursor = blockEnd
+    }
+    if (blocks.length === 0) {
         return 'Enter a PEM certificate bundle (-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----)'
     }
-    const withoutBlocks = pem.replace(
-        /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
-        ''
-    )
-    if (withoutBlocks.trim() !== '') {
+    if (outside.trim() !== '') {
         return 'The CA bundle contains text outside the PEM certificate blocks'
     }
     for (const block of blocks) {
-        const body = block
-            .replace(/-----BEGIN CERTIFICATE-----/, '')
-            .replace(/-----END CERTIFICATE-----/, '')
-            .replace(/\s+/g, '')
-        if (body === '' || !/^[A-Za-z0-9+/=]+$/.test(body)) {
+        const inner = block.slice(
+            PEM_BEGIN.length,
+            block.length - PEM_END.length
+        )
+        let body = ''
+        for (const char of inner) {
+            if (!/\s/.test(char)) body += char
+        }
+        if (body === '' || !isCertificateBase64(body)) {
             return 'The CA bundle contains an invalid base64 certificate body'
         }
     }
@@ -579,7 +624,7 @@ export function parseInfisicalExternalSecretReference(
     if (!value.startsWith('infisical://') || WHITESPACE.test(value)) {
         return null
     }
-    const rest = value.slice('infisical://'.length).replace(/^\/+/, '')
+    const rest = trimLeadingSlashes(value.slice('infisical://'.length))
     const segments = rest.split('/')
     const key = segments.pop()
     if (key === undefined || !REFERENCE_KEY.test(key)) return null
@@ -616,14 +661,14 @@ export function vaultExternalSecretReference(input: {
     path: string
     key: string
 }): string {
-    return `vault://${input.mount}/${input.path.replace(/^\/+/, '')}#${input.key}`
+    return `vault://${input.mount}/${trimLeadingSlashes(input.path)}#${input.key}`
 }
 
 export function infisicalExternalSecretReference(input: {
     path: string
     key: string
 }): string {
-    const path = input.path.replace(/^\/+|\/+$/g, '')
+    const path = trimTrailingSlashes(trimLeadingSlashes(input.path))
     return path === ''
         ? `infisical://${input.key}`
         : `infisical://${path}/${input.key}`
@@ -756,3 +801,236 @@ export const secretsProviderContract = oc
     })
 
 export type SecretsProviderContract = typeof secretsProviderContract
+
+// ─── Platform named secrets (G09) ───────────────────────────────────────────
+
+export const platformSecretKindSchema = z.enum(['string', 'secret', 'file'])
+export type PlatformSecretKind = z.output<typeof platformSecretKindSchema>
+
+export const PLATFORM_SECRET_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/
+export const PLATFORM_SECRET_MAX_VALUE_BYTES: Readonly<
+    Record<PlatformSecretKind, number>
+> = {
+    string: 64 * 1024,
+    secret: 64 * 1024,
+    file: 1024 * 1024,
+}
+
+export const platformSecretKeySchema = z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(
+        PLATFORM_SECRET_KEY_PATTERN,
+        'Use a key starting with a letter or digit: letters, digits, dot, underscore, dash or slash'
+    )
+
+export const platformSecretValueSchema = z
+    .string()
+    .max(1024 * 1024, 'A secret value is larger than 1 MiB')
+
+export const platformSecretSchema = z.object({
+    id: z.uuid(),
+    organizationId: z.string(),
+    projectId: z.uuid().nullable(),
+    environmentId: z.uuid().nullable(),
+    key: z.string(),
+    kind: platformSecretKindSchema,
+    description: z.string().nullable(),
+    currentVersion: z.number().int().positive(),
+    metadata: z.record(z.string(), z.unknown()),
+    createdBy: z.string().nullable(),
+    updatedBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    rowVersion: z.number().int().positive(),
+})
+export type PlatformSecretView = z.output<typeof platformSecretSchema>
+
+export const platformSecretVersionSchema = z.object({
+    id: z.uuid(),
+    secretId: z.uuid(),
+    version: z.number().int().positive(),
+    kind: platformSecretKindSchema,
+    sizeBytes: z.number().int().nonnegative(),
+    origin: z.enum(['create', 'update', 'rotate']),
+    metadata: z.record(z.string(), z.unknown()),
+    createdBy: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type PlatformSecretVersionView = z.output<
+    typeof platformSecretVersionSchema
+>
+
+export const platformSecretCreateSchema = z.object({
+    key: platformSecretKeySchema,
+    kind: platformSecretKindSchema,
+    value: platformSecretValueSchema,
+    description: z.string().trim().max(500).nullable().optional(),
+    projectId: z.uuid().nullable().optional(),
+    environmentId: z.uuid().nullable().optional(),
+})
+export type PlatformSecretCreate = z.output<typeof platformSecretCreateSchema>
+
+export const platformSecretUpdateSchema = z.object({
+    value: platformSecretValueSchema.optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+})
+export type PlatformSecretUpdate = z.output<typeof platformSecretUpdateSchema>
+
+export const platformSecretRotateSchema = z.object({
+    value: platformSecretValueSchema,
+})
+export type PlatformSecretRotate = z.output<typeof platformSecretRotateSchema>
+
+export const platformSecretRevealSchema = z.object({
+    id: z.uuid(),
+    key: z.string(),
+    kind: platformSecretKindSchema,
+    version: z.number().int().positive(),
+    value: z.string(),
+    revealedAt: z.string(),
+})
+export type PlatformSecretReveal = z.output<typeof platformSecretRevealSchema>
+
+export const platformSecretDeleteResultSchema = z.object({
+    deleted: z.literal(true),
+})
+
+export const platformSecretListQuerySchema = z.object({
+    projectId: z.uuid().optional(),
+    environmentId: z.uuid().optional(),
+    kind: platformSecretKindSchema.optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+})
+export type PlatformSecretListQuery = z.output<
+    typeof platformSecretListQuerySchema
+>
+
+export const platformSecretListSchema = z.object({
+    secrets: z.array(platformSecretSchema),
+    total: z.number().int().nonnegative(),
+})
+export type PlatformSecretList = z.output<typeof platformSecretListSchema>
+
+export const platformSecretHistorySchema = z.object({
+    secretId: z.uuid(),
+    versions: z.array(platformSecretVersionSchema),
+})
+export type PlatformSecretHistory = z.output<typeof platformSecretHistorySchema>
+
+export const platformSecretAuditEventSchema = z.object({
+    id: z.uuid(),
+    secretId: z.uuid().nullable(),
+    action: z.enum(['created', 'updated', 'rotated', 'revealed', 'deleted']),
+    version: z.number().int().nullable(),
+    actorId: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type PlatformSecretAuditEvent = z.output<
+    typeof platformSecretAuditEventSchema
+>
+
+const platformSecretOps = standard.zod(platformSecretSchema, 'platformSecret')
+const platformSecretListOps = standard.zod(
+    platformSecretListSchema,
+    'platformSecretList'
+)
+const platformSecretRevealOps = standard.zod(
+    platformSecretRevealSchema,
+    'platformSecretReveal'
+)
+const platformSecretHistoryOps = standard.zod(
+    platformSecretHistorySchema,
+    'platformSecretHistory'
+)
+const platformSecretDeleteOps = standard.zod(
+    platformSecretDeleteResultSchema,
+    'platformSecretDelete'
+)
+const platformSecretIdPath = z.object({ secretId: z.uuid() })
+
+export const platformSecretListContract = platformSecretListOps
+    .list()
+    .path('/')
+    .input((b) => b.query(platformSecretListQuerySchema))
+    .output(platformSecretListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretCreateContract = platformSecretOps
+    .create()
+    .path('/')
+    .input((b) => b.body(platformSecretCreateSchema))
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretGetContract = platformSecretOps
+    .read({ idFieldName: 'secretId' })
+    .path('/{secretId}')
+    .input((b) => b.params(platformSecretIdPath))
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretUpdateContract = platformSecretOps
+    .update({ idFieldName: 'secretId' })
+    .path('/{secretId}')
+    .input((b) =>
+        b.params(platformSecretIdPath).body(platformSecretUpdateSchema)
+    )
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretRotateContract = platformSecretOps
+    .create()
+    .path('/{secretId}/rotate')
+    .input((b) =>
+        b.params(platformSecretIdPath).body(platformSecretRotateSchema)
+    )
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretRevealContract = platformSecretRevealOps
+    .create()
+    .path('/{secretId}/reveal')
+    .input((b) => b.params(platformSecretIdPath).body(z.object({}).optional()))
+    .output(platformSecretRevealSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretHistoryContract = platformSecretHistoryOps
+    .read()
+    .path('/{secretId}/versions')
+    .input((b) => b.params(platformSecretIdPath))
+    .output(platformSecretHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretDeleteContract = platformSecretDeleteOps
+    .delete()
+    .path('/{secretId}')
+    .input((b) => b.params(platformSecretIdPath))
+    .output(platformSecretDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const platformSecretsContract = oc
+    .meta(openapi({ tags: ['Platform Secrets'], prefix: '/platform-secrets' }))
+    .router({
+        list: platformSecretListContract,
+        create: platformSecretCreateContract,
+        get: platformSecretGetContract,
+        update: platformSecretUpdateContract,
+        rotate: platformSecretRotateContract,
+        reveal: platformSecretRevealContract,
+        history: platformSecretHistoryContract,
+        delete: platformSecretDeleteContract,
+    })
+
+export type PlatformSecretsContract = typeof platformSecretsContract

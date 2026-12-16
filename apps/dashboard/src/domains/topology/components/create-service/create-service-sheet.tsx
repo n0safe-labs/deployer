@@ -14,6 +14,7 @@ import {
     providerKind,
     sourceFromImage,
     type BuilderKind,
+    type SourceConnection,
 } from '@/domains/source/model'
 import { releasePolicyOf } from '@/domains/source/models/rules'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
@@ -108,7 +109,11 @@ function apiBuilderOf(
 }
 
 /** What the API row needs from the first component. The rest of the model goes to the topology. */
-function bodyOf(name: string, draft: ComponentDraft): CreateBody {
+function bodyOf(
+    name: string,
+    draft: ComponentDraft,
+    connections: readonly SourceConnection[]
+): CreateBody {
     const info = primitiveInfo(draft.primitive)
     const kind =
         info.kind === 'database'
@@ -122,6 +127,18 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
     const api = apiSourceOf(draft.source, name)
     const repository = api.source === 'git' ? (api.repositoryUrl ?? '') : ''
     const image = api.source === 'image' ? (api.image ?? '') : ''
+    const account =
+        draft.source.connectionId === null
+            ? undefined
+            : connections.find(
+                  (entry) => entry.id === draft.source.connectionId
+              )
+    // The runtime credential resolver still keys on the mirrored legacy
+    // provider-app row, so prefer its id and fall back to the connection id.
+    const credentialId =
+        draft.source.connectionId === null
+            ? null
+            : (account?.legacyAppId ?? account?.id ?? draft.source.connectionId)
     const port = draft.ports[0]?.number
     const runner = draft.runner
     const builds = needsBuild(draft.source) && repository !== ''
@@ -139,10 +156,13 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
         ...(repository !== '' && api.branch !== undefined && api.branch !== ''
             ? { branch: api.branch }
             : {}),
+        ...(repository !== '' && api.provider !== undefined
+            ? { provider: api.provider }
+            : {}),
         // Without the app id a private repository cannot be cloned: the credential resolver has no
         // installation to mint a token for.
-        ...(repository !== '' && draft.source.connectionId !== null
-            ? { providerAppId: draft.source.connectionId }
+        ...(repository !== '' && credentialId !== null
+            ? { providerAppId: credentialId }
             : {}),
         ...(builds
             ? {
@@ -717,7 +737,7 @@ export function CreateServiceSheet({
                 ? (launch.components[0]?.volumes ?? [])
                 : []
         created.mutate({
-            body: bodyOf(name.trim(), first),
+            body: bodyOf(name.trim(), first, connections),
             projectId,
             volumes,
             releasePolicy: releasePolicyOf(first.source),
@@ -782,7 +802,7 @@ export function CreateServiceSheet({
             const started = startDraft(draft, defaults).draft
             return [
                 {
-                    body: bodyOf(slugOf(service.name), started),
+                    body: bodyOf(slugOf(service.name), started, connections),
                     projectId,
                     volumes: service.components[0]?.volumes ?? [],
                     releasePolicy: releasePolicyOf(started.source),

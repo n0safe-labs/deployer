@@ -1,0 +1,24 @@
+{
+    "name": "error-processes-exec-approval",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/exec",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "approval"
+        },
+        "body": "{\"processId\":\"00000000-0000-4000-8000-0000000000f1\",\"command\":[\"id\"]}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "exec_approval_required"
+        }
+    },
+    "requires": "fake-agent"
+}

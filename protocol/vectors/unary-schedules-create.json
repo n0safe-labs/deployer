@@ -1,0 +1,35 @@
+{
+    "name": "unary-schedules-create",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/schedules",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-schedule-create"
+        },
+        "body": "{\"name\":\"vector-every-5m\",\"kind\":\"interval\",\"expression\":\"300\",\"timezone\":\"UTC\",\"description\":\"vector schedule\",\"overlap\":\"replace\",\"command\":[\"node\",\"job.js\"],\"placement\":\"docker\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "name": "vector-every-5m",
+            "description": "vector schedule",
+            "kind": "interval",
+            "expression": "300",
+            "timezone": "UTC",
+            "overlap": "replace",
+            "command": ["node", "job.js"],
+            "placement": "docker",
+            "enabled": true,
+            "rowVersion": 1,
+            "pausedAt": null,
+            "runCount": 0,
+            "createdAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

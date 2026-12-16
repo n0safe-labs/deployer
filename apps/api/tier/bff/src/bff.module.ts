@@ -86,6 +86,9 @@ import { RegistriesModule } from './modules/registries/registries.module'
 import { ReleasesModule } from './modules/releases/releases.module'
 import { RequestsModule } from './modules/requests/requests.module'
 import { RunbooksModule } from './modules/runbooks/runbooks.module'
+import { RuntimeAppGovernanceModule } from './modules/runtime-app/runtime-app-governance.module'
+import { RuntimeAppWorkloadCredentialsModule } from './modules/runtime-app/runtime-app-workload-credentials.module'
+import { RuntimeAppModule } from './modules/runtime-app/runtime-app.module'
 import { SavedViewsModule } from './modules/saved-views/saved-views.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 import { SearchModule } from './modules/search/search.module'
@@ -238,6 +241,9 @@ export class BffModule extends createModuleContext({
         ServiceHealthTabsModule,
         SchedulesModule,
         RunbooksModule,
+        RuntimeAppModule,
+        RuntimeAppGovernanceModule,
+        RuntimeAppWorkloadCredentialsModule,
         SecretRotationModule,
         ProjectsModule,
         UploadsModule,

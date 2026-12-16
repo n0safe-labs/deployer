@@ -33,6 +33,7 @@
         "@deployer/nest-effect": "*",
         "@deployer/schema": "*",
         "@deployer/orpc-utils": "*",
+        "@deployer/runtime-app-contracts": "*",
         "@deployer/shared": "*",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",

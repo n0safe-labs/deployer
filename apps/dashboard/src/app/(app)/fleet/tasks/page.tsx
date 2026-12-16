@@ -26,6 +26,7 @@ import {
     nodeHistoryLabel,
     provenanceDetailText,
     taskEventKindLabel,
+    taskSourceLabel,
     taskStateTransition,
 } from '@/domains/fleet/models/task-history-model'
 import { param } from '@/lib/url-state/search-params/search-params'
@@ -213,6 +214,19 @@ export default function FleetTasksPage() {
                             ),
                         },
                         {
+                            id: 'image',
+                            header: 'Image',
+                            hideBelow: 'lg',
+                            cell: (item) =>
+                                item.image === null ? (
+                                    '—'
+                                ) : (
+                                    <span className="font-mono text-xs">
+                                        {item.image}
+                                    </span>
+                                ),
+                        },
+                        {
                             id: 'desired',
                             header: 'Desired',
                             hideBelow: 'lg',
@@ -222,9 +236,14 @@ export default function FleetTasksPage() {
                             id: 'kind',
                             header: 'Event kind',
                             cell: (item) => (
-                                <Badge>
-                                    {taskEventKindLabel(item.eventKind)}
-                                </Badge>
+                                <span className="flex flex-wrap items-center gap-1">
+                                    <Badge>
+                                        {taskEventKindLabel(item.eventKind)}
+                                    </Badge>
+                                    <Badge>
+                                        {taskSourceLabel(item.source)}
+                                    </Badge>
+                                </span>
                             ),
                         },
                         {

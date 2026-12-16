@@ -3,7 +3,10 @@ import { Context, Effect, Result, Stream } from 'effect'
 import type {
     ContainerDetail,
     ContainerFiles,
+    ContainerMetricHistory,
     ContainerProcesses,
+    ContainerTerminalHistory,
+    ContainerTerminalSessions,
 } from '@deployer/bff-contracts'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
@@ -13,8 +16,12 @@ import { ContainersClientsPort } from '../containers.clients.port'
 import {
     isDenial,
     toContainerConfig,
+    toMetricHistorySample,
     toMetricSample,
+    toRuntimeFileWriteInput,
     toTerminalEvent,
+    toTerminalHistory,
+    toTerminalStoredSession,
 } from '../containers.mappers'
 
 function now(): string {
@@ -168,6 +175,64 @@ class ContainersServiceImpl {
         })
     }
 
+    metricHistory(
+        containerId: string,
+        options: {
+            readonly since?: string | undefined
+            readonly until?: string | undefined
+            readonly limit?: number | undefined
+        } = {}
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ContainersClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const history = yield* docker.containers.metricsHistory({
+                query: {
+                    containerId,
+                    ...(options.since === undefined
+                        ? {}
+                        : { since: new Date(options.since) }),
+                    ...(options.until === undefined
+                        ? {}
+                        : { until: new Date(options.until) }),
+                    ...(options.limit === undefined
+                        ? {}
+                        : { limit: options.limit }),
+                },
+            })
+            return {
+                containerId: history.containerId,
+                samples: history.samples.map(toMetricHistorySample),
+                generatedAt: iso(history.generatedAt),
+            } satisfies ContainerMetricHistory
+        })
+    }
+
+    processSignal(input: {
+        readonly containerId: string
+        readonly pid: number
+        readonly signal:
+            | 'SIGTERM'
+            | 'SIGKILL'
+            | 'SIGHUP'
+            | 'SIGINT'
+            | 'SIGUSR1'
+            | 'SIGUSR2'
+            | 'SIGSTOP'
+            | 'SIGCONT'
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* ContainersClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const ack = yield* docker.containers.processes.signal({
+                containerId: input.containerId,
+                pid: input.pid,
+                signal: input.signal,
+            })
+            return { ok: ack.body.ok }
+        })
+    }
+
     files(containerId: string, path: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
@@ -234,18 +299,14 @@ class ContainersServiceImpl {
         path: string
         content: string
         createParents?: boolean | undefined
+        encoding?: 'utf8' | 'base64' | undefined
     }) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
             const docker = clients.effectFor('runtime', dockerContract)
-            const ack = yield* docker.containers.filesystem.write({
-                containerId: input.containerId,
-                path: input.path,
-                content: input.content,
-                ...(input.createParents === undefined
-                    ? {}
-                    : { createParents: input.createParents }),
-            })
+            const ack = yield* docker.containers.filesystem.write(
+                toRuntimeFileWriteInput(input)
+            )
             return { ok: ack.body.ok }
         })
     }
@@ -335,6 +396,68 @@ class ContainersServiceImpl {
             const docker = clients.effectFor('runtime', dockerContract)
             const ack = yield* docker.containers.terminal.close({ sessionId })
             return { ok: ack.body.ok }
+        })
+    }
+
+    terminalResize(input: {
+        readonly sessionId: string
+        readonly cols: number
+        readonly rows: number
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* ContainersClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const ack = yield* docker.containers.terminal.resize({
+                sessionId: input.sessionId,
+                cols: input.cols,
+                rows: input.rows,
+            })
+            return { ok: ack.body.ok }
+        })
+    }
+
+    terminalSessions(containerId: string, limit?: number) {
+        return Effect.gen(function* () {
+            const clients = yield* ContainersClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const snapshot = yield* docker.containers.terminal.sessions({
+                query: {
+                    containerId,
+                    ...(limit === undefined ? {} : { limit }),
+                },
+            })
+            return {
+                containerId: snapshot.containerId,
+                generatedAt: iso(snapshot.generatedAt),
+                sessions: snapshot.sessions.map(toTerminalStoredSession),
+            } satisfies ContainerTerminalSessions
+        })
+    }
+
+    terminalHistory(
+        sessionId: string,
+        options: {
+            readonly afterSequence?: number | undefined
+            readonly limit?: number | undefined
+        } = {}
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ContainersClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const snapshot = yield* docker.containers.terminal.history({
+                query: {
+                    sessionId,
+                    ...(options.afterSequence === undefined
+                        ? {}
+                        : { afterSequence: options.afterSequence }),
+                    ...(options.limit === undefined
+                        ? {}
+                        : { limit: options.limit }),
+                },
+            })
+            return toTerminalHistory(
+                snapshot
+            ) satisfies ContainerTerminalHistory
         })
     }
 }

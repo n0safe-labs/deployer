@@ -4,6 +4,8 @@ import { openapi } from '@orpc/openapi'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
+    getDevSessionHistoryRequestSchema,
+    getDevSessionHistoryResponseSchema,
     getDevSessionRequestSchema,
     getDevSessionResponseSchema,
     getServiceEnvironmentCapabilityRequestSchema,
@@ -43,6 +45,10 @@ const heartbeatOps = standard.zod(
     'heartbeatDevSession'
 )
 const getOps = standard.zod(getDevSessionResponseSchema, 'getDevSession')
+const historyOps = standard.zod(
+    getDevSessionHistoryResponseSchema,
+    'getDevSessionHistory'
+)
 const reapOps = standard.zod(reapDevSessionsResponseSchema, 'reapDevSessions')
 const getCapabilityOps = standard.zod(
     getServiceEnvironmentCapabilityResponseSchema,
@@ -107,6 +113,17 @@ export const getDevSessionContract = getOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** GET /dev-sessions/history — one session's bounded, redacted timeline. */
+export const getDevSessionHistoryContract = historyOps
+    .list()
+    .path('/dev-sessions/history')
+    .summary('Read one development session history timeline')
+    .input((b) => b.query(getDevSessionHistoryRequestSchema))
+    .output(getDevSessionHistoryResponseSchema)
+    .tags('Dev sessions')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** POST /dev-sessions/reap — expire/revoke sessions past TTL or heartbeat. */
 export const reapDevSessionsContract = reapOps
     .create()
@@ -164,6 +181,7 @@ export const devSessionsContract = oc
         stopDevSession: stopDevSessionContract,
         heartbeatDevSession: heartbeatDevSessionContract,
         getDevSession: getDevSessionContract,
+        getDevSessionHistory: getDevSessionHistoryContract,
         reapDevSessions: reapDevSessionsContract,
         getServiceEnvironmentCapability:
             getServiceEnvironmentCapabilityContract,
@@ -180,6 +198,7 @@ export {
     stopDevSessionContract as stopDevSession,
     heartbeatDevSessionContract as heartbeatDevSession,
     getDevSessionContract as getDevSession,
+    getDevSessionHistoryContract as getDevSessionHistory,
     reapDevSessionsContract as reapDevSessions,
     getServiceEnvironmentCapabilityContract as getServiceEnvironmentCapability,
     setServiceEnvironmentCapabilityContract as setServiceEnvironmentCapability,

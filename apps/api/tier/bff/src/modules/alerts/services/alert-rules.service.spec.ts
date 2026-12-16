@@ -114,6 +114,7 @@ function provideRuleDeps(
         owner: 'spec',
         intervalMs: 60_000,
         staleAfterMs: 300_000,
+        env: { OBSERVABILITY_BACKGROUND_API_KEY: 'spec-background-key' },
     })
     return Effect.runPromise(
         (effect as Effect.Effect<unknown, unknown>).pipe(

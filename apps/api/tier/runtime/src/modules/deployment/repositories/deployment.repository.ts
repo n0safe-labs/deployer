@@ -2537,7 +2537,11 @@ export class DeploymentRepository {
         serviceId?: string
         projectId?: string
     }): Promise<
-        (DeploymentApproval & { serviceId: string; environment: string })[]
+        (DeploymentApproval & {
+            serviceId: string
+            environment: string
+            deploymentMetadata: Record<string, unknown> | null
+        })[]
     > {
         const db = this.databaseService.db
         const conditions: SQL[] = [
@@ -2558,6 +2562,7 @@ export class DeploymentRepository {
                 approval: deploymentApprovals,
                 serviceId: deployments.serviceId,
                 environment: deployments.environment,
+                deploymentMetadata: deployments.metadata,
             })
             .from(deploymentApprovals)
             .innerJoin(
@@ -2610,6 +2615,7 @@ export class DeploymentRepository {
             ),
             serviceId: row.serviceId,
             environment: row.environment,
+            deploymentMetadata: row.deploymentMetadata ?? null,
         }))
     }
 

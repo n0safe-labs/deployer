@@ -261,14 +261,79 @@ function expandBody(body: RuntimeVectorBody): string {
 
 function servedByFakeAgent(request: RuntimeVectorRequest): boolean {
     const pathname = request.path.split('?')[0] ?? request.path
-    if (request.method.toUpperCase() !== 'GET') return false
+    const method = request.method.toUpperCase()
+    if (method === 'POST') {
+        return (
+            pathname === '/api/v1/flags/evaluate' ||
+            pathname === '/api/v1/logs/emit' ||
+            pathname === '/api/v1/health/report' ||
+            pathname === '/api/v1/storage/presign/get' ||
+            pathname === '/api/v1/storage/presign/put' ||
+            pathname === '/api/v1/storage/credentials/redeem' ||
+            pathname === '/api/v1/databases/rotate-credentials' ||
+            pathname === '/api/v1/databases/branches' ||
+            pathname === '/api/v1/secrets/read' ||
+            pathname === '/api/v1/secrets/rotate' ||
+            pathname === '/api/v1/processes' ||
+            pathname === '/api/v1/processes/exec' ||
+            pathname === '/api/v1/processes/tasks' ||
+            /^\/api\/v1\/processes\/[^/]+\/(stop|restart)$/u.test(pathname) ||
+            pathname === '/api/v1/jobs' ||
+            /^\/api\/v1\/jobs\/[^/]+\/await$/u.test(pathname) ||
+            pathname === '/api/v1/schedules' ||
+            /^\/api\/v1\/schedules\/[^/]+\/(update|pause|resume|run-now)$/u.test(
+                pathname
+            ) ||
+            pathname === '/api/v1/events' ||
+            pathname === '/api/v1/auth/peer-assertion' ||
+            pathname === '/api/v1/auth/peer/verify'
+        )
+    }
+    if (method === 'DELETE') {
+        return (
+            /^\/api\/v1\/databases\/branches\/[^/]+$/u.test(pathname) ||
+            /^\/api\/v1\/jobs\/[^/]+$/u.test(pathname) ||
+            /^\/api\/v1\/schedules\/[^/]+$/u.test(pathname)
+        )
+    }
+    if (method !== 'GET') return false
     return (
+        pathname === '/api/v1/storage/volumes' ||
+        pathname === '/api/v1/databases' ||
+        pathname === '/api/v1/databases/connection-helper' ||
+        pathname === '/api/v1/databases/branches' ||
+        pathname === '/api/v1/secrets' ||
         pathname === '/api/v1/meta' ||
         pathname === '/api/v1/meta/whoami' ||
+        pathname === '/api/v1/meta/deployment' ||
         pathname === '/api/v1/discovery/services' ||
         /^\/api\/v1\/discovery\/services\/[a-z0-9-]+$/u.test(pathname) ||
+        /^\/api\/v1\/discovery\/services\/[a-z0-9-]+\/wait$/u.test(pathname) ||
         pathname === '/api/v1/logs' ||
-        pathname === '/api/v1/logs/stream'
+        pathname === '/api/v1/logs/stream' ||
+        pathname === '/api/v1/logs/history' ||
+        pathname === '/api/v1/logs/history/stream' ||
+        pathname === '/api/v1/metrics' ||
+        pathname === '/api/v1/metrics/series' ||
+        pathname === '/api/v1/metrics/scrape' ||
+        pathname === '/api/v1/usage' ||
+        pathname === '/api/v1/health' ||
+        pathname === '/api/v1/config' ||
+        pathname === '/api/v1/config/watch' ||
+        pathname === '/api/v1/flags' ||
+        pathname === '/api/v1/flags/watch' ||
+        pathname === '/api/v1/processes' ||
+        /^\/api\/v1\/processes\/[^/]+$/u.test(pathname) ||
+        /^\/api\/v1\/processes\/[^/]+\/logs$/u.test(pathname) ||
+        /^\/api\/v1\/processes\/tasks\/[^/]+$/u.test(pathname) ||
+        pathname === '/api/v1/jobs' ||
+        /^\/api\/v1\/jobs\/[^/]+$/u.test(pathname) ||
+        pathname === '/api/v1/schedules' ||
+        /^\/api\/v1\/schedules\/[^/]+$/u.test(pathname) ||
+        /^\/api\/v1\/schedules\/[^/]+\/runs$/u.test(pathname) ||
+        /^\/api\/v1\/schedules\/[^/]+\/runs\/[^/]+$/u.test(pathname) ||
+        pathname === '/api/v1/events/lifecycle' ||
+        pathname === '/api/v1/access-log'
     )
 }
 

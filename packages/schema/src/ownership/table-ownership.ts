@@ -437,13 +437,24 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     alert_rule_matches: 'bff',
     alert_rule_test_runs: 'bff',
     alert_evaluator_state: 'bff',
+    // G09: alert subject/credential/retry tables.
+    alert_rule_subjects: 'bff',
+    alert_evaluator_credential_status: 'bff',
+    alert_digest_retries: 'bff',
     // Access recertification campaigns, their snapshot items and decision log.
     access_review_campaign: 'bff',
     access_review_item: 'bff',
     access_review_event: 'bff',
+    // G08: reminder intent/refusal ledger for access recertification campaigns.
+    access_review_reminder: 'bff',
     // B10: persisted feature flags and their append-only audit trail.
     feature_flags: 'bff',
     feature_flag_events: 'bff',
+    // G01: operator-controlled runtime capability policies.
+    runtime_capability_policies: 'bff',
+    // G07: saved views can be organization-scoped (owned by BFF).
+    // G08: legal-hold governance / correlation rows live in existing bff-owned tables.
+    // G09: preview protection bindings are owned by fleet (below).
     // C10: advisory AI suggestions, their usage ledger and the singleton kill
     // switch. The BFF is the only writer: the provider call lives there, so no
     // domain service holds an API key.
@@ -563,6 +574,55 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     network_policies: 'project',
     service_bindings: 'project',
     service_ports: 'project',
+    // G02: runtime app usage/health samples.
+    runtime_usage_samples: 'runtime',
+    runtime_health_reports: 'health',
+    // G06: SSO runtime/domain verification state.
+    sso_config_state: 'identity',
+    sso_domain_verifications: 'identity',
+    sso_provider_runtime_state: 'identity',
+    // G09: managed data/secrets/previews schema additions.
+    preview_protection_bindings: 'fleet',
+    platform_secrets: 'runtime',
+    platform_secret_versions: 'runtime',
+    platform_secret_audit_events: 'runtime',
+    database_backup_destination_states: 'runtime',
+    service_volume_backup_schedules: 'runtime',
+    service_volume_backup_runs: 'runtime',
+    service_metric_samples: 'runtime',
+    service_metric_rollups: 'runtime',
+    // G10: container metric history, terminal sessions, cloud account history.
+    container_metric_samples: 'runtime',
+    terminal_sessions: 'runtime',
+    terminal_session_events: 'runtime',
+    cloud_account_validations: 'fleet',
+    // G03: runtime app audit/lease/grant ledgers (no secret values).
+    runtime_app_audit_events: 'runtime',
+    runtime_app_storage_credential_leases: 'runtime',
+    runtime_app_secret_grants: 'runtime',
+    runtime_app_secret_leases: 'runtime',
+    // G04: runtime-app processes, port leases, jobs/tasks, schedules, events.
+    runtime_app_processes: 'runtime',
+    runtime_app_process_policies: 'runtime',
+    runtime_port_leases: 'runtime',
+    runtime_jobs: 'runtime',
+    runtime_job_attempts: 'runtime',
+    runtime_app_tasks: 'runtime',
+    runtime_app_schedules: 'runtime',
+    runtime_app_schedule_runs: 'runtime',
+    runtime_app_events: 'runtime',
+    // G05: credential lifecycle/peer/governance/provisioning tables.
+    workload_credential_events: 'runtime',
+    workload_credential_node_syncs: 'runtime',
+    runtime_app_peer_grants: 'runtime',
+    runtime_app_peer_keys: 'runtime',
+    runtime_app_peer_revocations: 'runtime',
+    runtime_app_peer_audiences: 'runtime',
+    runtime_quota_policies: 'runtime',
+    runtime_audit_retention_policies: 'runtime',
+    runtime_audit_checkpoints: 'runtime',
+    runtime_audit_exports: 'runtime',
+    deployment_runtime_bindings: 'runtime',
 }
 
 /**
@@ -852,6 +912,66 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'runtime',
         readers: ['bff'],
         reason: 'F04: runtime maintains image lifecycle generations; the BFF fleet scan rollup reads alive lifecycle rows read-only to know which images are tracked and which generation is current.',
+    },
+    {
+        table: 'runtime_capability_policies',
+        writer: 'bff',
+        readers: ['runtime'],
+        reason: 'G01: the BFF operator control plane writes capability policies; the runtime app policy endpoint reads the effective policy for node-agent.',
+    },
+    {
+        table: 'feature_flags',
+        writer: 'bff',
+        readers: ['runtime'],
+        reason: 'G01: runtime app flag evaluation/snapshot reads flags; the BFF remains the operator writer for feature flag rows.',
+    },
+    {
+        table: 'deployment_retry_policies',
+        writer: 'runtime',
+        readers: [],
+        reason: 'G07: runtime owns the persisted deployment queue retry-policy rows; no other tier reads or writes them.',
+    },
+    {
+        table: 'template_registry_sources',
+        writer: 'project',
+        readers: [],
+        reason: 'G07: project owns template marketplace registry source rows and sync events.',
+    },
+    {
+        table: 'template_registry_events',
+        writer: 'project',
+        readers: [],
+        reason: 'G07: project records template registry sync/publish/verify events as the registry event ledger.',
+    },
+    {
+        table: 'template_rollouts',
+        writer: 'project',
+        readers: [],
+        reason: 'G07: project records template upgrade rollout state and per-service results.',
+    },
+    {
+        table: 'runtime_usage_samples',
+        writer: 'runtime',
+        readers: ['bff'],
+        reason: 'G02: runtime records node-agent door usage counters; the BFF reads them for the app usage/quota view and never writes.',
+    },
+    {
+        table: 'runtime_health_reports',
+        writer: 'health',
+        readers: ['bff'],
+        reason: 'G02: the health tier records workload health reports/history; the BFF reads them for the app health history view and never writes.',
+    },
+    {
+        table: 'metric_samples',
+        writer: 'bff',
+        readers: ['runtime'],
+        reason: 'G02: the runtime app metrics route reads platform metric samples for the workload own service; the BFF remains sole writer.',
+    },
+    {
+        table: 'metric_rollups',
+        writer: 'bff',
+        readers: ['runtime'],
+        reason: 'G02: the runtime app metrics series route reads platform metric rollups for the workload own service; the BFF remains sole writer.',
     },
 ]
 

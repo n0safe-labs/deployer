@@ -8,6 +8,7 @@ import {
     ne,
     notInArray,
     or,
+    sql,
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
@@ -45,9 +46,13 @@ import type {
 } from '@deployer/schema/global/project/group'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import {
+    ProjectConflict,
     ProjectInvalid as GroupInvalid,
     ResourceNotFound,
 } from '../../project/domain/project/project.errors'
@@ -56,6 +61,7 @@ import {
     validateGroupSettingRows,
 } from '../group-settings-validation/group-settings-validation'
 import { containsSettingValue } from '../setting-value/setting-value'
+import { validateGroupTree } from '../group-tree-validation/group-tree-validation'
 
 const MAX_DEPTH = 8
 const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
@@ -99,6 +105,37 @@ function depthOf(byId: ReadonlyMap<string, GroupRow>, id: string): number {
             current.parentId === null ? undefined : byId.get(current.parentId)
     }
     return depth
+}
+
+/**
+ * Bump the root group's version so the whole tree's optimistic token moves on
+ * every mutation. `apply` checks it conditionally inside its transaction; the
+ * single-row writers call this before their write so a successful mutation can
+ * never leave the tree version behind.
+ */
+async function bumpRootVersion(
+    db: DatabaseShape['db'],
+    ownerId: string
+): Promise<void> {
+    const [root] = await db
+        .select({ id: groups.id })
+        .from(groups)
+        .where(
+            and(
+                eq(groups.ownerId, ownerId),
+                eq(groups.organizationId, currentOrganizationId()),
+                isNull(groups.parentId)
+            )
+        )
+        .limit(1)
+    if (root === undefined) return
+    await db
+        .update(groups)
+        .set({
+            version: sql`${groups.version} + 1`,
+            updatedAt: new Date(),
+        })
+        .where(eq(groups.id, root.id))
 }
 
 export type ProjectGroupTree = {
@@ -241,6 +278,13 @@ class GroupStoreImpl {
         })
     }
 
+    private bumpTreeVersion(ownerId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const { db } = yield* DatabasePort
+            yield* Effect.promise(() => bumpRootVersion(db, ownerId))
+        })
+    }
+
     tree(ownerId: string) {
         return Effect.gen({ self: this }, function* () {
             const { db } = yield* DatabasePort
@@ -295,6 +339,7 @@ class GroupStoreImpl {
                         row.parentId,
                         (childCounts.get(row.parentId) ?? 0) + 1
                     )
+            const root = rows.find((row) => row.parentId === null)
             const view: GroupNodeView[] = rows.map((row) => ({
                 id: row.id,
                 parentId: row.parentId,
@@ -307,6 +352,7 @@ class GroupStoreImpl {
                 depth: depthOf(byId, row.id),
                 services: counts.get(row.id) ?? 0,
                 groups: childCounts.get(row.id) ?? 0,
+                version: row.version,
             }))
             const settings =
                 ids.length === 0
@@ -406,6 +452,7 @@ class GroupStoreImpl {
                               .where(inArray(networkPolicies.groupId, ids))
                       )
             return {
+                version: root?.version ?? 1,
                 groups: view,
                 services: serviceViews,
                 settings: settings.map(settingView),
@@ -610,6 +657,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'A group with that name already exists here.',
                 })
+            yield* this.bumpTreeVersion(ownerId)
             const inserted = yield* Effect.promise(() =>
                 db
                     .insert(groups)
@@ -643,6 +691,7 @@ class GroupStoreImpl {
                 depth: depthOf(byId, row.id),
                 services: 0,
                 groups: 0,
+                version: row.version,
             } satisfies GroupNodeView
         })
     }
@@ -684,11 +733,17 @@ class GroupStoreImpl {
                         reason: 'A group cannot contain itself.',
                     })
                 let cursor: string | null = nextParent
+                const seen = new Set<string>()
                 while (cursor !== null) {
                     if (cursor === groupId)
                         return yield* new GroupInvalid({
                             reason: 'A group cannot be moved inside itself.',
                         })
+                    if (seen.has(cursor))
+                        return yield* new GroupInvalid({
+                            reason: 'A group cannot contain itself or form a cycle.',
+                        })
+                    seen.add(cursor)
                     cursor = byId.get(cursor)?.parentId ?? null
                 }
                 const movedDepth = depthOf(byId, nextParent) + 1
@@ -721,6 +776,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'A group with that name already exists there.',
                 })
+            yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db
                     .update(groups)
@@ -732,6 +788,7 @@ class GroupStoreImpl {
                             input.description === undefined
                                 ? row.description
                                 : input.description,
+                        version: sql`${groups.version} + 1`,
                         updatedAt: new Date(),
                     })
                     .where(eq(groups.id, groupId))
@@ -770,6 +827,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'Move or delete what is inside first.',
                 })
+            yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db.delete(groups).where(eq(groups.id, groupId))
             )
@@ -798,8 +856,10 @@ class GroupStoreImpl {
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((entry) => [entry.id, entry]))
             const ancestors: string[] = []
+            const seen = new Set<string>()
             let cursor: string | null = row.parentId
-            while (cursor !== null) {
+            while (cursor !== null && !seen.has(cursor)) {
+                seen.add(cursor)
                 ancestors.push(cursor)
                 cursor = byId.get(cursor)?.parentId ?? null
             }
@@ -845,6 +905,7 @@ class GroupStoreImpl {
                     .limit(1)
             )
             const current = existing[0]
+            yield* this.bumpTreeVersion(ownerId)
             if (current !== undefined) {
                 const [updated] = yield* Effect.promise(() =>
                     db
@@ -904,6 +965,7 @@ class GroupStoreImpl {
                     entity: 'Setting',
                     id: settingId,
                 })
+            yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db.delete(groupSettings).where(eq(groupSettings.id, settingId))
             )
@@ -945,6 +1007,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'This group already declares an environment with this name.',
                 })
+            yield* this.bumpTreeVersion(ownerId)
             const [created] = yield* Effect.promise(() =>
                 db
                     .insert(groupEnvironments)
@@ -1019,6 +1082,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'This group already declares an environment with this name.',
                 })
+            yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db
                     .update(groupEnvironments)
@@ -1055,6 +1119,7 @@ class GroupStoreImpl {
                     entity: 'Environment',
                     id: environmentId,
                 })
+            yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db
                     .delete(groupEnvironments)
@@ -1076,6 +1141,7 @@ class GroupStoreImpl {
                 input.tier,
                 input.owner,
             ].every((value) => value === null)
+            yield* this.bumpTreeVersion(ownerId)
             if (empty) {
                 yield* Effect.promise(() =>
                     db
@@ -1140,35 +1206,12 @@ class GroupStoreImpl {
                 })
 
             const next = new Map(input.groups.map((group) => [group.id, group]))
-            const depth = new Map<string, number>()
-            const depthOfInput = (id: string): number => {
-                const known = depth.get(id)
-                if (known !== undefined) return known
-                const group = next.get(id)
-                if (group === undefined)
-                    throw new GroupInvalid({
-                        reason: 'A group points at a parent that is not in the tree.',
-                    })
-                const value =
-                    group.parentId === null
-                        ? 1
-                        : depthOfInput(group.parentId) + 1
-                if (value > MAX_DEPTH)
-                    throw new GroupInvalid({
-                        reason: `The tree can be ${String(MAX_DEPTH)} levels deep at most.`,
-                    })
-                depth.set(id, value)
-                return value
-            }
+            const validated = validateGroupTree(input.groups)
+            if (!validated.ok)
+                return yield* new GroupInvalid({ reason: validated.reason })
+            const depth = validated.depths
             const siblings = new Map<string, string[]>()
             for (const group of input.groups) {
-                yield* Effect.try({
-                    try: () => depthOfInput(group.id),
-                    catch: (error) =>
-                        error instanceof GroupInvalid
-                            ? error
-                            : new GroupInvalid({ reason: String(error) }),
-                })
                 if (!SLUG.test(group.slug) && !group.reserved)
                     return yield* new GroupInvalid({
                         reason: 'A group name must use letters, digits and dashes.',
@@ -1278,212 +1321,286 @@ class GroupStoreImpl {
                 }
             }
 
-            yield* Effect.promise(() =>
-                db.transaction(async (tx) => {
-                    const ordered = [...input.groups].sort(
-                        (a, b) =>
-                            (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0)
-                    )
-                    for (const group of ordered) {
-                        if (existingIds.has(group.id)) {
-                            await tx
+            const rootId = roots[0]?.id
+            if (rootId === undefined)
+                return yield* new GroupInvalid({
+                    reason: 'The tree has exactly one root group.',
+                })
+            const outcome = yield* Effect.tryPromise({
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const result = await db.transaction(async (tx) => {
+                        signal.throwIfAborted()
+                        // The version check and the bump are one conditional
+                        // UPDATE: two racing saves cannot both pass, and a stale
+                        // caller writes nothing.
+                        if (existingIds.has(rootId)) {
+                            const bumped = await tx
                                 .update(groups)
                                 .set({
-                                    parentId: group.parentId,
-                                    name: group.name,
-                                    slug: group.slug,
-                                    description: group.description,
+                                    version: sql`${groups.version} + 1`,
                                     updatedAt: new Date(),
                                 })
                                 .where(
                                     and(
-                                        eq(groups.id, group.id),
+                                        eq(groups.id, rootId),
+                                        eq(groups.ownerId, ownerId),
                                         eq(
                                             groups.organizationId,
                                             currentOrganizationId()
+                                        ),
+                                        eq(
+                                            groups.version,
+                                            input.expectedVersion
                                         )
                                     )
                                 )
-                        } else {
-                            await tx.insert(groups).values({
-                                id: group.id,
-                                ownerId,
-                                organizationId: currentOrganizationId(),
-                                parentId: group.parentId,
-                                name: group.name,
-                                slug: group.slug,
-                                description: group.description,
-                                reserved: group.reserved,
-                            })
+                                .returning({ id: groups.id })
+                            if (bumped.length === 0)
+                                return { kind: 'stale' as const }
+                        } else if (input.expectedVersion !== 1) {
+                            return { kind: 'stale' as const }
                         }
-                    }
-                    if (ids.size > 0) {
-                        await tx
-                            .delete(groups)
-                            .where(
-                                and(
-                                    eq(groups.ownerId, ownerId),
-                                    eq(
-                                        groups.organizationId,
-                                        currentOrganizationId()
-                                    ),
-                                    notInArray(groups.id, [...ids])
+                        const ordered = [...input.groups].sort(
+                            (a, b) =>
+                                (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0)
+                        )
+                        for (const group of ordered) {
+                            signal.throwIfAborted()
+                            if (existingIds.has(group.id)) {
+                                await tx
+                                    .update(groups)
+                                    .set({
+                                        parentId: group.parentId,
+                                        name: group.name,
+                                        slug: group.slug,
+                                        description: group.description,
+                                        ...(group.id === rootId
+                                            ? {}
+                                            : {
+                                                  version: sql`${groups.version} + 1`,
+                                              }),
+                                        updatedAt: new Date(),
+                                    })
+                                    .where(
+                                        and(
+                                            eq(groups.id, group.id),
+                                            eq(
+                                                groups.organizationId,
+                                                currentOrganizationId()
+                                            )
+                                        )
+                                    )
+                            } else {
+                                await tx.insert(groups).values({
+                                    id: group.id,
+                                    ownerId,
+                                    organizationId: currentOrganizationId(),
+                                    parentId: group.parentId,
+                                    name: group.name,
+                                    slug: group.slug,
+                                    description: group.description,
+                                    reserved: group.reserved,
+                                    version: group.id === rootId ? 2 : 1,
+                                })
+                            }
+                        }
+                        if (ids.size > 0) {
+                            await tx
+                                .delete(groups)
+                                .where(
+                                    and(
+                                        eq(groups.ownerId, ownerId),
+                                        eq(
+                                            groups.organizationId,
+                                            currentOrganizationId()
+                                        ),
+                                        notInArray(groups.id, [...ids])
+                                    )
                                 )
-                            )
-                        await tx
-                            .delete(groupSettings)
-                            .where(inArray(groupSettings.groupId, [...ids]))
-                        await tx
-                            .delete(groupSettingAllows)
-                            .where(
-                                inArray(groupSettingAllows.groupId, [...ids])
-                            )
-                        await tx
-                            .delete(groupEnvironments)
-                            .where(inArray(groupEnvironments.groupId, [...ids]))
-                        await tx
-                            .delete(groupBlueprints)
-                            .where(inArray(groupBlueprints.groupId, [...ids]))
-                    }
-                    if (input.settings.length > 0) {
-                        await tx.insert(groupSettings).values(
-                            input.settings.map((setting) => ({
-                                id: setting.id,
-                                groupId: setting.groupId,
-                                key: setting.key,
-                                value: setting.value,
-                                enforced: setting.enforced,
-                                envKind: setting.envKind,
-                            }))
-                        )
-                    }
-                    if (input.allows.length > 0) {
-                        await tx.insert(groupSettingAllows).values(
-                            input.allows.map((entry) => ({
-                                id: entry.id,
-                                groupId: entry.groupId,
-                                key: entry.key,
-                                envKind: entry.envKind,
-                                allow: entry.allow,
-                            }))
-                        )
-                    }
-                    if (input.environments.length > 0) {
-                        await tx.insert(groupEnvironments).values(
-                            input.environments.map((environment) => ({
-                                id: environment.id,
-                                groupId: environment.groupId,
-                                name: environment.name,
-                                kind: environment.kind,
-                                order: environment.order,
-                                enforced: environment.enforced,
-                            }))
-                        )
-                    }
-                    const blueprints = input.blueprints.filter((blueprint) =>
-                        [
-                            blueprint.stack,
-                            blueprint.primitive,
-                            blueprint.builder,
-                            blueprint.runnerKind,
-                            blueprint.tier,
-                            blueprint.owner,
-                        ].some((value) => value !== null)
-                    )
-                    if (blueprints.length > 0) {
-                        await tx.insert(groupBlueprints).values(
-                            blueprints.map((blueprint) => ({
-                                groupId: blueprint.groupId,
-                                stack: blueprint.stack,
-                                primitive: blueprint.primitive,
-                                builder: blueprint.builder,
-                                runnerKind: blueprint.runnerKind,
-                                tier: blueprint.tier,
-                                owner: blueprint.owner,
-                                updatedAt: new Date(),
-                            }))
-                        )
-                    }
-                    for (const service of input.services) {
-                        await tx
-                            .update(services)
-                            .set({ groupId: service.groupId })
-                            .where(eq(services.id, service.id))
-                    }
-                    const serviceIds = input.services.map(
-                        (service) => service.id
-                    )
-                    if (serviceIds.length > 0) {
-                        await tx
-                            .delete(groupServiceEnvironments)
-                            .where(
-                                inArray(
-                                    groupServiceEnvironments.serviceId,
-                                    serviceIds
+                            await tx
+                                .delete(groupSettings)
+                                .where(inArray(groupSettings.groupId, [...ids]))
+                            await tx
+                                .delete(groupSettingAllows)
+                                .where(
+                                    inArray(groupSettingAllows.groupId, [
+                                        ...ids,
+                                    ])
                                 )
+                            await tx
+                                .delete(groupEnvironments)
+                                .where(
+                                    inArray(groupEnvironments.groupId, [...ids])
+                                )
+                            await tx
+                                .delete(groupBlueprints)
+                                .where(
+                                    inArray(groupBlueprints.groupId, [...ids])
+                                )
+                        }
+                        if (input.settings.length > 0) {
+                            await tx.insert(groupSettings).values(
+                                input.settings.map((setting) => ({
+                                    id: setting.id,
+                                    groupId: setting.groupId,
+                                    key: setting.key,
+                                    value: setting.value,
+                                    enforced: setting.enforced,
+                                    envKind: setting.envKind,
+                                }))
                             )
-                    }
-                    const links = input.serviceEnvironments.flatMap((entry) =>
-                        entry.environmentIds.map((environmentId) => ({
-                            serviceId: entry.serviceId,
-                            environmentId,
-                        }))
-                    )
-                    if (links.length > 0)
-                        await tx.insert(groupServiceEnvironments).values(links)
-                    await tx
-                        .delete(serviceBindings)
-                        .where(inArray(serviceBindings.consumerId, serviceIds))
-                    await tx
-                        .delete(servicePorts)
-                        .where(inArray(servicePorts.serviceId, serviceIds))
-                    if (input.ports.length > 0) {
-                        await tx.insert(servicePorts).values(
-                            input.ports.map((port) => ({
-                                id: port.id,
-                                serviceId: port.serviceId,
-                                name: port.name,
-                                number: port.number,
-                                protocol: port.protocol,
-                                exposureKind: port.exposure.kind,
-                                exposureGroupId:
-                                    port.exposure.kind === 'ancestor'
-                                        ? port.exposure.groupId
-                                        : null,
-                                confirmed: port.confirmed,
-                            }))
+                        }
+                        if (input.allows.length > 0) {
+                            await tx.insert(groupSettingAllows).values(
+                                input.allows.map((entry) => ({
+                                    id: entry.id,
+                                    groupId: entry.groupId,
+                                    key: entry.key,
+                                    envKind: entry.envKind,
+                                    allow: entry.allow,
+                                }))
+                            )
+                        }
+                        if (input.environments.length > 0) {
+                            await tx.insert(groupEnvironments).values(
+                                input.environments.map((environment) => ({
+                                    id: environment.id,
+                                    groupId: environment.groupId,
+                                    name: environment.name,
+                                    kind: environment.kind,
+                                    order: environment.order,
+                                    enforced: environment.enforced,
+                                }))
+                            )
+                        }
+                        const blueprints = input.blueprints.filter(
+                            (blueprint) =>
+                                [
+                                    blueprint.stack,
+                                    blueprint.primitive,
+                                    blueprint.builder,
+                                    blueprint.runnerKind,
+                                    blueprint.tier,
+                                    blueprint.owner,
+                                ].some((value) => value !== null)
                         )
-                    }
-                    if (input.bindings.length > 0) {
-                        await tx.insert(serviceBindings).values(
-                            input.bindings.map((binding) => ({
-                                id: binding.id,
-                                consumerId: binding.consumerId,
-                                providerPortId: binding.providerPortId,
-                                alias: binding.alias,
-                                envVar: binding.envVar,
-                                consumerEnvId: binding.consumerEnvId,
-                                providerEnvId: binding.providerEnvId,
-                            }))
+                        if (blueprints.length > 0) {
+                            await tx.insert(groupBlueprints).values(
+                                blueprints.map((blueprint) => ({
+                                    groupId: blueprint.groupId,
+                                    stack: blueprint.stack,
+                                    primitive: blueprint.primitive,
+                                    builder: blueprint.builder,
+                                    runnerKind: blueprint.runnerKind,
+                                    tier: blueprint.tier,
+                                    owner: blueprint.owner,
+                                    updatedAt: new Date(),
+                                }))
+                            )
+                        }
+                        for (const service of input.services) {
+                            signal.throwIfAborted()
+                            await tx
+                                .update(services)
+                                .set({ groupId: service.groupId })
+                                .where(eq(services.id, service.id))
+                        }
+                        const serviceIds = input.services.map(
+                            (service) => service.id
                         )
-                    }
-                    await tx
-                        .delete(networkPolicies)
-                        .where(inArray(networkPolicies.groupId, [...ids]))
-                    if (input.policies.length > 0) {
-                        await tx.insert(networkPolicies).values(
-                            input.policies.map((policy) => ({
-                                id: policy.id,
-                                groupId: policy.groupId,
-                                effect: policy.effect,
-                                fromServiceId: policy.fromServiceId,
-                                toServiceId: policy.toServiceId,
-                                port: policy.port,
-                            }))
+                        if (serviceIds.length > 0) {
+                            await tx
+                                .delete(groupServiceEnvironments)
+                                .where(
+                                    inArray(
+                                        groupServiceEnvironments.serviceId,
+                                        serviceIds
+                                    )
+                                )
+                        }
+                        const links = input.serviceEnvironments.flatMap(
+                            (entry) =>
+                                entry.environmentIds.map((environmentId) => ({
+                                    serviceId: entry.serviceId,
+                                    environmentId,
+                                }))
                         )
-                    }
-                })
-            )
+                        if (links.length > 0)
+                            await tx
+                                .insert(groupServiceEnvironments)
+                                .values(links)
+                        await tx
+                            .delete(serviceBindings)
+                            .where(
+                                inArray(serviceBindings.consumerId, serviceIds)
+                            )
+                        await tx
+                            .delete(servicePorts)
+                            .where(inArray(servicePorts.serviceId, serviceIds))
+                        if (input.ports.length > 0) {
+                            await tx.insert(servicePorts).values(
+                                input.ports.map((port) => ({
+                                    id: port.id,
+                                    serviceId: port.serviceId,
+                                    name: port.name,
+                                    number: port.number,
+                                    protocol: port.protocol,
+                                    exposureKind: port.exposure.kind,
+                                    exposureGroupId:
+                                        port.exposure.kind === 'ancestor'
+                                            ? port.exposure.groupId
+                                            : null,
+                                    confirmed: port.confirmed,
+                                }))
+                            )
+                        }
+                        if (input.bindings.length > 0) {
+                            await tx.insert(serviceBindings).values(
+                                input.bindings.map((binding) => ({
+                                    id: binding.id,
+                                    consumerId: binding.consumerId,
+                                    providerPortId: binding.providerPortId,
+                                    alias: binding.alias,
+                                    envVar: binding.envVar,
+                                    consumerEnvId: binding.consumerEnvId,
+                                    providerEnvId: binding.providerEnvId,
+                                }))
+                            )
+                        }
+                        await tx
+                            .delete(networkPolicies)
+                            .where(inArray(networkPolicies.groupId, [...ids]))
+                        if (input.policies.length > 0) {
+                            await tx.insert(networkPolicies).values(
+                                input.policies.map((policy) => ({
+                                    id: policy.id,
+                                    groupId: policy.groupId,
+                                    effect: policy.effect,
+                                    fromServiceId: policy.fromServiceId,
+                                    toServiceId: policy.toServiceId,
+                                    port: policy.port,
+                                }))
+                            )
+                        }
+                        signal.throwIfAborted()
+                        return { kind: 'ok' as const }
+                    })
+                    signal.throwIfAborted()
+                    return result
+                },
+                catch: (error) =>
+                    error instanceof GroupInvalid
+                        ? error
+                        : new GroupInvalid({ reason: String(error) }),
+            })
+            if (outcome.kind === 'stale') {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `The group tree changed since it was read (expected version ${String(input.expectedVersion)}); reload and try again.`,
+                    })
+                )
+            }
             return yield* this.tree(ownerId)
         })
     }
@@ -1512,15 +1629,23 @@ class GroupStoreImpl {
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((row) => [row.id, row]))
             let cursor: typeof target | undefined = target
-            while (cursor?.projectId === null)
+            const seen = new Set<string>()
+            while (cursor?.projectId === null) {
+                if (seen.has(cursor.id))
+                    return yield* new GroupInvalid({
+                        reason: 'The group tree contains a cycle.',
+                    })
+                seen.add(cursor.id)
                 cursor =
                     cursor.parentId === null
                         ? undefined
                         : byId.get(cursor.parentId)
+            }
             if (cursor?.projectId !== service.projectId)
                 return yield* new GroupInvalid({
                     reason: 'A service cannot move to another project.',
                 })
+            yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db
                     .update(services)

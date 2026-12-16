@@ -141,7 +141,12 @@ describe('runbooks controller access', () => {
             call(controller.create(), body, { context })
         ).resolves.toEqual(RUNBOOK)
         expect(runbooks.create).toHaveBeenCalledWith(
-            { userId: 'user-1', label: 'Ada Lovelace' },
+            {
+                userId: 'user-1',
+                label: 'Ada Lovelace',
+                role: 'operator',
+                organizationIds: [],
+            },
             body
         )
     })

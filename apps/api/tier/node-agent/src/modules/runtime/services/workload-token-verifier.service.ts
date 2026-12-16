@@ -4,6 +4,7 @@ import { Clock, Effect } from 'effect'
 
 import { UnixAuthError } from '@deployer/effect-unix'
 import type { UnixAuthInput, WorkloadPrincipal } from '@deployer/effect-unix'
+import { RUNTIME_SCOPE_CATALOGUE } from '@deployer/runtime-app-contracts'
 
 import { AgentStore } from '../../../local/agent-store/agent-store'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
@@ -13,7 +14,9 @@ const WORKLOAD_TOKEN_ALGORITHM = 'HS256'
 const WORKLOAD_TOKEN_TYPE = 'DEPLOYER-WORKLOAD'
 const WORKLOAD_TOKEN_AUDIENCE = 'deployer-runtime'
 const WORKLOAD_TOKEN_VERSION = 1
-const WORKLOAD_TOKEN_SCOPES = new Set(['identity', 'discovery', 'logs.read'])
+const WORKLOAD_TOKEN_SCOPES = new Set<string>(RUNTIME_SCOPE_CATALOGUE)
+const WORKLOAD_TOKEN_ENVIRONMENT_ID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /** Claims of a workload credential token, verified against the local projection. */
 export type WorkloadTokenClaims = {
@@ -24,11 +27,13 @@ export type WorkloadTokenClaims = {
     readonly org: string
     readonly project: string
     readonly environment: string
+    readonly environmentId: string
     readonly service: string
     readonly sub: string
     readonly workload: string
     readonly deployment: string
     readonly node: string
+    readonly nodes?: readonly string[]
     readonly scopes: readonly string[]
     readonly iat: number
     readonly exp: number
@@ -48,6 +53,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isNonEmptyString = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0
+
+const isEnvironmentId = (value: unknown): value is string =>
+    typeof value === 'string' &&
+    WORKLOAD_TOKEN_ENVIRONMENT_ID_PATTERN.test(value)
 
 const isNonNegativeInteger = (value: unknown): value is number =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0
@@ -120,6 +129,30 @@ function parseWorkloadToken(token: string): ParsedWorkloadToken {
     if (scopes.some((scope) => !WORKLOAD_TOKEN_SCOPES.has(scope as string))) {
         return { ok: false, reason: 'unsupported' }
     }
+    let nodes: readonly string[] | undefined
+    if (payload.nodes !== undefined) {
+        if (
+            !Array.isArray(payload.nodes) ||
+            payload.nodes.length === 0 ||
+            payload.nodes.some(
+                (node) => typeof node !== 'string' || node.length === 0
+            )
+        ) {
+            return { ok: false, reason: 'malformed' }
+        }
+        const list = payload.nodes as string[]
+        if (new Set(list).size !== list.length) {
+            return { ok: false, reason: 'malformed' }
+        }
+        nodes = list
+    }
+    if (
+        nodes !== undefined &&
+        isNonEmptyString(payload.node) &&
+        !nodes.includes(payload.node)
+    ) {
+        return { ok: false, reason: 'malformed' }
+    }
     if (
         !isNonEmptyString(payload.jti) ||
         typeof payload.gen !== 'number' ||
@@ -128,6 +161,7 @@ function parseWorkloadToken(token: string): ParsedWorkloadToken {
         !isNonEmptyString(payload.org) ||
         !isNonEmptyString(payload.project) ||
         typeof payload.environment !== 'string' ||
+        !isEnvironmentId(payload.environmentId) ||
         !isNonEmptyString(payload.service) ||
         payload.sub !== payload.service ||
         !isNonEmptyString(payload.workload) ||
@@ -150,11 +184,13 @@ function parseWorkloadToken(token: string): ParsedWorkloadToken {
             org: payload.org,
             project: payload.project,
             environment: payload.environment,
+            environmentId: payload.environmentId,
             service: payload.service,
             sub: payload.sub,
             workload: payload.workload,
             deployment: payload.deployment,
             node: payload.node,
+            ...(nodes === undefined ? {} : { nodes }),
             scopes: scopes as readonly string[],
             iat: payload.iat,
             exp: payload.exp,
@@ -305,7 +341,8 @@ export class WorkloadTokenVerifier {
             }
 
             const identity = yield* NodeIdentity
-            if (claims.node !== identity.nodeId) {
+            const targetNodes = claims.nodes ?? [claims.node]
+            if (!targetNodes.includes(identity.nodeId)) {
                 return yield* reject(
                     401,
                     'WORKLOAD_TOKEN_WRONG_NODE',
@@ -349,7 +386,7 @@ export class WorkloadTokenVerifier {
 
             if (
                 credential.nodeId !== identity.nodeId ||
-                credential.nodeId !== claims.node
+                !targetNodes.includes(credential.nodeId)
             ) {
                 return yield* reject(
                     401,
@@ -419,6 +456,8 @@ export class WorkloadTokenVerifier {
                 deploymentId: credential.deploymentId,
                 projectId: credential.projectId,
                 environment: credential.environment,
+                organizationId: credential.organizationId,
+                environmentId: claims.environmentId,
                 node: identity.nodeId,
                 scopes: [...claims.scopes],
                 expiresAt,

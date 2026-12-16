@@ -8,6 +8,7 @@ import {
     Button,
     Field,
     FormSheet,
+    InlineAlert,
     KeyValueList,
     NotChecked,
     Panel,
@@ -20,10 +21,13 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { RECOVERY_COPY } from '@/domains/identity-security/recovery-copy'
+import { emailChangeGate } from '@/domains/identity-security/recovery-model'
 import { roleLabel } from '@/domains/settings/format'
 import {
     useAccount,
     useChangeEmail,
+    useRecoveryStatus,
     useUpdateProfile,
 } from '@/domains/settings/hooks'
 
@@ -139,10 +143,12 @@ function ChangeEmailSheet({
 /** Who you are on this platform: name, email, role, and since when. */
 export function ProfilePanel({ readOnly = false }: { readOnly?: boolean }) {
     const query = useAccount()
+    const recovery = useRecoveryStatus()
     const data = query.data
     const profile = data?.profile ?? null
     const [emailOpen, setEmailOpen] = useState(false)
     const retry = () => void query.refetch()
+    const emailGate = emailChangeGate(recovery.data)
 
     let body
     if (query.isPending) {
@@ -198,7 +204,9 @@ export function ProfilePanel({ readOnly = false }: { readOnly?: boolean }) {
                                     </Badge>
                                     <Button
                                         size="sm"
-                                        disabled={readOnly}
+                                        disabled={
+                                            readOnly || !emailGate.available
+                                        }
                                         onClick={() => {
                                             setEmailOpen(true)
                                         }}
@@ -223,6 +231,19 @@ export function ProfilePanel({ readOnly = false }: { readOnly?: boolean }) {
                         },
                     ]}
                 />
+                {emailGate.available ? null : (
+                    <InlineAlert
+                        tone={recovery.isError ? 'danger' : 'warn'}
+                        title={RECOVERY_COPY.emailChangeUnavailableTitle}
+                    >
+                        <p>{emailGate.note}</p>
+                        {emailGate.reason === null ? null : (
+                            <p className="font-mono text-xs">
+                                {emailGate.reason}
+                            </p>
+                        )}
+                    </InlineAlert>
+                )}
                 <ChangeEmailSheet
                     open={emailOpen}
                     onOpenChange={setEmailOpen}

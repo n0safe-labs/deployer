@@ -257,7 +257,11 @@ export function policyUpdateInput(
     }
 }
 
-/** The provider target kind is a manual path and never claims automatic rotation. */
+/**
+ * A provider credential is dispatched to the saved Vault/Infisical provider.
+ * The form only warns about that dependency; unsupported is a runtime outcome,
+ * not a blanket property of the target kind.
+ */
 export function unsupportedTargetKindNote(
     kind: SecretRotationTargetKind
 ): string | null {
@@ -265,12 +269,9 @@ export function unsupportedTargetKindNote(
 }
 
 export function isUnsupportedPolicy(
-    policy: Pick<SecretRotationPolicy, 'status' | 'targetKind'>
+    policy: Pick<SecretRotationPolicy, 'status'>
 ): boolean {
-    return (
-        policy.status === 'unsupported' ||
-        policy.targetKind === 'provider_credential'
-    )
+    return policy.status === 'unsupported'
 }
 
 export interface HealthModel extends StatusWord {

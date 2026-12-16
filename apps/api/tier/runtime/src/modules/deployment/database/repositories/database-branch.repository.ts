@@ -29,6 +29,7 @@ export type DatabaseBranchInsertInput = {
     readonly sourceDatabaseId: string
     readonly name: string
     readonly databaseName: string
+    readonly engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
     readonly mode: DatabaseBranchMode
     readonly status: DatabaseBranchStatus
     readonly sourceBackupExecutionId: string | null
@@ -84,6 +85,7 @@ export class DatabaseBranchStoreImpl {
                             sourceDatabaseId: input.sourceDatabaseId,
                             name: input.name,
                             databaseName: input.databaseName,
+                            engine: input.engine,
                             mode: input.mode,
                             status: input.status,
                             sourceBackupExecutionId:

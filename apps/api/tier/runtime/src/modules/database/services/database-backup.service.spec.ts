@@ -17,6 +17,7 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { BackupDestinationNotConfigured } from '../../../core/backup/backup-destination/backup-destination.errors'
+import { DatabaseBackupDestinationNotConfigured } from '../backup/backup-destination.error'
 import {
     BackupDestination,
     BackupDestinationError,
@@ -844,5 +845,48 @@ describe('database backup schedule controls', () => {
             'primary'
         )
         expect(store.deleteExecutions).toHaveBeenCalledWith([oldArtifact.id])
+    })
+
+    it('refuses a backup with typed backup_destination_not_configured when DATABASE_BACKUP_DIR is unset', async () => {
+        delete process.env.DATABASE_BACKUP_DIR
+        const { store } = makeStore({})
+        const { service } = makeService({ store })
+
+        const error = await failureOf(
+            service.runBackup({ databaseId: DATABASE_ID })
+        )
+
+        expect(error).toBeInstanceOf(DatabaseBackupDestinationNotConfigured)
+        expect((error as DatabaseBackupDestinationNotConfigured).code).toBe(
+            'backup_destination_not_configured'
+        )
+        expect(
+            (error as DatabaseBackupDestinationNotConfigured).reason
+        ).toContain('DATABASE_BACKUP_DIR')
+        expect(
+            (error as DatabaseBackupDestinationNotConfigured).reason
+        ).toMatch(/manual/i)
+        expect(store.startExecution).not.toHaveBeenCalled()
+    })
+
+    it('reports the local destination status honestly without a writable-layer fallback', async () => {
+        delete process.env.DATABASE_BACKUP_DIR
+        const { store } = makeStore({})
+        const { service } = makeService({
+            store,
+            destination: makeDestination({}),
+        })
+
+        const status = await Effect.runPromise(
+            service.destinationStatus(DATABASE_ID)
+        )
+
+        expect(status.local).toMatchObject({
+            configured: false,
+            envVar: 'DATABASE_BACKUP_DIR',
+            path: null,
+        })
+        expect(status.local?.reason).toContain('DATABASE_BACKUP_DIR')
+        expect(status.local?.reason).not.toContain('storage/backups')
     })
 })

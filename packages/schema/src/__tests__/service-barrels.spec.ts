@@ -139,8 +139,12 @@ describe('service schema barrels', () => {
         })
     }
 
-    it('health barrel names exactly the three probe tables', () => {
-        expectSameTables(tablesIn.health(), [...PROBE_TABLES].sort(), 'health')
+    it('health barrel names exactly the three probe tables and runtime health reports', () => {
+        expectSameTables(
+            tablesIn.health(),
+            [...PROBE_TABLES, 'runtime_health_reports'].sort(),
+            'health'
+        )
     })
 
     it('accepts the probe tables under fleet OR health until the registry is reconciled', () => {

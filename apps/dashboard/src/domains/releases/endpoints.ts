@@ -45,6 +45,7 @@ export const releasesEndpoints = {
     previewExtend: orpc.releases.previewExtend,
     previewDestroy: orpc.releases.previewDestroy,
     queueDeadLetters: orpc.releases.queueDeadLetters,
+    queueUpdateRetryPolicy: orpc.releases.queueUpdateRetryPolicy,
     queueReplayDeadLetter: orpc.releases.queueReplayDeadLetter,
     listSets: orpc.releases.listSets,
     getSet: orpc.releases.getSet,

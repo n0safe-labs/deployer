@@ -305,7 +305,8 @@ export function unattributedSourceLabel(
 // ── Grant terms ──────────────────────────────────────────────────────────────
 
 /** The typed condition kinds the identity evaluator accepts. */
-export type GrantConditionKind = 'owner' | 'environment' | 'time' | 'ip'
+export type GrantConditionKind =
+    'owner' | 'environment' | 'time' | 'ip' | 'cidr' | 'ip-range' | 'weekday'
 
 /** The editor's raw condition inputs; every one is optional and trimmed before sending. */
 export interface GrantConditionFields {
@@ -314,6 +315,10 @@ export interface GrantConditionFields {
     notBefore?: string | undefined
     notAfter?: string | undefined
     ip?: string | undefined
+    cidr?: string | undefined
+    ipFrom?: string | undefined
+    ipTo?: string | undefined
+    weekdays?: readonly number[] | undefined
 }
 
 /**
@@ -344,6 +349,9 @@ export function grantConditionParams(
     const ownerId = (fields.ownerId ?? '').trim()
     const environment = (fields.environmentKind ?? '').trim()
     const ip = (fields.ip ?? '').trim()
+    const cidr = (fields.cidr ?? '').trim()
+    const ipFrom = (fields.ipFrom ?? '').trim()
+    const ipTo = (fields.ipTo ?? '').trim()
     switch (kind) {
         case 'owner':
             return ownerId === '' ? {} : { ownerId }
@@ -359,6 +367,23 @@ export function grantConditionParams(
         }
         case 'ip':
             return ip === '' ? {} : { ip }
+        case 'cidr':
+            return cidr === '' ? {} : { cidr }
+        case 'ip-range':
+            return {
+                ...(ipFrom === '' ? {} : { from: ipFrom }),
+                ...(ipTo === '' ? {} : { to: ipTo }),
+            }
+        case 'weekday': {
+            const days = [
+                ...new Set(
+                    (fields.weekdays ?? []).filter(
+                        (day) => Number.isInteger(day) && day >= 0 && day <= 6
+                    )
+                ),
+            ].sort((left, right) => left - right)
+            return days.length === 0 ? {} : { days }
+        }
     }
 }
 
@@ -370,6 +395,9 @@ export const GRANT_CONDITION_LABEL: Readonly<
     environment: 'Environment kind (`kind`)',
     time: 'Time window (`notBefore` / `notAfter`)',
     ip: 'IP range (`ip`)',
+    cidr: 'CIDR network (`cidr`)',
+    'ip-range': 'IP address range (`from` / `to`)',
+    weekday: 'Weekdays (`days`, UTC)',
 }
 
 export const GRANT_CONDITION_HINT: Readonly<
@@ -380,4 +408,9 @@ export const GRANT_CONDITION_HINT: Readonly<
         'The environment kind, sent as `kind`, such as staging or production. The preview evaluates it against the environment kind request fact above; when that fact is missing the server refuses rather than allowing.',
     time: '`notBefore` / `notAfter` ISO timestamps; either may be blank. The evaluator applies both.',
     ip: 'Sent as `ip`. The preview evaluates it against the request IP fact above; when that fact is missing the server refuses rather than allowing.',
+    cidr: 'Sent as `cidr`, a canonical IPv4/IPv6 network with prefix length and zero host bits. Evaluated against the request IP fact; when that fact is missing the server refuses rather than allowing.',
+    'ip-range':
+        'Sent as `from` / `to`, same-family inclusive IPv4/IPv6 addresses. Evaluated against the request IP fact; when that fact is missing the server refuses rather than allowing.',
+    weekday:
+        'Sent as `days`, a non-empty list of unique weekday numbers in UTC (0 = Sunday … 6 = Saturday). Evaluated against the request clock; when that fact is missing the server refuses rather than allowing.',
 }

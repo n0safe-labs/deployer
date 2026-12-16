@@ -8,6 +8,7 @@ import {
     hashWorkloadToken,
     mintWorkloadToken,
     normalizeWorkloadTokenScopes,
+    WorkloadTokenIdentityError,
     WorkloadTokenInvalidScopeError,
     WorkloadTokenMintError,
     WORKLOAD_TOKEN_ALGORITHM,
@@ -22,6 +23,14 @@ import {
 
 const SECRET = 'test-platform-secret'
 const NOW = 1_700_000_000
+const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
+const ALL_SCOPES = [
+    'identity',
+    'discovery',
+    'config.read',
+    'flags.read',
+    'logs.read',
+]
 
 const claims = {
     credentialId: 'credential-1',
@@ -29,6 +38,7 @@ const claims = {
     organizationId: 'org-1',
     projectId: 'project-1',
     environment: 'production',
+    environmentId: ENVIRONMENT_ID,
     serviceId: 'service-1',
     workloadId: 'service-1:production',
     deploymentId: 'deployment-1',
@@ -67,12 +77,13 @@ describe('mintWorkloadToken', () => {
             org: 'org-1',
             project: 'project-1',
             environment: 'production',
+            environmentId: ENVIRONMENT_ID,
             service: 'service-1',
             sub: 'service-1',
             workload: 'service-1:production',
             deployment: 'deployment-1',
             node: 'node-a',
-            scopes: ['identity', 'discovery', 'logs.read'],
+            scopes: ALL_SCOPES,
             iat: NOW,
             exp: NOW + 604800,
         })
@@ -83,33 +94,40 @@ describe('mintWorkloadToken', () => {
         expect(WORKLOAD_TOKEN_VERSION).toBe(1)
         expect(WORKLOAD_TOKEN_ALGORITHM).toBe('HS256')
         expect(WORKLOAD_TOKEN_TYPE).toBe('DEPLOYER-WORKLOAD')
-        expect(WORKLOAD_TOKEN_SCOPES).toEqual([
-            'identity',
-            'discovery',
-            'logs.read',
-        ])
-        expect(WORKLOAD_TOKEN_SCOPE_CATALOGUE).toEqual([
-            'identity',
-            'discovery',
-            'logs.read',
-        ])
-        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).toEqual([
-            'identity',
-            'discovery',
-            'logs.read',
-        ])
+        expect(WORKLOAD_TOKEN_SCOPES).toEqual(ALL_SCOPES)
+        expect(WORKLOAD_TOKEN_SCOPE_CATALOGUE).toEqual(ALL_SCOPES)
+        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).toEqual(ALL_SCOPES)
         expect(WORKLOAD_TOKEN_TTL_SECONDS).toBe(604800)
         expect(WORKLOAD_TOKEN_ROTATION_OVERLAP_SECONDS).toBe(72 * 60 * 60)
     })
 
-    it('carries identity, discovery and logs.read scopes in order', () => {
+    it('carries identity, discovery, config.read, flags.read and logs.read scopes in order', () => {
         const token = mintWorkloadToken(SECRET, claims, NOW)
         const payload = decodePart(tokenPart(token.split('.'), 1))
 
-        expect(payload.scopes).toEqual(['identity', 'discovery', 'logs.read'])
+        expect(payload.scopes).toEqual(ALL_SCOPES)
+        expect(Object.keys(payload).indexOf('environmentId')).toBe(
+            Object.keys(payload).indexOf('environment') + 1
+        )
+    })
+
+    it('omits environmentId when not provided and rejects an invalid one', () => {
+        const { environmentId: _omitted, ...legacy } = claims
+        const token = mintWorkloadToken(SECRET, legacy, NOW)
+        const payload = decodePart(tokenPart(token.split('.'), 1))
+        expect(payload).not.toHaveProperty('environmentId')
+
+        expect(() =>
+            mintWorkloadToken(
+                SECRET,
+                { ...claims, environmentId: 'not-a-uuid' },
+                NOW
+            )
+        ).toThrow(WorkloadTokenIdentityError)
     })
 
     it('allows explicitly requested catalogue scopes and rejects unknown ones', () => {
+        expect(normalizeWorkloadTokenScopes(ALL_SCOPES)).toEqual(ALL_SCOPES)
         expect(normalizeWorkloadTokenScopes(['identity'])).toEqual(['identity'])
         expect(() => normalizeWorkloadTokenScopes(['logs.write'])).toThrow(
             WorkloadTokenInvalidScopeError

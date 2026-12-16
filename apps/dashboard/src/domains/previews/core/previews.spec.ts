@@ -16,13 +16,23 @@ import { previewStateFromTree } from './from-tree'
 import { applyPlan, planEvent } from './plan'
 import { allowedAccess } from './resolve'
 import {
+    defaultSecretInheritance,
     parseProvides,
+    parseSecretClassification,
+    parseSecretInheritance,
     parseTriggerRules,
     serializeProvides,
+    serializeSecretClassification,
+    serializeSecretInheritance,
     serializeTriggerRules,
 } from './settings'
 
-import type { PreviewContext, PreviewEvent, PreviewState } from './types'
+import type {
+    PreviewContext,
+    PreviewEvent,
+    PreviewState,
+    TriggerRule,
+} from './types'
 import type {
     EnvDeclaration,
     GroupNode,
@@ -318,6 +328,131 @@ describe('conditions', () => {
             'not a valid pattern'
         )
         expect(validateCondition(when('draft', 'is', true))).toEqual([])
+    })
+
+    it('matches the extended trigger fields (title, author, team, labels, paths, comments)', () => {
+        const extended = ctx({
+            title: 'Rework checkout',
+            author: 'grace',
+            teams: ['payments', 'platform'],
+            labels: ['preview', 'migration'],
+            changedPaths: ['apps/api/cart.ts'],
+            comment: '/preview api',
+        })
+        expect(evaluate(when('title', 'contains', 'checkout'), extended)).toBe(
+            true
+        )
+        expect(evaluate(when('author', 'is', 'grace'), extended)).toBe(true)
+        expect(evaluate(when('team', 'in', ['payments']), extended)).toBe(true)
+        expect(evaluate(when('labels', 'is', 'preview'), extended)).toBe(true)
+        expect(evaluate(when('paths', 'glob', 'apps/api/**'), extended)).toBe(
+            true
+        )
+        expect(
+            evaluate(when('comments', 'contains', '/preview'), extended)
+        ).toBe(true)
+        expect(evaluate(when('labels', 'is_not', 'preview'), extended)).toBe(
+            false
+        )
+        expect(evaluate(when('paths', 'exists'), extended)).toBe(true)
+        expect(evaluate(when('labels', 'exists'), ctx())).toBe(false)
+    })
+})
+
+describe('preview trigger and secret policy documents', () => {
+    it('parses trigger rules with the new fields and refuses malformed rules', () => {
+        const rules: TriggerRule[] = [
+            {
+                id: 't1',
+                name: 'Payments labels',
+                on: ['pr_labeled'],
+                action: 'create',
+                when: {
+                    type: 'all',
+                    of: [
+                        when('labels', 'is', 'preview'),
+                        when('paths', 'glob', 'apps/**'),
+                        when('title', 'contains', 'checkout'),
+                        when('author', 'is_not', 'dependabot'),
+                        when('team', 'in', ['payments']),
+                        when('comments', 'contains', '/preview'),
+                    ],
+                },
+            },
+        ]
+        expect(parseTriggerRules(serializeTriggerRules(rules))).toEqual({
+            rules,
+            error: null,
+        })
+        expect(
+            parseTriggerRules(
+                JSON.stringify([
+                    {
+                        id: 'bad',
+                        name: 'bad',
+                        on: ['pr_opened'],
+                        action: 'create',
+                        when: when('labels', 'regex', '('),
+                    },
+                ])
+            ).error
+        ).toContain('cannot read')
+        expect(
+            parseTriggerRules(
+                JSON.stringify([
+                    {
+                        id: 'bad',
+                        name: 'bad',
+                        on: ['pr_opened'],
+                        action: 'create',
+                        when: {
+                            type: 'match',
+                            field: 'labels',
+                            op: 'is',
+                            value: true,
+                        },
+                    },
+                ])
+            ).error
+        ).toContain('cannot read')
+    })
+
+    it('parses explicit secret inheritance and classification documents', () => {
+        expect(defaultSecretInheritance('inherit-baseline')).toEqual({
+            mode: 'all',
+            allowKeys: [],
+        })
+        expect(defaultSecretInheritance('preview-scoped')).toEqual({
+            mode: 'none',
+            allowKeys: [],
+        })
+        const inheritance = {
+            mode: 'allow-list' as const,
+            allowKeys: ['DATABASE_URL', 'API_TOKEN'],
+        }
+        expect(
+            parseSecretInheritance(serializeSecretInheritance(inheritance))
+        ).toEqual({ inheritance, error: null })
+        expect(
+            parseSecretInheritance(
+                JSON.stringify({ mode: 'allow-list', allowKeys: [1] })
+            ).error
+        ).toContain('allowKeys')
+        const classification = {
+            DATABASE_URL: 'secret' as const,
+            PUBLIC_URL: 'non-secret' as const,
+            API_TOKEN: 'sealed' as const,
+        }
+        expect(
+            parseSecretClassification(
+                serializeSecretClassification(classification)
+            )
+        ).toEqual({ classification, error: null })
+        expect(
+            parseSecretClassification(
+                JSON.stringify({ API_TOKEN: 'plaintext' })
+            ).error
+        ).toContain('API_TOKEN')
     })
 })
 

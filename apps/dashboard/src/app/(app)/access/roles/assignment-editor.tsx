@@ -21,6 +21,7 @@ import {
     scopeNeedsResource,
     type RoleScope,
 } from '@/domains/access/models/role-model'
+import { CONDITION_COPY } from '@/domains/access/models/condition-copy'
 import {
     grantConditionParams,
     GRANT_CONDITION_HINT,
@@ -83,6 +84,10 @@ export function AssignmentEditor({
     const [notBefore, setNotBefore] = useState('')
     const [notAfter, setNotAfter] = useState('')
     const [ip, setIp] = useState('')
+    const [cidr, setCidr] = useState('')
+    const [ipFrom, setIpFrom] = useState('')
+    const [ipTo, setIpTo] = useState('')
+    const [weekdays, setWeekdays] = useState<number[]>([])
 
     const role = custom.find((entry) => entry.id === roleId)
     const scope: RoleScope = role?.scope ?? 'global'
@@ -126,6 +131,10 @@ export function AssignmentEditor({
                               notBefore,
                               notAfter,
                               ip,
+                              cidr,
+                              ipFrom,
+                              ipTo,
+                              weekdays,
                           }),
                       },
             reason: reason.trim() === '' ? null : reason.trim(),
@@ -330,7 +339,10 @@ export function AssignmentEditor({
                                 value === 'owner' ||
                                 value === 'environment' ||
                                 value === 'time' ||
-                                value === 'ip'
+                                value === 'ip' ||
+                                value === 'cidr' ||
+                                value === 'ip-range' ||
+                                value === 'weekday'
                             ) {
                                 setConditionKind(value)
                                 setOwnerId('')
@@ -338,6 +350,10 @@ export function AssignmentEditor({
                                 setNotBefore('')
                                 setNotAfter('')
                                 setIp('')
+                                setCidr('')
+                                setIpFrom('')
+                                setIpTo('')
+                                setWeekdays([])
                             }
                         }}
                         options={[
@@ -346,6 +362,18 @@ export function AssignmentEditor({
                             { value: 'environment', label: 'Environment' },
                             { value: 'time', label: 'Time' },
                             { value: 'ip', label: 'IP range' },
+                            {
+                                value: 'cidr',
+                                label: CONDITION_COPY.cidrOption,
+                            },
+                            {
+                                value: 'ip-range',
+                                label: CONDITION_COPY.ipRangeOption,
+                            },
+                            {
+                                value: 'weekday',
+                                label: CONDITION_COPY.weekdayOption,
+                            },
                         ]}
                     />
                 </Field>
@@ -374,6 +402,76 @@ export function AssignmentEditor({
                             />
                         </Field>
                     </>
+                ) : conditionKind === 'ip-range' ? (
+                    <>
+                        <Field
+                            label={CONDITION_COPY.ipRangeFromLabel}
+                            optional
+                            hint={GRANT_CONDITION_HINT['ip-range']}
+                        >
+                            <TextInput
+                                value={ipFrom}
+                                onChange={(event) => {
+                                    setIpFrom(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder={CONDITION_COPY.ipFromPlaceholder}
+                            />
+                        </Field>
+                        <Field label={CONDITION_COPY.ipRangeToLabel} optional>
+                            <TextInput
+                                value={ipTo}
+                                onChange={(event) => {
+                                    setIpTo(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder={CONDITION_COPY.ipToPlaceholder}
+                            />
+                        </Field>
+                    </>
+                ) : conditionKind === 'weekday' ? (
+                    <Field
+                        label={GRANT_CONDITION_LABEL.weekday}
+                        optional
+                        hint={GRANT_CONDITION_HINT.weekday}
+                    >
+                        <div className="flex flex-wrap gap-3">
+                            {CONDITION_COPY.weekdays.map((day) => (
+                                <label
+                                    key={day.value}
+                                    className="flex items-center gap-2 text-sm"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={weekdays.includes(day.value)}
+                                        onChange={(event) => {
+                                            const checked = event.target.checked
+                                            setWeekdays((current) =>
+                                                checked
+                                                    ? [
+                                                          ...new Set([
+                                                              ...current,
+                                                              day.value,
+                                                          ]),
+                                                      ].sort(
+                                                          (left, right) =>
+                                                              left - right
+                                                      )
+                                                    : current.filter(
+                                                          (value) =>
+                                                              value !==
+                                                              day.value
+                                                      )
+                                            )
+                                        }}
+                                    />
+                                    <span>{day.label}</span>
+                                </label>
+                            ))}
+                        </div>
+                    </Field>
                 ) : (
                     <Field
                         label={GRANT_CONDITION_LABEL[conditionKind]}
@@ -400,6 +498,16 @@ export function AssignmentEditor({
                                 autoComplete="off"
                                 placeholder="staging or production"
                             />
+                        ) : conditionKind === 'cidr' ? (
+                            <TextInput
+                                value={cidr}
+                                onChange={(event) => {
+                                    setCidr(event.target.value)
+                                }}
+                                mono
+                                autoComplete="off"
+                                placeholder={CONDITION_COPY.cidrPlaceholder}
+                            />
                         ) : (
                             <TextInput
                                 value={ip}
@@ -419,6 +527,13 @@ export function AssignmentEditor({
                         request facts. The preview evaluates it when the request
                         IP or environment kind is supplied; when the fact is
                         missing the server refuses rather than allowing.
+                    </p>
+                ) : null}
+                {conditionKind === 'cidr' ||
+                conditionKind === 'ip-range' ||
+                conditionKind === 'weekday' ? (
+                    <p className="text-muted-foreground text-sm">
+                        {CONDITION_COPY.requestFactNote}
                     </p>
                 ) : null}
                 {custom.length === 0 ? (

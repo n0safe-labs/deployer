@@ -9,7 +9,9 @@ import {
 } from '../../../secrets-providers/external-secret-reference'
 
 import {
+    classifySecretEnvironment,
     defaultSecretProviders,
+    isSealedSecretReference,
     resolveSecretEnvironment,
 } from './secret-environment'
 
@@ -47,6 +49,48 @@ describe('resolveSecretEnvironment', () => {
         expect(message).toContain('secret://env/MISSING#2')
         expect(message).toContain("provider 'env'")
         expect(message).toContain("'MISSING'")
+    })
+})
+
+describe('secret classification and sealed references', () => {
+    it('classifies keys without leaking values and recognizes sealed references', () => {
+        expect(isSealedSecretReference('${{secrets.api-token}}')).toBe(true)
+        expect(isSealedSecretReference('secret://vault/prod/db')).toBe(true)
+        expect(isSealedSecretReference('vault://secret/prod/db#password')).toBe(
+            true
+        )
+        expect(isSealedSecretReference('plain-value')).toBe(false)
+        const values = {
+            API_TOKEN: '${{secrets.api-token}}',
+            PUBLIC_URL: 'https://example.com',
+            OTHER: 'value',
+        }
+        const classified = classifySecretEnvironment(values, {
+            PUBLIC_URL: 'non-secret',
+        })
+        expect(classified).toEqual({
+            API_TOKEN: 'sealed',
+            PUBLIC_URL: 'non-secret',
+            OTHER: 'secret',
+        })
+        expect(JSON.stringify(classified)).not.toContain('plain')
+        expect(JSON.stringify(classified)).not.toContain('https://example.com')
+    })
+
+    it('skips non-secret keys while resolving secret and sealed references', async () => {
+        const result = await resolveSecretEnvironment(
+            {
+                SECRET_VALUE: 'secret://env/TOKEN',
+                NON_SECRET_REF: 'secret://env/TOKEN',
+            },
+            [provider],
+            [],
+            { classification: { NON_SECRET_REF: 'non-secret' } }
+        )
+        expect(result).toEqual({
+            SECRET_VALUE: 'resolved-token',
+            NON_SECRET_REF: 'secret://env/TOKEN',
+        })
     })
 })
 

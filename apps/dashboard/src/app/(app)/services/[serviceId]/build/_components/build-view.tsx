@@ -37,7 +37,11 @@ import {
     UnsavedBar,
     useDraft,
 } from '@/domains/service-config/components/fields'
-import { normalizeBuilder } from '@/domains/service-config/model'
+import {
+    hasBuildErrors,
+    normalizeBuilder,
+    validateBuild,
+} from '@/domains/service-config/model'
 
 import { DeploymentRulesPanel } from './deployment-rules-panel'
 
@@ -97,6 +101,8 @@ function BuildForm({
     const save = useSaveServiceBuild(serviceId)
     const runs = useServiceBuildRuns(serviceId)
     const { service, triggers } = overview
+    const buildErrors = validateBuild(build)
+    const buildInvalid = hasBuildErrors(buildErrors)
 
     const runColumns: DataTableColumn<ServiceBuildRun>[] = [
         {
@@ -204,8 +210,8 @@ function BuildForm({
                     ]}
                 />
                 <p className="text-muted-foreground mt-4 text-sm">
-                    Build timeout and build CPU/memory are not stored by the
-                    service or runtime, so they are not editable here.
+                    Build timeout and build CPU/memory are saved with the build
+                    settings and recorded on each build attempt.
                 </p>
             </Panel>
 
@@ -282,6 +288,75 @@ function BuildForm({
                             label="Deploy on push"
                         />
                     </Field>
+
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <Field
+                            label="Build timeout (minutes)"
+                            hint="1 to 120 minutes."
+                            error={buildErrors.fields.timeoutMinutes}
+                        >
+                            <TextInput
+                                value={String(build.timeoutMinutes)}
+                                inputMode="numeric"
+                                mono
+                                onChange={(event) => {
+                                    const next = Number(
+                                        event.target.value.trim()
+                                    )
+                                    update((current) => ({
+                                        ...current,
+                                        timeoutMinutes: Number.isFinite(next)
+                                            ? next
+                                            : 0,
+                                    }))
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Build CPU (cores)"
+                            hint="Between 0.25 and 16 cores."
+                            error={buildErrors.fields.buildCpu}
+                        >
+                            <TextInput
+                                value={String(build.buildCpu)}
+                                inputMode="decimal"
+                                mono
+                                onChange={(event) => {
+                                    const next = Number(
+                                        event.target.value.trim()
+                                    )
+                                    update((current) => ({
+                                        ...current,
+                                        buildCpu: Number.isFinite(next)
+                                            ? next
+                                            : 0,
+                                    }))
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Build memory (MiB)"
+                            hint="At least 256 MiB."
+                            error={buildErrors.fields.buildMemory}
+                        >
+                            <TextInput
+                                value={String(build.buildMemoryMiB)}
+                                inputMode="numeric"
+                                mono
+                                onChange={(event) => {
+                                    const next = Number(
+                                        event.target.value.trim()
+                                    )
+                                    update((current) => ({
+                                        ...current,
+                                        buildMemoryMiB: Number.isFinite(next)
+                                            ? next
+                                            : 0,
+                                    }))
+                                }}
+                            />
+                        </Field>
+                    </div>
 
                     <div className="space-y-3">
                         <div className="flex items-center justify-between gap-3">
@@ -405,7 +480,7 @@ function BuildForm({
                     <Button
                         variant="primary"
                         loading={save.pending}
-                        disabled={!dirty}
+                        disabled={!dirty || buildInvalid}
                         onClick={() => {
                             save.mutate(toSaveInput(build), {
                                 onSuccess: () => {
@@ -486,6 +561,7 @@ function BuildForm({
                 pending={save.pending}
                 saveLabel="Save build settings"
                 onSave={() => {
+                    if (buildInvalid) return
                     save.mutate(toSaveInput(build), {
                         onSuccess: () => {
                             discard()

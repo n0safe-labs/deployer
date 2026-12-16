@@ -21,6 +21,7 @@ import {
 } from '../../../../core/backup/backup-destination/backup-destination.service'
 import { provideTo } from '../../../runners/testing'
 import { backupChecksum, sealBackup } from '../../backup/backup.rules'
+import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
 import { DatabaseBackupDrillService } from './database-backup-drill.service'
@@ -180,6 +181,7 @@ function makeService(input: {
     readonly execution: DatabaseBackupExecutionDetail
     readonly docker: ReturnType<typeof fakeDocker>
     readonly destination?: ReturnType<typeof fakeDestination>
+    readonly operations?: Record<string, unknown>
 }) {
     const store = fakeStore(input)
     const destination = input.destination ?? fakeDestination()
@@ -188,8 +190,8 @@ function makeService(input: {
         now: () => NOW,
         generateToken: () => 'abc123def4567890',
     })
-    const provided = provideTo(service, (effect) =>
-        effect.pipe(
+    const provided = provideTo(service, (effect) => {
+        let provided = effect.pipe(
             Effect.provideService(DockerEngine, input.docker.engine as never),
             Effect.provideService(ManagedDatabaseStore, store as never),
             Effect.provideService(ManagedDatabaseService, {
@@ -206,7 +208,16 @@ function makeService(input: {
             } as never),
             Effect.provideService(BackupDestination, destination.shape as never)
         )
-    )
+        if (input.operations !== undefined) {
+            provided = provided.pipe(
+                Effect.provideService(
+                    DatabaseOperationStore,
+                    input.operations as never
+                )
+            )
+        }
+        return provided
+    })
     return { service: provided, store, destination }
 }
 
@@ -459,5 +470,74 @@ describe('the managed-database restore drill', () => {
             Exit.isFailure(result) ? String(Cause.squash(result.cause)) : ''
         ).toContain('Redis')
         expect(store.recordDrill).not.toHaveBeenCalled()
+    })
+
+    it('uses the durable cross-replica drill lease and refuses a duplicate active drill', async () => {
+        const { root: artifactDir, sealed } = await artifactRoot()
+        roots.push(artifactDir)
+        const docker = fakeDocker('7|1234\n')
+        const acquireDrillLease = vi.fn(() => Effect.succeed(null))
+        const { service } = makeService({
+            root: artifactDir,
+            database: database(),
+            execution: execution({ checksum: backupChecksum(sealed) }),
+            docker,
+            operations: {
+                acquireDrillLease,
+                succeed: vi.fn(() => Effect.void),
+                fail: vi.fn(() => Effect.void),
+            },
+        })
+
+        const exit = await Effect.runPromiseExit(
+            service.drillBackup({ databaseId: DATABASE_ID })
+        )
+
+        expect(acquireDrillLease).toHaveBeenCalledWith(
+            expect.objectContaining({
+                databaseId: DATABASE_ID,
+                owner: expect.stringContaining('drill:'),
+            })
+        )
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(
+            Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ''
+        ).toContain('already running')
+        expect(docker.calls).toHaveLength(0)
+    })
+
+    it('records the drill operation lease as succeeded/failed when the durable store is present', async () => {
+        const { root: artifactDir, sealed } = await artifactRoot()
+        roots.push(artifactDir)
+        const docker = fakeDocker('7|1234\n')
+        const succeed = vi.fn(() => Effect.void)
+        const fail = vi.fn(() => Effect.void)
+        const { service } = makeService({
+            root: artifactDir,
+            database: database(),
+            execution: execution({ checksum: backupChecksum(sealed) }),
+            docker,
+            operations: {
+                acquireDrillLease: vi.fn(() =>
+                    Effect.succeed({ id: 'drill-operation-1' })
+                ),
+                succeed,
+                fail,
+            },
+        })
+
+        const outcome = await Effect.runPromise(
+            service.drillBackup({ databaseId: DATABASE_ID })
+        )
+
+        expect(outcome.drill.status).toBe('passed')
+        expect(succeed).toHaveBeenCalledWith(
+            'drill-operation-1',
+            expect.objectContaining({
+                executionId: EXECUTION_ID,
+                status: 'passed',
+            })
+        )
+        expect(fail).not.toHaveBeenCalled()
     })
 })

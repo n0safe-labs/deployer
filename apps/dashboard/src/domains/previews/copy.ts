@@ -111,12 +111,17 @@ export const previewCopy = {
         mode: 'Mode',
         status: 'Status',
         enforced: 'Enforced',
+        authProvider: 'Auth provider',
+        middleware: 'Traefik middleware',
+        router: 'Traefik route',
         reason: 'Reason',
         updated: 'Updated',
         refusedTitle: 'Preview protection refused this preview',
         refusedFallback:
             'This protection mode is not available, so the preview was refused.',
         unavailableTitle: 'Protection mode is not enforced',
+        pendingBody:
+            'The protection binding is valid, but no route has been bound to its auth middleware yet. The preview is not protected until the route middleware is attached.',
         noReason: 'No reason recorded',
     },
     actions: {
@@ -171,6 +176,8 @@ export const previewCopy = {
             key: 'Key',
             source: 'Source',
             value: 'Reference',
+            classification: 'Classification',
+            inheritFromBaseline: 'Baseline inheritance',
             required: 'Required',
             updated: 'Updated',
         },
@@ -205,6 +212,16 @@ export const previewCopy = {
                 label: 'Required',
                 description:
                     'Refuse the preview when this secret binding cannot be resolved.',
+            },
+            classification: {
+                label: 'Classification',
+                description:
+                    'Unclassified values are secrets; non-secret values may inherit from the baseline; sealed references stay as references.',
+            },
+            inheritFromBaseline: {
+                label: 'Inherit from baseline',
+                description:
+                    'Only inject this binding when the preview policy explicitly allows the baseline key.',
             },
         },
         submit: 'Save secret binding',
@@ -274,6 +291,78 @@ export const previewCopy = {
         alreadyGone: 'Dependency binding already removed',
         errorTitle: 'Could not save the dependency binding',
         keyRequired: 'Enter a dependency key.',
+    },
+    protection: {
+        title: 'Preview protection',
+        description:
+            'Persisted protection bindings for this service. Each binding references an auth provider and a Traefik middleware definition; fleet validates both and attaches the middleware only when it can prove the preview route is protected.',
+        noticeTitle:
+            'A binding is a stored reference, not proof of enforcement',
+        noticeBody:
+            'Saving records the auth provider reference, Traefik middleware definition and token hash. Fleet validates the middleware and its service scope; a preview route is protected only when fleet can attach that middleware, and a refused or pending route stays visibly unprotected.',
+        caption: 'Preview protection bindings',
+        what: 'the preview protection bindings',
+        loading: 'Reading preview protection bindings…',
+        emptyTitle: 'No preview protection bindings',
+        emptyHint:
+            'Add a sign-in or link-token binding and reference an enabled Traefik auth middleware for this service.',
+        columns: {
+            mode: 'Mode',
+            authProvider: 'Auth provider',
+            middleware: 'Traefik middleware',
+            router: 'Traefik route',
+            token: 'Token',
+            enabled: 'Enabled',
+            updated: 'Updated',
+        },
+        remove: 'Remove',
+        removeTitle: (mode: string): string =>
+            `Remove the ${mode} preview protection binding?`,
+        removeConsequence:
+            'Previews of this service lose this protection binding reference. This cannot be undone; add it again to restore it.',
+        removeConfirm: 'Remove protection binding',
+        formTitle: 'Add or update a protection binding',
+        formDescription:
+            'Saving uses service and mode as the identity. The middleware must be an enabled Traefik auth middleware definition scoped to this service.',
+        fields: {
+            mode: { label: 'Protection mode' },
+            authProviderRef: {
+                label: 'Auth provider reference',
+                hint: 'Names the auth provider for sign-in protection. Optional for token mode.',
+                placeholder: 'e.g. authentik',
+            },
+            middlewareDefinitionId: {
+                label: 'Traefik middleware definition id',
+                hint: 'UUID of an enabled Traefik auth middleware definition scoped to this service.',
+                placeholder: '00000000-0000-4000-8000-000000000000',
+            },
+            routerName: {
+                label: 'Traefik route name',
+                hint: 'Optional. Left blank, fleet uses the existing route name or derives one from the mode and service.',
+                placeholder: 'preview-sign-in-…',
+            },
+            token: {
+                label: 'Preview token',
+                hint: 'Optional and write-only. Stored hashed only; never returned. Leave blank to keep an existing token, or let fleet generate one when none exists.',
+                placeholder: 'Enter a new token',
+            },
+            tokenStatus: {
+                label: 'Token status',
+                description:
+                    'Revoking keeps the binding but refuses the stored token.',
+            },
+            enabled: {
+                label: 'Enabled',
+                description:
+                    'Disabling keeps the binding but takes it out of preview protection.',
+            },
+        },
+        submit: 'Save protection binding',
+        saved: (mode: string): string =>
+            `Preview protection binding (${mode}) saved`,
+        removed: 'Preview protection binding removed',
+        alreadyGone: 'Preview protection binding already removed',
+        errorTitle: 'Could not save the protection binding',
     },
     connectionSheet: {
         fallbackTitle: 'Git provider connection',

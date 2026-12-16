@@ -208,7 +208,7 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         href: SettingsIntegrations(),
         title: 'Integrations',
         description:
-            'Git providers, notification channels, webhooks and the delivery log.',
+            'Git connections for GitHub, GitLab, Bitbucket and Gitea, notification channels, webhooks and the delivery log.',
         icon: Plug,
         group: 'platform',
     },

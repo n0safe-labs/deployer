@@ -1,15 +1,40 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
+import { Effect } from 'effect'
+
+import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import {
     auditExportContract,
     auditListContract,
+    auditRetentionEnforceContract,
 } from '@deployer/identity-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
+import type { RetentionEnforcementRunRow } from '@deployer/schema/global/platform/retention'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Audit } from '../access/audit.resource'
+import { AuthAuditRetentionScheduler } from '../audit-retention-scheduler.service'
 import { AuditService } from '../audit.service'
+
+function retentionRunOf(row: RetentionEnforcementRunRow) {
+    return {
+        id: row.id,
+        scope: 'auth_audit' as const,
+        trigger: row.trigger,
+        status: row.status,
+        cutoff: row.cutoff === null ? null : row.cutoff.toISOString(),
+        eligible: row.eligible,
+        deleted: row.deleted,
+        blockedByHold: row.blockedByHold,
+        checkpointId: row.checkpointId,
+        error: row.error,
+        notChecked: [...row.notChecked],
+        startedAt: row.startedAt.toISOString(),
+        finishedAt:
+            row.finishedAt === null ? null : row.finishedAt.toISOString(),
+    }
+}
 
 /**
  * The auth audit log's read surface (`AUTH-029`).
@@ -38,6 +63,29 @@ export class AuditController {
             .effect(function* ({ input }) {
                 const audit = yield* AuditService
                 return yield* audit.export(input.query)
+            })
+    }
+
+    @Implement(auditRetentionEnforceContract)
+    retentionEnforce() {
+        return procedure(auditRetentionEnforceContract)
+            .use(requireAuth())
+            .use(accessRequired(Audit.can('export')))
+            .effect(function* ({ input }) {
+                const actor = yield* CurrentActor
+                const retention = yield* AuthAuditRetentionScheduler
+                const run = yield* retention.enforce({
+                    trigger: input.dryRun === true ? 'dry_run' : 'manual',
+                    actorUserId: actor.id,
+                })
+                if (run === null) {
+                    return yield* Effect.die(
+                        new Error(
+                            'The auth audit retention run could not be recorded.'
+                        )
+                    )
+                }
+                return { run: retentionRunOf(run) }
             })
     }
 }

@@ -29,10 +29,14 @@ const subscription = (
     name: 'Deploy hooks',
     url: 'https://hooks.example.com/deployer',
     eventTypes: ['deployment.failed'],
+    projectId: null,
+    environmentId: null,
     enabled: true,
     active: true,
     headers: null,
     secret: 'whsec_dispatcher_test_secret',
+    previousSecret: null,
+    previousSecretExpiresAt: null,
     secretRotatedAt: null,
     timeoutMs: 5000,
     retry: { maxAttempts: 3, backoffBaseMs: 100, backoffMaxMs: 1000 },
@@ -514,5 +518,57 @@ describe('WebhookDispatcher delivery', () => {
         await expect(dispatcher.test('missing')).rejects.toBeInstanceOf(
             WebhookNotFoundError
         )
+    })
+})
+
+describe('WebhookDispatcher scoping', () => {
+    const PROJECT = '11111111-1111-4111-8111-111111111111'
+    const OTHER = '99999999-9999-4999-8999-999999999999'
+    const ENVIRONMENT = '22222222-2222-4222-8222-222222222222'
+
+    it('never leaks a scoped event to a hook with another project or missing scope', async () => {
+        const store = new FakeStore([
+            subscription({ id: 'project', projectId: PROJECT }),
+            subscription({
+                id: 'environment',
+                projectId: PROJECT,
+                environmentId: ENVIRONMENT,
+            }),
+            subscription({
+                id: 'other-project',
+                projectId: OTHER,
+            }),
+            subscription({ id: 'platform' }),
+        ])
+        const dispatcher = new WebhookDispatcher.live(store, {
+            sender: new FakeSender([succeeded()]),
+        })
+
+        await dispatcher.record(
+            event({ payload: { status: 'failed', projectId: PROJECT } })
+        )
+        expect(
+            store.deliveries.map((row) => row.subscriptionId).sort()
+        ).toEqual(['platform', 'project'])
+
+        store.deliveries.length = 0
+        await dispatcher.record(
+            event({
+                payload: {
+                    status: 'failed',
+                    projectId: PROJECT,
+                    environmentId: ENVIRONMENT,
+                },
+            })
+        )
+        expect(
+            store.deliveries.map((row) => row.subscriptionId).sort()
+        ).toEqual(['environment', 'platform', 'project'])
+
+        store.deliveries.length = 0
+        await dispatcher.record(event({ payload: { status: 'failed' } }))
+        expect(store.deliveries.map((row) => row.subscriptionId)).toEqual([
+            'platform',
+        ])
     })
 })

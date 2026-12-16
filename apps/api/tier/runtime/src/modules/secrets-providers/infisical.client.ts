@@ -26,7 +26,19 @@ import {
 const TOKEN_SKEW_MS = 30_000
 const DEFAULT_TOKEN_MS = 10 * 60_000
 
+export type InfisicalWriteResult = {
+    readonly path: string
+    readonly key: string
+    readonly id: string | null
+    readonly version: string | null
+}
+
 export type InfisicalClient = {
+    readonly writeSecret: (
+        reference: InfisicalExternalSecretReference,
+        value: string,
+        signal?: AbortSignal
+    ) => Promise<InfisicalWriteResult>
     readonly resolve: (
         reference: InfisicalExternalSecretReference,
         signal?: AbortSignal
@@ -85,7 +97,7 @@ export function createInfisicalClient(
     const request = async (
         path: string,
         init: {
-            method: 'GET' | 'POST'
+            method: 'GET' | 'POST' | 'PATCH'
             token?: string
             body?: string
             signal?: AbortSignal
@@ -207,6 +219,58 @@ export function createInfisicalClient(
     }
 
     return {
+        async writeSecret(reference, value, signal) {
+            const body = JSON.stringify({
+                workspaceId: config.projectId,
+                environment: config.environment,
+                secretPath: reference.path.startsWith('/')
+                    ? reference.path
+                    : `/${reference.path}`,
+                secretValue: value,
+            })
+            const authToken = await token(signal)
+            const rawPath = `/api/v3/secrets/raw/${encodeURIComponent(reference.key)}?${query(reference.path)}`
+            const patch = await request(rawPath, {
+                method: 'PATCH',
+                token: authToken,
+                body,
+                ...(signal === undefined ? {} : { signal }),
+            })
+            let response = patch
+            if (patch.status === 404) {
+                // The reference does not exist yet: create it through the raw API.
+                response = await request(
+                    `/api/v3/secrets/raw/${encodeURIComponent(reference.key)}`,
+                    {
+                        method: 'POST',
+                        token: authToken,
+                        body,
+                        ...(signal === undefined ? {} : { signal }),
+                    }
+                )
+            }
+            if (!response.ok) {
+                throw new Error(
+                    `infisical: the write API refused key '${reference.key}' at '${reference.path}' (HTTP ${String(response.status)}); rotate it manually in Infisical at ${origin}`
+                )
+            }
+            const parsed = readJson(await response.text())
+            const secret = asRecord(parsed?.secret)
+            const idValue = secret?.id ?? parsed?.id
+            const versionValue = secret?.version ?? parsed?.version
+            const id =
+                typeof idValue === 'string' && idValue.length > 0
+                    ? idValue
+                    : null
+            const version =
+                typeof versionValue === 'number' ||
+                (typeof versionValue === 'string' && versionValue.length > 0)
+                    ? String(versionValue)
+                    : null
+            valueCache.clear()
+            return { path: reference.path, key: reference.key, id, version }
+        },
+
         async resolve(reference, signal) {
             const cacheKey = `${reference.path}\u0000${reference.key}`
             const cachedValue = valueCache.get(cacheKey)

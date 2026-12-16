@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import {
     Badge,
@@ -15,18 +15,27 @@ import {
     ReadError,
     SearchInput,
     SegmentedControl,
-    Tooltip,
 } from '@deployer/ui/dashboard'
 
 import {
     useFleetSwarmNetworks,
     type FleetNetwork,
 } from '@/domains/fleet/hooks/swarm-hooks'
+import {
+    networkRowActions,
+    type NetworkRowAction,
+} from '@/domains/fleet/models/network-ops-model'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
+import { CreateNetworkSheet } from './_components/create-network-sheet'
+import {
+    ConnectContainerSheet,
+    DisconnectContainerSheet,
+    RemoveNetworkDialog,
+} from './_components/network-actions'
 import { NetworkSheet } from './_components/network-sheet'
 import { NetworkTopology } from './_components/topology'
 
@@ -43,6 +52,11 @@ export default function FleetNetworksPage() {
     const query = useFleetSwarmNetworks()
     const data = query.data
     const selectedName = state.network === '' ? null : state.network
+    const [creating, setCreating] = useState(false)
+    const [action, setAction] = useState<{
+        kind: Exclude<NetworkRowAction, 'inspect'>
+        network: FleetNetwork
+    } | null>(null)
 
     const rows = useMemo(() => {
         const needle = state.q.trim().toLowerCase()
@@ -85,16 +99,14 @@ export default function FleetNetworksPage() {
                             <RefreshCw aria-hidden />
                             Refresh
                         </Button>
-                        <Tooltip content="The API does not serve network writes yet; create, connect and remove are unavailable.">
-                            <span
-                                tabIndex={0}
-                                className="inline-block rounded-md"
-                            >
-                                <Button variant="primary" disabled>
-                                    Create network
-                                </Button>
-                            </span>
-                        </Tooltip>
+                        <Button
+                            variant="primary"
+                            onClick={() => {
+                                setCreating(true)
+                            }}
+                        >
+                            Create network
+                        </Button>
                     </>
                 }
             />
@@ -237,14 +249,24 @@ export default function FleetNetworksPage() {
                         </p>
                     ) : undefined
                 }
-                rowActions={(network: FleetNetwork) => [
-                    {
-                        label: 'Inspect network',
+                rowActions={(network: FleetNetwork) => {
+                    const labels: Record<NetworkRowAction, string> = {
+                        inspect: 'Inspect network',
+                        connect: 'Connect container',
+                        disconnect: 'Disconnect container',
+                        remove: 'Remove network',
+                    }
+                    return networkRowActions(network).map((kind) => ({
+                        label: labels[kind],
                         onSelect: () => {
-                            set({ network: network.name })
+                            if (kind === 'inspect') {
+                                set({ network: network.name })
+                            } else {
+                                setAction({ kind, network })
+                            }
                         },
-                    },
-                ]}
+                    }))
+                }}
                 rowActionsLabel={(network) => `Actions for ${network.name}`}
             />
 
@@ -277,6 +299,41 @@ export default function FleetNetworksPage() {
                     network={selected}
                     onClose={() => {
                         set({ network: '' })
+                    }}
+                />
+            ) : null}
+
+            {creating ? (
+                <CreateNetworkSheet
+                    existingNames={(data?.items ?? []).map(
+                        (network) => network.name
+                    )}
+                    onClose={() => {
+                        setCreating(false)
+                    }}
+                />
+            ) : null}
+            {action?.kind === 'connect' ? (
+                <ConnectContainerSheet
+                    network={action.network}
+                    onClose={() => {
+                        setAction(null)
+                    }}
+                />
+            ) : null}
+            {action?.kind === 'disconnect' ? (
+                <DisconnectContainerSheet
+                    network={action.network}
+                    onClose={() => {
+                        setAction(null)
+                    }}
+                />
+            ) : null}
+            {action?.kind === 'remove' ? (
+                <RemoveNetworkDialog
+                    network={action.network}
+                    onClose={() => {
+                        setAction(null)
                     }}
                 />
             ) : null}

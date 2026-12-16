@@ -88,6 +88,50 @@ describe('substituteSecretReferences', () => {
     })
 })
 
+describe('classified sealed reference resolution', () => {
+    it('resolves secret/sealed keys and skips non-secret keys without leaking values', async () => {
+        const loaded: string[] = []
+        const out = await resolveSecretReferenceValues(
+            {
+                SECRET_VALUE: '${{secrets.api-token}}',
+                NON_SECRET_VALUE: '${{secrets.api-token}}',
+            },
+            (name) => {
+                loaded.push(name)
+                return Promise.resolve(PLAINTEXT)
+            },
+            { SECRET_VALUE: 'sealed', NON_SECRET_VALUE: 'non-secret' }
+        )
+        expect(out).toEqual({
+            SECRET_VALUE: PLAINTEXT,
+            NON_SECRET_VALUE: '${{secrets.api-token}}',
+        })
+        expect(loaded).toEqual(['api-token'])
+    })
+
+    it('never includes a value in classification metadata', () => {
+        const values = {
+            SEALED: '${{secrets.api-token}}',
+            SECRET: PLAINTEXT,
+        }
+        const metadata = {
+            SEALED: 'sealed',
+            SECRET: 'secret',
+        } as const
+        expect(JSON.stringify(metadata)).not.toContain(values.SECRET)
+        expect(
+            substituteSecretReferences(
+                { TOKEN: '${{secrets.api-token}}', RAW: PLAINTEXT },
+                new Map([['api-token', PLAINTEXT]]),
+                { RAW: 'non-secret' }
+            )
+        ).toEqual({
+            TOKEN: PLAINTEXT,
+            RAW: PLAINTEXT,
+        })
+    })
+})
+
 describe('resolveSecretReferenceValues', () => {
     it('loads each distinct name once', async () => {
         const loaded: string[] = []

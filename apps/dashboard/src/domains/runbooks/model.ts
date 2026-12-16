@@ -84,6 +84,8 @@ export const ACTION_KINDS: readonly RunbookActionKind[] = [
     'rollback',
     'run_command',
     'webhook',
+    'approval',
+    'wait',
 ]
 
 export const TRIGGER_OPTIONS = TRIGGER_KINDS.map((value) => ({
@@ -493,12 +495,27 @@ export type RunbookEditorForm = {
     readonly actionsDirty: boolean
 }
 
+/** Starter config JSON for the new kinds, used when the editor switches kind. */
+export function defaultActionConfigJson(kind: RunbookActionKind): string {
+    if (kind === 'approval') {
+        return JSON.stringify(
+            { approverUserIds: [], ttlSeconds: 3600 },
+            null,
+            2
+        )
+    }
+    if (kind === 'wait') {
+        return JSON.stringify({ seconds: 60 }, null, 2)
+    }
+    return '{}'
+}
+
 export function emptyActionDraft(
     kind: RunbookActionKind = 'restart'
 ): RunbookActionDraft {
     return {
         kind,
-        configJson: '{}',
+        configJson: defaultActionConfigJson(kind),
         continueOnFailure: false,
         retries: '0',
         timeoutSeconds: '',

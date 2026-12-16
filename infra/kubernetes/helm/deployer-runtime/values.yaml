@@ -1,0 +1,72 @@
+namespace: workloads
+
+serviceAccount:
+    create: true
+    name: deployer-runtime
+
+rbac:
+    create: true
+
+runtime:
+    # Explicit workload runtime socket door switch. The runner also requires an
+    # explicit hostPath (KUBERNETES_RUNTIME_DOOR_HOST_PATH) when enabled.
+    enabled: true
+    socketPath: /run/deployer-runtime/runtime.sock
+    tokenPath: /run/deployer-runtime/token
+    volumeName: deployer-node-runtime
+    # Host directory where the node agent publishes the runtime socket and token.
+    hostPath: /var/lib/deployer/node-agent/runtime
+    socketMode: '0660'
+    tokenMode: '0400'
+    uid: 1001
+    gid: 1001
+
+deployment:
+    enabled: true
+    name: deployer-runtime
+    replicas: 1
+    image: ghcr.io/deployer/runtime:1.0.0
+    port: 3105
+    resources:
+        requests:
+            cpu: 250m
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+        limits:
+            cpu: '1'
+            memory: 1Gi
+            ephemeral-storage: 10Gi
+
+daemonSet:
+    enabled: true
+    name: deployer-runtime-door
+    image: busybox:1.36
+    resources:
+        requests:
+            cpu: 10m
+            memory: 16Mi
+            ephemeral-storage: 16Mi
+        limits:
+            cpu: 50m
+            memory: 64Mi
+            ephemeral-storage: 64Mi
+
+securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+        drop:
+            - ALL
+    seccompProfile:
+        type: RuntimeDefault
+
+networkPolicy:
+    enabled: true
+
+podDisruptionBudget:
+    enabled: true
+    minAvailable: 1

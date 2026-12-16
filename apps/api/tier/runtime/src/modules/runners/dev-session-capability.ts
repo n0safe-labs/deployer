@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 /**
  * Dev-session capability probe (D04).
  *
@@ -24,12 +26,23 @@ export type DevSessionCapabilityFacts = {
     readonly isolationSupported?: boolean
     readonly supportsExec?: boolean
     readonly supportsIsolation?: boolean
+    readonly probeDetails?: {
+        readonly exec?: string
+        readonly isolation?: string
+    }
     readonly capabilities?: {
         readonly execSupported?: boolean
         readonly isolationSupported?: boolean
         readonly devSessionsSupported?: boolean
     } | null
 }
+
+/** Runners whose provisioner cannot isolate a dev workload (no egress=none/no-route support). */
+export const DEV_SESSION_UNSUPPORTED_RUNNER_TYPES: readonly string[] = [
+    'kubernetes',
+    'nomad',
+    'compose',
+]
 
 export type DevSessionCapabilityProbeResult = {
     readonly supported: boolean
@@ -81,8 +94,15 @@ export function probeDevSessionCapability(
         ...(exec === undefined ? ['execSupported'] : []),
         ...(isolation === undefined ? ['isolationSupported'] : []),
     ]
+    const unsupportedRunner =
+        DEV_SESSION_UNSUPPORTED_RUNNER_TYPES.includes(runnerType)
 
-    if (declared === true && exec === true && isolation === true) {
+    if (
+        !unsupportedRunner &&
+        declared === true &&
+        exec === true &&
+        isolation === true
+    ) {
         return {
             supported: true,
             reason: null,
@@ -90,7 +110,12 @@ export function probeDevSessionCapability(
             isolationSupported: true,
         }
     }
-    if (exec === true && isolation === true && declared !== false) {
+    if (
+        !unsupportedRunner &&
+        exec === true &&
+        isolation === true &&
+        declared !== false
+    ) {
         return {
             supported: true,
             reason: null,
@@ -100,6 +125,11 @@ export function probeDevSessionCapability(
     }
 
     const refusals: string[] = []
+    if (unsupportedRunner) {
+        refusals.push(
+            `runner '${runnerType}' cannot host dev sessions: no isolated dev-session provisioner exists for it (missing dependency: isolated dev-session exec/isolation provisioner for runner '${runnerType}'; Docker/Swarm only)`
+        )
+    }
     if (missing.length > 0) {
         refusals.push(
             `runner '${runnerType}' does not report ${missing.join(' and ')} (missing fact${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}); a runner type name alone does not prove an exec/isolation path`
@@ -116,6 +146,12 @@ export function probeDevSessionCapability(
             `runner '${runnerType}' reports devSessionsSupported=false`
         )
     }
+    if (facts.probeDetails?.exec !== undefined && exec !== true) {
+        refusals.push(`exec probe: ${facts.probeDetails.exec}`)
+    }
+    if (facts.probeDetails?.isolation !== undefined && isolation !== true) {
+        refusals.push(`isolation probe: ${facts.probeDetails.isolation}`)
+    }
 
     return {
         supported: false,
@@ -123,4 +159,170 @@ export function probeDevSessionCapability(
         execSupported: exec === true,
         isolationSupported: isolation === true,
     }
+}
+
+export type DockerDevSessionProbeEngine = {
+    readonly ping: () => Effect.Effect<boolean>
+    readonly info: () => Effect.Effect<
+        { readonly ServerVersion?: string },
+        unknown
+    >
+    readonly containers: {
+        readonly list: () => Effect.Effect<
+            readonly { readonly Id?: string; readonly State?: string }[],
+            unknown
+        >
+    }
+    readonly exec: {
+        readonly capture: (
+            id: string,
+            cmd: string[]
+        ) => Effect.Effect<
+            { readonly exitCode: number; readonly output: string },
+            unknown
+        >
+    }
+}
+
+export type IsolationProbeResult = {
+    readonly isolationSupported: boolean
+    readonly reason?: string | undefined
+}
+
+/**
+ * Real Docker runner capability probe: measures engine reachability, a real
+ * exec call and the bound isolated-provisioner capability. Any fact that
+ * cannot be established is refused with its reason — never assumed.
+ */
+export function probeDockerDevSessionCapability(
+    engine: DockerDevSessionProbeEngine,
+    isolationProbe?: () => Effect.Effect<IsolationProbeResult, unknown>
+): Effect.Effect<DevSessionCapabilityProbeResult> {
+    return Effect.gen(function* () {
+        const details: { exec?: string; isolation?: string } = {}
+        const alive = yield* engine
+            .ping()
+            .pipe(Effect.catch(() => Effect.succeed(false)))
+        if (!alive) {
+            details.exec = 'docker engine ping failed (engine unreachable)'
+            details.isolation = 'docker engine ping failed (engine unreachable)'
+            return probeDevSessionCapability({
+                runnerType: 'docker',
+                execSupported: false,
+                isolationSupported: false,
+                probeDetails: details,
+            })
+        }
+
+        const info = yield* engine.info().pipe(
+            Effect.map((value) => ({
+                ok: true as const,
+                hasVersion:
+                    typeof value.ServerVersion === 'string' &&
+                    value.ServerVersion.length > 0,
+            })),
+            Effect.catch((error: unknown) =>
+                Effect.succeed({
+                    ok: false as const,
+                    hasVersion: false,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                })
+            )
+        )
+        if (!info.ok || !info.hasVersion) {
+            const detail = !info.ok
+                ? `docker info probe failed: ${info.error}`
+                : 'docker info returned no ServerVersion'
+            details.exec = detail
+            details.isolation = detail
+            return probeDevSessionCapability({
+                runnerType: 'docker',
+                execSupported: false,
+                isolationSupported: false,
+                probeDetails: details,
+            })
+        }
+
+        let execSupported = false
+        const listed = yield* engine.containers.list().pipe(
+            Effect.map((rows) => ({ ok: true as const, rows })),
+            Effect.catch((error: unknown) =>
+                Effect.succeed({
+                    ok: false as const,
+                    rows: [] as readonly {
+                        readonly Id?: string
+                        readonly State?: string
+                    }[],
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                })
+            )
+        )
+        if (!listed.ok) {
+            details.exec = `docker exec probe could not list containers: ${listed.error}`
+        } else {
+            const running =
+                listed.rows.find(
+                    (row) =>
+                        row.State === 'running' &&
+                        typeof row.Id === 'string' &&
+                        row.Id.length > 0
+                ) ?? listed.rows.find((row) => typeof row.Id === 'string')
+            if (running?.Id === undefined) {
+                details.exec =
+                    'docker exec probe could not run: no running container is available to verify docker exec'
+            } else {
+                const result = yield* engine.exec
+                    .capture(running.Id, ['sh', '-lc', 'true'])
+                    .pipe(
+                        Effect.catch((error: unknown) =>
+                            Effect.succeed({
+                                exitCode: -1,
+                                output:
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error),
+                            })
+                        )
+                    )
+                if (result.exitCode === 0) {
+                    execSupported = true
+                } else {
+                    details.exec = `docker exec probe failed (exit ${String(result.exitCode)}): ${result.output.slice(0, 300)}`
+                }
+            }
+        }
+
+        let isolationSupported = false
+        if (isolationProbe === undefined) {
+            details.isolation =
+                'isolated dev workload provisioner capability is not bound (missing dependency: DevSessionWorkloadProvisionerPort.probeCapability)'
+        } else {
+            const isolation = yield* isolationProbe().pipe(
+                Effect.catch((error: unknown) =>
+                    Effect.succeed({
+                        isolationSupported: false,
+                        reason:
+                            error instanceof Error
+                                ? error.message
+                                : String(error),
+                    })
+                )
+            )
+            isolationSupported = isolation.isolationSupported
+            if (!isolationSupported) {
+                details.isolation =
+                    isolation.reason ??
+                    'isolated dev workload provisioner reported unsupported'
+            }
+        }
+
+        return probeDevSessionCapability({
+            runnerType: 'docker',
+            execSupported,
+            isolationSupported,
+            probeDetails: details,
+        })
+    })
 }

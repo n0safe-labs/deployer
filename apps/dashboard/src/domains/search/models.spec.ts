@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptySearchResponse, groupSearchResults } from './models'
+import {
+    emptySearchResponse,
+    groupSearchResults,
+    SEARCH_KIND_FILTERS,
+    SEARCH_KIND_LABELS,
+    searchKindOf,
+} from './models'
 
 describe('emptySearchResponse', () => {
     it('answers zero for every kind and no items', () => {
@@ -15,7 +21,25 @@ describe('emptySearchResponse', () => {
             database: 0,
             domain: 0,
             incident: 0,
+            schedule: 0,
+            preview: 0,
+            runbook: 0,
+            template: 0,
         })
+    })
+})
+
+describe('search kind labels and filtering', () => {
+    it('labels every kind and maps URL values safely', () => {
+        expect(SEARCH_KIND_LABELS.schedule).toBe('Schedules')
+        expect(SEARCH_KIND_LABELS.preview).toBe('Previews')
+        expect(SEARCH_KIND_LABELS.runbook).toBe('Runbooks')
+        expect(SEARCH_KIND_LABELS.template).toBe('Templates')
+        expect(SEARCH_KIND_FILTERS).toContain('all')
+        expect(SEARCH_KIND_FILTERS).toContain('template')
+        expect(searchKindOf('preview')).toBe('preview')
+        expect(searchKindOf('all')).toBeUndefined()
+        expect(searchKindOf('bogus')).toBeUndefined()
     })
 })
 

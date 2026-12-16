@@ -6,6 +6,8 @@ import {
     scopesForProvider,
     type SsoProfile,
 } from './mapping'
+import { normalizeSamlCertificatePem } from './saml-metadata'
+import { buildSamlPlugin, type SamlPluginOptions } from './saml-plugin'
 import type { SsoProviderConfig } from './types'
 
 /**
@@ -57,15 +59,20 @@ export function assertSsoProvider(provider: SsoProviderConfig): void {
             `SSO provider id "${provider.providerId}" must be a lowercase slug (2-32 chars)`
         )
     }
-    if (provider.clientId.trim() === '') {
-        throw new Error(
-            `SSO provider "${provider.providerId}" has no client id`
-        )
-    }
-    if (provider.clientSecret.trim() === '') {
-        throw new Error(
-            `SSO provider "${provider.providerId}" has no client secret`
-        )
+    const kind = provider.kind ?? 'oidc'
+    if (kind === 'saml') {
+        assertSamlProviderConfig(provider)
+    } else {
+        if ((provider.clientId ?? '').trim() === '') {
+            throw new Error(
+                `SSO provider "${provider.providerId}" has no client id`
+            )
+        }
+        if ((provider.clientSecret ?? '').trim() === '') {
+            throw new Error(
+                `SSO provider "${provider.providerId}" has no client secret`
+            )
+        }
     }
     if (provider.discoveryUrl !== undefined) {
         assertSsoEndpointUrl(provider.discoveryUrl, 'discoveryUrl')
@@ -79,14 +86,25 @@ export function assertSsoProvider(provider: SsoProviderConfig): void {
     if (provider.userInfoUrl !== undefined) {
         assertSsoEndpointUrl(provider.userInfoUrl, 'userInfoUrl')
     }
-    if (
-        provider.discoveryUrl === undefined &&
-        (provider.authorizationUrl === undefined ||
-            provider.tokenUrl === undefined)
-    ) {
-        throw new Error(
-            `SSO provider "${provider.providerId}" needs a discoveryUrl or both authorizationUrl and tokenUrl`
-        )
+    if (provider.metadataUrl !== undefined) {
+        assertSsoEndpointUrl(provider.metadataUrl, 'metadataUrl')
+    }
+    if (provider.idpSsoUrl !== undefined) {
+        assertSsoEndpointUrl(provider.idpSsoUrl, 'idpSsoUrl')
+    }
+    if (provider.idpSloUrl !== undefined) {
+        assertSsoEndpointUrl(provider.idpSloUrl, 'idpSloUrl')
+    }
+    if (kind !== 'saml') {
+        if (
+            provider.discoveryUrl === undefined &&
+            (provider.authorizationUrl === undefined ||
+                provider.tokenUrl === undefined)
+        ) {
+            throw new Error(
+                `SSO provider "${provider.providerId}" needs a discoveryUrl or both authorizationUrl and tokenUrl`
+            )
+        }
     }
     for (const domain of provider.emailDomains ?? []) {
         if (
@@ -101,8 +119,95 @@ export function assertSsoProvider(provider: SsoProviderConfig): void {
     }
 }
 
+/**
+ * Validate one SAML provider configuration before it reaches the plugin.
+ *
+ * The explicit IdP entity id, SSO URL and signing certificate are required at runtime; a provider stored with only a
+ * metadata URL must have had that metadata fetched by the loader before reaching here.
+ */
+export function assertSamlProviderConfig(provider: SsoProviderConfig): void {
+    if (provider.kind !== 'saml') {
+        throw new Error(
+            `SSO provider "${provider.providerId}" is not a SAML provider`
+        )
+    }
+    if ((provider.idpEntityId ?? '').trim() === '') {
+        throw new Error(
+            `SAML provider "${provider.providerId}" has no IdP entity id`
+        )
+    }
+    const idpSsoUrl = provider.idpSsoUrl
+    if (idpSsoUrl === undefined || idpSsoUrl.trim() === '') {
+        throw new Error(
+            `SAML provider "${provider.providerId}" has no IdP SSO URL`
+        )
+    }
+    assertSsoEndpointUrl(idpSsoUrl, 'idpSsoUrl')
+    if (provider.metadataUrl !== undefined) {
+        assertSsoEndpointUrl(provider.metadataUrl, 'metadataUrl')
+    }
+    if (provider.idpSloUrl !== undefined) {
+        assertSsoEndpointUrl(provider.idpSloUrl, 'idpSloUrl')
+    }
+    const certificates = [
+        provider.idpCertificatePem,
+        ...(provider.idpCertificates ?? []),
+    ].filter(
+        (certificate): certificate is string =>
+            certificate !== undefined && certificate.trim() !== ''
+    )
+    if (certificates.length === 0) {
+        throw new Error(
+            `SAML provider "${provider.providerId}" has no IdP signing certificate`
+        )
+    }
+    for (const certificate of certificates) {
+        try {
+            normalizeSamlCertificatePem(certificate)
+        } catch (error) {
+            throw new Error(
+                `SAML provider "${provider.providerId}" has an invalid IdP certificate: ${
+                    error instanceof Error
+                        ? error.message
+                        : 'invalid certificate'
+                }`,
+                { cause: error }
+            )
+        }
+    }
+    if (
+        provider.wantAssertionsSigned === false &&
+        provider.wantResponseSigned !== true
+    ) {
+        throw new Error(
+            `SAML provider "${provider.providerId}" must require a signed assertion or signed response`
+        )
+    }
+    if (
+        provider.signRequests === true &&
+        (provider.spPrivateKey ?? '').trim() === ''
+    ) {
+        throw new Error(
+            `SAML provider "${provider.providerId}" signs AuthnRequests but has no SP private key`
+        )
+    }
+    if (provider.spEntityId?.trim() === '') {
+        throw new Error(
+            `SAML provider "${provider.providerId}" has an empty SP entity id`
+        )
+    }
+    if (provider.acsUrl !== undefined) {
+        assertSsoEndpointUrl(provider.acsUrl, 'acsUrl')
+    }
+}
+
 /** The plugin's config for one provider, with the platform's security defaults applied. */
 export function genericOAuthConfigFor(provider: SsoProviderConfig) {
+    if ((provider.kind ?? 'oidc') === 'saml') {
+        throw new Error(
+            `SSO provider "${provider.providerId}" is SAML and does not use the generic OAuth plugin`
+        )
+    }
     assertSsoProvider(provider)
     const mapsRoles =
         (provider.roleMappings !== undefined &&
@@ -124,8 +229,8 @@ export function genericOAuthConfigFor(provider: SsoProviderConfig) {
         ...(provider.userInfoUrl === undefined
             ? {}
             : { userInfoUrl: provider.userInfoUrl }),
-        clientId: provider.clientId,
-        clientSecret: provider.clientSecret,
+        clientId: provider.clientId ?? '',
+        clientSecret: provider.clientSecret ?? '',
         scopes: scopesForProvider(provider.scopes),
         // PKCE is the default in Better Auth 1.7; stated so a future default flip cannot silently lower it.
         pkce: true,
@@ -158,18 +263,50 @@ export function genericOAuthConfigFor(provider: SsoProviderConfig) {
  * read the database — so the identity service loads and decrypts the enabled rows at boot and passes them here. A save
  * in the settings screen therefore takes effect on the next restart, which the screen states.
  */
-export function buildSsoPlugin(providers: readonly SsoProviderConfig[]) {
+export function buildSsoPlugin(
+    providers: readonly SsoProviderConfig[],
+    options: SamlPluginOptions = {}
+) {
     const seen = new Set<string>()
-    const configs = providers.map((provider) => {
+    const oauthProviders: SsoProviderConfig[] = []
+    const samlProviders: SsoProviderConfig[] = []
+    for (const provider of providers) {
         if (seen.has(provider.providerId)) {
             throw new Error(
                 `Duplicate SSO provider id "${provider.providerId}"`
             )
         }
         seen.add(provider.providerId)
-        return genericOAuthConfigFor(provider)
-    })
-    return genericOAuth({ config: configs })
+        if ((provider.kind ?? 'oidc') === 'saml') {
+            assertSamlProviderConfig(provider)
+            samlProviders.push(provider)
+        } else {
+            oauthProviders.push(provider)
+        }
+    }
+    const oauthPlugin =
+        oauthProviders.length === 0
+            ? null
+            : genericOAuth({
+                  config: oauthProviders.map(genericOAuthConfigFor),
+              })
+    const samlPlugin =
+        samlProviders.length === 0
+            ? null
+            : buildSamlPlugin(samlProviders, options)
+    if (oauthPlugin !== null && samlPlugin !== null) {
+        // genericOAuth owns the social-provider init and pending-discovery hook; merge our SAML endpoints into the same
+        // plugin object so `auth.ts` can keep registering one plugin for the whole SSO provider list.
+        return {
+            ...oauthPlugin,
+            endpoints: {
+                ...(samlPlugin.endpoints ?? {}),
+            },
+        }
+    }
+    if (samlPlugin !== null) return samlPlugin
+    if (oauthPlugin !== null) return oauthPlugin
+    throw new Error('At least one SSO provider is required')
 }
 
 /** Is this provider allowed to sign in this email? Exposed for the sign-in screen's provider picker. */

@@ -8,12 +8,15 @@ import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 
 import { OrganizationInvitationController } from './controllers/organization-invitation.controller'
 import { OrganizationMemberController } from './controllers/organization-member.controller'
+import { OrganizationRoleBindingController } from './controllers/organization-role-binding.controller'
 import { OrganizationController } from './controllers/organization.controller'
 import { OrganizationBootstrap } from './organization-bootstrap'
 import { OrganizationInvitationRepository } from './repositories/organization-invitation.repository'
+import { OrganizationRoleBindingRepository } from './repositories/organization-role-binding.repository'
 import { OrganizationRepository } from './repositories/organization.repository'
 import { OrganizationEmailService } from './services/organization-email.service'
 import { OrganizationInvitationService } from './services/organization-invitation.service'
+import { OrganizationRoleBindingService } from './services/organization-role-binding.service'
 import { OrganizationService } from './services/organization.service'
 
 /**
@@ -30,13 +33,16 @@ export class OrganizationDomainModule extends createModuleContext(
             OrganizationController,
             OrganizationMemberController,
             OrganizationInvitationController,
+            OrganizationRoleBindingController,
         ],
         imports: [AuditDomainModule, StepUpDomainModule, RoleDomainModule],
         exports: [
             OrganizationService,
             OrganizationInvitationService,
+            OrganizationRoleBindingService,
             OrganizationRepository,
             OrganizationInvitationRepository,
+            OrganizationRoleBindingRepository,
             OrganizationEmailService,
         ],
         providers: [
@@ -49,12 +55,20 @@ export class OrganizationDomainModule extends createModuleContext(
                 useClass: OrganizationInvitationRepository.live,
             },
             {
+                provide: OrganizationRoleBindingRepository,
+                useClass: OrganizationRoleBindingRepository.live,
+            },
+            {
                 provide: OrganizationService,
                 useClass: OrganizationService.live,
             },
             {
                 provide: OrganizationInvitationService,
                 useClass: OrganizationInvitationService.live,
+            },
+            {
+                provide: OrganizationRoleBindingService,
+                useClass: OrganizationRoleBindingService.live,
             },
             {
                 provide: OrganizationEmailService,

@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowLeft, Pencil, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import type {
@@ -9,6 +10,7 @@ import type {
 } from '@deployer/bff-contracts/modules/runbooks/runbooks'
 import {
     Button,
+    ConfirmDialog,
     DataTable,
     EmptyState,
     InlineAlert,
@@ -28,6 +30,7 @@ import {
 import { copy } from '@/domains/runbooks/copy'
 import {
     useCancelRunbookRun,
+    useDeleteRunbook,
     useRunbook,
     useRunbookRuns,
     useTriggerRunbook,
@@ -224,14 +227,22 @@ function RunbookActionsTable({
 }
 
 export function RunbookDetailScreen({ id }: { id: string }) {
+    const router = useRouter()
     const query = useRunbook(id)
     const runs = useRunbookRuns(id, 50)
     const [editing, setEditing] = useState(false)
     const [dryRun, setDryRun] = useState<boolean | null>(null)
     const [lastRun, setLastRun] = useState<RunbookRun | null>(null)
+    const [confirmingDelete, setConfirmingDelete] = useState(false)
     const trigger = useTriggerRunbook({
         onDone: (run) => {
             setLastRun(run)
+        },
+    })
+    const remove = useDeleteRunbook({
+        onDone: () => {
+            setConfirmingDelete(false)
+            router.push('/runbooks')
         },
     })
     const cancel = useCancelRunbookRun()
@@ -371,8 +382,42 @@ export function RunbookDetailScreen({ id }: { id: string }) {
                             <Pencil aria-hidden />
                             {copy.common.edit}
                         </Button>
+                        <Button
+                            variant="danger"
+                            size="sm"
+                            loading={remove.isPending}
+                            onClick={() => {
+                                setConfirmingDelete(true)
+                            }}
+                        >
+                            <Trash2 aria-hidden />
+                            {copy.detail.deleteButton}
+                        </Button>
                     </>
                 }
+            />
+
+            {remove.error !== null && remove.error !== undefined ? (
+                <InlineAlert tone="danger">
+                    <p>
+                        {isForbiddenError(remove.error)
+                            ? copy.detail.deniedMessage
+                            : errorMessage(remove.error)}
+                    </p>
+                </InlineAlert>
+            ) : null}
+
+            <ConfirmDialog
+                open={confirmingDelete}
+                onOpenChange={setConfirmingDelete}
+                title={copy.detail.deleteConfirmTitle(runbook.name)}
+                consequence={copy.detail.deleteConfirmDescription}
+                confirmLabel={copy.detail.deleteButton}
+                destructive
+                pending={remove.isPending}
+                onConfirm={async () => {
+                    await remove.mutateAsync(id)
+                }}
             />
 
             {query.isError && query.data !== undefined ? <StaleNotice /> : null}

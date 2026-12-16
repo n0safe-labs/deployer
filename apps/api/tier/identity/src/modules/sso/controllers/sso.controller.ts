@@ -14,12 +14,14 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { ScimTokenService } from '@identity/modules/scim/scim-token.service'
+import { ScimService } from '@identity/modules/scim/scim.service'
 
 import { Settings } from '../access/sso.resource'
 import { SsoService } from '../sso.service'
 
 /**
- * The SSO/OIDC provider catalogue and SCIM token administration (`SEC-080`, `SEC-081`).
+ * The SSO/OIDC/SAML provider catalogue, domain ownership proofs, runtime status and SCIM token administration
+ * (`SEC-080`, `SEC-081`).
  *
  * Every write is checked against `settings:manage` in the service (the platform-settings capability), not restated here:
  * one policy, one place. Reads need `settings:read`. The public provider read is deliberately separate so the sign-in
@@ -42,6 +44,36 @@ export class SsoController {
             })
     }
 
+    @Implement(ssoContract.providers.status)
+    status() {
+        return procedure(ssoContract.providers.status)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the identity service checks settings:read; this read has no input to scope'
+                )
+            )
+            .effect(function* () {
+                const sso = yield* SsoService
+                return yield* sso.status()
+            })
+    }
+
+    @Implement(ssoContract.providers.reload)
+    reload() {
+        return procedure(ssoContract.providers.reload)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the identity service checks settings:manage; this mutation has no input to scope'
+                )
+            )
+            .effect(function* () {
+                const sso = yield* SsoService
+                return yield* sso.reload()
+            })
+    }
+
     @Implement(ssoContract.providers.create)
     create() {
         return procedure(ssoContract.providers.create)
@@ -49,10 +81,7 @@ export class SsoController {
             .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input }) {
                 const sso = yield* SsoService
-                return yield* sso.create({
-                    ...input,
-                    clientSecret: input.clientSecret ?? '',
-                })
+                return yield* sso.create(input)
             })
     }
 
@@ -86,7 +115,57 @@ export class SsoController {
             .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input }) {
                 const sso = yield* SsoService
-                return yield* sso.probe(input.discoveryUrl)
+                return yield* sso.probe(input)
+            })
+    }
+
+    @Implement(ssoContract.domains.list)
+    listDomains() {
+        return procedure(ssoContract.domains.list)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the identity service checks settings:read; this read has no input to scope'
+                )
+            )
+            .effect(function* () {
+                const sso = yield* SsoService
+                const items = yield* sso.listDomains()
+                return { items }
+            })
+    }
+
+    @Implement(ssoContract.domains.createChallenge)
+    createDomainChallenge() {
+        return procedure(ssoContract.domains.createChallenge)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input }) {
+                const sso = yield* SsoService
+                return yield* sso.createDomainChallenge(input.domain)
+            })
+    }
+
+    @Implement(ssoContract.domains.verify)
+    verifyDomain() {
+        return procedure(ssoContract.domains.verify)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input }) {
+                const sso = yield* SsoService
+                return yield* sso.verifyDomain(input.id)
+            })
+    }
+
+    @Implement(ssoContract.domains.remove)
+    removeDomain() {
+        return procedure(ssoContract.domains.remove)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input }) {
+                const sso = yield* SsoService
+                yield* sso.removeDomain(input.params.id)
+                return { deleted: true as const }
             })
     }
 
@@ -106,6 +185,7 @@ export class SsoController {
                     items: items.map((provider) => ({
                         providerId: provider.providerId,
                         name: provider.name,
+                        kind: provider.kind,
                         emailDomains: [...provider.emailDomains],
                     })),
                 }
@@ -134,7 +214,7 @@ export class SsoController {
             .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input }) {
                 const tokens = yield* ScimTokenService
-                return yield* tokens.create(input.name)
+                return yield* tokens.create(input.name, input.organizationId)
             })
     }
 
@@ -147,6 +227,36 @@ export class SsoController {
                 const tokens = yield* ScimTokenService
                 yield* tokens.revoke(input.params.id)
                 return { revoked: true as const }
+            })
+    }
+
+    @Implement(ssoContract.scimGroups.list)
+    scimGroups() {
+        return procedure(ssoContract.scimGroups.list)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the identity service checks settings:read; this read has no input to scope'
+                )
+            )
+            .effect(function* ({ input }) {
+                const scim = yield* ScimService
+                const items = yield* scim.listGroupsForAdmin(input.query ?? {})
+                return { items }
+            })
+    }
+
+    @Implement(ssoContract.scimGroups.setRole)
+    setScimGroupRole() {
+        return procedure(ssoContract.scimGroups.setRole)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input }) {
+                const scim = yield* ScimService
+                return yield* scim.setGroupRole(
+                    input.params.id,
+                    input.body.role
+                )
             })
     }
 }

@@ -117,7 +117,9 @@ export function ApprovalsPanel() {
                     </li>
                 ))}
             </ul>
-            {data.items.some((item) => item.requestedByYou) ? (
+            {data.items.some(
+                (item) => item.requestedByYou && !item.canApprove
+            ) ? (
                 <p className="text-muted-foreground border-border border-t px-4 py-3 text-sm">
                     You cannot approve your own request.{' '}
                     <AppLink
@@ -126,7 +128,16 @@ export function ApprovalsPanel() {
                     >
                         Invite a second approver
                     </AppLink>
-                    .
+                    . A sole project member can approve their own request from
+                    the deployment page.
+                </p>
+            ) : null}
+            {data.items.some(
+                (item) => item.requestedByYou && item.canApprove
+            ) ? (
+                <p className="text-muted-foreground border-border border-t px-4 py-3 text-sm">
+                    You are the only member of this project, so you can approve
+                    your own request from the deployment page.
                 </p>
             ) : null}
         </Panel>

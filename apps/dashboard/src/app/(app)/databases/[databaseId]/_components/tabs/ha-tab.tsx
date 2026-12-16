@@ -20,21 +20,25 @@ import {
     ReadError,
     Select,
     StatusMark,
+    Switch,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { databaseCopy } from '@/domains/databases/copy'
 import {
     useDatabaseHa,
     useDisableDatabaseHa,
     useEnableDatabaseHa,
     useFailoverDatabase,
+    useUpdateDatabaseHa,
 } from '@/domains/databases/hooks'
 import {
     haFailoverUnavailableReason,
     haMemberStatus,
     haStatus,
     haTopologyLabel,
+    haUpdateUnavailableReason,
 } from '@/domains/databases/model'
 
 const memberColumns: DataTableColumn<DatabaseHaMember>[] = [
@@ -129,10 +133,15 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
     const enable = useEnableDatabaseHa(database.id)
     const disable = useDisableDatabaseHa(database.id)
     const failover = useFailoverDatabase(database.id)
+    const update = useUpdateDatabaseHa(database.id)
     const [enableOpen, setEnableOpen] = useState(false)
     const [disableOpen, setDisableOpen] = useState(false)
     const [failoverOpen, setFailoverOpen] = useState(false)
     const [standbyCount, setStandbyCount] = useState('1')
+    const [standbyDraft, setStandbyDraft] = useState<string | null>(null)
+    const [autoFailoverDraft, setAutoFailoverDraft] = useState<boolean | null>(
+        null
+    )
 
     if (ha.isError && ha.data === undefined) {
         return (
@@ -177,8 +186,13 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
     const lastError =
         (enable.error !== null ? errorMessage(enable.error) : null) ??
         (disable.error !== null ? errorMessage(disable.error) : null) ??
-        (failover.error !== null ? errorMessage(failover.error) : null)
+        (failover.error !== null ? errorMessage(failover.error) : null) ??
+        (update.error !== null ? errorMessage(update.error) : null)
     const failoverResult = failover.data ?? null
+    const updateCopy = databaseCopy.ha
+    const updateReason = haUpdateUnavailableReason(data)
+    const effectiveStandby = standbyDraft ?? String(data.standbyCount)
+    const effectiveAutoFailover = autoFailoverDraft ?? data.autoFailover
 
     return (
         <div className="space-y-6">
@@ -301,7 +315,7 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                                         word={data.autoFailover ? 'On' : 'Off'}
                                     />
                                     <span className="text-muted-foreground text-xs">
-                                        server configuration only
+                                        {databaseCopy.ha.editableHint}
                                     </span>
                                 </span>
                             ),
@@ -343,11 +357,68 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                         Manual failover is closed: {failoverReason}
                     </p>
                 )}
-                <p className="text-muted-foreground mt-3 text-sm">
-                    To change the standby count, disable and re-enable HA; this
-                    build has no resize control.
-                </p>
+                {updateReason === null ? null : (
+                    <p className="text-muted-foreground mt-3 text-sm">
+                        {updateCopy.unavailableTitle}: {updateReason}
+                    </p>
+                )}
             </Panel>
+
+            {updateReason === null ? (
+                <Panel
+                    title={updateCopy.policyTitle}
+                    padded
+                    description={updateCopy.policyDescription}
+                    actions={
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            loading={update.pending}
+                            disabled={
+                                effectiveStandby ===
+                                    String(data.standbyCount) &&
+                                effectiveAutoFailover === data.autoFailover
+                            }
+                            onClick={() => {
+                                update.mutate({
+                                    standbyCount: Number(effectiveStandby),
+                                    autoFailover: effectiveAutoFailover,
+                                })
+                            }}
+                        >
+                            {updateCopy.saveAction}
+                        </Button>
+                    }
+                >
+                    <div className="space-y-4">
+                        <Field
+                            label={updateCopy.autoFailoverLabel}
+                            hint={updateCopy.autoFailoverHint}
+                        >
+                            <Switch
+                                checked={effectiveAutoFailover}
+                                onCheckedChange={(checked) => {
+                                    setAutoFailoverDraft(checked)
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label={updateCopy.standbyCountLabel}
+                            hint={updateCopy.standbyCountHint}
+                        >
+                            <Select
+                                value={effectiveStandby}
+                                onValueChange={setStandbyDraft}
+                                options={[
+                                    { value: '1', label: '1' },
+                                    { value: '2', label: '2' },
+                                    { value: '3', label: '3' },
+                                ]}
+                            />
+                        </Field>
+                    </div>
+                </Panel>
+            ) : null}
 
             {showMembers ? (
                 <Panel
@@ -440,7 +511,7 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                 open={enableOpen}
                 onOpenChange={setEnableOpen}
                 title="Enable high availability?"
-                consequence="The runtime converges a primary plus standbys on separate Swarm nodes and clones the primary into each standby's own volume. Auto-failover stays off; only the server configuration changes it. If this screen reports a timeout, the runtime may still be working; refresh the status before retrying."
+                consequence={databaseCopy.ha.enableConsequence}
                 confirmLabel="Enable HA"
                 pending={enable.pending}
                 onConfirm={async () => {
@@ -452,10 +523,7 @@ export function HaTab({ database }: { database: ManagedDatabase }) {
                     setEnableOpen(false)
                 }}
             >
-                <Field
-                    label="Standbys"
-                    hint="1–3. Each standby needs a distinct eligible node. To change the standby count later, disable and re-enable HA; this build has no resize control."
-                >
+                <Field label="Standbys" hint={updateCopy.standbyCountHint}>
                     <Select
                         value={standbyCount}
                         onValueChange={setStandbyCount}

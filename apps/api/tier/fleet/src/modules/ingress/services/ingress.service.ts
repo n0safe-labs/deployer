@@ -78,6 +78,35 @@ const SCOPE_RANK: Record<MiddlewareScope['scopeKind'], number> = {
  */
 export const INGRESS_SECRET_MASK = '***'
 
+/**
+ * The environment kinds the DB check constraints allow on middleware values and config snapshots.
+ * Validated here, before any query or write, so an invalid value is a typed FleetInvalid naming
+ * the allowed set instead of a Postgres constraint error.
+ */
+export const INGRESS_ENV_KINDS = [
+    'production',
+    'staging',
+    'development',
+    'custom',
+] as const
+export type IngressEnvKind = (typeof INGRESS_ENV_KINDS)[number]
+
+export function envKindProblem(envKind: string): string | null {
+    return (INGRESS_ENV_KINDS as readonly string[]).includes(envKind)
+        ? null
+        : `Invalid environment kind '${envKind}'. Allowed values: ${INGRESS_ENV_KINDS.join(', ')}.`
+}
+
+export function validateEnvKind(
+    envKind: string | null | undefined
+): Effect.Effect<void, FleetInvalid> {
+    if (envKind === undefined || envKind === null) return Effect.void
+    const problem = envKindProblem(envKind)
+    return problem === null
+        ? Effect.void
+        : Effect.fail(new FleetInvalid({ reason: problem }))
+}
+
 /** `user:hash` → `user:***`; a bare string (no `user:` prefix) → `***`. */
 function maskSecretString(value: string): string {
     const separator = value.indexOf(':')
@@ -1112,6 +1141,7 @@ export class IngressService extends Context.Service<
             input: UpsertMiddlewareValueInput
         ): ReturnType<IngressServiceShape['upsertValue']> {
             return Effect.gen(function* () {
+                yield* validateEnvKind(input.envKind)
                 const store = yield* IngressStore
                 const definition = yield* store.findDefinition(definitionId)
                 if (definition === null) {
@@ -1234,6 +1264,7 @@ export class IngressService extends Context.Service<
             input: Parameters<IngressServiceShape['preview']>[0]
         ): ReturnType<IngressServiceShape['preview']> {
             return Effect.gen(function* () {
+                yield* validateEnvKind(input.envKind)
                 const store = yield* IngressStore
                 const all = yield* store.listDefinitions()
                 const wanted =
@@ -1487,6 +1518,7 @@ export class IngressService extends Context.Service<
             }
         ): ReturnType<IngressServiceShape['previewChain']> {
             return Effect.gen(function* () {
+                yield* validateEnvKind(input.envKind)
                 const store = yield* IngressStore
                 const found = yield* store.findChain(id)
                 if (found === null) {
@@ -1771,6 +1803,7 @@ export class IngressService extends Context.Service<
 
         compiled(envKind: string): ReturnType<IngressServiceShape['compiled']> {
             return Effect.gen(function* () {
+                yield* validateEnvKind(envKind)
                 const store = yield* IngressStore
                 const active = yield* store.findActiveSnapshot(envKind)
                 if (active === null) {
@@ -1798,6 +1831,7 @@ export class IngressService extends Context.Service<
             input: Parameters<IngressServiceShape['publish']>[0]
         ): ReturnType<IngressServiceShape['publish']> {
             return Effect.gen(function* () {
+                yield* validateEnvKind(input.envKind)
                 const store = yield* IngressStore
                 // `input.lane` is accepted for wire compatibility only: a publish compiles every
                 // lane the routes' visibility allows, so a stale optional field cannot publish
@@ -2123,6 +2157,7 @@ export class IngressService extends Context.Service<
             input: Parameters<IngressServiceShape['snapshots']>[0]
         ): ReturnType<IngressServiceShape['snapshots']> {
             return Effect.gen(function* () {
+                yield* validateEnvKind(input.envKind)
                 const store = yield* IngressStore
                 const rows = yield* store.listSnapshots(
                     input.envKind,

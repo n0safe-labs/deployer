@@ -20,6 +20,8 @@ const organizationQueryKeys = (keys: OrganizationsEndpoints): QueryKey[] => [
     keys.context.key(),
     keys.members.key(),
     keys.invitations.key(),
+    keys.roleBindings.key(),
+    keys.effectiveAccess.key(),
 ]
 
 export const organizationsInvalidations = defineInvalidations(
@@ -35,7 +37,10 @@ export const organizationsInvalidations = defineInvalidations(
         transferOwnership: ({ keys }) => organizationQueryKeys(keys),
         invitationCreate: ({ keys }) => organizationQueryKeys(keys),
         invitationRevoke: ({ keys }) => organizationQueryKeys(keys),
+        invitationResend: ({ keys }) => organizationQueryKeys(keys),
         invitationAccept: ({ keys }) => organizationQueryKeys(keys),
         invitationDecline: ({ keys }) => organizationQueryKeys(keys),
+        roleBindingCreate: ({ keys }) => organizationQueryKeys(keys),
+        roleBindingRemove: ({ keys }) => organizationQueryKeys(keys),
     }
 )

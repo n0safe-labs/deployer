@@ -34,7 +34,11 @@ import {
     roles,
     user,
 } from '@deployer/schema/global/identity/index'
-import { projectCollaborators } from '@deployer/schema/global/project/deployment'
+import {
+    projectCollaborators,
+    projects,
+    services,
+} from '@deployer/schema/global/project/deployment'
 import { groupGrants, groups } from '@deployer/schema/global/project/group'
 import {
     DatabasePort,
@@ -45,6 +49,7 @@ import {
     conditionSummary,
     type GrantConditionKind,
     type GroupGrantRecord,
+    type TypedGrantConditionKind,
 } from './effective-access'
 
 /** One role, as the tables store it. `source` says which table answered. */
@@ -99,7 +104,7 @@ export type RolePatch = {
 
 /** A typed condition as the repository read it back. `summary` is the display sentence. */
 export type RoleAssignmentCondition = {
-    readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+    readonly kind: TypedGrantConditionKind
     readonly params: Readonly<Record<string, unknown>>
     readonly summary: string
 }
@@ -119,6 +124,7 @@ export type RoleAssignmentRow = {
     readonly roleId: string
     readonly roleName: string
     readonly roleLabel: string
+    readonly roleRank: number
     readonly roleScope: ScopeKind
     readonly resourceId: string | null
     readonly rolePermissions: string[]
@@ -215,7 +221,7 @@ export type AssignmentInput = {
     readonly expiresAt?: Date | null
     readonly notBefore?: Date | null
     readonly condition?: {
-        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly kind: TypedGrantConditionKind
         readonly params: Readonly<Record<string, unknown>>
     } | null
     readonly reason?: string | null
@@ -246,6 +252,55 @@ export type RevokedExternalGrant = {
     readonly projectId: string | null
     readonly scopeId: string | null
 }
+
+/** Project membership facts for a revoke rank check. */
+export type ProjectRankContext = {
+    readonly ownerId: string
+    readonly actorRole: string | null
+}
+
+/** One node of a full group chain, leaf first up to and including the project root. */
+export type GroupRankNode = {
+    readonly id: string
+    readonly parentId: string | null
+    readonly ownerId: string
+    readonly projectId: string | null
+}
+
+export type GroupRankChainResult =
+    | { readonly ok: true; readonly nodes: readonly GroupRankNode[] }
+    | {
+          readonly ok: false
+          readonly reason: 'missing' | 'cycle' | 'depth-exceeded'
+      }
+
+/** A group grant row that may count for one actor on a chain. */
+export type ActorGroupGrant = {
+    readonly id: string
+    readonly groupId: string
+    readonly subjectType: 'user' | 'role'
+    readonly subjectId: string
+    readonly role: string
+}
+
+/** External (non-authz) grant metadata resolved before a rank-checked revoke. */
+export type ExternalGrantInfo =
+    | {
+          readonly grantKind: 'project_collaborator'
+          readonly id: string
+          readonly projectId: string
+          readonly userId: string
+          readonly role: string
+      }
+    | {
+          readonly grantKind: 'group_grant'
+          readonly id: string
+          readonly groupId: string
+          readonly projectId: string | null
+          readonly subjectType: 'user' | 'role'
+          readonly subjectId: string
+          readonly role: string
+      }
 
 export type RoleRepositoryShape = {
     readonly list: (
@@ -312,6 +367,32 @@ export type RoleRepositoryShape = {
     readonly revokeExternalGrant: (
         id: string
     ) => Effect.Effect<RevokedExternalGrant | null, never, DatabasePort>
+    /** Resolve one project membership row for a revoke rank check; null when the project does not exist. */
+    readonly projectRankContext: (
+        projectId: string,
+        actorId: string
+    ) => Effect.Effect<ProjectRankContext | null, never, DatabasePort>
+    /** The project a service belongs to, or null when the service does not exist. */
+    readonly serviceProjectId: (
+        serviceId: string
+    ) => Effect.Effect<string | null, never, DatabasePort>
+    /**
+     * The full group chain leaf-to-root for a revoke rank check. Unlike `groupChain`, a
+     * cycle or a chain deeper than 64 nodes fails closed instead of being silently truncated.
+     */
+    readonly groupRankChain: (
+        groupId: string
+    ) => Effect.Effect<GroupRankChainResult, never, DatabasePort>
+    /** Group grants on `groupIds` that match the actor as a user or via `roleNames`. */
+    readonly actorGroupGrants: (
+        groupIds: readonly string[],
+        actorId: string,
+        roleNames: readonly string[]
+    ) => Effect.Effect<ActorGroupGrant[], never, DatabasePort>
+    /** Read an external grant without deleting it, so the service can rank-check first. */
+    readonly findExternalGrant: (
+        id: string
+    ) => Effect.Effect<ExternalGrantInfo | null, never, DatabasePort>
     /** The group id chain from the group itself up to its root (capped at 8 nodes). */
     readonly groupChain: (
         groupId: string,
@@ -466,7 +547,7 @@ export function retentionCutoff(
 export function grantConditionJson(
     effect: 'allow' | 'deny',
     condition: {
-        readonly kind: 'owner' | 'environment' | 'time' | 'ip'
+        readonly kind: TypedGrantConditionKind
         readonly params: Readonly<Record<string, unknown>>
     } | null,
     reason: string | null
@@ -487,11 +568,12 @@ const CONDITION_KINDS: ReadonlySet<string> = new Set([
     'environment',
     'time',
     'ip',
+    'cidr',
+    'ip-range',
+    'weekday',
 ])
 
-function isConditionKind(
-    value: unknown
-): value is 'owner' | 'environment' | 'time' | 'ip' {
+function isConditionKind(value: unknown): value is TypedGrantConditionKind {
     return typeof value === 'string' && CONDITION_KINDS.has(value)
 }
 
@@ -650,6 +732,7 @@ function assignmentRow(
     role: {
         name: string
         label: string | null
+        rank: number
         scopeKind: string
         resourceId: string | null
         permissions: readonly string[]
@@ -663,6 +746,7 @@ function assignmentRow(
         roleId: row.roleId,
         roleName: role.name,
         roleLabel: role.label ?? role.name,
+        roleRank: role.rank,
         roleScope: role.scopeKind as ScopeKind,
         resourceId: role.resourceId,
         rolePermissions: [...role.permissions],
@@ -1270,6 +1354,7 @@ export class RoleRepository extends Context.Service<
                             createdAt: authzGrants.createdAt,
                             roleName: authzRoles.name,
                             roleLabel: authzRoles.label,
+                            roleRank: authzRoles.rank,
                             roleScope: authzRoles.scopeKind,
                             resourceId: authzRoles.resourceId,
                             rolePermissions: authzRoles.permissions,
@@ -1295,6 +1380,7 @@ export class RoleRepository extends Context.Service<
                                       {
                                           name: row.roleName,
                                           label: row.roleLabel,
+                                          rank: row.roleRank,
                                           scopeKind: row.roleScope,
                                           resourceId: row.resourceId,
                                           permissions: row.rolePermissions,
@@ -1330,6 +1416,7 @@ export class RoleRepository extends Context.Service<
                             createdAt: authzGrants.createdAt,
                             roleName: authzRoles.name,
                             roleLabel: authzRoles.label,
+                            roleRank: authzRoles.rank,
                             roleScope: authzRoles.scopeKind,
                             resourceId: authzRoles.resourceId,
                             rolePermissions: authzRoles.permissions,
@@ -1360,6 +1447,7 @@ export class RoleRepository extends Context.Service<
                         {
                             name: row.roleName,
                             label: row.roleLabel,
+                            rank: row.roleRank,
                             scopeKind: row.roleScope,
                             resourceId: row.resourceId,
                             permissions: row.rolePermissions,
@@ -1451,6 +1539,7 @@ export class RoleRepository extends Context.Service<
                             {
                                 name: role.name,
                                 label: role.label,
+                                rank: role.rank,
                                 scopeKind: role.scopeKind,
                                 resourceId: role.resourceId,
                                 permissions: role.permissions,
@@ -1562,6 +1651,205 @@ export class RoleRepository extends Context.Service<
                         }
                     })
                 )
+            })
+        }
+
+        projectRankContext(
+            projectId: string,
+            actorId: string
+        ): ReturnType<RoleRepositoryShape['projectRankContext']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const [row] = await database.db
+                        .select({
+                            ownerId: projects.ownerId,
+                            actorRole: projectCollaborators.role,
+                        })
+                        .from(projects)
+                        .leftJoin(
+                            projectCollaborators,
+                            and(
+                                eq(projectCollaborators.projectId, projects.id),
+                                eq(projectCollaborators.userId, actorId)
+                            )
+                        )
+                        .where(eq(projects.id, projectId))
+                        .limit(1)
+                    if (row === undefined) return null
+                    return {
+                        ownerId: row.ownerId,
+                        actorRole: row.actorRole ?? null,
+                    }
+                })
+            })
+        }
+
+        serviceProjectId(
+            serviceId: string
+        ): ReturnType<RoleRepositoryShape['serviceProjectId']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const [row] = await database.db
+                        .select({ projectId: services.projectId })
+                        .from(services)
+                        .where(eq(services.id, serviceId))
+                        .limit(1)
+                    return row?.projectId ?? null
+                })
+            })
+        }
+
+        groupRankChain(
+            groupId: string
+        ): ReturnType<RoleRepositoryShape['groupRankChain']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const nodes: GroupRankNode[] = []
+                    const seen = new Set<string>()
+                    let cursor: string | null = groupId
+                    while (cursor !== null) {
+                        if (seen.has(cursor))
+                            return {
+                                ok: false as const,
+                                reason: 'cycle' as const,
+                            }
+                        if (nodes.length >= 64)
+                            return {
+                                ok: false as const,
+                                reason: 'depth-exceeded' as const,
+                            }
+                        seen.add(cursor)
+                        const [row] = await database.db
+                            .select({
+                                id: groups.id,
+                                parentId: groups.parentId,
+                                ownerId: groups.ownerId,
+                                projectId: groups.projectId,
+                            })
+                            .from(groups)
+                            .where(eq(groups.id, cursor))
+                            .limit(1)
+                        if (row === undefined)
+                            return {
+                                ok: false as const,
+                                reason: 'missing' as const,
+                            }
+                        nodes.push(row)
+                        // The project root declares projectId; stop there and never walk
+                        // above the project boundary.
+                        if (row.projectId !== null) break
+                        cursor = row.parentId
+                    }
+                    return { ok: true as const, nodes }
+                })
+            })
+        }
+
+        actorGroupGrants(
+            groupIds: readonly string[],
+            actorId: string,
+            roleNames: readonly string[]
+        ): ReturnType<RoleRepositoryShape['actorGroupGrants']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    if (groupIds.length === 0) return []
+                    const subjectClause =
+                        roleNames.length === 0
+                            ? and(
+                                  eq(groupGrants.subjectType, 'user'),
+                                  eq(groupGrants.subjectId, actorId)
+                              )
+                            : or(
+                                  and(
+                                      eq(groupGrants.subjectType, 'user'),
+                                      eq(groupGrants.subjectId, actorId)
+                                  ),
+                                  and(
+                                      eq(groupGrants.subjectType, 'role'),
+                                      inArray(groupGrants.subjectId, [
+                                          ...roleNames,
+                                      ])
+                                  )
+                              )
+                    const rows = await database.db
+                        .select({
+                            id: groupGrants.id,
+                            groupId: groupGrants.groupId,
+                            subjectType: groupGrants.subjectType,
+                            subjectId: groupGrants.subjectId,
+                            role: groupGrants.role,
+                        })
+                        .from(groupGrants)
+                        .where(
+                            and(
+                                inArray(groupGrants.groupId, [...groupIds]),
+                                subjectClause
+                            )
+                        )
+                    return rows.map((row): ActorGroupGrant => ({
+                        id: row.id,
+                        groupId: row.groupId,
+                        subjectType:
+                            row.subjectType === 'role' ? 'role' : 'user',
+                        subjectId: row.subjectId,
+                        role: row.role,
+                    }))
+                })
+            })
+        }
+
+        findExternalGrant(
+            id: string
+        ): ReturnType<RoleRepositoryShape['findExternalGrant']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const [collaborator] = await database.db
+                        .select({
+                            projectId: projectCollaborators.projectId,
+                            userId: projectCollaborators.userId,
+                            role: projectCollaborators.role,
+                        })
+                        .from(projectCollaborators)
+                        .where(eq(projectCollaborators.id, id))
+                        .limit(1)
+                    if (collaborator !== undefined) {
+                        return {
+                            grantKind: 'project_collaborator' as const,
+                            id,
+                            projectId: collaborator.projectId,
+                            userId: collaborator.userId,
+                            role: collaborator.role,
+                        }
+                    }
+                    const [grant] = await database.db
+                        .select({
+                            id: groupGrants.id,
+                            groupId: groupGrants.groupId,
+                            subjectType: groupGrants.subjectType,
+                            subjectId: groupGrants.subjectId,
+                            role: groupGrants.role,
+                            projectId: groups.projectId,
+                        })
+                        .from(groupGrants)
+                        .innerJoin(groups, eq(groups.id, groupGrants.groupId))
+                        .where(eq(groupGrants.id, id))
+                        .limit(1)
+                    if (grant === undefined) return null
+                    return {
+                        grantKind: 'group_grant' as const,
+                        id: grant.id,
+                        groupId: grant.groupId,
+                        projectId: grant.projectId,
+                        subjectType: grant.subjectType,
+                        subjectId: grant.subjectId,
+                        role: grant.role,
+                    }
+                })
             })
         }
 

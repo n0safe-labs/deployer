@@ -12,6 +12,7 @@ import type {
     ReleaseInsightGrouping,
     ReleaseListInput,
     ReleaseLogs,
+    ReleaseQueuePolicyWriteInput,
 } from '@deployer/bff-contracts'
 
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
@@ -206,6 +207,31 @@ export function useReleaseQueue() {
             input: { query: { limit: 100 } },
         }),
         placeholderData: keepPreviousData,
+    })
+}
+
+/** Version-guarded save of one queue retry policy; a stale revision fails on the server. */
+export function useUpdateQueueRetryPolicy() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        releasesEndpoints,
+        releasesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: 'Save retry policy',
+        success: 'Retry policy saved',
+        mutationFn: (input: {
+            policyId: string
+            body: ReleaseQueuePolicyWriteInput
+        }) =>
+            releasesEndpoints.queueUpdateRetryPolicy.call({
+                params: { policyId: input.policyId },
+                body: input.body,
+            }),
+        onSuccess: enhanced.queueUpdateRetryPolicy.withInvalidationOnSuccess(
+            () => undefined
+        ),
     })
 }
 

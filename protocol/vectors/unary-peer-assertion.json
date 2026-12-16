@@ -1,0 +1,31 @@
+{
+    "name": "unary-peer-assertion",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/auth/peer-assertion",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"audience\":\"peer\",\"targetServiceId\":\"svc_target\",\"scopes\":[\"peer.read\"]}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "assertion": "eyJ2IjoxLCJraW5kIjoicGVlci13b3JrbG9hZCJ9.Y29uZm9ybWFuY2Utc2lnbmF0dXJl",
+            "tokenType": "Bearer",
+            "audience": "peer",
+            "sourceServiceId": "svc_conformance",
+            "targetServiceId": "svc_target",
+            "expiresAt": "2026-01-02T00:01:00.000Z",
+            "keyId": "pk_conformance_1",
+            "keyGeneration": 1
+        }
+    },
+    "requires": "fake-agent"
+}

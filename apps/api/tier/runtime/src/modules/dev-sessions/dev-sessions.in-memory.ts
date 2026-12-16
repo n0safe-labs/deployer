@@ -101,14 +101,24 @@ export class InMemoryDevSessionRepository implements DevSessionRepositoryShape {
 
     appendEvent = (event: DevSessionLedgerEvent) =>
         Effect.sync(() => {
-            this.events.push({ ...event })
+            this.events.push({
+                ...event,
+                ...(event.metadata === undefined || event.metadata === null
+                    ? {}
+                    : { metadata: { ...event.metadata } }),
+            })
         })
 
     listEvents = (sessionId: string) =>
         Effect.sync(() =>
             this.events
                 .filter((event) => event.sessionId === sessionId)
-                .map((event) => ({ ...event }))
+                .map((event) => ({
+                    ...event,
+                    ...(event.metadata === undefined || event.metadata === null
+                        ? {}
+                        : { metadata: { ...event.metadata } }),
+                }))
         )
 
     findCapability = (serviceId: string, environment: string) =>

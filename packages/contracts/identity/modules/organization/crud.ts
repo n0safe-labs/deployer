@@ -8,10 +8,14 @@ import {
 } from '@deployer/orpc-utils'
 
 import {
+    organizationEffectiveAccessSchema,
     organizationInvitationPreviewSchema,
     organizationInvitationSchema,
     organizationInvitationStatusSchema,
     organizationMemberSchema,
+    organizationRoleBindingSchema,
+    organizationRoleBindingScopeTypeSchema,
+    organizationRoleBindingSubjectTypeSchema,
     organizationRoleSchema,
     organizationSchema,
     organizationSwitchResultSchema,
@@ -22,6 +26,14 @@ const memberOps = standard.zod(organizationMemberSchema, 'organizationMember')
 const invitationOps = standard.zod(
     organizationInvitationSchema,
     'organizationInvitation'
+)
+const roleBindingOps = standard.zod(
+    organizationRoleBindingSchema,
+    'organizationRoleBinding'
+)
+const effectiveAccessOps = standard.zod(
+    organizationEffectiveAccessSchema,
+    'organizationEffectiveAccess'
 )
 
 const organizationIdParams = z.object({ organizationId: z.string().min(1) })
@@ -255,6 +267,30 @@ export const organizationInvitationsRevokeContract = invitationOps
     .build()
 
 /**
+ * Replace a pending or expired invitation's link (`admin`+, rank ceiling applies).
+ *
+ * Resending rotates the token and extends expiry; the previous link stops
+ * working. The new token is shown once, and throttling is bounded per invitation
+ * (60s cooldown, 5/hour) and per inviter (10/hour).
+ */
+export const organizationInvitationsResendContract = invitationOps
+    .create()
+    .path('/organizations/{organizationId}/invitations/{invitationId}/resend')
+    .input((b) => b.params(invitationParams).body(z.object({})))
+    .output(
+        z.object({
+            invitation: organizationInvitationSchema,
+            /** Shown once; the row stores only its SHA-256 digest. */
+            token: z.string(),
+            emailDelivered: z.boolean(),
+            emailReason: z.string().nullable(),
+        })
+    )
+    .tags('Organization invitations')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
  * What the recipient sees before accepting. PUBLIC: the hashed, single-use,
  * expiring token IS the credential, and the answer is only what the accept page
  * needs to greet the person.
@@ -299,3 +335,106 @@ export const organizationInvitationsDeclineContract = invitationOps
     .tags('Organization invitations')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+const roleBindingParams = z.object({
+    organizationId: z.string().min(1),
+    bindingId: z.string().min(1),
+})
+
+const createRoleBindingBody = z
+    .object({
+        subjectType: organizationRoleBindingSubjectTypeSchema,
+        subjectId: z.string().trim().min(1).max(256),
+        role: organizationRoleSchema,
+        scopeType:
+            organizationRoleBindingScopeTypeSchema.default('organization'),
+        scopeId: z.string().trim().min(1).max(256).nullable().optional(),
+    })
+    .strict()
+    .superRefine((body, ctx) => {
+        const scopeId = body.scopeId ?? null
+        if (body.scopeType === 'organization' && scopeId !== null) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['scopeId'],
+                message:
+                    'organization-scoped bindings must not name a scope id',
+            })
+        }
+        if (body.scopeType !== 'organization' && scopeId === null) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['scopeId'],
+                message: 'a scope id is required for this scope type',
+            })
+        }
+    })
+
+const roleBindingListQuery = z.object({
+    subjectType: organizationRoleBindingSubjectTypeSchema.optional(),
+    subjectId: z.string().min(1).optional(),
+    scopeType: organizationRoleBindingScopeTypeSchema.optional(),
+    scopeId: z.string().min(1).optional(),
+})
+
+const effectiveAccessQuery = z.object({
+    /** Omitted reads the caller's own effective access. */
+    subjectId: z.string().min(1).optional(),
+    scopeType: organizationRoleBindingScopeTypeSchema.optional(),
+    scopeId: z.string().min(1).optional(),
+})
+
+/** Every role binding of one organization. Membership is required. */
+export const organizationRoleBindingsListContract = roleBindingOps
+    .list()
+    .path('/organizations/{organizationId}/role-bindings')
+    .input((b) => b.params(organizationIdParams).query(roleBindingListQuery))
+    .output(z.object({ data: z.array(organizationRoleBindingSchema) }))
+    .tags('Organization role bindings')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Bind a role to a subject at a scope inside one organization (`admin`+).
+ *
+ * The actor may not grant a role above their own organization role; only an
+ * owner may grant `owner`. A non-organization scope must name a target row that
+ * belongs to the same organization.
+ */
+export const organizationRoleBindingsCreateContract = roleBindingOps
+    .create({ bodySchema: createRoleBindingBody })
+    .path('/organizations/{organizationId}/role-bindings')
+    .input((b) => b.params(organizationIdParams).body(createRoleBindingBody))
+    .output(organizationRoleBindingSchema)
+    .tags('Organization role bindings')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Remove one role binding of an organization (`admin`+ and rank ceiling). */
+export const organizationRoleBindingsRemoveContract = roleBindingOps
+    .delete({ idFieldName: 'bindingId' })
+    .path('/organizations/{organizationId}/role-bindings/{bindingId}')
+    .input((b) => b.params(roleBindingParams))
+    .output(z.object({ removed: z.literal(true) }))
+    .tags('Organization role bindings')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Resolve what a subject effectively holds at a target scope.
+ *
+ * Any member may read their own effective access; inspecting another subject
+ * requires `admin`+. The target scope, when narrower than the organization, must
+ * belong to the same organization.
+ */
+export const organizationRoleBindingsEffectiveAccessContract =
+    effectiveAccessOps
+        .list()
+        .path('/organizations/{organizationId}/effective-access')
+        .input((b) =>
+            b.params(organizationIdParams).query(effectiveAccessQuery)
+        )
+        .output(organizationEffectiveAccessSchema)
+        .tags('Organization role bindings')
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()

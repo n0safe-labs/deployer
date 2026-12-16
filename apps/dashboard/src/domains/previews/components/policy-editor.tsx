@@ -13,6 +13,8 @@ import {
 import { resolveSetting } from '../../tree/settings-previews/settings'
 
 import { previewCopy } from '../copy'
+import { defaultSecretInheritance } from '../core/settings'
+import { secretInheritanceLabel } from '../core/labels'
 import { ChoiceSelect, type Choice } from './fields'
 import { SourceLine } from './source-line'
 
@@ -191,6 +193,7 @@ export function PreviewPolicyEditor({
         writer.error?.key === key ? writer.error.message : undefined
     const locked = (key: string) =>
         resolveSetting(state, nodeId, key)?.locked === true
+    const secretsInheritance = defaultSecretInheritance(defaults.secrets.value)
 
     const set = (
         key: string,
@@ -445,7 +448,7 @@ export function PreviewPolicyEditor({
                 <div className="space-y-1.5">
                     <Field
                         label="Secrets"
-                        hint="Preview-only secrets, the borrowed environment’s, or none."
+                        hint="Preview-only secrets, the borrowed environment’s, or none. Unclassified baseline secrets are withheld; only explicitly classified non-secret or allow-listed keys inherit."
                         error={errorFor('previews.secrets')}
                     >
                         <ChoiceSelect
@@ -457,6 +460,9 @@ export function PreviewPolicyEditor({
                             }}
                         />
                     </Field>
+                    <p className="text-muted-foreground text-xs">
+                        {`Inheritance: ${secretInheritanceLabel(secretsInheritance)}. Per-key classification and sealed references are set on each preview secret binding below.`}
+                    </p>
                     <SourceLine
                         state={state}
                         nodeId={nodeId}

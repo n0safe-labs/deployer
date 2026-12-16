@@ -180,6 +180,23 @@ export type DatabaseBackupRunInput = z.input<
     typeof databaseBackupRunInputSchema
 >
 
+/**
+ * The local artifact destination. Artifacts are encrypted under the mounted
+ * `DATABASE_BACKUP_DIR`; an unset variable is a typed refusal, never a silent
+ * writable-layer fallback.
+ */
+export const databaseBackupLocalDestinationStatusSchema = z.object({
+    configured: z.boolean(),
+    envVar: z.literal('DATABASE_BACKUP_DIR'),
+    /** Resolved mounted path when configured; null when unset. */
+    path: z.string().nullable(),
+    reason: z.string().nullable(),
+    checkedAt: z.date(),
+})
+export type DatabaseBackupLocalDestinationStatus = z.output<
+    typeof databaseBackupLocalDestinationStatusSchema
+>
+
 /** The runtime's combined view of the primary and secondary S3 destinations. */
 export const databaseBackupDestinationStatusSchema = z.object({
     databaseId: z.uuid(),
@@ -187,6 +204,8 @@ export const databaseBackupDestinationStatusSchema = z.object({
     misconfigured: z.boolean(),
     primary: backupDestinationStatusSchema,
     secondary: backupDestinationStatusSchema,
+    /** Local durable artifact directory state (DATABASE_BACKUP_DIR). */
+    local: databaseBackupLocalDestinationStatusSchema.optional(),
     reason: z.string().nullable(),
 })
 export type DatabaseBackupDestinationStatus = z.output<

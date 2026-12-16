@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
-import type { UsageRange } from '@deployer/bff-contracts'
+import type { RuntimeAppUsageRange, UsageRange } from '@deployer/bff-contracts'
 
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
@@ -19,6 +19,16 @@ import { usageInvalidations } from './invalidations'
 export function useUsage(range: UsageRange) {
     return useQuery({
         ...usageEndpoints.get.queryOptions({ input: { query: { range } } }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** Tenant-scoped runtime-app usage and quota for the selected window. */
+export function useRuntimeAppUsage(range: RuntimeAppUsageRange) {
+    return useQuery({
+        ...usageEndpoints.runtimeUsageGet.queryOptions({
+            input: { query: { range } },
+        }),
         placeholderData: keepPreviousData,
     })
 }

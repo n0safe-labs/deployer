@@ -26,6 +26,12 @@ import {
     toServiceBuildTrigger,
 } from '../service-build.mappers'
 
+function recordOf(value: unknown): Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? { ...(value as Record<string, unknown>) }
+        : {}
+}
+
 /** The owner's `pathConditions` object, built only when the input names one of its members. */
 function rulePathConditions(input: ServiceBuildTriggerWriteInput): {
     include: string[]
@@ -310,13 +316,46 @@ class ServiceBuildServiceImpl {
                 providerConfig.autoSyncEnabled = input.autoDeploy
             }
 
+            const builderConfig: Record<string, unknown> = {
+                ...(input.buildArgs === undefined
+                    ? {}
+                    : { buildArgs: input.buildArgs }),
+            }
+            if (
+                input.timeoutMinutes !== undefined ||
+                input.buildCpu !== undefined ||
+                input.buildMemoryMiB !== undefined
+            ) {
+                const reads = yield* ScreenReadService
+                const current = yield* reads.findService(serviceId)
+                const existingRunner = current?.builderConfig ?? null
+                const existing = recordOf(
+                    recordOf(existingRunner).buildResources
+                )
+                const resources: Record<string, unknown> = {
+                    ...existing,
+                }
+                if (input.timeoutMinutes !== undefined) {
+                    resources.timeoutSeconds = Math.round(
+                        input.timeoutMinutes * 60
+                    )
+                }
+                if (input.buildCpu !== undefined) {
+                    resources.cpuCores = input.buildCpu
+                }
+                if (input.buildMemoryMiB !== undefined) {
+                    resources.memoryMiB = input.buildMemoryMiB
+                }
+                builderConfig.buildResources = resources
+            }
+
             const ack = yield* writes.updateService(serviceId, {
                 ...(Object.keys(providerConfig).length === 0
                     ? {}
                     : { providerConfig }),
-                ...(input.buildArgs === undefined
+                ...(Object.keys(builderConfig).length === 0
                     ? {}
-                    : { builderConfig: { buildArgs: input.buildArgs } }),
+                    : { builderConfig }),
             })
             const saved: ServiceBuildSaved = {
                 saved: ack.ok,

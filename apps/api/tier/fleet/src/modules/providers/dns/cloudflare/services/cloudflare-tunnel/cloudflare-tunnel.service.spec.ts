@@ -458,3 +458,169 @@ describe('CloudflareTunnelService.deleteTunnel', () => {
         ).rejects.toThrow('permission denied')
     })
 })
+
+/**
+ * Tunnel detail: real connectors, ingress routes and health, with each failed source named so the
+ * console can say "could not read" instead of drawing an empty healthy tunnel.
+ */
+describe('CloudflareTunnelService.getTunnel detail', () => {
+    function buildDetail(fakes: {
+        get?: () => Promise<unknown>
+        connections?: () => Promise<unknown>
+        configurations?: () => Promise<unknown>
+    }) {
+        const client = {
+            zeroTrust: {
+                tunnels: {
+                    cloudflared: {
+                        get: vi.fn(
+                            fakes.get ??
+                                (() =>
+                                    Promise.resolve({
+                                        id: 'tunnel-1',
+                                        name: 'edge',
+                                        status: 'healthy',
+                                        tun_type: 'cfd_tunnel',
+                                        created_at: '2026-12-15T09:00:00.000Z',
+                                    }))
+                        ),
+                        connections: {
+                            get: vi.fn(
+                                fakes.connections ??
+                                    (() =>
+                                        Promise.resolve({
+                                            result: [
+                                                {
+                                                    id: 'conn-1',
+                                                    client_id: 'client-1',
+                                                    colo_name: 'AMS',
+                                                    client_version: '2026.1',
+                                                    is_pending_reconnect: false,
+                                                    opened_at:
+                                                        '2026-12-15T10:00:00.000Z',
+                                                    origin_ip: '203.0.113.4',
+                                                },
+                                                {
+                                                    id: 'conn-2',
+                                                    is_pending_reconnect: true,
+                                                },
+                                            ],
+                                        }))
+                            ),
+                        },
+                        configurations: {
+                            get: vi.fn(
+                                fakes.configurations ??
+                                    (() =>
+                                        Promise.resolve({
+                                            config: {
+                                                ingress: [
+                                                    {
+                                                        hostname:
+                                                            'app.example.com',
+                                                        path: '/api',
+                                                        service:
+                                                            'http://web:3000',
+                                                    },
+                                                    {
+                                                        service:
+                                                            'http_status:404',
+                                                    },
+                                                ],
+                                            },
+                                        }))
+                            ),
+                        },
+                    },
+                },
+            },
+        }
+        const appService = {
+            getAppView: vi.fn(() =>
+                Effect.succeed({
+                    isActive: true,
+                    name: 'main',
+                    features: { dnsManagement: true, tunnelManagement: true },
+                } satisfies Partial<DnsProviderAppView>)
+            ),
+            buildClient: vi.fn(() => Effect.succeed(client)),
+            getOrResolveAccountId: vi.fn(() => Effect.succeed('account-1')),
+        }
+        return { service: tunnelServiceOver(appService), client }
+    }
+
+    it('maps connectors, configured ingress routes and health; traffic is explicitly unavailable', async () => {
+        const { service } = buildDetail({})
+        const result = await run(service.getTunnel('p1', 'tunnel-1'))
+
+        expect(result.error).toBeNull()
+        expect(result.tunnel).toMatchObject({
+            id: 'tunnel-1',
+            name: 'edge',
+            status: 'healthy',
+        })
+        expect(result.tunnel?.connections).toHaveLength(2)
+        expect(result.health).toMatchObject({
+            status: 'healthy',
+            connections: 1,
+            error: null,
+        })
+        expect(result.routes).toEqual([
+            {
+                hostname: 'app.example.com',
+                path: '/api',
+                service: 'http://web:3000',
+            },
+            { hostname: null, path: null, service: 'http_status:404' },
+        ])
+        expect(result.routesError).toBeNull()
+        expect(result.traffic).toMatchObject({ available: false })
+        expect(result.traffic.detail).toContain('traffic')
+        expect(result.notChecked).toEqual(['traffic'])
+    })
+
+    it('treats a missing tunnel configuration as no routes, not a failure', async () => {
+        const missing = Object.assign(
+            new Error('Configuration for tunnel not found'),
+            { status: 404 }
+        )
+        const { service } = buildDetail({
+            configurations: () => Promise.reject(missing),
+        })
+        const result = await run(service.getTunnel('p1', 'tunnel-1'))
+
+        expect(result.routes).toEqual([])
+        expect(result.routesError).toBeNull()
+        expect(result.notChecked).toEqual(['traffic'])
+        expect(result.error).toBeNull()
+    })
+
+    it('names connections and routes as not checked when Cloudflare refuses those reads', async () => {
+        const { service } = buildDetail({
+            connections: () => Promise.reject(new Error('connections denied')),
+            configurations: () => Promise.reject(new Error('routes denied')),
+        })
+        const result = await run(service.getTunnel('p1', 'tunnel-1'))
+
+        expect(result.tunnel).not.toBeNull()
+        expect(result.routes).toEqual([])
+        expect(result.routesError).toContain('routes denied')
+        expect(result.health.error).toContain('connections denied')
+        expect(result.health.connections).toBe(0)
+        expect(result.notChecked).toEqual(['routes', 'connections', 'traffic'])
+        expect(result.error).toContain('connections denied')
+    })
+
+    it('answers a null tunnel with the provider error when the tunnel read itself fails', async () => {
+        const { service } = buildDetail({
+            get: () => Promise.reject(new Error('upstream exploded')),
+        })
+        const result = await run(service.getTunnel('p1', 'tunnel-1'))
+
+        expect(result.tunnel).toBeNull()
+        expect(result.routes).toEqual([])
+        expect(result.health.status).toBe('unknown')
+        expect(result.error).toContain('upstream exploded')
+        expect(result.notChecked).toEqual(['routes', 'connections', 'traffic'])
+    })
+})

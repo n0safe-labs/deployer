@@ -22,10 +22,10 @@ export type DatabaseImportJobsShape = ServiceLifecycleShape<
      * import. `onModuleDestroy` interrupts the tracked fibers, which runs their
      * cleanup finalizers and the ledger's interruption write.
      */
-    readonly start: (
+    readonly start: <R>(
         executionId: string,
-        effect: Effect.Effect<void>
-    ) => Effect.Effect<void>
+        effect: Effect.Effect<void, never, R>
+    ) => Effect.Effect<void, never, R>
     /** Interrupt one running import; the caller's finalizers make the row terminal. */
     readonly interrupt: (executionId: string) => Effect.Effect<void>
     readonly interruptAll: () => Effect.Effect<void>
@@ -48,10 +48,10 @@ export class DatabaseImportJobs extends Context.Service<
     static readonly live = class DatabaseImportJobsImpl implements DatabaseImportJobsShape {
         private readonly fibers = new Map<string, Fiber.Fiber<void>>()
 
-        start(
+        start<R>(
             executionId: string,
-            effect: Effect.Effect<void>
-        ): ReturnType<DatabaseImportJobsShape['start']> {
+            effect: Effect.Effect<void, never, R>
+        ): Effect.Effect<void, never, R> {
             return Effect.gen({ self: this }, function* () {
                 const existing = this.fibers.get(executionId)
                 if (existing !== undefined) {

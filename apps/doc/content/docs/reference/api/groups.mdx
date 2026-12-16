@@ -38,7 +38,7 @@ Create a new groupCreate in the system
 
 ### Response
 
-Success fields: `id`, `parentId`, `name`, `slug`, `path`, `description`, `projectId`, `reserved`, `depth`, `services`, `groups`.
+Success fields: `id`, `parentId`, `name`, `slug`, `path`, `description`, `projectId`, `reserved`, `depth`, `services`, `groups`, `version`.
 
 ### curl
 
@@ -413,22 +413,23 @@ Create a new groupTree in the system
 
 ### Parameters
 
-| Location | Name                  | Required | Type  |
-| -------- | --------------------- | -------- | ----- |
-| body     | `groups`              | yes      | array |
-| body     | `services`            | yes      | array |
-| body     | `settings`            | yes      | array |
-| body     | `allows`              | no       | array |
-| body     | `environments`        | yes      | array |
-| body     | `serviceEnvironments` | yes      | array |
-| body     | `blueprints`          | yes      | array |
-| body     | `ports`               | yes      | array |
-| body     | `bindings`            | yes      | array |
-| body     | `policies`            | yes      | array |
+| Location | Name                  | Required | Type   |
+| -------- | --------------------- | -------- | ------ |
+| body     | `expectedVersion`     | yes      | number |
+| body     | `groups`              | yes      | array  |
+| body     | `services`            | yes      | array  |
+| body     | `settings`            | yes      | array  |
+| body     | `allows`              | no       | array  |
+| body     | `environments`        | yes      | array  |
+| body     | `serviceEnvironments` | yes      | array  |
+| body     | `blueprints`          | yes      | array  |
+| body     | `ports`               | yes      | array  |
+| body     | `bindings`            | yes      | array  |
+| body     | `policies`            | yes      | array  |
 
 ### Response
 
-Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `serviceEnvironments`, `blueprints`, `ports`, `bindings`, `policies`.
+Success fields: `version`, `groups`, `services`, `settings`, `allows`, `environments`, `serviceEnvironments`, `blueprints`, `ports`, `bindings`, `policies`.
 
 ### curl
 
@@ -436,13 +437,14 @@ Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `ser
 curl -X POST 'https://api.example.test/groups/apply' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{ "groups": [], "services": [], "settings": [], "allows": [], "environments": [], "serviceEnvironments": [], "blueprints": [], "ports": [], "bindings": [], "policies": [] }'
+  -d '{ "expectedVersion": 0, "groups": [], "services": [], "settings": [], "allows": [], "environments": [], "serviceEnvironments": [], "blueprints": [], "ports": [], "bindings": [], "policies": [] }'
 ```
 
 ### TypeScript
 
 ```ts
 const result = await deployer.groups.save({
+    expectedVersion: 0,
     groups: [],
     services: [],
     settings: [],
@@ -585,6 +587,7 @@ Retrieve a specific groupSettingsExplain by their groupId
 | -------- | --------- | -------- | ------ |
 | params   | `groupId` | yes      | string |
 | query    | `key`     | yes      | string |
+| query    | `envKind` | no       | string |
 
 ### Response
 
@@ -593,7 +596,7 @@ Success fields: `key`, `value`, `sourceGroupId`, `steps`.
 ### curl
 
 ```bash
-curl -X GET 'https://api.example.test/groups/<groupId>/settings/explain?key=<key>' \
+curl -X GET 'https://api.example.test/groups/<groupId>/settings/explain?key=<key>&envKind=<envKind>' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
 
@@ -602,7 +605,7 @@ curl -X GET 'https://api.example.test/groups/<groupId>/settings/explain?key=<key
 ```ts
 const result = await deployer.groups.settings.explain({
     params: { groupId: '<groupId>' },
-    query: { key: '<key>' },
+    query: { key: '<key>', envKind: '<envKind>' },
 })
 ```
 
@@ -699,7 +702,7 @@ No input fields beyond the path; the procedure takes no required arguments.
 
 ### Response
 
-Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `serviceEnvironments`, `blueprints`, `ports`, `bindings`, `policies`.
+Success fields: `version`, `groups`, `services`, `settings`, `allows`, `environments`, `serviceEnvironments`, `blueprints`, `ports`, `bindings`, `policies`.
 
 ### curl
 
@@ -727,7 +730,7 @@ No input fields beyond the path; the procedure takes no required arguments.
 
 ### Response
 
-Success fields: `groups`, `services`, `settings`, `allows`, `environments`, `serviceEnvironments`, `blueprints`, `ports`, `bindings`, `policies`.
+Success fields: `version`, `groups`, `services`, `settings`, `allows`, `environments`, `serviceEnvironments`, `blueprints`, `ports`, `bindings`, `policies`.
 
 ### curl
 

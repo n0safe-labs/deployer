@@ -25,14 +25,30 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    useApproveLegalHold,
     useCreateLegalHold,
+    useDryRunRetention,
     useEnforceRetention,
     useLegalHolds,
     usePlatformAuditRetention,
     usePlatformAuditRetentionPolicies,
+    useRejectLegalHold,
     useReleaseLegalHold,
     useUpdateRetentionPolicy,
 } from '@/domains/platform-audit/hooks'
+import {
+    canDecideHold,
+    canReleaseHold,
+    formatNullableCount,
+    formatRunTrigger,
+    legalHoldDecisionSummary,
+    legalHoldOrganizationLabel,
+    legalHoldStatusLabel,
+    legalHoldStatusTone,
+    retentionScopeEnforceNote,
+    runCountsLabel,
+} from '@/domains/platform-audit/model'
+import { RETENTION_COPY } from '@/domains/platform-audit/platform-audit-copy'
 
 const SCOPES: readonly RetentionScope[] = [
     'platform_audit',
@@ -89,15 +105,37 @@ export function RetentionSection() {
     const policies = usePlatformAuditRetentionPolicies()
     const holds = useLegalHolds({})
     const enforce = useEnforceRetention()
+    const dryRun = useDryRunRetention()
+    const [outcomeSource, setOutcomeSource] = useState<'enforce' | 'dry'>(
+        'enforce'
+    )
     const [creating, setCreating] = useState(false)
     const [releasing, setReleasing] = useState<PlatformAuditLegalHold | null>(
         null
     )
     const [releaseReason, setReleaseReason] = useState('')
+    const [releaseError, setReleaseError] = useState<string | undefined>(
+        undefined
+    )
+    const [deciding, setDeciding] = useState<{
+        hold: PlatformAuditLegalHold
+        kind: 'approve' | 'reject'
+    } | null>(null)
+    const [decisionReason, setDecisionReason] = useState('')
+    const [decisionError, setDecisionError] = useState<string | undefined>(
+        undefined
+    )
     const release = useReleaseLegalHold()
+    const approve = useApproveLegalHold()
+    const reject = useRejectLegalHold()
 
     const status = retention.data
     const holdRows = holds.data?.items ?? []
+    const outcomeRuns =
+        outcomeSource === 'dry' ? dryRun.data?.runs : enforce.data?.runs
+    const decisionIsReject = deciding?.kind === 'reject'
+    const decisionPending = decisionIsReject ? reject.pending : approve.pending
+    const decisionInvalid = decisionIsReject && decisionReason.trim() === ''
 
     return (
         <div className="space-y-4">
@@ -106,15 +144,28 @@ export function RetentionSection() {
                 description="One row per trail. The stored policy wins over the environment fallback from the next read onward."
                 padded
                 actions={
-                    <Button
-                        variant="secondary"
-                        loading={enforce.pending}
-                        onClick={() => {
-                            enforce.mutate()
-                        }}
-                    >
-                        Run enforcement now
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            variant="secondary"
+                            loading={dryRun.pending}
+                            onClick={() => {
+                                setOutcomeSource('dry')
+                                dryRun.mutate()
+                            }}
+                        >
+                            {RETENTION_COPY.dryRun}
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            loading={enforce.pending}
+                            onClick={() => {
+                                setOutcomeSource('enforce')
+                                enforce.mutate()
+                            }}
+                        >
+                            Run enforcement now
+                        </Button>
+                    </div>
                 }
                 footer={
                     status?.lastFailure ? (
@@ -135,6 +186,11 @@ export function RetentionSection() {
                             {status.lastRun.notChecked.length > 0
                                 ? ` Not checked: ${status.lastRun.notChecked.join(', ')}.`
                                 : ''}
+                            {status.lastRun.scope === 'runtime_logs' ? (
+                                <p className="mt-1 text-sm">
+                                    {RETENTION_COPY.runtimeLogsDegradedNote}
+                                </p>
+                            ) : null}
                         </InlineAlert>
                     ) : status?.lastRun ? (
                         <p className="text-muted-foreground text-sm">
@@ -149,8 +205,10 @@ export function RetentionSection() {
                             <span className="font-mono">
                                 {status.lastRun.status}
                             </span>{' '}
-                            · deleted {status.lastRun.deleted ?? 'unknown'} ·
-                            blocked by hold {status.lastRun.blockedByHold ?? 0}
+                            · {RETENTION_COPY.triggerPrefix}{' '}
+                            {formatRunTrigger(status.lastRun.trigger)} · deleted{' '}
+                            {status.lastRun.deleted ?? 'unknown'} · blocked by
+                            hold {status.lastRun.blockedByHold ?? 0}
                             {status.lastRun.notChecked.length > 0
                                 ? ` · not checked ${status.lastRun.notChecked.join(', ')}`
                                 : ''}
@@ -226,13 +284,15 @@ export function RetentionSection() {
                                 })}
                             </div>
                         )}
-                        {enforce.data !== undefined ? (
+                        {outcomeRuns !== undefined ? (
                             <div className="space-y-2 rounded-md border p-3">
                                 <p className="text-sm font-medium">
-                                    Last manual enforcement outcomes
+                                    {outcomeSource === 'dry'
+                                        ? RETENTION_COPY.dryRunOutcomesTitle
+                                        : 'Last manual enforcement outcomes'}
                                 </p>
                                 <ul className="space-y-1 text-sm">
-                                    {enforce.data.runs.map((run) => (
+                                    {outcomeRuns.map((run) => (
                                         <li
                                             key={`${run.scope}-${String(run.id)}`}
                                             className="flex flex-wrap items-center gap-2"
@@ -241,10 +301,26 @@ export function RetentionSection() {
                                             <span className="font-mono">
                                                 {run.status}
                                             </span>
-                                            <span className="text-muted-foreground">
+                                            <Badge>
+                                                {formatRunTrigger(run.trigger)}
+                                            </Badge>
+                                            <span
+                                                className="text-muted-foreground"
+                                                title={runCountsLabel(run)}
+                                            >
+                                                {RETENTION_COPY.eligibleLabel}{' '}
+                                                {formatNullableCount(
+                                                    run.eligible
+                                                )}
+                                                {' · '}
                                                 deleted{' '}
-                                                {run.deleted ?? 'unknown'} ·
-                                                blocked {run.blockedByHold ?? 0}
+                                                {run.deleted === null
+                                                    ? '—'
+                                                    : run.deleted}{' '}
+                                                · blocked{' '}
+                                                {run.blockedByHold === null
+                                                    ? '—'
+                                                    : run.blockedByHold}
                                                 {run.notChecked.length > 0
                                                     ? ` · not checked ${run.notChecked.join(', ')}`
                                                     : ''}
@@ -255,6 +331,20 @@ export function RetentionSection() {
                                         </li>
                                     ))}
                                 </ul>
+                                {outcomeRuns.some(
+                                    (run) =>
+                                        run.scope === 'runtime_logs' &&
+                                        run.status === 'degraded'
+                                ) ? (
+                                    <InlineAlert
+                                        tone="warn"
+                                        title={
+                                            RETENTION_COPY.runtimeLogsDegradedTitle
+                                        }
+                                    >
+                                        {RETENTION_COPY.runtimeLogsDegradedNote}
+                                    </InlineAlert>
+                                ) : null}
                             </div>
                         ) : null}
                     </div>
@@ -287,7 +377,7 @@ export function RetentionSection() {
                         caption="Legal holds"
                         rows={holdRows}
                         getRowId={(hold) => hold.id}
-                        minWidth={780}
+                        minWidth={1040}
                         columns={[
                             {
                                 id: 'scope',
@@ -303,6 +393,13 @@ export function RetentionSection() {
                                     hold.resourceId ??
                                     hold.projectId ??
                                     '—',
+                            },
+                            {
+                                id: 'organization',
+                                header: RETENTION_COPY.organizationHeader,
+                                hideBelow: 'md',
+                                cell: (hold) =>
+                                    legalHoldOrganizationLabel(hold),
                             },
                             {
                                 id: 'window',
@@ -343,11 +440,22 @@ export function RetentionSection() {
                                 header: 'Status',
                                 cell: (hold) => (
                                     <StatusMark
-                                        tone={hold.active ? 'live' : 'idle'}
-                                        word={
-                                            hold.active ? 'Active' : 'Released'
-                                        }
+                                        tone={legalHoldStatusTone(hold)}
+                                        word={legalHoldStatusLabel(hold.status)}
                                     />
+                                ),
+                            },
+                            {
+                                id: 'decision',
+                                header: RETENTION_COPY.decisionHeader,
+                                hideBelow: 'sm',
+                                cell: (hold) => (
+                                    <span
+                                        className="block max-w-72 truncate text-sm"
+                                        title={legalHoldDecisionSummary(hold)}
+                                    >
+                                        {legalHoldDecisionSummary(hold)}
+                                    </span>
                                 ),
                             },
                             {
@@ -361,11 +469,43 @@ export function RetentionSection() {
                                 header: 'Actions',
                                 align: 'end',
                                 cell: (hold) =>
-                                    hold.active ? (
+                                    canDecideHold(hold) ? (
+                                        <span className="flex justify-end gap-1">
+                                            <Button
+                                                size="sm"
+                                                variant="quiet"
+                                                onClick={() => {
+                                                    setDecisionError(undefined)
+                                                    setDecisionReason('')
+                                                    setDeciding({
+                                                        hold,
+                                                        kind: 'approve',
+                                                    })
+                                                }}
+                                            >
+                                                {RETENTION_COPY.approve}
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="quiet"
+                                                onClick={() => {
+                                                    setDecisionError(undefined)
+                                                    setDecisionReason('')
+                                                    setDeciding({
+                                                        hold,
+                                                        kind: 'reject',
+                                                    })
+                                                }}
+                                            >
+                                                {RETENTION_COPY.reject}
+                                            </Button>
+                                        </span>
+                                    ) : canReleaseHold(hold) ? (
                                         <Button
                                             size="sm"
                                             variant="quiet"
                                             onClick={() => {
+                                                setReleaseError(undefined)
                                                 setReleaseReason('')
                                                 setReleasing(hold)
                                             }}
@@ -394,15 +534,20 @@ export function RetentionSection() {
             <FormSheet
                 open={releasing !== null}
                 onOpenChange={(open) => {
-                    if (!open) setReleasing(null)
+                    if (!open) {
+                        setReleasing(null)
+                        setReleaseError(undefined)
+                    }
                 }}
                 title="Release this legal hold"
                 description="Matching evidence becomes eligible for retention again. The hold row is kept with who released it and why."
                 submitLabel="Release hold"
                 pending={release.pending}
+                error={releaseError}
                 onSubmit={(event) => {
                     event.preventDefault()
-                    if (releasing === null) return
+                    if (releasing === null || !canReleaseHold(releasing)) return
+                    setReleaseError(undefined)
                     release.mutate(
                         {
                             id: releasing.id,
@@ -415,6 +560,13 @@ export function RetentionSection() {
                             onSuccess: () => {
                                 setReleasing(null)
                             },
+                            onError: (cause) => {
+                                setReleaseError(
+                                    cause instanceof Error
+                                        ? cause.message
+                                        : RETENTION_COPY.releaseHoldFailed
+                                )
+                            },
                         }
                     )
                 }}
@@ -426,6 +578,106 @@ export function RetentionSection() {
                             setReleaseReason(event.target.value)
                         }}
                         placeholder="Why the hold can end"
+                    />
+                </Field>
+            </FormSheet>
+
+            <FormSheet
+                open={deciding !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setDeciding(null)
+                        setDecisionError(undefined)
+                    }
+                }}
+                title={
+                    decisionIsReject
+                        ? RETENTION_COPY.rejectHoldTitle
+                        : RETENTION_COPY.approveHoldTitle
+                }
+                description={
+                    decisionIsReject
+                        ? RETENTION_COPY.rejectHoldDescription
+                        : RETENTION_COPY.approveHoldDescription
+                }
+                submitLabel={
+                    decisionIsReject
+                        ? RETENTION_COPY.rejectHoldSubmit
+                        : RETENTION_COPY.approveHoldSubmit
+                }
+                pending={decisionPending}
+                submitDisabled={decisionInvalid}
+                error={decisionError}
+                onSubmit={(event) => {
+                    event.preventDefault()
+                    if (deciding === null) return
+                    if (deciding.kind === 'reject' && decisionInvalid) return
+                    setDecisionError(undefined)
+                    const close = () => {
+                        setDeciding(null)
+                        setDecisionReason('')
+                    }
+                    if (deciding.kind === 'approve') {
+                        approve.mutate(
+                            {
+                                id: deciding.hold.id,
+                                ...(decisionReason.trim() === ''
+                                    ? {}
+                                    : { reason: decisionReason.trim() }),
+                            },
+                            {
+                                onSuccess: close,
+                                onError: (cause) => {
+                                    setDecisionError(
+                                        cause instanceof Error
+                                            ? cause.message
+                                            : RETENTION_COPY.approveHoldFailed
+                                    )
+                                },
+                            }
+                        )
+                    } else {
+                        reject.mutate(
+                            {
+                                id: deciding.hold.id,
+                                reason: decisionReason.trim(),
+                            },
+                            {
+                                onSuccess: close,
+                                onError: (cause) => {
+                                    setDecisionError(
+                                        cause instanceof Error
+                                            ? cause.message
+                                            : RETENTION_COPY.rejectHoldFailed
+                                    )
+                                },
+                            }
+                        )
+                    }
+                }}
+            >
+                <Field
+                    label={
+                        decisionIsReject
+                            ? RETENTION_COPY.rejectReasonLabel
+                            : RETENTION_COPY.approveReasonLabel
+                    }
+                    hint={
+                        decisionIsReject
+                            ? RETENTION_COPY.rejectReasonHint
+                            : RETENTION_COPY.approveReasonHint
+                    }
+                >
+                    <TextInput
+                        value={decisionReason}
+                        onChange={(event) => {
+                            setDecisionReason(event.target.value)
+                        }}
+                        placeholder={
+                            decisionIsReject
+                                ? RETENTION_COPY.rejectReasonPlaceholder
+                                : RETENTION_COPY.approveReasonPlaceholder
+                        }
                     />
                 </Field>
             </FormSheet>
@@ -507,6 +759,11 @@ function PolicyEditor({
                         </>
                     )}
                 </p>
+                {retentionScopeEnforceNote(scope) === null ? null : (
+                    <p className="text-muted-foreground text-xs">
+                        {retentionScopeEnforceNote(scope)}
+                    </p>
+                )}
             </div>
             <Field label="Enabled">
                 <Switch
@@ -579,6 +836,7 @@ function CreateHoldSheet({
     const [scope, setScope] = useState<'platform_audit' | 'auth_audit'>(
         'platform_audit'
     )
+    const [organizationId, setOrganizationId] = useState('')
     const [actorUserId, setActorUserId] = useState('')
     const [resourceId, setResourceId] = useState('')
     const [projectId, setProjectId] = useState('')
@@ -608,6 +866,9 @@ function CreateHoldSheet({
                     {
                         scope,
                         reason: reason.trim(),
+                        ...(organizationId.trim() === ''
+                            ? {}
+                            : { organizationId: organizationId.trim() }),
                         ...(actorUserId.trim() === ''
                             ? {}
                             : { actorUserId: actorUserId.trim() }),
@@ -621,6 +882,7 @@ function CreateHoldSheet({
                     {
                         onSuccess: () => {
                             setReason('')
+                            setOrganizationId('')
                             setActorUserId('')
                             setResourceId('')
                             setProjectId('')
@@ -637,6 +899,9 @@ function CreateHoldSheet({
                 )
             }}
         >
+            <p className="text-muted-foreground text-sm">
+                {RETENTION_COPY.pendingHoldNote}
+            </p>
             <Field label="Trail">
                 <Select
                     value={scope}
@@ -647,6 +912,19 @@ function CreateHoldSheet({
                         { value: 'platform_audit', label: 'Platform audit' },
                         { value: 'auth_audit', label: 'Auth audit' },
                     ]}
+                />
+            </Field>
+            <Field
+                label={RETENTION_COPY.organizationIdLabel}
+                hint={RETENTION_COPY.organizationIdHint}
+                optional
+            >
+                <TextInput
+                    value={organizationId}
+                    onChange={(event) => {
+                        setOrganizationId(event.target.value)
+                    }}
+                    placeholder={RETENTION_COPY.organizationIdPlaceholder}
                 />
             </Field>
             <Field label="Actor user id">

@@ -75,6 +75,8 @@ export interface ComposePending {
 export interface ComposeSource {
     provider: 'github'
     appId: string
+    /** The canonical unified connection id, when the repository was picked from one. */
+    connectionId?: string
     owner: string
     repo: string
     /** The branch the file is read at. Empty means the repository's default branch. */
@@ -323,6 +325,7 @@ export function composeNeedsReview(source: ComposeSource | undefined): boolean {
 /** The baseline a new import starts from: nothing has been reviewed yet, the first import is the review. */
 export function composeSourceFrom(input: {
     appId: string
+    connectionId?: string
     owner: string
     repo: string
     branch: string
@@ -333,6 +336,9 @@ export function composeSourceFrom(input: {
     return {
         provider: 'github',
         appId: input.appId,
+        ...(input.connectionId === undefined
+            ? {}
+            : { connectionId: input.connectionId }),
         owner: input.owner,
         repo: input.repo,
         branch: input.branch,

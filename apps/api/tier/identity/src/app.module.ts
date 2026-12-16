@@ -28,6 +28,7 @@ import { OrganizationDomainModule } from './modules/organization/organization.mo
 import { PushDomainModule } from './modules/push/push.module'
 import { RoleSeedModule } from './modules/role/role-seed.module'
 import { RoleDomainModule } from './modules/role/role.module'
+import { IdentityRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { SsoDomainModule } from './modules/sso/sso.module'
 import { StepUpDomainModule } from './modules/step-up/step-up.module'
 import { UserDomainModule } from './modules/user/user.module'
@@ -105,5 +106,6 @@ export class IdentityServiceModule extends createModuleContext({
         RoleSeedModule,
         SsoDomainModule,
         StepUpDomainModule,
+        IdentityRuntimeAppRouteModule,
     ],
 }) {}

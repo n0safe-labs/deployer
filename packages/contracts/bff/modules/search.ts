@@ -30,6 +30,10 @@ export const searchKinds = [
     'database',
     'domain',
     'incident',
+    'schedule',
+    'preview',
+    'runbook',
+    'template',
 ] as const
 export const searchKindSchema = z.enum(searchKinds)
 export type SearchKind = z.output<typeof searchKindSchema>
@@ -55,11 +59,14 @@ export type SearchResultItem = z.output<typeof searchResultItemSchema>
 export const searchResponseSchema = z.object({
     /** The query as searched: trimmed, capped at 100 characters. */
     query: z.string(),
-    /** Sum of `counts`: every matching VISIBLE row, before any per-kind limit. */
+    /** Sum of `counts`: every matching VISIBLE row, before any per-kind slice or page. */
     total: z.number().int(),
-    /** Matching visible rows per kind, counted BEFORE `limitPerKind` slicing. */
+    /** Matching visible rows per kind, counted BEFORE `limitPerKind` slicing or paging. */
     counts: z.record(searchKindSchema, z.number().int()),
-    /** The merged ranked list: each kind sliced to `limitPerKind`, then score-ordered. */
+    /**
+     * The merged ranked list: each kind sliced to `limitPerKind` in the legacy
+     * mode, or one globally ranked page when `offset`/`limit` are present.
+     */
     items: z.array(searchResultItemSchema),
 })
 export type SearchResponse = z.output<typeof searchResponseSchema>
@@ -67,10 +74,20 @@ export type SearchResponse = z.output<typeof searchResponseSchema>
 /**
  * The search input. `q` defaults to the empty query (the zero response);
  * `limitPerKind` is clamped server-side to 1..20, default 5.
+ *
+ * The optional `kind` and `projectId` filters narrow every count/total/item to
+ * visible rows only (an unreadable project answers the zero response, never an
+ * oracle). When `offset` or `limit` is present the ranked list is paged
+ * globally (limit 1..100, default 20); when both are absent the historical
+ * per-kind `limitPerKind` composition is preserved.
  */
 export const searchRequestQuerySchema = z.object({
     q: z.string().trim().max(100).default(''),
     limitPerKind: z.coerce.number().int().optional(),
+    kind: searchKindSchema.optional(),
+    projectId: z.uuid().optional(),
+    offset: z.coerce.number().int().min(0).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
 })
 export type SearchRequestQuery = z.output<typeof searchRequestQuerySchema>
 

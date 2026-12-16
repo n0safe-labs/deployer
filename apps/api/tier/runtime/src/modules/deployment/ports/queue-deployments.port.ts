@@ -11,5 +11,6 @@ export class QueueDeploymentsPort extends Context.Service<
         | 'heartbeatQueueJob'
         | 'completeQueueJob'
         | 'failQueueJob'
+        | 'getProjectConcurrencyLimit'
     >
 >()('runtime/QueueDeploymentsPort') {}

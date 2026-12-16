@@ -17,12 +17,18 @@ import type {
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AuditService } from '@identity/modules/audit/audit.service'
+import {
+    AttemptThrottle,
+    type AttemptThrottleInput,
+    type AttemptThrottleResult,
+} from '@identity/modules/role/invitations/identity-attempt-throttle.service'
 
 import {
     OrganizationConflict,
     OrganizationForbidden,
     OrganizationInvitationInvalid,
     OrganizationInvitationNotFound,
+    OrganizationInvitationRateLimited,
 } from '../organization.errors'
 import {
     OrganizationInvitationRepository,
@@ -295,6 +301,37 @@ class FakeInvitationRepository {
         row.revokedAt = at
         return Effect.succeed('revoked' as const)
     }
+
+    findById(organizationId: string, invitationId: string, at: Date) {
+        const row = this.rows.find(
+            (entry) =>
+                entry.id === invitationId &&
+                entry.organizationId === organizationId
+        )
+        return Effect.succeed(row === undefined ? null : this.toRow(row, at))
+    }
+
+    resend(input: {
+        readonly organizationId: string
+        readonly invitationId: string
+        readonly tokenHash: string
+        readonly expiresAt: Date
+        readonly now: Date
+    }) {
+        const row = this.rows.find(
+            (entry) =>
+                entry.id === input.invitationId &&
+                entry.organizationId === input.organizationId
+        )
+        if (row === undefined) return Effect.succeed(null)
+        if (row.status !== 'pending' && row.status !== 'expired') {
+            return Effect.succeed(null)
+        }
+        row.tokenHash = input.tokenHash
+        row.expiresAt = input.expiresAt
+        row.status = 'pending'
+        return Effect.succeed(this.toRow(row, input.now))
+    }
 }
 
 class FakeOrganizationRepository {
@@ -345,6 +382,8 @@ describe('OrganizationInvitationService', () => {
         events: unknown[]
         record: (event: unknown) => Effect.Effect<void>
     }
+    let throttleDenied: Partial<Record<string, number>> | null
+    let throttleCalls: AttemptThrottleInput[]
 
     beforeEach(() => {
         users = seedUsers()
@@ -352,6 +391,8 @@ describe('OrganizationInvitationService', () => {
         invitations = new FakeInvitationRepository()
         organizations = new FakeOrganizationRepository()
         mailer = new FakeMailer()
+        throttleDenied = null
+        throttleCalls = []
         audit = {
             events: [],
             record: (event) => {
@@ -374,9 +415,21 @@ describe('OrganizationInvitationService', () => {
             | OrganizationInvitationRepository
             | AuditService
             | OrganizationEmailService
+            | AttemptThrottle
         >
-    ): Effect.Effect<A, E> =>
-        Effect.gen(function* () {
+    ): Effect.Effect<A, E> => {
+        const throttle = {
+            consume: (input: AttemptThrottleInput) => {
+                throttleCalls.push(input)
+                const retry = throttleDenied?.[input.key]
+                const result: AttemptThrottleResult =
+                    retry === undefined
+                        ? { allowed: true, remaining: 4 }
+                        : { allowed: false, retryAfterSeconds: retry }
+                return Effect.succeed(result)
+            },
+        }
+        return Effect.gen(function* () {
             const service = yield* OrganizationInvitationService
             return yield* use(service)
         }).pipe(
@@ -399,10 +452,12 @@ describe('OrganizationInvitationService', () => {
                     Layer.succeed(HttpRequest, systemRequest),
                     Layer.succeed(DatabasePort, {} as never),
                     Layer.succeed(AuditService, audit as never),
-                    Layer.succeed(OrganizationEmailService, mailer as never)
+                    Layer.succeed(OrganizationEmailService, mailer as never),
+                    Layer.succeed(AttemptThrottle, throttle as never)
                 )
             )
         )
+    }
 
     const owner = Actor.user('u-owner', 'user')
     const admin = Actor.user('u-admin', 'user')
@@ -720,5 +775,199 @@ describe('OrganizationInvitationService', () => {
         expect(issued.emailDelivered).toBe(false)
         expect(issued.emailReason).toBe('smtp_not_configured')
         expect(issued.token.length).toBeGreaterThanOrEqual(40)
+    })
+
+    it('resends a pending invitation: rotates the token, extends expiry and refreshes the mail', async () => {
+        const oldToken = mintOrganizationInvitationToken()
+        invitations.seed({
+            tokenHash: hashOrganizationInvitationToken(oldToken),
+            expiresAt: new Date(now.getTime() + 60_000),
+        })
+
+        const issued = await Effect.runPromise(
+            run(admin, (service) => service.resend('org-1', 'inv-1'))
+        )
+
+        expect(issued.token).not.toBe(oldToken)
+        expect(issued.token.length).toBeGreaterThanOrEqual(40)
+        expect(invitations.rows[0]?.tokenHash).toBe(
+            hashOrganizationInvitationToken(issued.token)
+        )
+        expect(invitations.rows[0]?.status).toBe('pending')
+        expect(issued.invitation.status).toBe('pending')
+        expect(issued.invitation.invitedByEmail).toBe('owner@example.com')
+        expect(issued.emailDelivered).toBe(true)
+        expect(issued.emailReason).toBeNull()
+        expect(mailer.calls).toContainEqual(
+            expect.objectContaining({
+                invitationId: 'inv-1',
+                token: issued.token,
+                refresh: true,
+            })
+        )
+        expect(audit.events).toContainEqual(
+            expect.objectContaining({
+                action: 'organization-invitation-created',
+                actorId: 'u-admin',
+                targetId: 'inv-1',
+                detail: expect.objectContaining({
+                    organizationId: 'org-1',
+                    resend: true,
+                }),
+            })
+        )
+        // The old token no longer previews: the rotation invalidated it.
+        const oldPreview = await Effect.runPromise(
+            Effect.flip(run(other, (service) => service.preview(oldToken)))
+        )
+        expect(oldPreview).toBeInstanceOf(OrganizationInvitationInvalid)
+    })
+
+    it('resends an expired invitation, restoring it to pending with a fresh deadline', async () => {
+        invitations.seed({
+            status: 'pending',
+            expiresAt: new Date(now.getTime() - 1000),
+        })
+
+        const issued = await Effect.runPromise(
+            run(owner, (service) => service.resend('org-1', 'inv-1'))
+        )
+
+        expect(issued.invitation.status).toBe('pending')
+        expect(issued.invitation.expiresAt.getTime()).toBeGreaterThan(
+            now.getTime()
+        )
+        expect(invitations.rows[0]?.status).toBe('pending')
+    })
+
+    it('refuses resending accepted, declined or revoked invitations and missing or cross-tenant rows', async () => {
+        invitations.seed({ status: 'accepted' })
+        const accepted = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(accepted).toBeInstanceOf(OrganizationInvitationInvalid)
+
+        const stored = invitations.rows[0]
+        if (stored !== undefined) stored.status = 'declined'
+        const declined = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(declined).toBeInstanceOf(OrganizationInvitationInvalid)
+
+        if (stored !== undefined) stored.status = 'revoked'
+        const revoked = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(revoked).toBeInstanceOf(OrganizationInvitationInvalid)
+
+        invitations.seed({ organizationId: 'org-2' })
+        const crossTenant = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-2'))
+            )
+        )
+        expect(crossTenant).toBeInstanceOf(OrganizationInvitationNotFound)
+
+        const missing = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'nope'))
+            )
+        )
+        expect(missing).toBeInstanceOf(OrganizationInvitationNotFound)
+    })
+
+    it('enforces the admin rank ceiling on resend', async () => {
+        invitations.seed({ role: 'admin' })
+        const adminTarget = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(adminTarget).toBeInstanceOf(OrganizationForbidden)
+
+        const memberCaller = await Effect.runPromise(
+            Effect.flip(
+                run(member, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(memberCaller).toBeInstanceOf(OrganizationForbidden)
+
+        const outsider = await Effect.runPromise(
+            Effect.flip(
+                run(other, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(outsider).toBeInstanceOf(OrganizationForbidden)
+    })
+
+    it('throttles resends per invitation cooldown/hour and per inviter hour', async () => {
+        invitations.seed()
+        const cooldownKey =
+            'organization-invitation-resend:org-1:inv-1:cooldown'
+        throttleDenied = { [cooldownKey]: 42 }
+        const cooldown = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-1'))
+            )
+        )
+        expect(cooldown).toBeInstanceOf(OrganizationInvitationRateLimited)
+        expect(
+            (cooldown as OrganizationInvitationRateLimited).retryAfterSeconds
+        ).toBe(42)
+        expect(invitations.rows[0]?.tokenHash).toBe(
+            hashOrganizationInvitationToken('seed-token-'.repeat(4))
+        )
+
+        throttleDenied = null
+        // Only the successful attempt's throttle calls are asserted below.
+        throttleCalls = []
+        const issued = await Effect.runPromise(
+            run(admin, (service) => service.resend('org-1', 'inv-1'))
+        )
+        expect(issued.token.length).toBeGreaterThanOrEqual(40)
+        expect(throttleCalls.map((call) => call.key)).toEqual([
+            cooldownKey,
+            'organization-invitation-resend:org-1:inv-1:hour',
+            'organization-invitation-resend:actor:u-admin:hour',
+        ])
+        expect(throttleCalls[0]?.limit).toBe(1)
+        expect(throttleCalls[0]?.windowMs).toBe(60_000)
+        expect(throttleCalls[1]?.limit).toBe(5)
+        expect(throttleCalls[1]?.windowMs).toBe(60 * 60_000)
+        expect(throttleCalls[2]?.limit).toBe(10)
+        expect(throttleCalls[2]?.windowMs).toBe(60 * 60_000)
+
+        invitations.seed({ email: 'second@example.com' })
+        throttleDenied = {
+            'organization-invitation-resend:org-1:inv-2:hour': 7,
+        }
+        const hourly = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-2'))
+            )
+        )
+        expect(hourly).toBeInstanceOf(OrganizationInvitationRateLimited)
+        expect(
+            (hourly as OrganizationInvitationRateLimited).retryAfterSeconds
+        ).toBe(7)
+
+        throttleDenied = {
+            'organization-invitation-resend:actor:u-admin:hour': 9,
+        }
+        const actorHourly = await Effect.runPromise(
+            Effect.flip(
+                run(admin, (service) => service.resend('org-1', 'inv-2'))
+            )
+        )
+        expect(actorHourly).toBeInstanceOf(OrganizationInvitationRateLimited)
+        expect(
+            (actorHourly as OrganizationInvitationRateLimited).retryAfterSeconds
+        ).toBe(9)
     })
 })

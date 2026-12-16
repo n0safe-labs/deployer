@@ -137,7 +137,10 @@ export type EnvironmentCreateInput = {
     trigger?: EnvironmentRow['trigger']
     description?: string | null
     domainConfig?: EnvironmentRow['domainConfig']
+    networkConfig?: EnvironmentRow['networkConfig']
     deploymentConfig?: EnvironmentRow['deploymentConfig']
+    resourceLimits?: EnvironmentRow['resourceLimits']
+    previewSettings?: EnvironmentRow['previewSettings']
     metadata?: EnvironmentRow['metadata']
     /** Require an approval before a deploy into this environment. */
     requireApproval?: boolean
@@ -166,7 +169,10 @@ export type EnvironmentUpdateInput = Partial<{
         'healthy' | 'updating' | 'error' | 'pending' | 'inactive' | null
     requireApproval: boolean
     domainConfig: EnvironmentRow['domainConfig']
+    networkConfig: EnvironmentRow['networkConfig']
     deploymentConfig: EnvironmentRow['deploymentConfig']
+    resourceLimits: EnvironmentRow['resourceLimits']
+    previewSettings: EnvironmentRow['previewSettings']
     metadata: EnvironmentRow['metadata']
 }>
 

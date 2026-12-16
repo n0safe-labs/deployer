@@ -15,9 +15,88 @@ const REQUIRED_SCHEMAS = [
     'runtimeLogsPage',
     'runtimeLogLine',
     'runtimeLogStreamQuery',
+    'runtimeLogEmitInput',
+    'runtimeLogEmitResult',
+    'runtimeLogHistoryQuery',
+    'runtimeLogHistoryPage',
+    'runtimeLogHistoryLine',
+    'runtimeLogHistoryStreamQuery',
+    'runtimeMetricsCatalog',
+    'runtimeMetricsSeries',
+    'runtimeMetricsSeriesQuery',
+    'runtimeMetricsScrape',
+    'runtimeUsage',
+    'runtimeUsageQuery',
+    'runtimeUsageRead',
+    'runtimeUsageRecordInput',
+    'runtimeUsageRecordResult',
+    'runtimeHealthHistoryPage',
+    'runtimeHealthHistoryQuery',
+    'runtimeHealthReport',
+    'runtimeHealthReportInput',
     'runtimeErrorBody',
     'runtimeErrorPayload',
     'runtimePaginationPage',
+    'runtimeDeployment',
+    'runtimeConfigSnapshot',
+    'runtimeConfigWatchEvent',
+    'runtimeConfigWatchQuery',
+    'runtimeFlagSnapshot',
+    'runtimeFlagEvaluation',
+    'runtimeFlagEvaluateInput',
+    'runtimeFlagWatchEvent',
+    'runtimeFlagWatchQuery',
+    'runtimeStorageVolumes',
+    'runtimeStoragePresignInput',
+    'runtimeStoragePresign',
+    'runtimeStorageCredentialRedeemInput',
+    'runtimeStorageCredentialRedeem',
+    'runtimeDatabasesList',
+    'runtimeDatabaseConnectionHelper',
+    'runtimeDatabaseRotateInput',
+    'runtimeDatabaseRotate',
+    'runtimeDatabaseBranch',
+    'runtimeDatabaseBranchesList',
+    'runtimeDatabaseBranchCreateInput',
+    'runtimeDatabaseBranchDelete',
+    'runtimeSecretsList',
+    'runtimeSecretMetadata',
+    'runtimeSecretReadInput',
+    'runtimeSecretRead',
+    'runtimeSecretRotateInput',
+    'runtimeSecretRotate',
+    'runtimeProcess',
+    'runtimeProcessList',
+    'runtimeProcessCreateInput',
+    'runtimeProcessExecInput',
+    'runtimeProcessExec',
+    'runtimeProcessLogLine',
+    'runtimeProcessLogsQuery',
+    'runtimeProcessTaskInput',
+    'runtimeProcessTask',
+    'runtimeJob',
+    'runtimeJobEnqueueInput',
+    'runtimeJobsListQuery',
+    'runtimeJobsList',
+    'runtimeJobAwaitInput',
+    'runtimeSchedule',
+    'runtimeScheduleCreateInput',
+    'runtimeScheduleUpdateInput',
+    'runtimeScheduleActionInput',
+    'runtimeScheduleList',
+    'runtimeScheduleRun',
+    'runtimeScheduleRunsListQuery',
+    'runtimeScheduleRunsList',
+    'runtimeEventPublishInput',
+    'runtimeEventPublish',
+    'runtimeLifecycleEvent',
+    'runtimeLifecycleStreamQuery',
+    'runtimePeerAssertionMintInput',
+    'runtimePeerAssertionMintOutput',
+    'runtimePeerAssertionVerifyInput',
+    'runtimePeerAssertionVerifyOutput',
+    'runtimeAccessLogQuery',
+    'runtimeAccessLogResponse',
 ]
 
 const ROOT = new URL('../../../../', import.meta.url)
@@ -48,10 +127,50 @@ describe('runtime OpenAPI document', () => {
             expect.arrayContaining([
                 '/api/v1/meta',
                 '/api/v1/meta/whoami',
+                '/api/v1/meta/deployment',
                 '/api/v1/discovery/services',
                 '/api/v1/discovery/services/{name}',
+                '/api/v1/discovery/services/{name}/wait',
                 '/api/v1/logs',
                 '/api/v1/logs/stream',
+                '/api/v1/logs/emit',
+                '/api/v1/logs/history',
+                '/api/v1/logs/history/stream',
+                '/api/v1/metrics',
+                '/api/v1/metrics/series',
+                '/api/v1/metrics/scrape',
+                '/api/v1/usage',
+                '/api/v1/health',
+                '/api/v1/health/report',
+                '/api/v1/config',
+                '/api/v1/config/watch',
+                '/api/v1/flags',
+                '/api/v1/flags/evaluate',
+                '/api/v1/flags/watch',
+                '/api/v1/processes',
+                '/api/v1/processes/{processId}',
+                '/api/v1/processes/{processId}/stop',
+                '/api/v1/processes/{processId}/restart',
+                '/api/v1/processes/{processId}/logs',
+                '/api/v1/processes/exec',
+                '/api/v1/processes/tasks',
+                '/api/v1/processes/tasks/{taskId}',
+                '/api/v1/jobs',
+                '/api/v1/jobs/{jobId}',
+                '/api/v1/jobs/{jobId}/await',
+                '/api/v1/schedules',
+                '/api/v1/schedules/{scheduleId}',
+                '/api/v1/schedules/{scheduleId}/update',
+                '/api/v1/schedules/{scheduleId}/pause',
+                '/api/v1/schedules/{scheduleId}/resume',
+                '/api/v1/schedules/{scheduleId}/run-now',
+                '/api/v1/schedules/{scheduleId}/runs',
+                '/api/v1/schedules/{scheduleId}/runs/{runId}',
+                '/api/v1/events',
+                '/api/v1/events/lifecycle',
+                '/api/v1/auth/peer-assertion',
+                '/api/v1/auth/peer/verify',
+                '/api/v1/access-log',
             ])
         )
     })
@@ -198,6 +317,144 @@ describe('runtime OpenAPI document', () => {
                 'query:follow',
             ])
         )
+    })
+
+    it('documents config.watch and flags.watch SSE streams with their event schemas', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        const streams = [
+            [
+                '/api/v1/config/watch',
+                'config.watch',
+                'RuntimeConfigWatchStream',
+                'RuntimeConfigWatchEvent',
+            ],
+            [
+                '/api/v1/flags/watch',
+                'flags.watch',
+                'RuntimeFlagWatchStream',
+                'RuntimeFlagWatchEvent',
+            ],
+        ] as const
+        for (const [path, operationId, streamSchema, eventSchema] of streams) {
+            const operation = doc.paths[path].get
+            expect(operation.operationId).toBe(operationId)
+            expect(operation.responses['200'].content).toHaveProperty(
+                'text/event-stream'
+            )
+            expect(operation.responses['200'].content).not.toHaveProperty(
+                'application/json'
+            )
+            expect(
+                operation.responses['200'].content['text/event-stream'].schema
+                    .$ref
+            ).toBe(`#/components/schemas/${streamSchema}`)
+            expect(
+                doc.components.schemas[streamSchema]['x-deployer-sse-event']
+                    .$ref
+            ).toBe(`#/components/schemas/${eventSchema}`)
+            const names = (
+                operation.parameters as
+                    { $ref?: string; in?: string; name?: string }[] | undefined
+            )?.map(
+                (parameter) =>
+                    parameter.$ref ??
+                    `${parameter.in ?? ''}:${parameter.name ?? ''}`
+            )
+            expect(names).toEqual(
+                expect.arrayContaining([
+                    '#/components/parameters/LastEventId',
+                    'query:after',
+                ])
+            )
+        }
+    })
+
+    it('documents flag evaluation as a POST with the evaluate input schema', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        const operation = doc.paths['/api/v1/flags/evaluate'].post
+        expect(operation.operationId).toBe('flags.evaluate')
+        expect(operation.requestBody).toBeDefined()
+        expect(operation.responses['200'].content).toHaveProperty(
+            'application/json'
+        )
+    })
+
+    it('documents G05 peer auth and access-log operations with registry ids', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        const expected = [
+            [
+                '/api/v1/auth/peer-assertion',
+                'post',
+                'auth.peerAssertion',
+                'assertion',
+                'RuntimePeerAssertionMintInput',
+                'RuntimePeerAssertionMintOutput',
+            ],
+            [
+                '/api/v1/auth/peer/verify',
+                'post',
+                'auth.peerVerify',
+                'verified',
+                'RuntimePeerAssertionVerifyInput',
+                'RuntimePeerAssertionVerifyOutput',
+            ],
+            [
+                '/api/v1/access-log',
+                'get',
+                'accessLog.query',
+                'serviceId',
+                'RuntimeAccessLogQuery',
+                'RuntimeAccessLogResponse',
+            ],
+        ] as const
+        for (const [
+            path,
+            method,
+            operationId,
+            outputProperty,
+            inputSchema,
+            outputSchema,
+        ] of expected) {
+            const operation = doc.paths[path][method]
+            expect(operation.operationId, path).toBe(operationId)
+            const responseSchema =
+                operation.responses['200'].content['application/json'].schema
+            expect(responseSchema.type, path).toBe('object')
+            expect(responseSchema.properties, path).toHaveProperty(
+                outputProperty
+            )
+            if (method === 'post') {
+                const requestSchema =
+                    operation.requestBody.content['application/json'].schema
+                expect(requestSchema.type, path).toBe('object')
+                expect(
+                    Object.keys(requestSchema.properties).length,
+                    path
+                ).toBeGreaterThan(0)
+            } else {
+                const parameterNames = (
+                    operation.parameters as { name?: string }[]
+                )
+                    .map((parameter) => parameter.name)
+                    .filter((name): name is string => name !== undefined)
+                expect(parameterNames, path).toEqual(
+                    expect.arrayContaining([
+                        'window',
+                        'hostname',
+                        'cursor',
+                        'limit',
+                    ])
+                )
+            }
+            expect(
+                doc.components.schemas[inputSchema],
+                inputSchema
+            ).toBeDefined()
+            expect(
+                doc.components.schemas[outputSchema],
+                outputSchema
+            ).toBeDefined()
+        }
     })
 
     it('documents all component responses with canonical error schema references', async () => {

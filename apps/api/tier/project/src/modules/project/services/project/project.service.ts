@@ -1855,7 +1855,10 @@ export class ProjectServiceImpl {
             rules?: Record<string, unknown>
             trigger?: Record<string, unknown> | null
             domainConfig?: unknown
+            networkConfig?: unknown
             deploymentConfig?: unknown
+            resourceLimits?: unknown
+            previewSettings?: unknown
             metadata?: unknown
             /** Require an approval before a deploy into this environment. */
             requireApproval?: boolean
@@ -1950,8 +1953,14 @@ export class ProjectServiceImpl {
                 description: data.description ?? null,
                 domainConfig:
                     data.domainConfig as EnvironmentCreateInput['domainConfig'],
+                networkConfig:
+                    data.networkConfig as EnvironmentCreateInput['networkConfig'],
                 deploymentConfig:
                     data.deploymentConfig as EnvironmentCreateInput['deploymentConfig'],
+                resourceLimits:
+                    data.resourceLimits as EnvironmentCreateInput['resourceLimits'],
+                previewSettings:
+                    data.previewSettings as EnvironmentCreateInput['previewSettings'],
                 metadata: data.metadata as EnvironmentCreateInput['metadata'],
                 requireApproval: data.requireApproval,
                 createdBy: requesterId,
@@ -2201,7 +2210,10 @@ export class ProjectServiceImpl {
                 trigger: source.trigger,
                 description: source.description,
                 domainConfig: source.domainConfig,
+                networkConfig: source.networkConfig,
                 deploymentConfig: source.deploymentConfig,
+                resourceLimits: source.resourceLimits,
+                previewSettings: source.previewSettings,
                 metadata: null, // do not copy runtime metadata
                 createdBy: requesterId,
             })

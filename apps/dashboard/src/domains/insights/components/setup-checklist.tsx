@@ -39,15 +39,16 @@ export function SetupChecklist({
     if (providers.isPending || !projects.ready) return null
 
     const providerData = providers.data
-    const providerUnread =
-        providerData === undefined ||
-        (providerData.notChecked.includes('github') &&
-            providerData.notChecked.includes('gitlab'))
     const providerCount =
         providerData === undefined
             ? 0
             : providerData.githubApps.length +
-              providerData.gitlabAccounts.length
+              providerData.gitlabAccounts.length +
+              providerData.giteaAccounts.length +
+              providerData.bitbucketAccounts.length
+    const providerUnread =
+        providerData === undefined ||
+        (providerCount === 0 && providerData.notChecked.length > 0)
     const projectTotal = projects.items.length
 
     const steps: Step[] = [

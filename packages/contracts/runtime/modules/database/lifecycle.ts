@@ -24,6 +24,8 @@ export const databaseOperationKindSchema = z.enum([
     'restore',
     'rotate_credentials',
     'delete',
+    'drill',
+    'import',
 ])
 export type DatabaseOperationKind = z.output<typeof databaseOperationKindSchema>
 
@@ -54,6 +56,9 @@ export const databaseOperationErrorCodeSchema = z.enum([
     'database_not_ready',
     'credential_rotation_failed',
     'operation_in_progress',
+    'backup_destination_not_configured',
+    'operation_interrupted',
+    'import_failed',
 ])
 export type DatabaseOperationErrorCode = z.output<
     typeof databaseOperationErrorCodeSchema
@@ -75,6 +80,12 @@ export const databaseOperationSchema = z.object({
     errorCode: databaseOperationErrorCodeSchema.nullable(),
     /** A safe sentence; never a password or command output. */
     error: z.string().nullable(),
+    /** Durable claim/reaper state: pending|running|succeeded|failed|refused|interrupted. */
+    state: z.string().optional(),
+    leaseOwner: z.string().nullable().optional(),
+    leaseExpiresAt: z.date().nullable().optional(),
+    heartbeatAt: z.date().nullable().optional(),
+    interruptedAt: z.date().nullable().optional(),
     startedAt: z.date().nullable(),
     finishedAt: z.date().nullable(),
     createdAt: z.date(),

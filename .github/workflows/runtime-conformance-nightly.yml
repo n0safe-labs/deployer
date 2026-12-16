@@ -1,0 +1,85 @@
+# Nightly (or manually dispatched) real node-agent conformance.
+#
+# This workflow never runs conformance against a fake agent and never turns an
+# absent agent into a pass: it invokes the new real-agent harness, which exits 2
+# with a typed UNAVAILABLE message when the command/socket dependency is
+# missing or the agent fails to become ready.
+#
+# Configure a repository variable/secret RUNTIME_AGENT_COMMAND (a command that
+# prints `READY <unix-socket>` and serves the runtime protocol on that socket)
+# or RUNTIME_AGENT_SOCKET (an already deployed socket path). Without one the
+# job fails with exit 2, by design.
+name: runtime-conformance-nightly
+
+on:
+    schedule:
+        - cron: '0 3 * * *'
+    workflow_dispatch:
+        inputs:
+            agent_command:
+                description: Command that spawns a real node agent and prints READY <socket>
+                type: string
+                required: false
+            agent_socket:
+                description: Existing live runtime Unix socket path
+                type: string
+                required: false
+            filter:
+                description: Optional vector category filter (unary, error, sse, ...)
+                type: string
+                required: false
+
+permissions:
+    contents: read
+
+concurrency:
+    group: runtime-conformance-nightly
+    cancel-in-progress: false
+
+jobs:
+    real-agent-conformance:
+        name: real node-agent conformance
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 20
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - name: Install
+              run: bun install --frozen-lockfile
+
+            - name: Run real-agent conformance harness
+              env:
+                  RUNTIME_AGENT_COMMAND: ${{ inputs.agent_command || secrets.RUNTIME_AGENT_COMMAND || vars.RUNTIME_AGENT_COMMAND }}
+                  RUNTIME_AGENT_SOCKET: ${{ inputs.agent_socket || vars.RUNTIME_AGENT_SOCKET }}
+                  RUNTIME_VECTOR_FILTER: ${{ inputs.filter }}
+                  RUNTIME_AGENT_TOKEN: ${{ secrets.RUNTIME_AGENT_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  args=(--json)
+                  if [ -n "${RUNTIME_AGENT_SOCKET:-}" ]; then
+                      args+=(--socket "$RUNTIME_AGENT_SOCKET")
+                  elif [ -n "${RUNTIME_AGENT_COMMAND:-}" ]; then
+                      args+=(--command "$RUNTIME_AGENT_COMMAND")
+                  else
+                      echo "::error::Neither RUNTIME_AGENT_COMMAND nor RUNTIME_AGENT_SOCKET is configured; refusing to fake a pass."
+                      exit 2
+                  fi
+                  if [ -n "${RUNTIME_VECTOR_FILTER:-}" ]; then
+                      args+=(--filter "$RUNTIME_VECTOR_FILTER")
+                  fi
+                  bun --bun scripts/g05/runtime-conformance-real.ts "${args[@]}" \
+                      | tee runtime-conformance-report.json
+
+            - name: Upload conformance report
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: runtime-conformance-report
+                  path: runtime-conformance-report.json
+                  if-no-files-found: warn

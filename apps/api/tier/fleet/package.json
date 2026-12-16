@@ -41,6 +41,7 @@
         "@deployer/orpc-utils": "*",
         "@deployer/provider-schema": "*",
         "@deployer/rate-limit": "*",
+        "@deployer/runtime-app-contracts": "*",
         "@deployer/runtime-contracts": "*",
         "@deployer/shared": "*",
         "@deployer/shared-utils": "*",

@@ -2,6 +2,7 @@ import { and, asc, eq, ilike, inArray, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { notificationIncidents } from '@deployer/schema/global/platform/notifications'
+import { pullRequestPreviews } from '@deployer/schema/global/platform/preview-environment'
 import {
     projects,
     projectCollaborators,
@@ -9,8 +10,11 @@ import {
 } from '@deployer/schema/global/project/deployment'
 import { projectDomains } from '@deployer/schema/global/project/domain'
 import { groups } from '@deployer/schema/global/project/group'
+import { deploymentTemplates } from '@deployer/schema/global/project/template'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
+import { runbooks } from '@deployer/schema/global/runtime/runbook'
+import { serviceSchedules } from '@deployer/schema/global/runtime/schedule'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import {
     DatabasePort,
@@ -25,10 +29,14 @@ import {
     READ_PROJECT_ROLES,
     type DatabaseSearchRow,
     type DomainSearchRow,
+    type PreviewSearchRow,
     type ProjectSearchRow,
     type ReleaseSearchRow,
+    type RunbookSearchRow,
+    type ScheduleSearchRow,
     type SearchCallerScope,
     type ServiceSearchRow,
+    type TemplateSearchRow,
 } from '../search.model'
 
 /**
@@ -101,6 +109,38 @@ export type SearchRepositoryShape = {
         scope: SearchCallerScope,
         pattern: string
     ) => Effect.Effect<readonly IncidentRowView[], StorageFailure, DatabasePort>
+    readonly schedules: (
+        scope: SearchCallerScope,
+        pattern: string
+    ) => Effect.Effect<
+        readonly ScheduleSearchRow[],
+        StorageFailure,
+        DatabasePort
+    >
+    readonly previews: (
+        scope: SearchCallerScope,
+        pattern: string
+    ) => Effect.Effect<
+        readonly PreviewSearchRow[],
+        StorageFailure,
+        DatabasePort
+    >
+    readonly runbooks: (
+        scope: SearchCallerScope,
+        pattern: string
+    ) => Effect.Effect<
+        readonly RunbookSearchRow[],
+        StorageFailure,
+        DatabasePort
+    >
+    readonly templates: (
+        scope: SearchCallerScope,
+        pattern: string
+    ) => Effect.Effect<
+        readonly TemplateSearchRow[],
+        StorageFailure,
+        DatabasePort
+    >
 }
 
 /**
@@ -502,6 +542,183 @@ export class SearchRepository extends Context.Service<
                         updatedAt: row.updatedAt.toISOString(),
                         notifyCount: row.notifyCount,
                     }))
+                })
+            })
+        }
+
+        schedules(
+            scope: SearchCallerScope,
+            pattern: string
+        ): ReturnType<SearchRepositoryShape['schedules']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const clauses = [
+                        eq(services.organizationId, scope.organizationId),
+                        ilike(serviceSchedules.name, pattern),
+                    ]
+                    if (!scope.platformAdmin) {
+                        const ids = await accessibleProjectIds(db, scope, null)
+                        if (ids.length === 0) return []
+                        clauses.push(inArray(services.projectId, [...ids]))
+                    }
+                    return await db
+                        .select({
+                            id: serviceSchedules.id,
+                            serviceId: serviceSchedules.serviceId,
+                            serviceName: services.name,
+                            name: serviceSchedules.name,
+                            scheduleKind: serviceSchedules.scheduleKind,
+                            expression: serviceSchedules.expression,
+                            enabled: serviceSchedules.enabled,
+                            projectId: services.projectId,
+                        })
+                        .from(serviceSchedules)
+                        .innerJoin(
+                            services,
+                            eq(services.id, serviceSchedules.serviceId)
+                        )
+                        .where(and(...clauses))
+                        .orderBy(
+                            asc(serviceSchedules.name),
+                            asc(serviceSchedules.id)
+                        )
+                        .limit(CANDIDATE_CAP)
+                })
+            })
+        }
+
+        previews(
+            scope: SearchCallerScope,
+            pattern: string
+        ): ReturnType<SearchRepositoryShape['previews']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const clauses = [
+                        eq(projects.organizationId, scope.organizationId),
+                        or(
+                            ilike(pullRequestPreviews.previewName, pattern),
+                            ilike(
+                                pullRequestPreviews.repositoryFullName,
+                                pattern
+                            ),
+                            ilike(services.name, pattern)
+                        ),
+                    ]
+                    if (!scope.platformOperator) {
+                        const ids = await accessibleProjectIds(
+                            db,
+                            scope,
+                            READ_PROJECT_ROLES
+                        )
+                        if (ids.length === 0) return []
+                        clauses.push(
+                            inArray(pullRequestPreviews.projectId, [...ids])
+                        )
+                    }
+                    return await db
+                        .select({
+                            id: pullRequestPreviews.id,
+                            serviceName: services.name,
+                            pullRequestNumber:
+                                pullRequestPreviews.pullRequestNumber,
+                            repositoryFullName:
+                                pullRequestPreviews.repositoryFullName,
+                            previewName: pullRequestPreviews.previewName,
+                            status: pullRequestPreviews.status,
+                            projectId: pullRequestPreviews.projectId,
+                        })
+                        .from(pullRequestPreviews)
+                        .innerJoin(
+                            projects,
+                            eq(projects.id, pullRequestPreviews.projectId)
+                        )
+                        .innerJoin(
+                            services,
+                            eq(services.id, pullRequestPreviews.serviceId)
+                        )
+                        .where(and(...clauses))
+                        .orderBy(
+                            asc(pullRequestPreviews.previewName),
+                            asc(pullRequestPreviews.id)
+                        )
+                        .limit(CANDIDATE_CAP)
+                })
+            })
+        }
+
+        runbooks(
+            scope: SearchCallerScope,
+            pattern: string
+        ): ReturnType<SearchRepositoryShape['runbooks']> {
+            // Runbook reads are platform-operator-only in the BFF and tenant
+            // scoped at the runtime; a non-operator sees nothing (fail closed).
+            if (!scope.platformOperator) {
+                return Effect.succeed([])
+            }
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    return await db
+                        .select({
+                            id: runbooks.id,
+                            name: runbooks.name,
+                            description: runbooks.description,
+                            triggerKind: runbooks.triggerKind,
+                            enabled: runbooks.enabled,
+                            projectId: runbooks.projectId,
+                        })
+                        .from(runbooks)
+                        .where(
+                            and(
+                                eq(
+                                    runbooks.organizationId,
+                                    scope.organizationId
+                                ),
+                                or(
+                                    ilike(runbooks.name, pattern),
+                                    ilike(runbooks.description, pattern)
+                                )
+                            )
+                        )
+                        .orderBy(asc(runbooks.name), asc(runbooks.id))
+                        .limit(CANDIDATE_CAP)
+                })
+            })
+        }
+
+        templates(
+            _scope: SearchCallerScope,
+            pattern: string
+        ): ReturnType<SearchRepositoryShape['templates']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    return await db
+                        .select({
+                            id: deploymentTemplates.id,
+                            key: deploymentTemplates.key,
+                            name: deploymentTemplates.name,
+                            kind: deploymentTemplates.kind,
+                            version: deploymentTemplates.version,
+                            status: deploymentTemplates.status,
+                        })
+                        .from(deploymentTemplates)
+                        .where(
+                            and(
+                                eq(deploymentTemplates.isSystem, true),
+                                or(
+                                    ilike(deploymentTemplates.name, pattern),
+                                    ilike(deploymentTemplates.key, pattern)
+                                )
+                            )
+                        )
+                        .orderBy(
+                            asc(deploymentTemplates.name),
+                            asc(deploymentTemplates.id)
+                        )
+                        .limit(CANDIDATE_CAP)
                 })
             })
         }

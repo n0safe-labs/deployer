@@ -8,6 +8,9 @@ import {
     Field,
     InlineAlert,
     Panel,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
     Select,
     Switch,
     TextInput,
@@ -150,7 +153,7 @@ export function GroupSettingsPanel({
     const [jsonLane, setJsonLane] = useState(false)
     const [jsonSeed, setJsonSeed] = useState<Record<string, unknown>>({})
     const [explainKey, setExplainKey] = useState<string | null>(null)
-    const explanation = useGroupSettingExplanation(groupId, explainKey)
+    const explanation = useGroupSettingExplanation(groupId, explainKey, envKind)
 
     const view = query.data
     const effective = useMemo(
@@ -206,6 +209,13 @@ export function GroupSettingsPanel({
     }
 
     const dirty = Object.keys(draft).length > 0
+    const explanationData = explanation.data
+    const explainedSource =
+        explanationData === undefined || explanationData.sourceGroupId === null
+            ? 'not set'
+            : (view.levels.find(
+                  (level) => level.groupId === explanationData.sourceGroupId
+              )?.name ?? explanationData.sourceGroupId)
 
     return (
         <div className="max-w-3xl space-y-6">
@@ -225,19 +235,67 @@ export function GroupSettingsPanel({
                                 key={entry.key}
                                 className="flex flex-wrap items-center gap-2 py-2"
                             >
-                                <button
-                                    type="button"
-                                    className="min-w-48 text-left font-mono text-xs hover:underline"
-                                    onClick={() => {
-                                        setExplainKey(
-                                            explainKey === entry.key
-                                                ? null
-                                                : entry.key
-                                        )
+                                <Popover
+                                    open={explainKey === entry.key}
+                                    onOpenChange={(open) => {
+                                        setExplainKey(open ? entry.key : null)
                                     }}
                                 >
-                                    {entry.key}
-                                </button>
+                                    <PopoverTrigger asChild>
+                                        <button
+                                            type="button"
+                                            className="min-w-48 text-left font-mono text-xs hover:underline"
+                                        >
+                                            {entry.key}
+                                        </button>
+                                    </PopoverTrigger>
+                                    <PopoverContent
+                                        align="start"
+                                        aria-label={`Where ${entry.key} comes from`}
+                                        className="w-[min(26rem,calc(100vw-1rem))] space-y-3"
+                                    >
+                                        <p className="text-sm font-medium">
+                                            Where {entry.key} comes from
+                                        </p>
+                                        {explanation.isPending ? (
+                                            <p className="text-muted-foreground text-sm">
+                                                Reading the ladder…
+                                            </p>
+                                        ) : explanation.isError ? (
+                                            <p
+                                                role="alert"
+                                                className="text-fault text-sm"
+                                            >
+                                                The explanation could not be
+                                                read. Try again.
+                                            </p>
+                                        ) : (
+                                            <>
+                                                <p className="text-muted-foreground text-xs">
+                                                    Source: {explainedSource}
+                                                </p>
+                                                <ol className="space-y-1.5 text-sm">
+                                                    {(
+                                                        explanation.data
+                                                            ?.steps ?? []
+                                                    ).map((step, index) => (
+                                                        <li
+                                                            key={`${step.groupId}-${String(index)}`}
+                                                        >
+                                                            <span className="font-mono text-xs">
+                                                                {step.name}
+                                                            </span>{' '}
+                                                            — {step.action}
+                                                            {'value' in step
+                                                                ? ` · ${showValue(step.value)}`
+                                                                : ''}
+                                                        </li>
+                                                    ))}
+                                                </ol>
+                                            </>
+                                        )}
+                                    </PopoverContent>
+                                </Popover>
                                 <span className="truncate text-sm">
                                     {showValue(entry.value)}
                                 </span>
@@ -248,33 +306,6 @@ export function GroupSettingsPanel({
                             </li>
                         ))}
                     </ul>
-                )}
-                {explainKey === null ? null : (
-                    <div className="border-border mt-3 rounded-md border p-3">
-                        {explanation.isPending ? (
-                            <p className="text-muted-foreground text-sm">
-                                Reading the ladder…
-                            </p>
-                        ) : (
-                            <ol className="space-y-1 text-sm">
-                                {(explanation.data?.steps ?? []).map(
-                                    (step, index) => (
-                                        <li
-                                            key={`${step.groupId}-${String(index)}`}
-                                        >
-                                            <span className="font-mono text-xs">
-                                                {step.name}
-                                            </span>{' '}
-                                            — {step.action}
-                                            {'value' in step
-                                                ? ` · ${showValue(step.value)}`
-                                                : ''}
-                                        </li>
-                                    )
-                                )}
-                            </ol>
-                        )}
-                    </div>
                 )}
             </Panel>
 

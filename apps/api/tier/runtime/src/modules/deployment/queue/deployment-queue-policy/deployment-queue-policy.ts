@@ -186,16 +186,40 @@ export const DEPLOYMENT_RETRY_POLICIES: readonly [
  * monitor) would otherwise answer an unknown/undefined job type. A job type the catalog does not
  * name falls back to the deploy family's default, which is the policy the queue has always applied.
  */
-export function deploymentRetryPolicyFor(
+export function resolveDeploymentRetryPolicyFrom(
+    policies: readonly DeploymentRetryPolicy[],
     jobType: string | undefined
 ): DeploymentRetryPolicy {
     const matched =
         jobType === undefined
             ? undefined
-            : DEPLOYMENT_RETRY_POLICIES.find(
+            : policies.find(
                   (policy) => policy.enabled && policy.jobType === jobType
               )
-    return matched ?? DEPLOYMENT_RETRY_POLICIES[0]
+    const fallback =
+        policies.find(
+            (policy) => policy.enabled && policy.jobType === 'deploy'
+        ) ?? DEPLOYMENT_RETRY_POLICIES[0]
+    return matched ?? fallback
+}
+
+export function deploymentRetryPolicyFor(
+    jobType: string | undefined
+): DeploymentRetryPolicy {
+    return resolveDeploymentRetryPolicyFrom(DEPLOYMENT_RETRY_POLICIES, jobType)
+}
+
+export type ReleaseConcurrency = 'allow' | 'queue' | 'cancel'
+
+/**
+ * The release policy's mirrored concurrency setting (`releases.concurrency`).
+ * An unreadable or absent value keeps the historical queue-one-at-a-time rule.
+ */
+export function resolveReleaseConcurrency(
+    settings: Readonly<Record<string, unknown>> | null | undefined
+): ReleaseConcurrency {
+    const value = settings?.['releases.concurrency']
+    return value === 'allow' || value === 'cancel' ? value : 'queue'
 }
 
 /** Matches the project setting's own default (10 minutes) when the row carries none. */

@@ -250,6 +250,26 @@
             "import": "./modules/releases/releases.ts",
             "default": "./modules/releases/releases.ts"
         },
+        "./modules/runtime-app": {
+            "types": "./dist/types/modules/runtime-app/index.d.ts",
+            "import": "./modules/runtime-app/index.ts",
+            "default": "./modules/runtime-app/index.ts"
+        },
+        "./modules/runtime-app/governance": {
+            "types": "./dist/types/modules/runtime-app/governance.d.ts",
+            "import": "./modules/runtime-app/governance.ts",
+            "default": "./modules/runtime-app/governance.ts"
+        },
+        "./modules/runtime-app/peer": {
+            "types": "./dist/types/modules/runtime-app/peer.d.ts",
+            "import": "./modules/runtime-app/peer.ts",
+            "default": "./modules/runtime-app/peer.ts"
+        },
+        "./modules/runtime-app/workload-credentials": {
+            "types": "./dist/types/modules/runtime-app/workload-credentials.d.ts",
+            "import": "./modules/runtime-app/workload-credentials.ts",
+            "default": "./modules/runtime-app/workload-credentials.ts"
+        },
         "./modules/requests": {
             "types": "./dist/types/modules/requests/requests.d.ts",
             "import": "./modules/requests/requests.ts",
@@ -379,6 +399,7 @@
         "@deployer/fleet-contracts": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/project-contracts": "*",
+        "@deployer/runtime-app-contracts": "*",
         "@deployer/runtime-contracts": "*",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",

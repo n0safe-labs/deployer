@@ -3,6 +3,8 @@ import { createModuleContext } from '@deployer/nest-effect'
 import { AgentLocalModule } from '../../local/agent-local.module'
 import { MeshDomainModule } from '../mesh/mesh.module'
 
+import { RuntimeAccessLogController } from './controllers/runtime-access-log.controller'
+import { RuntimePeerController } from './controllers/runtime-peer.controller'
 import { RuntimeController } from './controllers/runtime.controller'
 import { WorkloadCredentialsController } from './controllers/workload-credentials.controller'
 import {
@@ -42,7 +44,12 @@ import { WorkloadCredentialSync } from './services/workload-credential-sync.serv
  */
 export class RuntimeModule extends createModuleContext({
     imports: [MeshDomainModule, AgentLocalModule],
-    controllers: [RuntimeController, WorkloadCredentialsController],
+    controllers: [
+        RuntimeController,
+        WorkloadCredentialsController,
+        RuntimePeerController,
+        RuntimeAccessLogController,
+    ],
     // Nest requires an exported token to be a provider of the module; the
     // controller is stateless (procedures resolve RuntimeService via
     // Effect/context at request time), so a provider instance beside the
@@ -63,6 +70,14 @@ export class RuntimeModule extends createModuleContext({
             useClass: WorkloadCredentialSync.live,
         },
         RuntimeController,
+        RuntimePeerController,
+        RuntimeAccessLogController,
     ],
-    exports: [RuntimeService, RuntimeController, WorkloadCredentialSync],
+    exports: [
+        RuntimeService,
+        RuntimeController,
+        RuntimePeerController,
+        RuntimeAccessLogController,
+        WorkloadCredentialSync,
+    ],
 }) {}

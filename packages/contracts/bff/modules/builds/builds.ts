@@ -87,6 +87,14 @@ export type BuildFailure = z.output<typeof buildFailureSchema>
 export const buildExecutionModeSchema = z.enum(['local', 'remote'])
 export type BuildExecutionMode = z.output<typeof buildExecutionModeSchema>
 
+/** The build-time limits resolved when the attempt ran; null when none were recorded. */
+export const buildAttemptLimitsSchema = z.object({
+    timeoutMs: z.number().int().positive(),
+    cpuCores: z.number().positive().nullable(),
+    memoryMiB: z.number().int().positive().nullable(),
+})
+export type BuildAttemptLimits = z.output<typeof buildAttemptLimitsSchema>
+
 export const buildAttemptSchema = z.object({
     id: z.uuid(),
     /** The deployment this build served; null for an ad-hoc/standalone build. */
@@ -109,6 +117,7 @@ export const buildAttemptSchema = z.object({
     /** The produced digest (`sha256:…`). A `succeeded` attempt always has one; see `artifact`. */
     imageDigest: z.string().nullable(),
     failure: buildFailureSchema.nullable(),
+    buildLimits: buildAttemptLimitsSchema.nullable(),
     /** The highest persisted log chunk sequence, for resuming the stream. */
     lastLogSeq: z.number().int().nonnegative().nullable(),
     startedAt: z.string().nullable(),

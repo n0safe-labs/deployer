@@ -19,6 +19,10 @@ import { DatabaseController } from './controllers/database.controller'
 import { HaController } from './controllers/ha.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
+import {
+    DatabaseOperationReaper,
+    DatabaseOperationReaperScheduler,
+} from './services/operation-reaper/database-operation-reaper.service'
 import { PlatformDbBackupConfig } from './platform-db-backup/platform-db-backup.config'
 import { PlatformDbBackupConfigPort } from './platform-db-backup/platform-db-backup.ports'
 import { DatabaseDependencyStore } from './repositories/database-dependency.repository'
@@ -177,6 +181,15 @@ export class DatabaseDomainModule extends createModuleContext({
             useClass: PlatformDbBackupScheduler.live,
         },
         serviceLifecycle(PlatformDbBackupScheduler),
+        {
+            provide: DatabaseOperationReaper,
+            useClass: DatabaseOperationReaper.live,
+        },
+        {
+            provide: DatabaseOperationReaperScheduler,
+            useValue: DatabaseOperationReaperScheduler.live,
+        },
+        serviceLifecycle(DatabaseOperationReaperScheduler),
     ],
     // Exported for importers that re-provide or yield these tags (the branch
     // module in deployment/database re-provides the same shipped tags):

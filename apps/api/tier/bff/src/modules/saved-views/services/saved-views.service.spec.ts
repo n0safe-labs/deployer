@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
     ResourceShortcutsRepository,
@@ -44,11 +45,29 @@ const nextId = (): string => {
 const stamp = (tick: number): string =>
     new Date(Date.UTC(2026, 11, 13, 0, 0, tick)).toISOString()
 
-function makeViewsRepository(readable: ReadonlySet<string>) {
+const DEFAULT_ORG = '00000000-0000-0000-0000-000000000001'
+
+function makeViewsRepository(
+    readable: ReadonlySet<string>,
+    options: {
+        readonly memberships?: ReadonlySet<string>
+        readonly projectOrganizations?: ReadonlyMap<string, string>
+    } = {}
+) {
     const rows: SavedViewRecord[] = []
     let clock = 0
-    const canRead = (projectId: string, userId: string): boolean =>
-        readable.has(`${userId}:${projectId}`)
+    const memberships = options.memberships ?? new Set<string>()
+    const projectOrganizations =
+        options.projectOrganizations ?? new Map<string, string>()
+    const projectOrg = (projectId: string): string =>
+        projectOrganizations.get(projectId) ?? DEFAULT_ORG
+    const canRead = (
+        projectId: string,
+        userId: string,
+        organizationId: string
+    ): boolean =>
+        readable.has(`${userId}:${projectId}`) &&
+        projectOrg(projectId) === organizationId
 
     const repository: SavedViewsRepositoryShape = {
         listVisible: (input) =>
@@ -57,8 +76,12 @@ function makeViewsRepository(readable: ReadonlySet<string>) {
                     (row) =>
                         (row.scope === 'user'
                             ? row.ownerId === input.ownerId
-                            : row.projectId !== null &&
-                              input.projectIds.includes(row.projectId)) &&
+                            : row.scope === 'project'
+                              ? row.projectId !== null &&
+                                input.projectIds.includes(row.projectId)
+                              : row.organizationId !== null &&
+                                input.organizationId !== null &&
+                                row.organizationId === input.organizationId) &&
                         (input.screen === undefined ||
                             row.screen === input.screen)
                 )
@@ -73,7 +96,9 @@ function makeViewsRepository(readable: ReadonlySet<string>) {
                         row.screen === input.screen &&
                         (input.scope === 'project'
                             ? row.projectId === input.projectId
-                            : row.ownerId === input.ownerId)
+                            : input.scope === 'organization'
+                              ? row.organizationId === input.organizationId
+                              : row.ownerId === input.ownerId)
                 )
             ),
         upsertView: (input: SavedViewUpsertInput) => {
@@ -93,6 +118,7 @@ function makeViewsRepository(readable: ReadonlySet<string>) {
                 id: nextId(),
                 ownerId: input.ownerId,
                 projectId: input.projectId,
+                organizationId: input.organizationId,
                 scope: input.scope,
                 screen: input.screen,
                 name: input.name,
@@ -125,14 +151,19 @@ function makeViewsRepository(readable: ReadonlySet<string>) {
             rows.splice(index, 1)
             return Effect.succeed(true)
         },
-        canReadProject: (projectId, userId) =>
-            Effect.succeed(canRead(projectId, userId)),
-        readableProjectIds: (userId) =>
+        canReadProject: (projectId, userId, organizationId) =>
+            Effect.succeed(canRead(projectId, userId, organizationId)),
+        readableProjectIds: (userId, organizationId) =>
             Effect.succeed(
                 [...readable]
                     .filter((entry) => entry.startsWith(`${userId}:`))
                     .map((entry) => entry.slice(userId.length + 1))
+                    .filter(
+                        (projectId) => projectOrg(projectId) === organizationId
+                    )
             ),
+        isOrganizationMember: (organizationId, userId) =>
+            Effect.succeed(memberships.has(`${organizationId}:${userId}`)),
     }
     return { repository, rows }
 }
@@ -272,8 +303,14 @@ function makeShortcutsRepository() {
     return { repository, recents, favourites }
 }
 
-function makeService(readable: ReadonlySet<string> = new Set()) {
-    const views = makeViewsRepository(readable)
+function makeService(
+    readable: ReadonlySet<string> = new Set(),
+    options: {
+        readonly memberships?: ReadonlySet<string>
+        readonly projectOrganizations?: ReadonlyMap<string, string>
+    } = {}
+) {
+    const views = makeViewsRepository(readable, options)
     const shortcuts = makeShortcutsRepository()
     const service = new SavedViewsService.live()
     const run = <A, E>(
@@ -292,7 +329,11 @@ function makeService(readable: ReadonlySet<string> = new Set()) {
                 Effect.provideService(DatabasePort, { db: {} } as never)
             )
         )
-    return { service, run, views, shortcuts }
+    const runIn = <A, E>(
+        organizationId: string,
+        effect: Effect.Effect<A, E, SavedViewsServiceReads>
+    ): Promise<A> => runWithTenant(organizationId, () => run(effect))
+    return { service, run, runIn, views, shortcuts }
 }
 
 const serviceEffect = <A, E>(
@@ -461,6 +502,238 @@ describe('SavedViewsService.createView', () => {
 
         expect(mine.items.map((view) => view.name)).toEqual(['Team'])
         expect(stranger.items).toEqual([])
+    })
+})
+
+describe('SavedViewsService organization scope', () => {
+    const ORG_A = 'org-a'
+    const ORG_B = 'org-b'
+
+    it('creates an organization view for a member and derives the tenant from the active organization', async () => {
+        const { service, runIn, views } = makeService(new Set(), {
+            memberships: new Set([`${ORG_A}:user-1`]),
+        })
+
+        const created = await runIn(
+            ORG_A,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Org databases',
+                    scope: 'organization',
+                    // A spoofed body tenant must be ignored; the active tenant wins.
+                    organizationId: ORG_B,
+                    screen: 'databases',
+                    filters: { engine: 'postgres' },
+                })
+            )
+        )
+        expect(created).toMatchObject({
+            scope: 'organization',
+            organizationId: ORG_A,
+            projectId: null,
+            screen: 'databases',
+        })
+        expect(created.stale).toBe(false)
+        expect(views.rows).toHaveLength(1)
+    })
+
+    it('refuses an organization view to a non-member with a typed forbidden error', async () => {
+        const { service, runIn, views } = makeService(new Set(), {
+            memberships: new Set([`${ORG_A}:user-1`]),
+        })
+
+        await expect(
+            runIn(
+                ORG_A,
+                serviceEffect(
+                    service.createView('user-2', {
+                        name: 'Org databases',
+                        scope: 'organization',
+                        screen: 'databases',
+                        filters: {},
+                    })
+                )
+            )
+        ).rejects.toMatchObject({ _tag: 'SavedViewOrganizationForbiddenError' })
+        expect(views.rows).toHaveLength(0)
+    })
+
+    it('upserts per organization + screen + name and keeps another organization separate', async () => {
+        const { service, runIn, views } = makeService(new Set(), {
+            memberships: new Set([`${ORG_A}:user-1`, `${ORG_B}:user-1`]),
+        })
+
+        const first = await runIn(
+            ORG_A,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Org view',
+                    scope: 'organization',
+                    screen: 'requests',
+                    filters: { range: '15m' },
+                })
+            )
+        )
+        const second = await runIn(
+            ORG_A,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: ' Org view ',
+                    scope: 'organization',
+                    screen: 'requests',
+                    filters: { range: '24h' },
+                })
+            )
+        )
+        const otherOrg = await runIn(
+            ORG_B,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Org view',
+                    scope: 'organization',
+                    screen: 'requests',
+                    filters: { range: '1h' },
+                })
+            )
+        )
+        expect(second.id).toBe(first.id)
+        expect(second.filters).toEqual({ range: '24h' })
+        expect(otherOrg.id).not.toBe(first.id)
+        expect(otherOrg.organizationId).toBe(ORG_B)
+        expect(views.rows).toHaveLength(2)
+
+        await runIn(
+            ORG_A,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Sibling',
+                    scope: 'organization',
+                    screen: 'requests',
+                    filters: {},
+                })
+            )
+        )
+        await expect(
+            runIn(
+                ORG_A,
+                serviceEffect(
+                    service.updateView('user-1', first.id, { name: 'Sibling' })
+                )
+            )
+        ).rejects.toMatchObject({ _tag: 'SavedViewNameTakenError' })
+    })
+
+    it('isolates organization views across tenants and requires membership to list, patch or delete', async () => {
+        const { service, runIn } = makeService(new Set(), {
+            memberships: new Set([
+                `${ORG_A}:user-1`,
+                `${ORG_A}:user-3`,
+                `${ORG_B}:user-1`,
+            ]),
+        })
+
+        const view = await runIn(
+            ORG_A,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Shared org view',
+                    scope: 'organization',
+                    screen: 'inbox',
+                    filters: { state: 'open' },
+                })
+            )
+        )
+
+        const memberA = await runIn(
+            ORG_A,
+            serviceEffect(service.listViews('user-3', {}))
+        )
+        expect(memberA.items.map((item) => item.id)).toEqual([view.id])
+
+        const nonMemberA = await runIn(
+            ORG_A,
+            serviceEffect(service.listViews('user-2', {}))
+        )
+        expect(nonMemberA.items).toEqual([])
+
+        const sameUserOtherTenant = await runIn(
+            ORG_B,
+            serviceEffect(service.listViews('user-1', {}))
+        )
+        expect(sameUserOtherTenant.items).toEqual([])
+
+        // Cross-tenant and non-member patch/delete answer the missing-id not-found.
+        await expect(
+            runIn(
+                ORG_B,
+                serviceEffect(
+                    service.updateView('user-1', view.id, { name: 'Hijack' })
+                )
+            )
+        ).rejects.toMatchObject({ _tag: 'SavedViewNotFoundError' })
+        await expect(
+            runIn(ORG_B, serviceEffect(service.removeView('user-1', view.id)))
+        ).rejects.toMatchObject({ _tag: 'SavedViewNotFoundError' })
+        await expect(
+            runIn(
+                ORG_A,
+                serviceEffect(service.updateView('user-2', view.id, {}))
+            )
+        ).rejects.toMatchObject({ _tag: 'SavedViewNotFoundError' })
+
+        const renamed = await runIn(
+            ORG_A,
+            serviceEffect(
+                service.updateView('user-3', view.id, { name: 'Renamed' })
+            )
+        )
+        expect(renamed.name).toBe('Renamed')
+    })
+
+    it('tenant-filters project reads and writes to the active organization', async () => {
+        const projectId = '22222222-2222-4222-8222-222222222222'
+        const projectOrganizations = new Map([[projectId, ORG_A]])
+        const { service, runIn } = makeService(
+            new Set([`user-1:${projectId}`]),
+            {
+                memberships: new Set([`${ORG_A}:user-1`, `${ORG_B}:user-1`]),
+                projectOrganizations,
+            }
+        )
+
+        const view = await runIn(
+            ORG_A,
+            serviceEffect(
+                service.createView('user-1', {
+                    name: 'Project team',
+                    scope: 'project',
+                    projectId,
+                    screen: 'previews',
+                    filters: { status: 'ready' },
+                })
+            )
+        )
+        expect(view.projectId).toBe(projectId)
+
+        const filteredOut = await runIn(
+            ORG_B,
+            serviceEffect(service.listViews('user-1', {}))
+        )
+        expect(filteredOut.items).toEqual([])
+        await expect(
+            runIn(
+                ORG_B,
+                serviceEffect(
+                    service.createView('user-1', {
+                        name: 'Wrong tenant',
+                        scope: 'project',
+                        projectId,
+                        screen: 'previews',
+                        filters: {},
+                    })
+                )
+            )
+        ).rejects.toMatchObject({ _tag: 'SavedViewProjectNotFoundError' })
     })
 })
 

@@ -12,7 +12,8 @@ import { RuntimeInvalid } from '../../../../core/runtime.errors'
  *
  * Claims:
  * `aud` (deployer-runtime), `v` (1), `jti` (credential id), `gen` (rotation
- * generation), `org` (organization id), `project`, `environment`, `service`
+ * generation), `org` (organization id), `project`, `environment`,
+ * `environmentId` (environment UUID, emitted when provided), `service`
  * (`sub` mirrors it), `workload`, `deployment`, `node` (agent node id),
  * `scopes`, `iat`, `exp`.
  */
@@ -24,11 +25,15 @@ export type WorkloadTokenClaims = {
     readonly org: string
     readonly project: string
     readonly environment: string
+    readonly environmentId?: string
     readonly service: string
     readonly sub: string
     readonly workload: string
     readonly deployment: string
+    /** Primary (compatibility) node id. For multi-node tokens this is the first sorted target. */
     readonly node: string
+    /** Sorted target node set for multi-node credentials; omitted on legacy single-node mints. */
+    readonly nodes?: readonly string[]
     readonly scopes: readonly WorkloadTokenScope[]
     readonly iat: number
     readonly exp: number
@@ -41,10 +46,13 @@ export type WorkloadTokenClaimsInput = {
     readonly organizationId: string
     readonly projectId: string
     readonly environment: string
+    readonly environmentId?: string | null
     readonly serviceId: string
     readonly workloadId: string
     readonly deploymentId: string
     readonly nodeId: string
+    /** Explicit target node set; when present `nodes` carries the sorted unique set. */
+    readonly nodeIds?: readonly string[]
     readonly scopes?: readonly string[]
 }
 
@@ -71,6 +79,8 @@ export const WORKLOAD_TOKEN_ROTATION_OVERLAP_SECONDS = 72 * 60 * 60
 export const WORKLOAD_TOKEN_SCOPES = [
     'identity',
     'discovery',
+    'config.read',
+    'flags.read',
     'logs.read',
 ] as const
 export type WorkloadTokenScope = (typeof WORKLOAD_TOKEN_SCOPES)[number]
@@ -81,6 +91,16 @@ export const DEFAULT_WORKLOAD_TOKEN_SCOPES: readonly WorkloadTokenScope[] =
 
 const isWorkloadTokenScope = (value: string): value is WorkloadTokenScope =>
     (WORKLOAD_TOKEN_SCOPES as readonly string[]).includes(value)
+
+export const WORKLOAD_TOKEN_ENVIRONMENT_ID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export function isWorkloadTokenEnvironmentId(value: unknown): value is string {
+    return (
+        typeof value === 'string' &&
+        WORKLOAD_TOKEN_ENVIRONMENT_ID_PATTERN.test(value)
+    )
+}
 
 export class WorkloadTokenInvalidScopeError extends RuntimeInvalid {
     constructor(requested: string) {
@@ -120,6 +140,17 @@ export class WorkloadTokenMintError extends RuntimeInvalid {
     }
 }
 
+/**
+ * Raised when a workload token cannot be bound to its environment because the
+ * deployment has no valid environment UUID. Fail-closed: the attempt must not
+ * launch without an environment-scoped runtime identity.
+ */
+export class WorkloadTokenIdentityError extends RuntimeInvalid {
+    constructor(reason: string) {
+        super({ reason })
+    }
+}
+
 const WORKLOAD_TOKEN_HEADER = {
     alg: WORKLOAD_TOKEN_ALGORITHM,
     typ: WORKLOAD_TOKEN_TYPE,
@@ -143,7 +174,27 @@ export function buildWorkloadToken(
         })
     }
 
+    const environmentId = claims.environmentId ?? null
+    if (
+        environmentId !== null &&
+        !isWorkloadTokenEnvironmentId(environmentId)
+    ) {
+        throw new WorkloadTokenIdentityError(
+            'Cannot mint a workload runtime token: the deployment environment id is not a valid UUID. ' +
+                'Refusing to start a workload without its scoped runtime identity.'
+        )
+    }
+
     const scopes = normalizeWorkloadTokenScopes(claims.scopes)
+    const nodes =
+        claims.nodeIds === undefined
+            ? null
+            : [...new Set(claims.nodeIds.filter((id) => id.length > 0))].sort()
+    if (nodes !== null && nodes.length === 0) {
+        throw new WorkloadTokenIdentityError(
+            'Cannot mint a workload runtime token: the target node set is empty.'
+        )
+    }
     const payload: WorkloadTokenClaims = {
         aud: WORKLOAD_TOKEN_AUDIENCE,
         v: WORKLOAD_TOKEN_VERSION,
@@ -152,11 +203,13 @@ export function buildWorkloadToken(
         org: claims.organizationId,
         project: claims.projectId,
         environment: claims.environment,
+        ...(environmentId === null ? {} : { environmentId }),
         service: claims.serviceId,
         sub: claims.serviceId,
         workload: claims.workloadId,
         deployment: claims.deploymentId,
-        node: claims.nodeId,
+        node: nodes === null ? claims.nodeId : (nodes[0] ?? claims.nodeId),
+        ...(nodes === null ? {} : { nodes }),
         scopes,
         iat: nowSeconds,
         exp: nowSeconds + WORKLOAD_TOKEN_TTL_SECONDS,

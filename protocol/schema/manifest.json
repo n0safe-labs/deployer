@@ -26,6 +26,82 @@
       "name": "runtimeLogStreamQuery"
     },
     {
+      "file": "runtimeLogEmitInput.json",
+      "name": "runtimeLogEmitInput"
+    },
+    {
+      "file": "runtimeLogEmitResult.json",
+      "name": "runtimeLogEmitResult"
+    },
+    {
+      "file": "runtimeLogHistoryQuery.json",
+      "name": "runtimeLogHistoryQuery"
+    },
+    {
+      "file": "runtimeLogHistoryPage.json",
+      "name": "runtimeLogHistoryPage"
+    },
+    {
+      "file": "runtimeLogHistoryLine.json",
+      "name": "runtimeLogHistoryLine"
+    },
+    {
+      "file": "runtimeLogHistoryStreamQuery.json",
+      "name": "runtimeLogHistoryStreamQuery"
+    },
+    {
+      "file": "runtimeMetricsCatalog.json",
+      "name": "runtimeMetricsCatalog"
+    },
+    {
+      "file": "runtimeMetricsSeries.json",
+      "name": "runtimeMetricsSeries"
+    },
+    {
+      "file": "runtimeMetricsSeriesQuery.json",
+      "name": "runtimeMetricsSeriesQuery"
+    },
+    {
+      "file": "runtimeMetricsScrape.json",
+      "name": "runtimeMetricsScrape"
+    },
+    {
+      "file": "runtimeUsage.json",
+      "name": "runtimeUsage"
+    },
+    {
+      "file": "runtimeUsageQuery.json",
+      "name": "runtimeUsageQuery"
+    },
+    {
+      "file": "runtimeUsageRead.json",
+      "name": "runtimeUsageRead"
+    },
+    {
+      "file": "runtimeUsageRecordInput.json",
+      "name": "runtimeUsageRecordInput"
+    },
+    {
+      "file": "runtimeUsageRecordResult.json",
+      "name": "runtimeUsageRecordResult"
+    },
+    {
+      "file": "runtimeHealthHistoryPage.json",
+      "name": "runtimeHealthHistoryPage"
+    },
+    {
+      "file": "runtimeHealthHistoryQuery.json",
+      "name": "runtimeHealthHistoryQuery"
+    },
+    {
+      "file": "runtimeHealthReport.json",
+      "name": "runtimeHealthReport"
+    },
+    {
+      "file": "runtimeHealthReportInput.json",
+      "name": "runtimeHealthReportInput"
+    },
+    {
       "file": "runtimeErrorBody.json",
       "name": "runtimeErrorBody"
     },
@@ -36,6 +112,246 @@
     {
       "file": "runtimePaginationPage.json",
       "name": "runtimePaginationPage"
+    },
+    {
+      "file": "runtimeDeployment.json",
+      "name": "runtimeDeployment"
+    },
+    {
+      "file": "runtimeConfigSnapshot.json",
+      "name": "runtimeConfigSnapshot"
+    },
+    {
+      "file": "runtimeConfigWatchEvent.json",
+      "name": "runtimeConfigWatchEvent"
+    },
+    {
+      "file": "runtimeConfigWatchQuery.json",
+      "name": "runtimeConfigWatchQuery"
+    },
+    {
+      "file": "runtimeFlagSnapshot.json",
+      "name": "runtimeFlagSnapshot"
+    },
+    {
+      "file": "runtimeFlagEvaluation.json",
+      "name": "runtimeFlagEvaluation"
+    },
+    {
+      "file": "runtimeFlagEvaluateInput.json",
+      "name": "runtimeFlagEvaluateInput"
+    },
+    {
+      "file": "runtimeFlagWatchEvent.json",
+      "name": "runtimeFlagWatchEvent"
+    },
+    {
+      "file": "runtimeFlagWatchQuery.json",
+      "name": "runtimeFlagWatchQuery"
+    },
+    {
+      "file": "runtimeStorageVolumes.json",
+      "name": "runtimeStorageVolumes"
+    },
+    {
+      "file": "runtimeStoragePresignInput.json",
+      "name": "runtimeStoragePresignInput"
+    },
+    {
+      "file": "runtimeStoragePresign.json",
+      "name": "runtimeStoragePresign"
+    },
+    {
+      "file": "runtimeStorageCredentialRedeemInput.json",
+      "name": "runtimeStorageCredentialRedeemInput"
+    },
+    {
+      "file": "runtimeStorageCredentialRedeem.json",
+      "name": "runtimeStorageCredentialRedeem"
+    },
+    {
+      "file": "runtimeDatabasesList.json",
+      "name": "runtimeDatabasesList"
+    },
+    {
+      "file": "runtimeDatabaseConnectionHelper.json",
+      "name": "runtimeDatabaseConnectionHelper"
+    },
+    {
+      "file": "runtimeDatabaseRotateInput.json",
+      "name": "runtimeDatabaseRotateInput"
+    },
+    {
+      "file": "runtimeDatabaseRotate.json",
+      "name": "runtimeDatabaseRotate"
+    },
+    {
+      "file": "runtimeDatabaseBranch.json",
+      "name": "runtimeDatabaseBranch"
+    },
+    {
+      "file": "runtimeDatabaseBranchesList.json",
+      "name": "runtimeDatabaseBranchesList"
+    },
+    {
+      "file": "runtimeDatabaseBranchCreateInput.json",
+      "name": "runtimeDatabaseBranchCreateInput"
+    },
+    {
+      "file": "runtimeDatabaseBranchDelete.json",
+      "name": "runtimeDatabaseBranchDelete"
+    },
+    {
+      "file": "runtimeSecretsList.json",
+      "name": "runtimeSecretsList"
+    },
+    {
+      "file": "runtimeSecretMetadata.json",
+      "name": "runtimeSecretMetadata"
+    },
+    {
+      "file": "runtimeSecretReadInput.json",
+      "name": "runtimeSecretReadInput"
+    },
+    {
+      "file": "runtimeSecretRead.json",
+      "name": "runtimeSecretRead"
+    },
+    {
+      "file": "runtimeSecretRotateInput.json",
+      "name": "runtimeSecretRotateInput"
+    },
+    {
+      "file": "runtimeSecretRotate.json",
+      "name": "runtimeSecretRotate"
+    },
+    {
+      "file": "runtimeProcess.json",
+      "name": "runtimeProcess"
+    },
+    {
+      "file": "runtimeProcessList.json",
+      "name": "runtimeProcessList"
+    },
+    {
+      "file": "runtimeProcessCreateInput.json",
+      "name": "runtimeProcessCreateInput"
+    },
+    {
+      "file": "runtimeProcessExecInput.json",
+      "name": "runtimeProcessExecInput"
+    },
+    {
+      "file": "runtimeProcessExec.json",
+      "name": "runtimeProcessExec"
+    },
+    {
+      "file": "runtimeProcessLogLine.json",
+      "name": "runtimeProcessLogLine"
+    },
+    {
+      "file": "runtimeProcessLogsQuery.json",
+      "name": "runtimeProcessLogsQuery"
+    },
+    {
+      "file": "runtimeProcessTaskInput.json",
+      "name": "runtimeProcessTaskInput"
+    },
+    {
+      "file": "runtimeProcessTask.json",
+      "name": "runtimeProcessTask"
+    },
+    {
+      "file": "runtimeJob.json",
+      "name": "runtimeJob"
+    },
+    {
+      "file": "runtimeJobEnqueueInput.json",
+      "name": "runtimeJobEnqueueInput"
+    },
+    {
+      "file": "runtimeJobsListQuery.json",
+      "name": "runtimeJobsListQuery"
+    },
+    {
+      "file": "runtimeJobsList.json",
+      "name": "runtimeJobsList"
+    },
+    {
+      "file": "runtimeJobAwaitInput.json",
+      "name": "runtimeJobAwaitInput"
+    },
+    {
+      "file": "runtimeSchedule.json",
+      "name": "runtimeSchedule"
+    },
+    {
+      "file": "runtimeScheduleCreateInput.json",
+      "name": "runtimeScheduleCreateInput"
+    },
+    {
+      "file": "runtimeScheduleUpdateInput.json",
+      "name": "runtimeScheduleUpdateInput"
+    },
+    {
+      "file": "runtimeScheduleActionInput.json",
+      "name": "runtimeScheduleActionInput"
+    },
+    {
+      "file": "runtimeScheduleList.json",
+      "name": "runtimeScheduleList"
+    },
+    {
+      "file": "runtimeScheduleRun.json",
+      "name": "runtimeScheduleRun"
+    },
+    {
+      "file": "runtimeScheduleRunsListQuery.json",
+      "name": "runtimeScheduleRunsListQuery"
+    },
+    {
+      "file": "runtimeScheduleRunsList.json",
+      "name": "runtimeScheduleRunsList"
+    },
+    {
+      "file": "runtimeEventPublishInput.json",
+      "name": "runtimeEventPublishInput"
+    },
+    {
+      "file": "runtimeEventPublish.json",
+      "name": "runtimeEventPublish"
+    },
+    {
+      "file": "runtimeLifecycleEvent.json",
+      "name": "runtimeLifecycleEvent"
+    },
+    {
+      "file": "runtimeLifecycleStreamQuery.json",
+      "name": "runtimeLifecycleStreamQuery"
+    },
+    {
+      "file": "runtimePeerAssertionMintInput.json",
+      "name": "runtimePeerAssertionMintInput"
+    },
+    {
+      "file": "runtimePeerAssertionMintOutput.json",
+      "name": "runtimePeerAssertionMintOutput"
+    },
+    {
+      "file": "runtimePeerAssertionVerifyInput.json",
+      "name": "runtimePeerAssertionVerifyInput"
+    },
+    {
+      "file": "runtimePeerAssertionVerifyOutput.json",
+      "name": "runtimePeerAssertionVerifyOutput"
+    },
+    {
+      "file": "runtimeAccessLogQuery.json",
+      "name": "runtimeAccessLogQuery"
+    },
+    {
+      "file": "runtimeAccessLogResponse.json",
+      "name": "runtimeAccessLogResponse"
     }
   ]
 }

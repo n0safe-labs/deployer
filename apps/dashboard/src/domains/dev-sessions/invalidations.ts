@@ -16,7 +16,7 @@ export const devSessionsInvalidations = defineInvalidations(
     {
         start: ({ keys }) => [keys.current()],
         stop: ({ keys }) => [keys.current()],
-        heartbeat: ({ keys }) => [keys.current()],
+        heartbeat: ({ keys }) => [keys.current(), keys.history()],
         setCapability: ({ keys }) => [keys.current()],
     }
 )

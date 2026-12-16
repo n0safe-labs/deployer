@@ -61,6 +61,7 @@ export type OpenBuildAttemptInput = {
     readonly serviceId: string | null
     readonly builderRequested: string | null
     readonly sourceRef: string | null
+    readonly metadata?: Record<string, unknown> | null
 }
 
 export type OpenedBuildAttempt = {
@@ -134,6 +135,7 @@ export function openBuildAttempt(
                 builderRequested: input.builderRequested,
                 state: 'queued',
                 sourceRef: input.sourceRef,
+                metadata: input.metadata ?? null,
                 createdAt: now,
                 updatedAt: now,
             })

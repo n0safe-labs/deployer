@@ -113,7 +113,13 @@ export const groupSettingsExplainContract = standard
             .params(
                 (p) => p`/groups/${p('groupId', z.uuid())}/settings/explain`
             )
-            .query(z.object({ key: z.string().min(1) }))
+            .query(
+                z.object({
+                    key: z.string().min(1),
+                    /** Environment lens; absent/null resolves unscoped rows only (back-compatible). */
+                    envKind: z.string().min(1).optional(),
+                })
+            )
     )
     .output(groupSettingsExplainSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])

@@ -2,7 +2,11 @@ import type { TargetGuardOptions } from '@deployer/shared/core/modules/notificat
 
 import { buildWebhookBody } from './webhooks.payload'
 import { redactWebhookError } from './webhooks.redaction'
-import { signWebhookPayload, webhookTimestampSeconds } from './webhooks.signing'
+import {
+    signWebhookPayload,
+    webhookSigningSecrets,
+    webhookTimestampSeconds,
+} from './webhooks.signing'
 import { resolveWebhookTarget } from './webhooks.target'
 import { NodeWebhookTransport } from './webhooks.transport'
 
@@ -32,6 +36,7 @@ const RESERVED = new Set([
     'content-type',
     'user-agent',
     'x-deployer-signature',
+    'x-deployer-signature-previous',
     'x-deployer-timestamp',
     'x-deployer-event',
     'x-deployer-delivery',
@@ -91,13 +96,24 @@ export class WebhookSender {
                 occurredAt: delivery.occurredAt,
                 payload: delivery.payload,
             })
-            const timestamp = webhookTimestampSeconds(this.now())
+            const nowMs = this.now()
+            const timestamp = webhookTimestampSeconds(nowMs)
+            const signingSecrets = webhookSigningSecrets(subscription, nowMs)
             const signature = signWebhookPayload({
-                secret: subscription.secret,
+                secret: signingSecrets.current,
                 timestamp,
                 eventId: delivery.eventId,
                 body,
             })
+            const previousSignature =
+                signingSecrets.previous === null
+                    ? null
+                    : signWebhookPayload({
+                          secret: signingSecrets.previous,
+                          timestamp,
+                          eventId: delivery.eventId,
+                          body,
+                      })
 
             const headers: Record<string, string> = { ...FIXED_HEADERS }
             for (const [name, value] of Object.entries(
@@ -109,6 +125,9 @@ export class WebhookSender {
             }
             headers['content-type'] = FIXED_HEADERS['content-type']
             headers['x-deployer-signature'] = signature
+            if (previousSignature !== null) {
+                headers['x-deployer-signature-previous'] = previousSignature
+            }
             headers['x-deployer-timestamp'] = timestamp
             headers['x-deployer-event'] = delivery.eventType
             headers['x-deployer-delivery'] = delivery.eventId

@@ -2,6 +2,12 @@ import { describeRunner, type RunnerDecl } from './models/runner'
 
 import type { ReleasePolicy } from './models/rules'
 
+import type {
+    GitConnectionStatus,
+    GitProvider,
+    GitProviderConnection,
+} from '@deployer/bff-contracts/modules/previews'
+
 /**
  * Where a component comes from, and how it becomes something that runs.
  *
@@ -48,7 +54,8 @@ export type ProviderValue =
     | 'service'
 
 /** Which list of connected accounts a provider draws from. */
-export type ConnectionKind = 'github' | 'gitlab' | 'registry' | null
+export type ConnectionKind =
+    'github' | 'gitlab' | 'bitbucket' | 'gitea' | 'registry' | null
 
 export interface ProviderKind {
     value: ProviderValue
@@ -91,9 +98,9 @@ export const PROVIDERS: readonly ProviderKind[] = [
         value: 'bitbucket',
         family: 'git',
         label: 'Bitbucket',
-        hint: 'A Bitbucket Cloud repository, through an access token.',
-        connection: null,
-        connectionRequired: false,
+        hint: 'A Bitbucket Cloud repository, through a connected account.',
+        connection: 'bitbucket',
+        connectionRequired: true,
         host: 'bitbucket.org',
         yields: 'code',
     },
@@ -102,8 +109,8 @@ export const PROVIDERS: readonly ProviderKind[] = [
         family: 'git',
         label: 'Gitea or Forgejo',
         hint: 'A self-hosted Gitea, Forgejo or Codeberg repository.',
-        connection: null,
-        connectionRequired: false,
+        connection: 'gitea',
+        connectionRequired: true,
         host: null,
         yields: 'code',
     },
@@ -271,10 +278,92 @@ export interface SourceConnection {
     id: string
     kind: Exclude<ConnectionKind, null>
     name: string
-    /** For a registry: its type and host. For GitLab: its URL. */
+    /** For a registry: its type and host. For Git: account login or API address. */
     detail: string
     registryType?: string
     active: boolean
+    /** The mirrored legacy provider-app row id the runtime credential resolver keys on. */
+    legacyAppId?: string | null
+    /** The API base URL of a git connection, used to build a Gitea repository URL. */
+    baseUrl?: string
+    /** Why the last probe did not prove this connection usable, in provider-aware words. */
+    refusal?: string | null
+}
+
+const GIT_PROVIDER_LABEL: Record<GitProvider, string> = {
+    github: 'GitHub',
+    gitlab: 'GitLab',
+    bitbucket: 'Bitbucket',
+    gitea: 'Gitea',
+}
+
+/** Provider-aware words for a connection that cannot run a provider read. */
+export function gitConnectionRefusalLabel(
+    status: GitConnectionStatus,
+    provider: GitProvider
+): string | null {
+    const label = GIT_PROVIDER_LABEL[provider]
+    switch (status) {
+        case 'connected':
+            return null
+        case 'not_configured':
+            return `${label} not connected`
+        case 'unauthorized':
+            return `${label} refused the credential`
+        case 'error':
+            return `${label} did not answer as configured`
+    }
+}
+
+/**
+ * Map one canonical unified git connection onto the source picker's account
+ * vocabulary. Both the legacy GitHub/GitLab account endpoints and the unified
+ * connection list feed this one shape, but the picker reads only the unified
+ * list so there is one source of truth.
+ */
+export function sourceConnectionFromGit(
+    connection: GitProviderConnection
+): SourceConnection {
+    const connectionRefusal = gitConnectionRefusalLabel(
+        connection.status,
+        connection.provider
+    )
+    const refusal =
+        connectionRefusal ??
+        (connection.isActive
+            ? null
+            : `${GIT_PROVIDER_LABEL[connection.provider]} connection is switched off`)
+    return {
+        id: connection.id,
+        kind: connection.provider,
+        name: connection.name,
+        detail:
+            connection.accountLogin ??
+            connection.username ??
+            connection.baseUrl,
+        active: connection.isActive && refusal === null,
+        legacyAppId: connection.legacyAppId,
+        baseUrl: connection.baseUrl,
+        refusal,
+    }
+}
+
+/** The location a picked repository is stored as: `owner/name`, or a URL for Gitea. */
+export function repositoryLocationFor(
+    provider: ProviderValue,
+    fullName: string,
+    connection?: Pick<SourceConnection, 'baseUrl'> | null
+): string {
+    if (provider !== 'gitea') return fullName
+    const base = connection?.baseUrl?.trim() ?? ''
+    if (base === '') return fullName
+    try {
+        const parsed = new URL(base)
+        const prefix = parsed.pathname.replace(/\/+$/, '')
+        return `${parsed.origin}${prefix}/${fullName.replace(/^\/+/, '')}`
+    } catch {
+        return fullName
+    }
 }
 
 /** The connected accounts that can serve this provider. */
@@ -942,11 +1031,16 @@ export function sourceProblems(
                 : `${who} needs a ${kind.label} account chosen.`
         )
     }
-    if (
-        source.connectionId !== null &&
-        !connections.some((entry) => entry.id === source.connectionId)
-    )
+    const chosenConnection =
+        source.connectionId === null
+            ? undefined
+            : connections.find((entry) => entry.id === source.connectionId)
+    if (source.connectionId !== null && chosenConnection === undefined)
         problems.push(`${who}: the connected account no longer exists.`)
+    if (chosenConnection !== undefined && !chosenConnection.active)
+        problems.push(
+            `${who}: ${chosenConnection.refusal ?? `${kind.label} connection is not working`}. Probe it again or choose another account.`
+        )
     const registryAccount = connections.find(
         (entry) => entry.id === source.connectionId && entry.kind === 'registry'
     )
@@ -1145,10 +1239,14 @@ export function describeTrigger(source: SourceDecl): string {
 
 // ── what the platform API understands today ──────────────────────────────────
 
+export type GitServiceProvider = 'github' | 'gitlab' | 'bitbucket' | 'gitea'
+
 export interface ApiSource {
     source: 'git' | 'image'
     repositoryUrl?: string
     branch?: string
+    /** Which git provider owns the repository; absent for a generic git URL. */
+    provider?: GitServiceProvider
     image?: string
     /** False when the API cannot hold this provider yet: the row is created as a placeholder and the model keeps the truth. */
     native: boolean
@@ -1179,9 +1277,17 @@ export function apiSourceOf(
             base !== undefined
                 ? `${base}${source.location.trim()}`
                 : source.location.trim()
+        const provider =
+            source.provider === 'github' ||
+            source.provider === 'gitlab' ||
+            source.provider === 'bitbucket' ||
+            source.provider === 'gitea'
+                ? source.provider
+                : undefined
         return {
             source: 'git',
             repositoryUrl: url,
+            ...(provider === undefined ? {} : { provider }),
             ...(source.refType === 'branch' && source.ref.trim() !== ''
                 ? { branch: source.ref.trim() }
                 : {}),

@@ -1,9 +1,10 @@
 import { rankInRoles, SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
-import type {
-    SearchKind,
-    SearchRequestQuery,
-    SearchResponse,
-    SearchResultItem,
+import {
+    searchKinds,
+    type SearchKind,
+    type SearchRequestQuery,
+    type SearchResponse,
+    type SearchResultItem,
 } from '@deployer/bff-contracts/modules/search'
 
 import {
@@ -43,6 +44,17 @@ import {
  *   (`superAdmin`/`admin`/`operator`, incident.controller) over platform-wide
  *   rows that carry no tenant or project column. Search replays exactly that
  *   audience and returns nothing to anyone else.
+ * - schedule — a schedule belongs to a service; visibility follows the service
+ *   rule (tenant + accessible project unless platform admin).
+ * - preview — a pull-request preview belongs to a project (and service);
+ *   visibility follows the project read roles unless a platform operator.
+ * - runbook — runbooks are platform-operator-only in the BFF (`requirePlatformRole`
+ *   on the inbox/runbooks controller) and carry `organization_id`; search shows
+ *   them only to platform operators, tenant-scoped, and never project-filters
+ *   an unreadable project.
+ * - template — the deployment-template catalogue is global (`is_system` rows)
+ *   and carries no tenant or project column; any authenticated caller may read
+ *   it, so search shows the catalogue to every signed-in caller.
  *
  * Every replicated rule errs toward showing LESS than the owning screen when
  * the sources disagree (a group grant without a collaborator row, say): search
@@ -75,6 +87,9 @@ export const MAX_QUERY_LENGTH = 100
 export const DEFAULT_LIMIT_PER_KIND = 5
 export const MIN_LIMIT_PER_KIND = 1
 export const MAX_LIMIT_PER_KIND = 20
+export const DEFAULT_PAGE_LIMIT = 20
+export const MIN_PAGE_LIMIT = 1
+export const MAX_PAGE_LIMIT = 100
 
 /**
  * The caller's visibility scope: who they are, the tenant they are acting in,
@@ -144,6 +159,20 @@ export function clampLimitPerKind(value: number | undefined): number {
     )
 }
 
+/** The global page size: default 20, clamped to 1..100, junk falls back. */
+export function clampPageLimit(value: number | undefined): number {
+    if (value === undefined || !Number.isFinite(value)) {
+        return DEFAULT_PAGE_LIMIT
+    }
+    return Math.min(MAX_PAGE_LIMIT, Math.max(MIN_PAGE_LIMIT, Math.trunc(value)))
+}
+
+/** A page offset clamped to a non-negative integer. */
+export function clampSearchOffset(value: number | undefined): number {
+    if (value === undefined || !Number.isFinite(value)) return 0
+    return Math.max(0, Math.trunc(value))
+}
+
 /**
  * Escape a literal for a SQL `LIKE`/`ILIKE` pattern: backslash first (it is the
  * escape character itself), then the `%` and `_` wildcards. Without this a
@@ -199,14 +228,10 @@ function compareItems(a: SearchResultItem, b: SearchResultItem): number {
 }
 
 function emptyCounts(): Record<SearchKind, number> {
-    return {
-        project: 0,
-        service: 0,
-        release: 0,
-        database: 0,
-        domain: 0,
-        incident: 0,
-    }
+    return Object.fromEntries(searchKinds.map((kind) => [kind, 0])) as Record<
+        SearchKind,
+        number
+    >
 }
 
 /** The zero response for an empty query: no kind is queried, nothing is counted. */
@@ -218,18 +243,33 @@ export function emptySearchResponse(query: string): SearchResponse {
  * Score, count, slice, merge — the one composition every search answers with.
  *
  * `counts` are the matching visible rows per kind BEFORE the per-kind slice;
- * `total` is their sum. Each kind keeps its best `limitPerKind` rows by the
- * ranking order, and the merged list is then ordered globally by score, so a
- * strong match in any kind outranks a weak one in another.
+ * `total` is their sum. Both reflect the optional kind/project filters, so a
+ * filtered response never counts rows the caller did not ask to see.
+ *
+ * Without `offset`/`limit` each kind keeps its best `limitPerKind` rows and the
+ * merged list is ordered globally by score (the historical palette contract).
+ * With either `offset` or `limit` present the fully ranked matches are paged
+ * globally: `[offset, offset + limit)` with limit 1..100 (default 20).
  */
 export function composeSearchResults(input: {
     readonly query: string
     readonly limitPerKind: number
     readonly candidates: readonly SearchCandidate[]
+    readonly kind?: SearchKind | undefined
+    readonly projectId?: string | undefined
+    readonly offset?: number | undefined
+    readonly limit?: number | undefined
 }): SearchResponse {
     const counts = emptyCounts()
     const scored: SearchResultItem[] = []
     for (const candidate of input.candidates) {
+        if (input.kind !== undefined && candidate.kind !== input.kind) continue
+        if (
+            input.projectId !== undefined &&
+            candidate.projectId !== input.projectId
+        ) {
+            continue
+        }
         let score = 0
         for (const text of candidate.scoreTexts) {
             score = Math.max(score, scoreForQuery(input.query, text))
@@ -247,26 +287,26 @@ export function composeSearchResults(input: {
         })
     }
 
-    const kinds: readonly SearchKind[] = [
-        'project',
-        'service',
-        'release',
-        'database',
-        'domain',
-        'incident',
-    ]
-    const items: SearchResultItem[] = []
-    for (const kind of kinds) {
-        const ofKind = scored
-            .filter((item) => item.kind === kind)
-            .sort(compareItems)
-        items.push(...ofKind.slice(0, input.limitPerKind))
+    const paginate = input.offset !== undefined || input.limit !== undefined
+    let items: SearchResultItem[]
+    if (paginate) {
+        const offset = clampSearchOffset(input.offset)
+        const limit = clampPageLimit(input.limit)
+        items = scored.sort(compareItems).slice(offset, offset + limit)
+    } else {
+        items = []
+        for (const kind of searchKinds) {
+            const ofKind = scored
+                .filter((item) => item.kind === kind)
+                .sort(compareItems)
+            items.push(...ofKind.slice(0, input.limitPerKind))
+        }
+        items.sort(compareItems)
     }
-    items.sort(compareItems)
 
     return {
         query: input.query,
-        total: kinds.reduce((sum, kind) => sum + counts[kind], 0),
+        total: searchKinds.reduce((sum, kind) => sum + counts[kind], 0),
         counts,
         items,
     }
@@ -422,6 +462,96 @@ export function toIncidentCandidates(
             scoreTexts: [name, generation.eventType, generation.resourceKey],
         }
     })
+}
+
+export type ScheduleSearchRow = {
+    readonly id: string
+    readonly serviceId: string
+    readonly serviceName: string
+    readonly name: string
+    readonly scheduleKind: string
+    readonly expression: string
+    readonly enabled: boolean
+    readonly projectId: string
+}
+
+export type PreviewSearchRow = {
+    readonly id: string
+    readonly serviceName: string
+    readonly pullRequestNumber: number
+    readonly repositoryFullName: string
+    readonly previewName: string
+    readonly status: string
+    readonly projectId: string
+}
+
+export type RunbookSearchRow = {
+    readonly id: string
+    readonly name: string
+    readonly description: string
+    readonly triggerKind: string
+    readonly enabled: boolean
+    readonly projectId: string | null
+}
+
+export type TemplateSearchRow = {
+    readonly id: string
+    readonly key: string
+    readonly name: string
+    readonly kind: string
+    readonly version: string
+    readonly status: string
+}
+
+export function toScheduleCandidate(row: ScheduleSearchRow): SearchCandidate {
+    return {
+        id: row.id,
+        kind: 'schedule',
+        name: row.name,
+        path: `/services/${row.serviceId}/schedules`,
+        subtitle: `${row.scheduleKind} · ${row.expression}${row.enabled ? '' : ' · disabled'}`,
+        projectId: row.projectId,
+        scoreTexts: [row.name],
+    }
+}
+
+export function toPreviewCandidate(row: PreviewSearchRow): SearchCandidate {
+    const name = `${row.serviceName} #${String(row.pullRequestNumber)}`
+    return {
+        id: row.id,
+        kind: 'preview',
+        name,
+        path: `/previews/${row.id}`,
+        subtitle: `${row.repositoryFullName} · ${row.status}`,
+        projectId: row.projectId,
+        scoreTexts: [name, row.repositoryFullName, row.previewName],
+    }
+}
+
+export function toRunbookCandidate(row: RunbookSearchRow): SearchCandidate {
+    return {
+        id: row.id,
+        kind: 'runbook',
+        name: row.name,
+        path: `/runbooks/${row.id}`,
+        subtitle:
+            nonEmpty(row.description) ??
+            `${row.triggerKind}${row.enabled ? '' : ' · disabled'}`,
+        projectId: row.projectId,
+        scoreTexts: [row.name, row.description],
+    }
+}
+
+export function toTemplateCandidate(row: TemplateSearchRow): SearchCandidate {
+    return {
+        id: row.id,
+        kind: 'template',
+        name: row.name,
+        path: `/templates/${row.id}`,
+        subtitle: `${row.kind} · ${row.version} · ${row.status}`,
+        projectId: null,
+        scoreTexts: [row.name, row.key],
+    }
 }
 
 /** What the controller hands the service, after the contract's coercion. */

@@ -1,0 +1,21 @@
+{
+    "name": "unary-logs-history-expired-cursor",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/history?cursor=hist_0",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "cursor_expired"
+        }
+    },
+    "requires": "fake-agent"
+}

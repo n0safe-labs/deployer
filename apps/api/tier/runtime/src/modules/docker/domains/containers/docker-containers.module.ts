@@ -1,5 +1,12 @@
+import { Effect } from 'effect'
+
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    GlobalDatabaseService,
+    type GlobalDatabaseServiceShape,
+} from '@deployer/shared/core/modules/database/services/global-database.service'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import {
     CoreEventStreamPoolService,
@@ -11,6 +18,10 @@ import { runtimeReplicaId } from '../../../../core/mesh/runtime-replica-id'
 import { DockerRepositoriesModule } from '../../repositories/docker-repositories.module'
 import { DockerRepository } from '../../repositories/facade/docker.repository'
 
+import {
+    ContainerMetricHistoryRepository,
+    DrizzleContainerMetricHistoryRepository,
+} from './events/container-metric-history.repository'
 import { DockerContainerMetricsStreamService } from './events/docker-container-metrics-stream.service'
 import {
     DOCKER_NODE_MESH,
@@ -35,17 +46,50 @@ import {
 } from './runtime/docker-container-access/docker-container-access'
 import { DockerContainerOps } from './runtime/docker-container-ops/docker-container-ops'
 import { containerStreamsOver } from './runtime/docker-container-streams'
-import { DockerTerminalSessions } from './runtime/docker-terminal-sessions'
+import {
+    createDockerTerminalSessions,
+    DockerTerminalSessions,
+} from './runtime/docker-terminal-sessions'
+import {
+    DrizzleTerminalHistoryRepository,
+    TerminalHistoryRepository,
+} from './runtime/terminal-history/terminal-history.repository'
 
 export class DockerContainersModule extends createModuleContext({
-    imports: [CoreDockerModule, EventsModule, DockerRepositoriesModule],
+    imports: [
+        CoreDockerModule,
+        EventsModule,
+        DockerRepositoriesModule,
+        DatabaseModule,
+    ],
     providers: [
         effectHostProvider(),
         // Built by factories rather than by decorator: they take collaborators, not Nest metadata.
         { provide: DockerContainerOps, useClass: DockerContainerOps.live },
         {
+            provide: TerminalHistoryRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new DrizzleTerminalHistoryRepository(database),
+            inject: [GlobalDatabaseService],
+        },
+        {
+            provide: ContainerMetricHistoryRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new DrizzleContainerMetricHistoryRepository(database),
+            inject: [GlobalDatabaseService],
+        },
+        {
             provide: DockerTerminalSessions,
-            useValue: DockerTerminalSessions.live,
+            useFactory: (history: TerminalHistoryRepository['Service']) =>
+                createDockerTerminalSessions({
+                    createSession: (session) =>
+                        Effect.runPromise(history.createSession(session)),
+                    appendEvent: (event) =>
+                        Effect.runPromise(history.appendEvent(event)),
+                    closeSession: (input) =>
+                        Effect.runPromise(history.closeSession(input)),
+                }),
+            inject: [TerminalHistoryRepository],
         },
         { provide: ContainerAccessMeshPort, useExisting: DOCKER_NODE_MESH },
         {
@@ -56,9 +100,20 @@ export class DockerContainersModule extends createModuleContext({
             provide: DockerContainerMetricsStreamService,
             useFactory: (
                 engine: DockerEngineShape,
-                pool: CoreEventStreamPoolServiceShape
-            ) => new DockerContainerMetricsStreamService(engine, pool),
-            inject: [DockerEngine, CoreEventStreamPoolService],
+                pool: CoreEventStreamPoolServiceShape,
+                history: ContainerMetricHistoryRepository['Service']
+            ) =>
+                new DockerContainerMetricsStreamService(engine, pool, {
+                    recordSamples: (samples) =>
+                        Effect.runPromise(history.recordSamples(samples)),
+                    pruneOlderThan: (cutoff) =>
+                        Effect.runPromise(history.pruneOlderThan(cutoff)),
+                }),
+            inject: [
+                DockerEngine,
+                CoreEventStreamPoolService,
+                ContainerMetricHistoryRepository,
+            ],
         },
         // The runtime asks the other nodes through the agent of its own node. The holder is empty until `joinRuntimeMesh` fills it,
         // and a runtime with no agent is simply alone on its node: every question to the mesh answers with nobody.
@@ -118,5 +173,7 @@ export class DockerContainersModule extends createModuleContext({
         ContainerAccessMeshPort,
         DockerContainerOps,
         DockerTerminalSessions,
+        TerminalHistoryRepository,
+        ContainerMetricHistoryRepository,
     ],
 }) {}

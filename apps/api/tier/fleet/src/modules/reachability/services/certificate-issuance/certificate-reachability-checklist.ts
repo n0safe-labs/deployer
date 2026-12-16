@@ -396,6 +396,10 @@ export function runCertificateReachabilityCheck(
             }
         }
 
+        // HTTP-01: Traefik's supervisor wires its own `httpchallenge` entrypoint only for
+        // Traefik-managed ACME resolvers; there is no fleet-side file/route injection capability
+        // that can answer an arbitrary ACME HTTP-01 token for platform-issued certificates. The
+        // honest result is a typed `challenge_unavailable` refusal naming the missing solver.
         checks.push(
             acme.challenge === 'dns-01'
                 ? {
@@ -408,9 +412,11 @@ export function runCertificateReachabilityCheck(
                       key: 'challenge',
                       status: 'failed',
                       detail: wildcard
-                          ? 'Wildcard certificate issuance requires the DNS-01 challenge; select dns-01 in TLS settings'
-                          : 'Platform certificate issuance requires the DNS-01 challenge; select dns-01 in TLS settings',
-                      dependency: 'ACME challenge (dns-01)',
+                          ? 'Wildcard certificate issuance requires the DNS-01 challenge; HTTP-01 cannot validate wildcards. Select dns-01 in TLS settings.'
+                          : 'HTTP-01 certificate issuance is unavailable: no Traefik HTTP-01 challenge solver (traefik-http-01-solver) is wired for platform-issued certificates. Use dns-01 or obtain the certificate manually.',
+                      dependency: wildcard
+                          ? 'ACME challenge (dns-01)'
+                          : 'traefik-http-01-solver',
                   }
         )
 

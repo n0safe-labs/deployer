@@ -48,7 +48,7 @@ import { PitrStore } from '../../repositories/pitr.repository'
 
 import {
     DatabaseBackupService,
-    databaseBackupRoot,
+    databaseBackupDestinationStatus,
 } from '../database-backup.service'
 import {
     ManagedDatabaseService,
@@ -662,11 +662,30 @@ export class ManagedDatabaseLifecycleServiceImpl {
                         )
                     }
 
+                    // The local artifact directory must be configured: no
+                    // writable-layer fallback. A missing local file may then
+                    // fall back to the recorded (checksum-verified) offsite copy.
+                    const localDestination = databaseBackupDestinationStatus()
+                    if (
+                        !localDestination.configured ||
+                        localDestination.path === null
+                    ) {
+                        return yield* Effect.fail(
+                            refusal(
+                                'backup_destination_not_configured',
+                                new RuntimeInvalid({
+                                    reason:
+                                        localDestination.reason ??
+                                        'backup_destination_not_configured: DATABASE_BACKUP_DIR is not set',
+                                })
+                            )
+                        )
+                    }
                     // A local artifact is preferred; a missing local file falls
                     // back to the recorded (checksum-verified) offsite copy. The
                     // helper proves the SHA-256 before anything is decrypted.
                     const loaded = yield* loadVerifiedBackupArtifact({
-                        root: databaseBackupRoot(),
+                        root: localDestination.path,
                         execution: {
                             id: execution.id,
                             storageKey: execution.storageKey,

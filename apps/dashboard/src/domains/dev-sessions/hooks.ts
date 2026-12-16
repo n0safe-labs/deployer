@@ -10,6 +10,7 @@ import { devSessionsEndpoints } from './endpoints'
 import { devSessionsInvalidations } from './invalidations'
 
 import type {
+    DevSessionHistoryResult,
     HeartbeatDevSessionInput,
     HeartbeatDevSessionResult,
     SetDevSessionCapabilityBody,
@@ -37,6 +38,26 @@ export function useCurrentDevSession(
         }),
         placeholderData: keepPreviousData,
         enabled: options.enabled ?? serviceId !== '',
+    })
+}
+
+export function useDevSessionHistory(
+    serviceId: string,
+    sessionId: string | null,
+    limit?: number
+) {
+    return useQuery({
+        ...devSessionsEndpoints.history.queryOptions({
+            input: {
+                query: {
+                    serviceId,
+                    sessionId: sessionId ?? '',
+                    ...(limit === undefined ? {} : { limit }),
+                },
+            },
+        }),
+        enabled: serviceId !== '' && sessionId !== null && sessionId !== '',
+        placeholderData: keepPreviousData,
     })
 }
 
@@ -94,8 +115,8 @@ export function useStopDevSession(
 /**
  * Keep-alive for a running session. The caller presents the one-time token
  * as the call input only (the BFF contract is strict `{sessionId, token}`,
- * hash at rest server-side); this hook never caches, persists or logs it,
- * and the panel itself does not call heartbeat.
+ * hash at rest server-side); this hook never caches, persists or logs it.
+ * The panel schedules bounded heartbeats while it holds a reveal token.
  */
 export function useHeartbeatDevSession(done?: Done<HeartbeatDevSessionResult>) {
     const qc = useQueryClient()

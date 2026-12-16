@@ -24,6 +24,8 @@ import type {
     ReleaseQueueDeadLetterSource,
     ReleaseQueueDeadLetters,
     ReleaseQueueDeadLetterReason,
+    ReleaseQueuePolicy,
+    ReleaseQueuePolicyWriteInput,
     ReleaseQueueReplayResult,
     ReleasePolicyWriteInput,
     ReleaseQueueJobType,
@@ -685,6 +687,7 @@ class ReleasesServiceImpl {
                                   personName(approval.requestedBy) ??
                                   approval.requestedBySystem,
                               requestedByYou: approval.requestedBy === userId,
+                              canApprove: approval.canApprove === true,
                               requiredRole: approval.requiredRole,
                               requiredApprovals: approval.requiredApprovals,
                               approvals: approval.approvals,
@@ -1655,6 +1658,7 @@ class ReleasesServiceImpl {
                             : (people.records.get(row.requestedBy)?.name ??
                               row.requestedBySystem),
                     requestedByYou: row.requestedBy === userId,
+                    canApprove: row.canApprove === true,
                     requiredRole: row.requiredRole,
                     requiredApprovals: row.requiredApprovals,
                     approvals: row.approvals,
@@ -1857,22 +1861,71 @@ class ReleasesServiceImpl {
                     id: policy.id,
                     label: policy.label,
                     jobType: policy.jobType ?? null,
+                    nodeType: policy.nodeType ?? null,
+                    taskType: policy.taskType ?? null,
                     maxAttempts: policy.maxAttempts,
                     strategy: policy.strategy,
                     initialBackoffMs: policy.initialBackoffMs,
                     maxBackoffMs: policy.maxBackoffMs,
                     multiplier: policy.multiplier,
                     jitterRatio: policy.jitterRatio,
+                    retryableErrorCodes: [...policy.retryableErrorCodes],
+                    nonRetryableErrorCodes: [...policy.nonRetryableErrorCodes],
                     enabled: policy.enabled,
+                    metadata: policy.metadata ?? null,
+                    revision: policy.revision ?? null,
                 })),
                 projects: queueComplete
-                    ? toQueueProjects(jobs, projectIdOf, projectNameOf, now)
+                    ? toQueueProjects(
+                          jobs,
+                          projectIdOf,
+                          projectNameOf,
+                          now,
+                          (projectId) =>
+                              concurrency?.projects.find(
+                                  (project) => project.projectId === projectId
+                              )?.limit ?? null
+                      )
                     : [],
                 notChecked: [...new Set(notChecked)],
                 denied: [...new Set(denied)],
                 generatedAt: new Date().toISOString(),
             }
             return snapshot
+        })
+    }
+
+    /** Version-guarded replacement of one persisted queue retry policy. */
+    queueUpdateRetryPolicy(
+        policyId: string,
+        body: ReleaseQueuePolicyWriteInput
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const updated = yield* deployments.updateRetryPolicy({
+                params: { policyId },
+                body,
+            })
+            const policy: ReleaseQueuePolicy = {
+                id: updated.id,
+                label: updated.label,
+                jobType: updated.jobType ?? null,
+                nodeType: updated.nodeType ?? null,
+                taskType: updated.taskType ?? null,
+                maxAttempts: updated.maxAttempts,
+                strategy: updated.strategy,
+                initialBackoffMs: updated.initialBackoffMs,
+                maxBackoffMs: updated.maxBackoffMs,
+                multiplier: updated.multiplier,
+                jitterRatio: updated.jitterRatio,
+                retryableErrorCodes: [...updated.retryableErrorCodes],
+                nonRetryableErrorCodes: [...updated.nonRetryableErrorCodes],
+                enabled: updated.enabled,
+                metadata: updated.metadata ?? null,
+                revision: updated.revision ?? null,
+            }
+            return policy
         })
     }
 

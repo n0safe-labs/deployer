@@ -162,6 +162,9 @@ describe('MCP handshake and tool listing', () => {
             'deployments.promote',
             'releaseSets.create',
             'releaseSets.rollback',
+            'runtime.info',
+            'runtime.whoami',
+            'runtime.call',
         ])
         expect(
             listed.tools.every((tool) => tool.inputSchema.type === 'object')

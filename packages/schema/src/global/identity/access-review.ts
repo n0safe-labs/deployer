@@ -274,6 +274,51 @@ export const accessReviewEvent = pgTable(
     ]
 )
 
+/**
+ * One reminder attempt for a campaign. A refusal records why no reminder was
+ * sent (`dependency` names the missing channel or configuration, `reason` the
+ * operator-facing sentence).
+ */
+export const accessReviewReminder = pgTable(
+    'access_review_reminder',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        campaignId: uuid('campaign_id')
+            .notNull()
+            .references(() => accessReviewCampaign.id, {
+                onDelete: 'cascade',
+            }),
+        requestedBy: text('requested_by').notNull(),
+        status: text('status').$type<'sent' | 'refused'>().notNull(),
+        dependency: text('dependency'),
+        reason: text('reason').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        index('access_review_reminder_campaign_created_idx').on(
+            table.campaignId,
+            table.createdAt
+        ),
+        check(
+            'access_review_reminder_status_check',
+            sql`${table.status} in ('sent', 'refused')`
+        ),
+        check(
+            'access_review_reminder_reason_check',
+            sql`length(btrim(${table.reason})) > 0`
+        ),
+        check(
+            'access_review_reminder_refused_dependency_check',
+            sql`${table.status} <> 'refused' or ${table.dependency} is not null`
+        ),
+    ]
+)
+
 export type AccessReviewCampaignRow = typeof accessReviewCampaign.$inferSelect
 export type AccessReviewItemRow = typeof accessReviewItem.$inferSelect
 export type AccessReviewEventRow = typeof accessReviewEvent.$inferSelect
+export type AccessReviewReminderRow = typeof accessReviewReminder.$inferSelect
+export type AccessReviewReminderInsert =
+    typeof accessReviewReminder.$inferInsert

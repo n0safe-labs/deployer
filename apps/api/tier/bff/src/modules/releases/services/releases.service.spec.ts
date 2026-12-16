@@ -655,6 +655,76 @@ describe('queue snapshot slots', () => {
         }
     }
 
+    it('maps the persisted policy revision and update result', async () => {
+        const updateRetryPolicy = vi.fn(() =>
+            Effect.succeed({
+                id: 'deploy-default',
+                label: 'Default deploy execution retry',
+                jobType: 'deploy' as const,
+                taskType: 'execute' as const,
+                maxAttempts: 2,
+                strategy: 'fixed' as const,
+                initialBackoffMs: 250,
+                maxBackoffMs: 500,
+                multiplier: 1,
+                jitterRatio: 0,
+                retryableErrorCodes: ['NETWORK'],
+                nonRetryableErrorCodes: ['VALIDATION'],
+                enabled: true,
+                metadata: null,
+                revision: 2,
+            })
+        )
+        const effectFor = vi.fn(() => ({ updateRetryPolicy }))
+        const service = provideTo(new ReleasesService.live(), (effect) =>
+            effect.pipe(
+                Effect.provideService(ScreenReadService, {
+                    findService: vi.fn(),
+                    findProject: vi.fn(),
+                } as unknown as ScreenReadService['Service']),
+                Effect.provideService(ReleasesClientsPort, {
+                    effectFor,
+                } as unknown as ReleasesClientsPort['Service'])
+            )
+        ) as unknown as {
+            queueUpdateRetryPolicy: (
+                policyId: string,
+                body: Record<string, unknown>
+            ) => Effect.Effect<
+                {
+                    id: string
+                    maxAttempts: number
+                    revision: number | null
+                },
+                unknown
+            >
+        }
+        const body = {
+            label: 'Default deploy execution retry',
+            maxAttempts: 2,
+            strategy: 'fixed',
+            initialBackoffMs: 250,
+            maxBackoffMs: 500,
+            multiplier: 1,
+            jitterRatio: 0,
+            enabled: true,
+            metadata: null,
+            expectedRevision: 1,
+        }
+        const updated = await Effect.runPromise(
+            service.queueUpdateRetryPolicy('deploy-default', body)
+        )
+        expect(updateRetryPolicy).toHaveBeenCalledWith({
+            params: { policyId: 'deploy-default' },
+            body,
+        })
+        expect(updated).toMatchObject({
+            id: 'deploy-default',
+            maxAttempts: 2,
+            revision: 2,
+        })
+    })
+
     it('fills globalMax and perProject from the concurrency read', async () => {
         const { service, queueConcurrency, queueListJobs } = makeQueueService()
 
@@ -1028,6 +1098,10 @@ function makePassportService(
                 message: 'Rollback queued',
             })
         )
+    const listPendingApprovals = vi.fn(() => Effect.succeed({ items: [] }))
+    const listProjects = vi.fn(() =>
+        Effect.succeed({ data: [], meta: { total: 0 } })
+    )
     const effectFor = vi.fn(() => ({
         findById,
         getApproval,
@@ -1036,6 +1110,8 @@ function makePassportService(
         getPassport,
         replay,
         rollbackFromManifest,
+        listPendingApprovals,
+        listProjects,
     }))
     const findOperator =
         options.operator ?? (() => Effect.succeed({ name: 'Ada Lovelace' }))
@@ -1050,6 +1126,7 @@ function makePassportService(
                 ),
                 findProject: vi.fn(() => Effect.succeed({ name: 'Acme' })),
                 findOperator,
+                listProjects,
             } as unknown as ScreenReadService['Service']),
             Effect.provideService(ReleasesClientsPort, {
                 effectFor,
@@ -1061,6 +1138,7 @@ function makePassportService(
             id: string,
             userId: string
         ) => Effect.Effect<ReleasePassport, unknown>
+        get: (id: string, userId: string) => Effect.Effect<unknown, unknown>
         replay: (
             id: string,
             reason?: string
@@ -1070,15 +1148,91 @@ function makePassportService(
             manifestId: string,
             reason?: string
         ) => Effect.Effect<ReleaseStarted, unknown>
+        approvals: (
+            userId: string
+        ) => Effect.Effect<{ items: { canApprove: boolean }[] }, unknown>
     }
     return {
         service: handle,
         findById,
         getPassport,
+        getApproval,
         replay,
         rollbackFromManifest,
+        listPendingApprovals,
+        listProjects,
     }
 }
+
+describe('approval canApprove mapping', () => {
+    it('forwards the runtime canApprove answer on release detail', async () => {
+        const { service } = makePassportService({
+            approval: {
+                id: 'approval-1',
+                status: 'pending',
+                requestedBy: USER_ID,
+                requestedBySystem: null,
+                requiredRole: 'maintainer',
+                requiredApprovals: 1,
+                approvals: 0,
+                rejected: false,
+                breakGlassAllowed: true,
+                canApprove: true,
+                votes: [],
+                decidedBy: null,
+                decidedAt: null,
+                comment: null,
+                expiresAt: new Date('2026-12-01T10:10:00.000Z'),
+                createdAt: new Date('2026-12-01T10:00:00.000Z'),
+            },
+        })
+
+        const detail = (await Effect.runPromise(
+            service.get(RELEASE_ID, USER_ID)
+        )) as { approval: { canApprove: boolean; requestedByYou: boolean } }
+        expect(detail.approval.requestedByYou).toBe(true)
+        expect(detail.approval.canApprove).toBe(true)
+    })
+
+    it('forwards canApprove on pending approvals', async () => {
+        const { service, listPendingApprovals, listProjects } =
+            makePassportService()
+        listProjects.mockReturnValue(
+            Effect.succeed({
+                data: [{ id: PROJECT_ID }],
+                meta: { total: 1 },
+            }) as never
+        )
+        listPendingApprovals.mockReturnValue(
+            Effect.succeed({
+                items: [
+                    {
+                        id: 'approval-1',
+                        deploymentId: RELEASE_ID,
+                        serviceId: SERVICE_ID,
+                        environment: 'production',
+                        serviceName: null,
+                        requestedBy: USER_ID,
+                        requestedBySystem: null,
+                        requiredRole: 'maintainer',
+                        requiredApprovals: 1,
+                        approvals: 0,
+                        rejected: false,
+                        canApprove: true,
+                        votes: [],
+                        decidedBy: null,
+                        decidedAt: null,
+                        comment: null,
+                        expiresAt: new Date('2026-12-01T10:10:00.000Z'),
+                        createdAt: new Date('2026-12-01T10:00:00.000Z'),
+                    },
+                ],
+            }) as never
+        )
+        const approvals = await Effect.runPromise(service.approvals(USER_ID))
+        expect(approvals.items[0]?.canApprove).toBe(true)
+    })
+})
 
 describe('getPassport', () => {
     it('maps a verified seal, the actor name and the detail comparison', async () => {
@@ -1094,6 +1248,7 @@ describe('getPassport', () => {
                 approvals: 1,
                 rejected: false,
                 breakGlassAllowed: false,
+                canApprove: true,
                 votes: [],
                 decidedBy: USER_ID,
                 decidedAt: new Date('2026-12-01T10:00:04.000Z'),
@@ -1135,6 +1290,7 @@ describe('getPassport', () => {
         })
         expect(answer.approval?.id).toBe('approval-1')
         expect(answer.approval?.requestedByYou).toBe(true)
+        expect(answer.approval?.canApprove).toBe(true)
         expect(answer.attempts).toEqual([
             {
                 attempt: 1,

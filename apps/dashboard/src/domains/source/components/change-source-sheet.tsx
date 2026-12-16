@@ -133,7 +133,12 @@ export function ChangeSourceSheet({
                 services={services}
             />
             <h3 className="pt-2 text-base font-medium">How it is built</h3>
-            <BuildEditor build={build} source={source} onChange={setBuild} />
+            <BuildEditor
+                build={build}
+                source={source}
+                onChange={setBuild}
+                connections={connections}
+            />
             <InlineAlert tone="info">
                 Saved to the project’s topology in this tab. The project API
                 still holds one git or image source per service.

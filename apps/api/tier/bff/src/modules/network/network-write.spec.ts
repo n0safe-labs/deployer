@@ -8,6 +8,7 @@ import {
     dnsProviderAppContract,
     reachabilityContract,
 } from '@deployer/fleet-contracts'
+import { dockerContract } from '@deployer/runtime-contracts'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
@@ -22,6 +23,7 @@ type FakeClients = {
     reachability?: object
     dns?: object
     cloudflare?: object
+    runtime?: object
 }
 
 function writeService(clients: FakeClients) {
@@ -29,6 +31,7 @@ function writeService(clients: FakeClients) {
         if (contract === reachabilityContract) return clients.reachability
         if (contract === dnsProviderAppContract) return clients.dns
         if (contract === cloudflareProviderContract) return clients.cloudflare
+        if (contract === dockerContract) return clients.runtime
         throw new Error('Unexpected contract in the network write spec')
     })
     return provideTo(new NetworkWriteService.live(), (effect) =>
@@ -273,5 +276,169 @@ describe('NetworkWriteService.updateDnsProvider edge guard', () => {
             kind: 'dependency_missing',
         })
         expect(update).not.toHaveBeenCalled()
+    })
+})
+
+describe('NetworkWriteService DNS credentials (multi-provider)', () => {
+    it('passes Route 53 credentials through on create without inventing an API token', async () => {
+        const create = vi.fn(() =>
+            Effect.succeed(
+                providerRow({
+                    id: 'r53',
+                    name: 'aws',
+                    providerType: 'route53',
+                })
+            )
+        )
+        const service = writeService({ dns: { create } })
+
+        const answer = await Effect.runPromise(
+            service.createDnsProvider({
+                name: 'aws',
+                providerType: 'route53',
+                accessKeyId: 'AKIA1234',
+                secretAccessKey: 'secret-key',
+                sessionToken: 'session',
+                region: 'eu-west-1',
+                endpoint: 'https://route53.example.test',
+                hostedZoneId: 'Z123',
+            })
+        )
+
+        expect(create).toHaveBeenCalledWith({
+            name: 'aws',
+            providerType: 'route53',
+            accessKeyId: 'AKIA1234',
+            secretAccessKey: 'secret-key',
+            sessionToken: 'session',
+            region: 'eu-west-1',
+            endpoint: 'https://route53.example.test',
+            hostedZoneId: 'Z123',
+        })
+        expect(answer.providerType).toBe('route53')
+    })
+
+    it('passes Route 53 replacement credentials through and propagates the fleet typed refusal', async () => {
+        const replaceToken = vi.fn(() =>
+            Effect.succeed(providerRow({ id: 'r53', providerType: 'route53' }))
+        )
+        const service = writeService({ dns: { replaceToken } })
+        await Effect.runPromise(
+            service.replaceDnsToken({
+                id: 'r53',
+                accessKeyId: 'NEW',
+                secretAccessKey: 'new-secret',
+            })
+        )
+        expect(replaceToken).toHaveBeenCalledWith({
+            params: { id: 'r53' },
+            body: { accessKeyId: 'NEW', secretAccessKey: 'new-secret' },
+        })
+
+        const refused = writeService({
+            dns: {
+                replaceToken: vi.fn(() =>
+                    Effect.fail({
+                        _tag: 'FleetInvalid',
+                        kind: 'validation',
+                        reason: 'Route 53 rejected the credentials',
+                    })
+                ),
+            },
+        })
+        await expect(
+            Effect.runPromise(
+                refused.replaceDnsToken({ id: 'r53', apiToken: 'bad' })
+            )
+        ).rejects.toMatchObject({ _tag: 'FleetInvalid' })
+    })
+})
+
+describe('NetworkWriteService docker networks', () => {
+    it('forwards create/remove/connect/disconnect to the runtime and unwraps the created body', async () => {
+        const create = vi.fn(() =>
+            Effect.succeed({
+                status: 201,
+                body: { id: 'net-1', name: 'app-net', driver: 'bridge' },
+            })
+        )
+        const remove = vi.fn(() => Effect.void)
+        const connect = vi.fn(() => Effect.void)
+        const disconnect = vi.fn(() => Effect.void)
+        const service = writeService({
+            runtime: { networks: { create, remove, connect, disconnect } },
+        })
+
+        await expect(
+            Effect.runPromise(
+                service.createDockerNetwork({
+                    name: 'app-net',
+                    driver: 'bridge',
+                    subnet: '172.30.0.0/24',
+                })
+            )
+        ).resolves.toEqual({
+            id: 'net-1',
+            name: 'app-net',
+            driver: 'bridge',
+        })
+        expect(create).toHaveBeenCalledWith({
+            name: 'app-net',
+            driver: 'bridge',
+            subnet: '172.30.0.0/24',
+        })
+
+        await Effect.runPromise(
+            service.removeDockerNetwork({ networkIdOrName: 'app-net' })
+        )
+        await Effect.runPromise(
+            service.connectDockerNetwork({
+                networkIdOrName: 'app-net',
+                containerId: 'c1',
+                aliases: ['api'],
+            })
+        )
+        await Effect.runPromise(
+            service.disconnectDockerNetwork({
+                networkIdOrName: 'app-net',
+                containerId: 'c1',
+                force: true,
+            })
+        )
+        expect(remove).toHaveBeenCalledWith({ networkIdOrName: 'app-net' })
+        expect(connect).toHaveBeenCalledWith({
+            networkIdOrName: 'app-net',
+            containerId: 'c1',
+            aliases: ['api'],
+        })
+        expect(disconnect).toHaveBeenCalledWith({
+            networkIdOrName: 'app-net',
+            containerId: 'c1',
+            force: true,
+        })
+    })
+
+    it('propagates the runtime typed conflict (network in use)', async () => {
+        const service = writeService({
+            runtime: {
+                networks: {
+                    remove: vi.fn(() =>
+                        Effect.fail({
+                            _tag: 'DockerConflict',
+                            kind: 'conflict',
+                            reason: 'network has active endpoints',
+                        })
+                    ),
+                },
+            },
+        })
+        await expect(
+            Effect.runPromise(
+                service.removeDockerNetwork({ networkIdOrName: 'app-net' })
+            )
+        ).rejects.toMatchObject({
+            _tag: 'DockerConflict',
+            reason: 'network has active endpoints',
+        })
     })
 })

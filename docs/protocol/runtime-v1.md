@@ -5,7 +5,13 @@ the node agent on a Unix domain socket to deployed workloads. The generated
 machine-readable artifacts live in [`protocol/`](../../protocol):
 
 - `protocol/openapi.json` — OpenAPI **3.1.0** generated from
-  `runtimeMetaContract`, `runtimeDiscoveryContract` and `runtimeLogsContract`;
+  `runtimeMetaContract`, `runtimeDiscoveryContract`, `runtimeLogsContract`,
+  `runtimeMetricsContract`, `runtimeUsageContract`, `runtimeHealthContract`,
+  `runtimeConfigContract`, `runtimeFlagsContract`, `runtimeStorageContract`,
+  `runtimeDatabasesContract`, `runtimeSecretsContract`,
+  `runtimeProcessesContract`, `runtimeJobsContract`,
+  `runtimeSchedulesContract`, `runtimeEventsContract`, `runtimePeerContract`
+  and `runtimeAccessLogRouterContract`;
 - `protocol/schema/*.json` — JSON Schema draft 2020-12 bundle plus
   `manifest.json`;
 - `protocol/vectors/*.json` — language-neutral conformance vectors.
@@ -80,6 +86,18 @@ Request headers:
 | `Idempotency-Key`            | optional on reads; required to retry a mutation | Opaque non-empty mutation key.                                                             |
 | `Last-Event-ID`              | optional on SSE                                 | Opaque durable cursor to resume after; `after` query wins if both are present.             |
 | `Accept`                     | optional                                        | `application/json` for unary, `text/event-stream` for streams.                             |
+| `X-Deployer-Subject-Id`      | optional on flag snapshots/watches              | Opaque rollout subject id (`x-deployer-subject-id`); never echoed in logs or errors.       |
+| `traceparent`                | optional                                        | W3C trace context forwarded diagnostically to domain apps; no protocol semantics.          |
+
+Domain app calls under `/app/v1/...` (internal node-agent to domain-service
+calls, outside the `/api/v1` runtime surface) carry
+`X-Deployer-Workload-Assertion: <payload>.<signature>` (HMAC-SHA256 delegation
+claim, 60 s default TTL, 120 s max) instead of a workload bearer token. The
+peer/access-log domain routes `/app/v1/runtime/peer/assertion`,
+`/app/v1/runtime/peer/verify` and `/app/v1/runtime/access-log` require the
+delegated audience `runtime` and workload scope `identity`; the runtime domain
+verifies signature, audience, expiry, request/trace binding and tenant/service
+ownership before serving the request.
 
 Response headers are always sent on every response, including errors:
 
@@ -125,12 +143,16 @@ and body:
     "protocolVersion": 1,
     "minProtocolVersion": 1,
     "maxProtocolVersion": 1,
-    "features": ["identity", "discovery", "logs"]
+    "features": ["identity", "discovery", "config", "flags", "logs"]
 }
 ```
 
-`features` is a server-configurable subset of `identity`, `discovery`, `logs`
-(v1 feature vocabulary). `meta.info` is always callable when the request is
+`features` is a server-configurable subset of `identity`, `discovery`,
+`config`, `flags`, `logs`, `metrics`, `usage`, `health`, `storage`, `database`,
+`secrets`, `processes`, `jobs`, `schedules`, `events`, `auth` and `access_log`
+(v1 served-feature vocabulary; legacy clients ignore unknown features). The
+database procedures use the singular feature name `database`.
+`meta.info` is always callable when the request is
 authenticated, even if `identity` is not advertised, so a client can discover
 the feature set. The SDK calls `info()` lazily before the first non-info call,
 verifies the protocol range, and refuses locally with a typed protocol error
@@ -151,7 +173,14 @@ the server cannot serve the call — it does not send the refused procedure.
   including audience (`aud: "deployer-runtime"`), deployment/node binding,
   expiry and scopes. A revoked, rotated-out, expired, wrong-audience,
   wrong-node or wrong-deployment token is rejected `401 UNAUTHENTICATED`.
-- The known v1 scopes are `identity`, `discovery` and `logs.read`.
+- The known v1 scope catalogue (30 scopes) is `identity`, `discovery`,
+  `config.read`, `flags.read`, `logs.read`, `logs.write`, `metrics.read`,
+  `usage.read`, `health.read`, `health.report`, `storage.read`, `storage.write`,
+  `database.read`, `database.write`, `secrets.metadata`, `secrets.read`,
+  `secrets.write`, `secrets.rotate`, `processes.read`, `processes.write`,
+  `processes.exec`, `jobs.read`, `jobs.write`, `schedules.read`,
+  `schedules.manage`, `events.read`, `events.publish`, `auth.peer`,
+  `auth.verify` and `access_log.read`.
 - A valid token lacking the procedure's required scope answers
   `403 PERMISSION_DENIED` (the runtime wire replaces `FORBIDDEN` with
   `PERMISSION_DENIED`).
@@ -170,25 +199,555 @@ the server cannot serve the call — it does not send the refused procedure.
 }
 ```
 
+`whoami` may also carry additive optional `organizationId` and `environmentId`
+UUIDs when the credential binds them; older clients tolerate their absence.
+
 - No response body, error message, header, log line or SSE frame ever contains
   a bearer token, secret, environment dump or database URL. SDKs redact the
   token from any error they construct.
 
 ## 4. Features and procedure authorization
 
-| Procedure           | Path                                    | Feature                           | Required scope       |
-| ------------------- | --------------------------------------- | --------------------------------- | -------------------- |
-| `meta.info`         | `GET /api/v1/meta`                      | always callable (no feature gate) | none (authenticated) |
-| `meta.whoami`       | `GET /api/v1/meta/whoami`               | `identity`                        | none (authenticated) |
-| `discovery.list`    | `GET /api/v1/discovery/services`        | `discovery`                       | `discovery`          |
-| `discovery.resolve` | `GET /api/v1/discovery/services/{name}` | `discovery`                       | `discovery`          |
-| `logs.query`        | `GET /api/v1/logs`                      | `logs`                            | `logs.read`          |
-| `logs.stream`       | `GET /api/v1/logs/stream`               | `logs`                            | `logs.read`          |
+| Procedure                     | Path                                              | Feature                           | Required scope       |
+| ----------------------------- | ------------------------------------------------- | --------------------------------- | -------------------- |
+| `meta.info`                   | `GET /api/v1/meta`                                | always callable (no feature gate) | none (authenticated) |
+| `meta.whoami`                 | `GET /api/v1/meta/whoami`                         | `identity`                        | none (authenticated) |
+| `meta.deployment`             | `GET /api/v1/meta/deployment`                     | `identity`                        | `identity`           |
+| `discovery.list`              | `GET /api/v1/discovery/services`                  | `discovery`                       | `discovery`          |
+| `discovery.resolve`           | `GET /api/v1/discovery/services/{name}`           | `discovery`                       | `discovery`          |
+| `discovery.wait`              | `GET /api/v1/discovery/services/{name}/wait`      | `discovery`                       | `discovery`          |
+| `logs.query`                  | `GET /api/v1/logs`                                | `logs`                            | `logs.read`          |
+| `logs.stream`                 | `GET /api/v1/logs/stream`                         | `logs`                            | `logs.read`          |
+| `logs.emit`                   | `POST /api/v1/logs/emit`                          | `logs`                            | `logs.write`         |
+| `logs.history`                | `GET /api/v1/logs/history`                        | `logs`                            | `logs.read`          |
+| `logs.historyStream`          | `GET /api/v1/logs/history/stream`                 | `logs`                            | `logs.read`          |
+| `metrics.catalog`             | `GET /api/v1/metrics`                             | `metrics`                         | `metrics.read`       |
+| `metrics.series`              | `GET /api/v1/metrics/series`                      | `metrics`                         | `metrics.read`       |
+| `metrics.scrape`              | `GET /api/v1/metrics/scrape`                      | `metrics`                         | `metrics.read`       |
+| `usage.get`                   | `GET /api/v1/usage`                               | `usage`                           | `usage.read`         |
+| `health.get`                  | `GET /api/v1/health`                              | `health`                          | `health.read`        |
+| `health.report`               | `POST /api/v1/health/report`                      | `health`                          | `health.report`      |
+| `config.get`                  | `GET /api/v1/config`                              | `config`                          | `config.read`        |
+| `config.watch`                | `GET /api/v1/config/watch`                        | `config`                          | `config.read`        |
+| `flags.snapshot`              | `GET /api/v1/flags`                               | `flags`                           | `flags.read`         |
+| `flags.evaluate`              | `POST /api/v1/flags/evaluate`                     | `flags`                           | `flags.read`         |
+| `flags.watch`                 | `GET /api/v1/flags/watch`                         | `flags`                           | `flags.read`         |
+| `storage.volumes`             | `GET /api/v1/storage/volumes`                     | `storage`                         | `storage.read`       |
+| `storage.presignGet`          | `POST /api/v1/storage/presign/get`                | `storage`                         | `storage.read`       |
+| `storage.presignPut`          | `POST /api/v1/storage/presign/put`                | `storage`                         | `storage.write`      |
+| `storage.credentialRedeem`    | `POST /api/v1/storage/credentials/redeem`         | `storage`                         | `storage.write`      |
+| `databases.list`              | `GET /api/v1/databases`                           | `database`                        | `database.read`      |
+| `databases.connectionHelper`  | `GET /api/v1/databases/connection-helper`         | `database`                        | `database.read`      |
+| `databases.rotateCredentials` | `POST /api/v1/databases/rotate-credentials`       | `database`                        | `database.write`     |
+| `databases.branches.list`     | `GET /api/v1/databases/branches`                  | `database`                        | `database.read`      |
+| `databases.branches.create`   | `POST /api/v1/databases/branches`                 | `database`                        | `database.write`     |
+| `databases.branches.delete`   | `DELETE /api/v1/databases/branches/{branchId}`    | `database`                        | `database.write`     |
+| `secrets.list`                | `GET /api/v1/secrets`                             | `secrets`                         | `secrets.metadata`   |
+| `secrets.read`                | `POST /api/v1/secrets/read`                       | `secrets`                         | `secrets.read`       |
+| `secrets.rotate`              | `POST /api/v1/secrets/rotate`                     | `secrets`                         | `secrets.rotate`     |
+| `processes.list`              | `GET /api/v1/processes`                           | `processes`                       | `processes.read`     |
+| `processes.get`               | `GET /api/v1/processes/{processId}`               | `processes`                       | `processes.read`     |
+| `processes.create`            | `POST /api/v1/processes`                          | `processes`                       | `processes.write`    |
+| `processes.stop`              | `POST /api/v1/processes/{processId}/stop`         | `processes`                       | `processes.write`    |
+| `processes.restart`           | `POST /api/v1/processes/{processId}/restart`      | `processes`                       | `processes.write`    |
+| `processes.logs`              | `GET /api/v1/processes/{processId}/logs`          | `processes`                       | `processes.read`     |
+| `processes.exec`              | `POST /api/v1/processes/exec`                     | `processes`                       | `processes.exec`     |
+| `processes.tasks.run`         | `POST /api/v1/processes/tasks`                    | `processes`                       | `processes.write`    |
+| `processes.tasks.get`         | `GET /api/v1/processes/tasks/{taskId}`            | `processes`                       | `processes.read`     |
+| `jobs.list`                   | `GET /api/v1/jobs`                                | `jobs`                            | `jobs.read`          |
+| `jobs.get`                    | `GET /api/v1/jobs/{jobId}`                        | `jobs`                            | `jobs.read`          |
+| `jobs.create`                 | `POST /api/v1/jobs`                               | `jobs`                            | `jobs.write`         |
+| `jobs.await`                  | `POST /api/v1/jobs/{jobId}/await`                 | `jobs`                            | `jobs.read`          |
+| `jobs.cancel`                 | `DELETE /api/v1/jobs/{jobId}`                     | `jobs`                            | `jobs.write`         |
+| `schedules.list`              | `GET /api/v1/schedules`                           | `schedules`                       | `schedules.read`     |
+| `schedules.get`               | `GET /api/v1/schedules/{scheduleId}`              | `schedules`                       | `schedules.read`     |
+| `schedules.create`            | `POST /api/v1/schedules`                          | `schedules`                       | `schedules.manage`   |
+| `schedules.update`            | `POST /api/v1/schedules/{scheduleId}/update`      | `schedules`                       | `schedules.manage`   |
+| `schedules.delete`            | `DELETE /api/v1/schedules/{scheduleId}`           | `schedules`                       | `schedules.manage`   |
+| `schedules.pause`             | `POST /api/v1/schedules/{scheduleId}/pause`       | `schedules`                       | `schedules.manage`   |
+| `schedules.resume`            | `POST /api/v1/schedules/{scheduleId}/resume`      | `schedules`                       | `schedules.manage`   |
+| `schedules.runNow`            | `POST /api/v1/schedules/{scheduleId}/run-now`     | `schedules`                       | `schedules.manage`   |
+| `schedules.runs`              | `GET /api/v1/schedules/{scheduleId}/runs`         | `schedules`                       | `schedules.read`     |
+| `schedules.getRun`            | `GET /api/v1/schedules/{scheduleId}/runs/{runId}` | `schedules`                       | `schedules.read`     |
+| `events.publish`              | `POST /api/v1/events`                             | `events`                          | `events.publish`     |
+| `events.lifecycle`            | `GET /api/v1/events/lifecycle`                    | `events`                          | `events.read`        |
+| `auth.peerAssertion`          | `POST /api/v1/auth/peer-assertion`                | `auth`                            | `auth.peer`          |
+| `auth.peerVerify`             | `POST /api/v1/auth/peer/verify`                   | `auth`                            | `auth.verify`        |
+| `accessLog.query`             | `GET /api/v1/access-log`                          | `access_log`                      | `access_log.read`    |
 
 If the runtime does not advertise the required feature for a procedure, the
 server refuses with **412 `FAILED_PRECONDITION`** and
 `details: { feature, supportedFeatures }` where `supportedFeatures` is the
 `info.features` array. Clients MUST NOT retry feature refusals.
+
+The shared registry (`runtimeProcedureRegistry`) also records `stream: true`
+for `logs.stream`, `logs.historyStream`, `config.watch`, `flags.watch`,
+`processes.logs` and `events.lifecycle`, and `mutation: true` for
+`flags.evaluate`, `logs.emit`, `health.report`, the POST/DELETE procedures under
+`storage`, `databases`, `secrets`, `processes`, `jobs`, `schedules`,
+`events.publish`, `auth.peerAssertion` and `auth.peerVerify` (with `jobs.await`
+read-scoped/non-mutating). Mutating POST
+procedures accept `Idempotency-Key`: the same key with a byte-identical body
+replays the original result, and the same key with a different body answers
+`409 CONFLICT` (`reason: "idempotency_conflict"`); mutations are audited
+server-side. Requests over the procedure or body limits answer `413
+RESOURCE_EXHAUSTED` (`reason: "payload_too_large"`), and quota refusals answer
+`429 RESOURCE_EXHAUSTED` with optional `retryAfterMs`.
+
+### 4.1 Deployment metadata (`meta.deployment`)
+
+`GET /api/v1/meta/deployment` returns the deployment bound to the caller's
+credential: `organizationId`, `projectId`, `environmentId`, `environment`,
+`deploymentId`, `serviceId`, `node`, `release` (string or `null`), `image`
+(string or `null`), `replicas` (non-negative integer or `null`) and `startedAt`
+(ISO datetime or `null`). Organization/environment ids are UUIDs. The response
+is derived from the credential, never from caller-supplied identifiers.
+
+### 4.2 Discovery wait (`discovery.wait`)
+
+`GET /api/v1/discovery/services/{name}/wait` accepts optional query
+`timeoutMs` (coerced integer `1..30000`) and `pollIntervalMs` (coerced integer
+`50..5000`). It returns the same service row as `discovery.resolve`, or
+`504 DEADLINE_EXCEEDED` when the service does not become available before the
+timeout. `/wait` is a distinct route and is never swallowed by `resolve`.
+
+### 4.3 Config (`config.get`, `config.watch`)
+
+`config.get` returns a snapshot:
+`{ revision, etag, updatedAt, env, settings, redactedKeys }`. `env` is a
+string-to-string map; `settings` is arbitrary JSON; `redactedKeys` names
+sensitive keys without exposing their values. `config.watch` accepts optional
+`after` (1–512 chars) and streams `runtimeConfigWatchEvent` frames:
+`{ revision, etag, updatedAt, changedKeys, env, settings, redactedKeys }`.
+The wire never carries secret values or unredacted environment dumps.
+
+### 4.4 Flags (`flags.snapshot`, `flags.evaluate`, `flags.watch`)
+
+Flag vocabulary mirrors the platform BFF: `kind` is `boolean | string | number |
+json`; keys match `/^[a-z0-9][a-z0-9._-]{0,119}$/`; scope kinds are
+`platform | project | environment | service`. `flags.snapshot` returns
+`{ version, etag, generatedAt, subjectId, flags }`. `flags.evaluate` accepts
+`{ key, fallback, subjectId? }` and returns
+`{ key, value, kind, source, reason, flagId, scopeKind }` where `source` is
+`flag | fallback` and `reason` is `matched | rollout_excluded | unknown |
+disabled | kind_mismatch`; the caller's fallback is returned untouched on every
+refusal. `flags.watch` accepts optional `after` (1–512 chars) and streams
+`runtimeFlagWatchEvent` frames `{ version, etag, generatedAt, subjectId,
+changedKeys, flags }`.
+
+### 4.5 Structured logs (`logs.emit`, `logs.history`, `logs.historyStream`)
+
+`logs.emit` accepts `{ lines: [{ level, stream?, message, fields?, traceId?,
+spanId?, at? }], traceparent? }` (1..1000 lines; level `debug|info|warn|error`;
+stream `stdout|stderr` default `stdout`). Responses are
+`{ accepted, duplicates, firstId, lastId, receivedAt }`. Per-line message and
+fields are capped at 16 KiB, a batch at 256 KiB; oversize payloads answer `413
+RESOURCE_EXHAUSTED` (`reason: "payload_too_large"`). `logs.history` accepts
+`cursor`, `limit` 1..500 (default 100), `since`/`until`, `level`, `stream`,
+`text` and JSON-object `fields` filters and returns `{ lines, nextCursor,
+truncated, retentionFrom, generatedAt }` oldest first. Malformed cursors →
+`400 INVALID_ARGUMENT` (`invalid_cursor`); `hist_0` or a cursor beyond retention
+→ `412 FAILED_PRECONDITION` (`reason: "cursor_expired"`). `logs.historyStream`
+replays persisted lines after `after`/`Last-Event-ID` and hands off to live
+frames (for example cursor `hist_3` yields live frame `hist_4` before `close`).
+Missing history or metrics data returns empty series with `source: "none"` and
+`coverage: "none"` — never fabricated zero samples or healthy state.
+
+### 4.6 Metrics (`metrics.catalog`, `metrics.series`, `metrics.scrape`)
+
+`metrics.catalog` returns `{ serviceId, deploymentId, environment, metrics:
+[{ name, kind, seriesCount, oldestAt, newestAt }], generatedAt }`.
+`metrics.series` accepts `metric`, `range` (`1h|6h|24h|7d|30d`, default `1h`),
+`stepSeconds` 10..86400, `from`/`to` and JSON-object `labels`, returning
+`{ metric, serviceId, deploymentId, environment, from, to, stepSeconds,
+aggregation: "avg", source, coverage, sampleCount, points, retentionFrom,
+generatedAt }`. Unknown metrics → `404 NOT_FOUND` (`reason: "unknown_metric"`);
+no matching samples → `200` with empty `points`, `sampleCount: 0`,
+`source: "none"`, `coverage: "none"`. `metrics.scrape` returns the scrape
+descriptor `{ configured: true, source, descriptor: { enabled, path, port,
+scheme, intervalSeconds, labels }, generatedAt }`; absent scrape configuration
+→ `412 FAILED_PRECONDITION` (`reason: "scrape_unconfigured"`).
+
+### 4.7 Usage and quota (`usage.get`)
+
+`usage.get` accepts `range` (`1h|24h|7d|30d`, default `24h`, invalid →
+`400 INVALID_ARGUMENT`, `invalid_range`) and returns `{ range, bucketSeconds:
+60, series: [bucket...], totals, sampleCount, quota, generatedAt }`. Each bucket
+carries `bucketStart`, `requests`, `mutations`, `streamOpens`,
+`rateLimitRefusals`, `bytesIn`, `bytesOut` and `sampleCount`. `quota` mirrors
+`RUNTIME_USAGE_QUOTA_DEFAULTS` (`source: "runtime_defaults"`, request/mutation
+windows and maxima, concurrency/stream caps) with nullable `used` and
+`remaining`. With no samples, `series` is `[]`, `totals` is `null`,
+`sampleCount` is `0` and quota `used`/`remaining` fields are `null` (no
+fabricated zeros). Exceeding limits answers `429 RESOURCE_EXHAUSTED` with
+optional `retryAfterMs`.
+
+### 4.8 Health (`health.get`, `health.report`)
+
+`health.report` accepts `{ runner, reportedAt?, components: [{ name, liveness,
+readiness, dependencies?, details? }], details? }` where `runner` is
+`node-agent|process|container`; bodies over 64 KiB answer `413
+RESOURCE_EXHAUSTED` (`payload_too_large`), JSON/schema failures answer `400
+INVALID_ARGUMENT` (`invalid_json`/`invalid_report`), and unsupported runners
+answer `412 FAILED_PRECONDITION` (`reason: "unsupported_runner"`). The server
+derives liveness (`alive` when all components are alive, `dead` on any dead,
+otherwise `unknown`), readiness (`not_ready` on any component not_ready or
+unhealthy dependency, `degraded` on degraded/unknown, else `ready`), flattens
+dependencies deduped by name, records `transition` (`first|changed|unchanged`)
+against the previous report, and returns `{ id, serviceId, deploymentId,
+environment, environmentId, runner, liveness, readiness, transition,
+previousReadiness, components, dependencies, details, reportedAt, receivedAt }`.
+`health.get` accepts `limit` 1..200 (default 50) and cursor (`hrec_<n>`;
+malformed → `400 invalid_cursor`, `hrec_0`/expired → `412 cursor_expired`) and
+returns `{ serviceId, deploymentId, environment, state, source, latestReport,
+latestProbe, reports, nextCursor, truncated, generatedAt }`. With no health
+reports the state is `unknown`, source `none`, probe `unknown` and reports `[]`
+— never a fabricated healthy state.
+
+### 4.9 Storage (`storage.*`)
+
+- `storage.volumes` (`GET /api/v1/storage/volumes`, scope `storage.read`)
+  returns `{ serviceId, deploymentId, environment, storageType, volumes,
+objectStore, generatedAt }`. Volume rows carry `name`, `storageType`
+  (`volume|local|nfs`), `mountPath`, `readOnly` and typed `freeSpace`
+  (`{ status: "known", bytes }` or `{ status: "unknown", bytes: null, reason }`).
+  `objectStore` is `null` or `{ bucketId, bucketName, endpoint, region, prefix,
+forcePathStyle }`; it never carries access keys or session tokens.
+- `storage.presignGet` / `storage.presignPut` (`POST`, scopes `storage.read` /
+  `storage.write`) accept `{ key, expiresSeconds?, contentType? }` (TTL
+  10..3600 s, default 300; strict — caller-supplied bucket ids are rejected) and
+  return `{ url, method, key, ttlSeconds, expiresAt }`. Keys outside the bound
+  object-store prefix or traversal-looking keys answer `400 INVALID_ARGUMENT`
+  (`reason: "invalid_key"`); unconfigured object storage or missing STS
+  exchange answers `503 UNAVAILABLE` (`reason: "not_configured"`) for presign
+  and `412 FAILED_PRECONDITION` (`reason: "not_configured"`) for credential
+  exchange.
+- `storage.credentialRedeem` (`POST /api/v1/storage/credentials/redeem`, scope
+  `storage.write`) accepts `{ ref, ttlSeconds? }` (900..3600 s, default 900)
+  and returns a lease `{ leaseId, ref, status, bucketId, bucketName, endpoint,
+region, prefix, forcePathStyle, issuedAt, expiresAt, revokedPriorLeaseIds,
+credentials: { accessKeyId, secretAccessKey, sessionToken } }`. Unknown or
+  unbound refs answer `404 NOT_FOUND`.
+
+### 4.10 Databases (`databases.*`)
+
+- `databases.list` (`GET /api/v1/databases`, scope `database.read`) returns
+  `{ serviceId, deploymentId, environment, databases, generatedAt }` with
+  binding metadata (`databaseId`, `name`, `engine`, `status`, `databaseName`,
+  `username`, `host`, `port`, `publicPort`, `credentialRef`, `serviceId`,
+  `projectId`). Passwords and connection URLs are never included.
+- `databases.connectionHelper` (`GET /api/v1/databases/connection-helper`,
+  optional `databaseId`, scope `database.read`) returns `{ databaseId, name,
+engine, credentialRef, source: "managed_database_binding", helper,
+generatedAt }`. `helper` carries host/port/database/username, nullable
+  `publicPort`, a placeholder `urlTemplate`/`envSnippet`, command examples and
+  a note; it never contains passwords. Unknown databases answer `404 NOT_FOUND`.
+- `databases.rotateCredentials` (`POST`, body `{ databaseId? }`, scope
+  `database.write`) returns `{ databaseId, engine, rotated: true, operationId,
+operationStatus, rotatedAt }`; it is idempotent for a given request and never
+  echoes credentials.
+- `databases.branches.list` (`GET /api/v1/databases/branches`, query
+  `sourceDatabaseId?`, `status?`, `limit?` 1..100 default 50, scope
+  `database.read`) returns `{ serviceId, deploymentId, sourceDatabaseId,
+branches, generatedAt }`. Branch rows include typed `mode`
+  (`live|backup|pitr`), `status`, `usable`, nullable `expiresAt`, metadata and
+  nullable connection metadata (no passwords).
+- `databases.branches.create` (`POST /api/v1/databases/branches`, scope
+  `database.write`) accepts `{ sourceDatabaseId?, name, mode?, ttlSeconds?,
+backupExecutionId?, pitrTargetAt?, cloneOfBranchId? }` with strict keys,
+  `name` <= 40 chars and TTL 60..2592000 s; invalid bodies answer `400
+INVALID_ARGUMENT`. `engine_unsupported` refusals are `412
+FAILED_PRECONDITION`; branch quota exhaustion is `429 RESOURCE_EXHAUSTED`
+  (`reason: "quota_exceeded"`).
+- `databases.branches.delete` (`DELETE /api/v1/databases/branches/{branchId}`,
+  scope `database.write`) returns `{ deleted: true, branchId, message }` or
+  `404 NOT_FOUND` for an unknown branch. The GET and POST on
+  `/api/v1/databases/branches` and DELETE on `/api/v1/databases/branches/
+{branchId}` are distinct procedures with distinct operation ids.
+
+### 4.11 Secrets (`secrets.*`)
+
+- `secrets.list` (`GET /api/v1/secrets`, scope `secrets.metadata`, optional
+  `includeValues`) returns `{ serviceId, deploymentId, environment, secrets,
+generatedAt }` where each row is `runtimeSecretMetadata` (`ref`, `kind`,
+  `key`, `name`, `scope`, `isSecret`, `secretVersion`, `rotatedAt`,
+  `updatedAt`, `readable`, `rotatable`, nullable `refusal`). List responses
+  never contain secret values; `includeValues=true` answers `403
+PERMISSION_DENIED` (`reason: "bulk_read_forbidden"`).
+- `secrets.read` (`POST /api/v1/secrets/read`, scope `secrets.read`) accepts
+  `{ ref }` or `{ refs: [...] }` (strict) and returns `{ ref, kind, value,
+lease, revealedAt }` with a bounded `read` lease. Reading more than one ref
+  answers `403 PERMISSION_DENIED` (`reason: "bulk_read_forbidden"`); unknown
+  refs answer `404 NOT_FOUND`; step-up policy refusal is `412
+FAILED_PRECONDITION` (`reason: "step_up_required"`); provider outage is `503
+UNAVAILABLE` (`reason: "provider_unavailable"`).
+- `secrets.rotate` (`POST /api/v1/secrets/rotate`, scope `secrets.rotate`,
+  body `{ ref }`) returns `{ ref, kind, rotated: true, secretVersion, rotatedAt,
+lease, revokedLeaseIds }`. Unsupported rotation is `412
+FAILED_PRECONDITION` (`reason: "unsupported"`); platform-managed secret
+  bindings are refused with `412 FAILED_PRECONDITION` (`reason:
+"platform_secret_binding"`, `details.dependency: "platform-secrets"`).
+  Refusals carry typed `refusal` metadata in list rows (`code`, `reason`,
+  `dependency`, `manualPath`) without disclosing values.
+
+### 4.12 Processes (`processes.*`)
+
+- `processes.list` (`GET /api/v1/processes`, scope `processes.read`) returns
+  `{ serviceId, deploymentId, environment, processes, quota, generatedAt }`.
+  Each `runtimeProcess` carries identity (`id`, `serviceId`, `deploymentId`,
+  `environment`, `workloadId`, `nodeId`), `name`, `image`, `imageDigest`,
+  `command`, `status` (`starting|running|stopped|failed`), nullable
+  `containerId`/`exitCode`/`stoppedAt`/`lastError`, limits (`pidsLimit`,
+  `memoryBytes`, `nanoCpus`, `diskBytes`), `logConfig`
+  (`{ driver: "json-file", maxSize, maxFile }`), `ownershipLabels` and expiry
+  timestamps. `quota` is `{ maxChildren, createRateLimitPerMinute, killSwitch,
+execEnabled, execRequiresApproval }`.
+- `processes.create` (`POST`, scope `processes.write`, strict input) accepts
+  `{ name?, image, command, env?, ttlSeconds? }` where `image` MUST be a digest
+  pinned reference (`<repo>@sha256:<64 lowercase hex>`), `name` matches
+  `^[a-z0-9][a-z0-9-]*$` (max 32), `command` is 1..64 non-empty args and
+  `ttlSeconds` is 60..86400 (default 3600). Strict unknown keys (ports, mounts,
+  network, dockerSocket) are rejected `400 INVALID_ARGUMENT`. Typed refusals:
+  cosign enforcement unavailable → `412 FAILED_PRECONDITION`
+  (`reason: "cosign_enforce_unavailable"`); default-deny egress policy
+  unavailable → `412` (`egress_default_deny_unavailable`); kill switch →
+  `412` (`kill_switch_active`); child quota → `429 RESOURCE_EXHAUSTED`
+  (`quota_exceeded`, optional `retryAfterMs`); container engine outage →
+  `503 UNAVAILABLE` (`engine_unavailable`); oversize → `413 RESOURCE_EXHAUSTED`
+  (`payload_too_large`). Responses are `runtimeProcess`.
+- `processes.get` (`GET /api/v1/processes/{processId}`), `processes.stop`
+  (`POST .../stop`) and `processes.restart` (`POST .../restart`) return the
+  updated `runtimeProcess`; unknown ids answer `404 NOT_FOUND`
+  (`process_not_found`), malformed ids answer `400 INVALID_ARGUMENT`. Stop
+  marks the process stopped and sets `stoppedAt`; restart clears stop state and
+  increments `restartCount`.
+- `processes.logs` (`GET /api/v1/processes/{processId}/logs`, SSE) accepts
+  `after?` (1..512 chars opaque cursor; `Last-Event-ID` fallback, `after` wins),
+  `tail` 0..500 (default 100) and `limit` 1..500 (default 100), replays
+  `runtimeProcessLogLine` frames (`id: <line cursor>`, `event: message`) then
+  closes with `event: close`. Missing process answers `404` JSON before SSE;
+  malformed cursor answers `400 INVALID_ARGUMENT` (`invalid_cursor`); a cursor
+  older than retention answers `412 FAILED_PRECONDITION`
+  (`reason: "cursor_expired"`).
+- `processes.exec` (`POST /api/v1/processes/exec`, scope `processes.exec`)
+  accepts `{ processId, command, timeoutMs?, maxOutputBytes? }` (strict;
+  timeout 100..30000 ms default 10000; maxOutputBytes 256..65536 default 65536)
+  and returns `runtimeProcessExec` (`execId`, `processId`, `exitCode`, `output`,
+  `outputTruncated`, `timedOut`, `durationMs`, `commandDigest`, nullable
+  `auditId`, `executedAt`). Unknown process → `404 NOT_FOUND`
+  (`process_not_found`); non-running process → `412`
+  (`process_not_running`); approval policy refusal → `412 FAILED_PRECONDITION`
+  (`exec_approval_required`); egress/kill-switch/engine/quota refusals match
+  process-create reasons.
+- `processes.tasks.run` (`POST /api/v1/processes/tasks`, scope
+  `processes.write`) and `processes.tasks.get` (`GET
+/api/v1/processes/tasks/{taskId}`, scope `processes.read`) run a port-less
+  one-off task in the workload image. Input is strict
+  `{ command, timeoutMs?, ttlSeconds?, maxOutputBytes? }` (command 1..32 args;
+  timeout 100..30000 ms default 10000; TTL 30..3600 s default 600;
+  maxOutputBytes 256..262144 default 65536). Output `runtimeProcessTask`
+  carries `taskId`, service/deployment/environment, image digest,
+  `commandDigest`, `status` (`pending|running|succeeded|failed|timed_out|
+cancelled`), nullable `exitCode`/`startedAt`/`finishedAt`/`expiresAt`/`error`,
+  `output`, `outputTruncated`, `timedOut` and effective limits. Unknown task →
+  `404 NOT_FOUND` (`task_not_found`).
+
+### 4.13 Jobs (`jobs.*`)
+
+- `jobs.create` (`POST /api/v1/jobs`, scope `jobs.write`, strict input) accepts
+  `{ name, payload?, maxAttempts?, timeoutMs?, ttlSeconds? }` (name
+  `^[A-Za-z0-9][A-Za-z0-9._-]*$` max 128; payload JSON object ≤ 64 KiB; max
+  attempts 1..10 default 3; timeout 100..300000 ms default 30000; TTL 30..604800
+  s default 3600) and returns a queued `runtimeJob`. Duplicate names are
+  allowed; `Idempotency-Key` drives replay. Oversized payload →
+  `413 RESOURCE_EXHAUSTED` (`payload_too_large`); quota/kill-switch/engine
+  refusals use `429 quota_exceeded`, `412 kill_switch_active` and
+  `503 engine_unavailable`.
+- `runtimeJob` fields: `id`, service/deployment/environment/workload ids,
+  `name`, `status` (`queued|leased|completed|failed|cancelled`), `payload`,
+  `attempts`, `maxAttempts`, `timeoutMs`, `ttlSeconds`, `runAt`, `expiresAt`,
+  nullable `leaseOwner`/`leaseExpiresAt`, `result`, `error`, `completedAt`,
+  `cancelledAt`, `createdAt`, `updatedAt`.
+- `jobs.list` (`GET /api/v1/jobs`, scope `jobs.read`) accepts optional
+  `status`, `limit` 1..100 (default 50) and opaque `cursor`, returning
+  `{ serviceId, deploymentId, environment, jobs, nextCursor, truncated,
+generatedAt }`. `jobs.get` (`GET /api/v1/jobs/{jobId}`) returns one job or
+  `404 NOT_FOUND` (`job_not_found`).
+- `jobs.await` (`POST /api/v1/jobs/{jobId}/await`, scope `jobs.read`) accepts
+  strict `{ timeoutMs? }` (100..30000 ms default 5000) and returns the job.
+  Typed await refusals are `409 CONFLICT` (`reason: "job_conflict"`) and
+  `412 FAILED_PRECONDITION` (`reason: "await_timeout"`); unknown jobs answer
+  `404`.
+- `jobs.cancel` (`DELETE /api/v1/jobs/{jobId}`, scope `jobs.write`) returns
+  the job with `status: "cancelled"` and `cancelledAt`; cancelling an already
+  terminal completed/failed job answers `409 CONFLICT`
+  (`reason: "job_not_cancellable"`), unknown jobs `404`.
+
+### 4.14 Schedules (`schedules.*`)
+
+- `schedules.list` (`GET /api/v1/schedules`, scope `schedules.read`) returns
+  `{ serviceId, deploymentId, environment, schedules, generatedAt }`;
+  `schedules.get` (`GET /api/v1/schedules/{scheduleId}`) returns one
+  `runtimeSchedule` or `404 NOT_FOUND` (`schedule_not_found`).
+- `runtimeSchedule` carries `id`, service/deployment/environment/workload ids,
+  `name`, nullable `description`/`timezone`, `kind` (`cron|interval`),
+  `expression`, `overlap` (`skip|allow|replace`), `command`, `placement`
+  (`docker|kubernetes|nomad`), `enabled`, optimistic-lock `rowVersion`,
+  nullable `pausedAt`/`lastRunAt`/`nextRunAt`, `runCount`, `createdAt`,
+  `updatedAt`. `rowVersion` increments on every successful mutation; stale
+  expected versions answer `409 CONFLICT` (`reason: "row_version_conflict"`).
+- `schedules.create` (`POST /api/v1/schedules`, scope `schedules.manage`,
+  strict input `{ name, description?, kind, expression, timezone?, overlap?,
+command?, placement? }`; name `^[A-Za-z0-9][A-Za-z0-9._-]*$` max 100,
+  description max 500, expression max 128, ≤ 32 command args, placement default
+  `docker`) returns the created schedule. Placements unsupported by the bound
+  runtime answer `412 FAILED_PRECONDITION` (`reason: "placement_unsupported"`,
+  `details.supportedPlacements`); quota answers `429 RESOURCE_EXHAUSTED`.
+- `schedules.update` (`POST /api/v1/schedules/{scheduleId}/update`, scope
+  `schedules.manage`) accepts any create field plus nullable `description`/
+  `timezone` and optional expected `rowVersion`; the response is the updated
+  schedule. `schedules.delete` (`DELETE /api/v1/schedules/{scheduleId}`, scope
+  `schedules.manage`) returns the deleted schedule snapshot.
+- `schedules.pause` / `schedules.resume` / `schedules.runNow` (`POST
+/api/v1/schedules/{scheduleId}/pause|resume|run-now`, scope
+  `schedules.manage`, body `{ rowVersion? }`) pause (`enabled: false`,
+  `pausedAt` set), resume (`enabled: true`, `pausedAt: null`) or enqueue a
+  manual run. `runNow` returns `runtimeScheduleRun`. Pause/resume/runNow also
+  enforce `rowVersion` (`409 row_version_conflict`).
+- `schedules.runs` (`GET /api/v1/schedules/{scheduleId}/runs`, scope
+  `schedules.read`) accepts `limit` 1..100 (default 50) and opaque `cursor`,
+  returning `{ scheduleId, runs, nextCursor, truncated, generatedAt }`.
+  `schedules.getRun` (`GET
+/api/v1/schedules/{scheduleId}/runs/{runId}`) returns one
+  `runtimeScheduleRun` carrying `id`, `scheduleId`, service/deployment/
+  environment, `trigger` (`manual|schedule`), `actorType`
+  (`workload|scheduler`), nullable `actorId`/`jobId`, `status`
+  (`enqueued|succeeded|failed|skipped`), nullable
+  `scheduledFor`/`startedAt`/`finishedAt`/`error`, `createdAt`, `updatedAt`.
+  Unknown schedules/runs answer `404 NOT_FOUND` (`schedule_not_found`/
+  `run_not_found`); malformed or expired cursors answer `400 invalid_cursor` /
+  `412 cursor_expired`.
+
+### 4.15 Events (`events.*`)
+
+- `events.publish` (`POST /api/v1/events`, scope `events.publish`, strict input
+  `{ eventId, type, category?, payload?, occurredAt? }`) accepts `eventId`
+  matching `^[A-Za-z0-9][A-Za-z0-9._:-]*$` (max 128), namespaced `type`
+  matching `^app\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*){1,5}$` (max 160),
+  publishable `category` `lifecycle|custom` (default `custom`), JSON-object
+  `payload` ≤ 16 KiB (default `{}`) and optional ISO `occurredAt`. Success
+  returns `{ eventId, type, category, accepted: true, replayed, publishedAt }`.
+  Publishing the same `eventId` with the same type/category/payload returns
+  `200` with `replayed: true`; same `eventId` with a different payload/type
+  answers `409 CONFLICT` (`reason: "event_conflict"`). Oversize payloads answer
+  `413 RESOURCE_EXHAUSTED` (`payload_too_large`). `Idempotency-Key` replay
+  returns the original response unchanged; same key with a different body
+  answers `409 CONFLICT` (`idempotency_conflict`).
+- `events.lifecycle` (`GET /api/v1/events/lifecycle`, scope `events.read`, SSE)
+  accepts optional `after` (1..512 chars opaque cursor; `Last-Event-ID`
+  fallback, `after` wins), `tail` 0..500 (default 100) and
+  `category` (`lifecycle|child|job|schedule|custom`). It streams ordered
+  `runtimeLifecycleEvent` frames (`event: message`, `id: <opaque durable
+cursor>`, data `{ eventId, sequence, type, category, source, serviceId,
+deploymentId, environment, payload, publishedAt }`) then closes with
+  `event: close`. Cursors are ordered by `(publishedAt, sequence)`; malformed
+  cursors answer `400 INVALID_ARGUMENT` (`invalid_cursor`) before SSE; a cursor
+  older than retention (or sequence `0`) answers `412 FAILED_PRECONDITION`
+  (`reason: "cursor_expired"`) and MUST NOT silently restart from the
+  beginning. `x-deployer-test-case` hooks in the reference fake agent cover
+  `cosign-unavailable`, `egress-unavailable`, `kill-switch`, `quota`,
+  `approval`, `engine`, `row-version`, `cursor-expired` and
+  `payload-too-large`.
+
+### 4.16 Peer workload auth (`auth.peerAssertion`, `auth.peerVerify`)
+
+Peer workload auth issues and verifies short-lived, service-to-service assertions
+for an explicitly granted source/target service pair in the caller's tenant.
+Neither procedure trusts caller-supplied identity headers; source identity is
+always derived from the verified workload credential (or, on the delegated
+domain route, from the verified workload delegation assertion), and the
+platform secret ring derives per-key HMAC-SHA256 material (only its hash is
+stored).
+
+- `auth.peerAssertion` (`POST /api/v1/auth/peer-assertion`, feature `auth`,
+  scope `auth.peer`, mutation) accepts a strict body
+  `{ audience, targetServiceId, scopes, ttlSeconds? }` (`audience` 1..200,
+  `targetServiceId` 1..200, `scopes` 1..32 lowercase peer scope identifiers,
+  `ttlSeconds` 1..120 default 60; TTL is clamped to 120 s) and returns
+  `{ assertion, tokenType: "Bearer", audience, sourceServiceId, targetServiceId,
+expiresAt, keyId, keyGeneration }`. `Idempotency-Key` replay returns the
+  original assertion. Typed refusals: malformed body → `400 INVALID_ARGUMENT`
+  (`invalid_peer_input`/`scopes_required`); minting for the caller's own service
+  → `403 PERMISSION_DENIED` (`source_target_conflict`); missing/inactive grant
+  → `403` (`grant_missing`, `grant_revoked`, `grant_disabled`,
+  `grant_expired`); audience not allowed by grant → `403` (`wrong_audience`);
+  scope not granted → `403` (`scope_not_granted`); missing platform secret /
+  signing failure / store outage → `503 UNAVAILABLE`
+  (`platform_secret_unavailable`, `assertion_signing_failed`,
+  `peer_unavailable`). Both successes and refusals are audited without storing
+  assertions or key material.
+- `auth.peerVerify` (`POST /api/v1/auth/peer/verify`, feature `auth`, scope
+  `auth.verify`, mutation) accepts strict `{ assertion, audience }` (`assertion`
+  1..16384 chars in `payload.signature` form, `audience` 1..200) and returns
+  `{ verified: true, audience, sourceServiceId, targetServiceId, organizationId,
+projectId, environmentId, environment, deploymentId, workloadId, scopes,
+keyId, keyGeneration, jti, requestId, traceparent, issuedAt, expiresAt }`.
+  Verification is fail-closed: malformed envelope, unknown/revoked/retired/
+  not-yet-valid/expired key or signature/issuer/TTL/expiry failure answers
+  `401 UNAUTHENTICATED` (`malformed`, `signature_invalid`, `wrong_audience`,
+  `expired`, `not_yet_valid`, `issuer_invalid`, `ttl_exceeded`, `key_unknown`,
+  `key_revoked`, `key_retired`, `key_not_yet_valid`, `key_expired`); audience
+  mismatch, self-target, wrong target service, missing/inactive grant, source/
+  target/tenant/project/environment mismatch, ungranted scope or a revoked
+  grant/key/service/deployment/credential `jti` answers `403 PERMISSION_DENIED`
+  (`wrong_audience`, `source_target_conflict`, `target_mismatch`,
+  `grant_missing`, `grant_revoked`, `grant_disabled`, `grant_expired`,
+  `source_mismatch`, `identity_mismatch`, `scope_not_granted`,
+  `assertion_revoked`); missing platform secret or non-derivable key →
+  `503 UNAVAILABLE` (`platform_secret_unavailable`, `peer_key_unavailable`,
+  `peer_unavailable`). The verifier's service/tenant must match the assertion
+  target and grant, and error responses never echo the assertion or key
+  material.
+- The delegated runtime-domain routes are `POST /app/v1/runtime/peer/assertion`
+  and `POST /app/v1/runtime/peer/verify` (audience `runtime`, workload scope
+  `identity`); they are internal node-agent→runtime-domain calls and are not
+  part of the `/api/v1` runtime socket surface.
+
+### 4.17 Access log query (`accessLog.query`)
+
+`accessLog.query` (`GET /api/v1/access-log`, feature `access_log`, scope
+`access_log.read`) returns aggregates and a bounded event sample for the
+caller's own service only. Query parameters: `window` (`1h|6h|24h|7d`, default
+`1h`), optional `hostname` (exact hostname or leading wildcard `*.example.com`),
+optional opaque `cursor` (1..1024 chars) and `limit` 1..200 (default 100).
+Host attribution comes only from ingress routes and service domain mappings
+owned by the caller's service in the verified credential tenant; callers cannot
+query foreign tenants or unowned hosts.
+
+The response is `{ serviceId, window, from, to, generatedAt, totalRequests,
+sampleCount, truncated, nextCursor, statusClasses: { "1xx": n, "2xx": n,
+"3xx": n, "4xx": n, "5xx": n }, hostnames: [{ hostname, requests }], paths:
+[{ path, requests }], latency: { count, avgMs, p50Ms, p95Ms, maxMs, buckets:
+[{ label, count }] }, events: [{ id, occurredAt, method, hostname, path,
+status, statusClass, durationMs, bytes }] }`. `from`/`to` bound the requested
+window, `sampleCount` is capped at 5000, `nextCursor` is an opaque cursor bound
+to service, tenant, window and expiry (900 s), and `paths`/`events[].path` are
+redacted (query strings, fragments and credential-shaped path segments removed).
+Responses never include client address, user agent, raw query strings or
+credentials.
+
+Typed refusals: invalid `window` → `400 INVALID_ARGUMENT` (`invalid_window`);
+malformed cursor → `400 INVALID_ARGUMENT` (`invalid_cursor`); expired/foreign
+cursor → `412 FAILED_PRECONDITION` (`cursor_expired`); malformed hostname or
+wildcard → `403 PERMISSION_DENIED` (`invalid_host`); host not owned by the
+caller's service → `403 PERMISSION_DENIED` (`host_not_owned`); no ingress host
+attributed to the service / access-log source unconfigured →
+`412 FAILED_PRECONDITION` (`access_log_source_unconfigured`, with
+`details.dependency: "traefik-access-log"` and `details.manualPath`); store or
+query outage → `503 UNAVAILABLE` (`access_log_unavailable`, retryable, with
+dependency/manual path details). The internal delegated route is
+`GET /app/v1/runtime/access-log` (audience `runtime`, workload scope
+`identity`).
 
 ## 5. Error taxonomy and envelope
 
@@ -265,11 +824,27 @@ becomes `500 INTERNAL` with a fixed message.
   pre-handler refusal never invokes the procedure.
 - Exactly the limit is accepted; limit + 1 byte is rejected.
 
-## 7. Server-sent events (`logs.stream`)
+## 7. Server-sent events (`logs.stream`, `logs.historyStream`, `config.watch`, `flags.watch`, `processes.logs`, `events.lifecycle`)
 
 `GET /api/v1/logs/stream` (operationId `logs.stream`) is the live log stream.
-Query parameters (all optional, validated; invalid values → 400
-`INVALID_ARGUMENT`):
+`GET /api/v1/logs/history/stream` (operationId `logs.historyStream`) is the
+persisted log history stream; it uses the same framing/resume rules with query
+`after`, `tail` (0..500), `level`, `stream`, `text` and `fields`, replaying
+`runtimeLogHistoryLine` frames then handing off to live frames before `close`.
+All watch streams use the same framing, comments, `Last-Event-ID`/`after`
+precedence and terminal close/error rules: `config.watch`
+(`/api/v1/config/watch`) emits `runtimeConfigWatchEvent` frames and
+`flags.watch` (`/api/v1/flags/watch`) emits `runtimeFlagWatchEvent` frames,
+each with `id: <opaque durable cursor>` and a blank terminating line.
+`processes.logs` (`/api/v1/processes/{processId}/logs`) emits
+`runtimeProcessLogLine` frames with `id: <line cursor>` and
+`events.lifecycle` (`/api/v1/events/lifecycle`) emits `runtimeLifecycleEvent`
+frames with an `evt_` opaque cursor id, both following the same cursor
+precedence, retention refusal (`412 cursor_expired`) and `event: close`
+semantics.
+Non-streaming errors before the SSE response starts use the normal JSON error
+envelope. `logs.stream` query parameters (all optional, validated; invalid
+values → 400 `INVALID_ARGUMENT`):
 
 - `level`: `info | warn | error`
 - `stream`: `stdout | stderr`
@@ -392,6 +967,10 @@ List procedures that adopt cursor pagination use:
   `idem_<uuid>`.
 - A replay does not consume another side effect; the conflict response never
   contains the original request body.
+- In runtime v1 `flags.evaluate` is a POST but is a pure evaluation over the
+  current snapshot; callers MAY send `Idempotency-Key` and only retry with an
+  explicit key, matching the mutation retry policy. Reads and watch streams do
+  not require idempotency keys.
 
 ## 10. Deadlines and timeouts
 
@@ -614,20 +1193,72 @@ with `test-token` as a valid conformance token, body limit 413, canonical error
 envelope, request id). Routes:
 
 - Real protocol shapes: `GET /api/v1/meta`, `GET /api/v1/meta/whoami`,
-  `GET /api/v1/discovery/services`, `GET /api/v1/discovery/services/{name}`,
-  `GET /api/v1/logs`, `GET /api/v1/logs/stream` (bounded-retention fixture:
-  log lines `cur_1`..`cur_4`, opaque cursor `cur_<n>`, malformed → 400,
-  valid `cur_0` older than retention → 412 `cursor_expired`). Feature set
-  configurable at start (default all three);
-  a call for an unadvertised feature answers 412 with `details`.
+  `GET /api/v1/meta/deployment`, `GET /api/v1/discovery/services`,
+  `GET /api/v1/discovery/services/{name}`,
+  `GET /api/v1/discovery/services/{name}/wait`, `GET /api/v1/logs`,
+  `GET /api/v1/logs/stream` (bounded-retention fixture: log lines
+  `cur_1`..`cur_4`, opaque cursor `cur_<n>`, malformed → 400, valid `cur_0`
+  older than retention → 412 `cursor_expired`), `POST /api/v1/logs/emit`
+  (in-memory `emitted_<n>` lines, idempotency and payload caps),
+  `GET /api/v1/logs/history` (seeded `hist_1`..`hist_3` plus emitted lines,
+  cursor errors), `GET /api/v1/logs/history/stream` (seeded history then live
+  `hist_4` handoff after `hist_3`), `GET /api/v1/metrics` (catalog fixture
+  `container.cpu`/`container.memory`), `GET /api/v1/metrics/series`
+  (`labels={"empty":"1"}` no-data fixture, unknown metric → 404), `GET
+/api/v1/metrics/scrape` (`x-deployer-test-case: unscrapeable` → 412),
+  `GET /api/v1/usage` (seeded buckets/quota; `x-deployer-test-case:
+no-samples` → null totals/quota), `GET /api/v1/health` (seeded `hrec_1`
+  report, `hrec_<n>` cursor rules; `x-deployer-test-case: no-health`),
+  `POST /api/v1/health/report` (derived liveness/readiness/transition, runner
+  validation, idempotency), `GET /api/v1/config`,
+  `GET /api/v1/config/watch` (one `message` frame with id `rev_conformance_1`
+  then `close`), `GET /api/v1/flags`,
+  `POST /api/v1/flags/evaluate` (fixture flag `checkout.new`), and
+  `GET /api/v1/flags/watch` (one `message` frame with id
+  `flags_conformance_1` then `close`). Feature set configurable at start
+  (default all seventeen served features); a call for an unadvertised feature
+  answers 412 with `details`. Storage/database/secrets fixtures cover volumes,
+  presign get/put, credential redeem, database bindings/helper/rotation and
+  branch create/list/delete, and secret metadata/read/rotate, including
+  `x-deployer-test-case` refusals (`unpaired`, `outside-prefix`, `unavailable`,
+  `sts-unconfigured`, `engine-unsupported`, `quota`, `step-up-required`,
+  `provider-unavailable`, `unsupported`, `platform-secret`). Process/job/
+  schedule/event fixtures cover seeded process
+  `00000000-0000-4000-8000-0000000000f1` with log cursor `plog_<n>`, port-less task fixture, completed
+  and queued jobs, schedule + run history, and ordered seed lifecycle events
+  (`evt_seed_1`/`evt_seed_2` with `evt_` opaque cursors), plus
+  `x-deployer-test-case` refusals (`cosign-unavailable`, `egress-unavailable`,
+  `kill-switch`, `quota`, `engine`, `approval`, `row-version`, `cursor-expired`,
+  `payload-too-large`, `placement-unsupported`, `await-conflict`,
+  `await-timeout`). Peer/access-log fixtures cover
+  `POST /api/v1/auth/peer-assertion` (deterministic `pk_conformance_1`
+  assertion for a granted target/audience/scope; `svc_ungranted` or
+  `x-deployer-test-case: grant-missing` → 403 `grant_missing`; test cases
+  `wrong-audience` and `unavailable`), `POST /api/v1/auth/peer/verify`
+  (well-formed two-part assertion accepted; malformed assertion → 401
+  `malformed`; test cases `malformed`, `expired`, `revoked`, `unavailable`;
+  non-`peer` audience → 403 `wrong_audience`), and `GET /api/v1/access-log`
+  (one fixture event for owned host `api.example.com`; windows `1h|6h|24h|7d`;
+  `al_<n>` cursors; test cases `source-unconfigured` → 412 and `unavailable`
+  → 503; unowned host → 403 `host_not_owned`; malformed cursor → 400
+  `invalid_cursor`; `al_0` → 412 `cursor_expired`).
 - Conformance fixtures under `/api/v1/conformance/...`: `unary`,
   `empty-body`, `no-content`, `length`, `echo`, `items` (pagination),
   `idempotent` (pre-seeded key `idem-seed` so replay/conflict are standalone),
   `errors/{CODE}` for all 11 taxonomy codes, `rate-limit`, `slow?delayMs=`
   (deadline), `socket/close-early` (peer close), and `sse/{basic,split-chunks,
 crlf,multiline-data,comments,retry,heartbeat,resume,slow-consumer,error}`.
-- Built-in token fixtures: `test-token`/`tok_valid` (all scopes),
-  `tok_limited` (identity only → missing-scope 403), `tok_expired`,
+- Built-in token fixtures: `test-token`/`tok_valid` (legacy scopes
+  `identity`, `discovery`, `logs.read`), `tok_app_full` (all scopes including
+  `config.read`, `flags.read`, `logs.write`, `metrics.read`, `usage.read`,
+  `health.read`, `health.report`, `storage.read`, `storage.write`,
+  `database.read`, `database.write`, `secrets.metadata`, `secrets.read`,
+  `secrets.write`, `secrets.rotate`, `processes.read`, `processes.write`,
+  `processes.exec`, `jobs.read`, `jobs.write`, `schedules.read`,
+  `schedules.manage`, `events.read`, `events.publish`, `auth.peer`,
+  `auth.verify`, `access_log.read` and additive organization/environment ids),
+  `tok_limited` (identity only → missing-scope
+  403), `tok_expired`,
   `tok_wrong_audience`, `tok_wrong_deployment`, `tok_wrong_node`,
   `tok_revoked` (401 with advisory verifier reason codes). Never log or echo
   tokens.
@@ -644,4 +1275,11 @@ sorted-key JSON, 2-space indent, trailing newline). It also checks that every
 OpenAPI path starts `/api/v1/`, that every required vector category exists,
 that every taxonomy code is represented in vectors, and that vectors validate
 against the strict schema. Any mismatch exits 1 with file/line/name details.
-`scripts/generate.ts` rewrites the artifacts deterministically.
+The same gate runs registry-driven coverage (`scripts/g05/protocol-coverage.ts`)
+via `checkProtocolCoverage({ rootDir })`: every `runtimeProcedureRegistry`
+procedure must have at least one conformance vector and at least one 2xx
+success vector, an OpenAPI operation with a 2xx response schema, a matching
+manifest/schema artifact, and a routed fake-agent handler (no fallthrough 404);
+coverage issues push into drift failures. `scripts/generate.ts` rewrites the
+artifacts deterministically, writes the coverage snapshot to
+`scripts/g05/protocol-coverage.json`, and exits 1 if coverage reports gaps.

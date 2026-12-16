@@ -1,6 +1,41 @@
-import type { Access, EnvironmentKind, EnvRef, NamespaceBy } from './types'
+import type {
+    Access,
+    EnvironmentKind,
+    EnvRef,
+    NamespaceBy,
+    SecretClassification,
+    SecretInheritancePolicy,
+} from './types'
 
 /** Plain words for the model's enums. */
+
+export const SECRET_CLASSIFICATIONS: readonly SecretClassification[] = [
+    'secret',
+    'non-secret',
+    'sealed',
+]
+
+export const SECRET_CLASSIFICATION_LABEL: Record<SecretClassification, string> =
+    {
+        secret: 'Secret',
+        'non-secret': 'Non-secret',
+        sealed: 'Sealed reference',
+    }
+
+export function secretInheritanceLabel(
+    inheritance: SecretInheritancePolicy
+): string {
+    switch (inheritance.mode) {
+        case 'none':
+            return 'No baseline inheritance'
+        case 'allow-list':
+            return inheritance.allowKeys.length === 0
+                ? 'Allow-list (no keys yet)'
+                : `Allow-list: ${inheritance.allowKeys.join(', ')}`
+        case 'all':
+            return 'Inherit all baseline values'
+    }
+}
 
 export const ACCESSES: readonly Access[] = [
     'read-only',

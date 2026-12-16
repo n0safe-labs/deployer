@@ -5,6 +5,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     roleAssignmentSchema,
     roleEffectiveSchema,
+    roleGrantConditionKindSchema,
     roleScopeSchema,
 } from './schema'
 
@@ -70,7 +71,7 @@ export const roleAssignmentCreateContract = assignmentOps
                 expiresAt: z.iso.datetime().nullable().default(null),
                 condition: z
                     .object({
-                        kind: z.enum(['owner', 'environment', 'time', 'ip']),
+                        kind: roleGrantConditionKindSchema,
                         params: z.record(z.string(), z.unknown()).default({}),
                     })
                     .nullable()

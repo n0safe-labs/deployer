@@ -353,9 +353,9 @@ export const databaseRestorePoints = pgTable('database_restore_points', {
     databaseId: uuid('database_id')
         .notNull()
         .references(() => managedDatabases.id, { onDelete: 'cascade' }),
-    /** planned | running | completed | failed */
+    /** planned | running | completed | failed | rolled_back */
     status: text('status')
-        .$type<'planned' | 'running' | 'completed' | 'failed'>()
+        .$type<'planned' | 'running' | 'completed' | 'failed' | 'rolled_back'>()
         .notNull()
         .default('planned'),
     targetTime: timestamp('target_time', { withTimezone: true }).notNull(),
@@ -367,6 +367,14 @@ export const databaseRestorePoints = pgTable('database_restore_points', {
     plan: jsonb('plan').$type<Record<string, unknown> | null>(),
     verification: jsonb('verification').$type<Record<string, unknown> | null>(),
     error: text('error'),
+    /** Rollback evidence: the scratch volume that became live and the old one kept. */
+    recoveredVolume: text('recovered_volume'),
+    previousVolume: text('previous_volume'),
+    timeline: integer('timeline'),
+    systemIdentifier: text('system_identifier'),
+    rolledBackAt: timestamp('rolled_back_at', { withTimezone: true }),
+    rollbackOfRestorePointId: uuid('rollback_of_restore_point_id'),
+    rollbackRequestedBy: text('rollback_requested_by'),
     requestedAt: timestamp('requested_at', { withTimezone: true })
         .notNull()
         .defaultNow(),
@@ -375,6 +383,38 @@ export const databaseRestorePoints = pgTable('database_restore_points', {
         .notNull()
         .defaultNow(),
 })
+
+/**
+ * The last observed local backup destination state per database. The backup
+ * root IS an environment configuration (`DATABASE_BACKUP_DIR`): when it is
+ * unset a backup/restore is refused with `backup_destination_not_configured`,
+ * and this row records the honest last observation for the API/UI.
+ */
+export const databaseBackupDestinationStates = pgTable(
+    'database_backup_destination_states',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        databaseId: uuid('database_id')
+            .notNull()
+            .references(() => managedDatabases.id, { onDelete: 'cascade' }),
+        localConfigured: boolean('local_configured').notNull().default(false),
+        /** Safe path label when configured; never a credential. */
+        localRoot: text('local_root'),
+        reason: text('reason'),
+        checkedAt: timestamp('checked_at', { withTimezone: true }),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => [
+        uniqueIndex('database_backup_destination_states_database_uidx').on(
+            table.databaseId
+        ),
+    ]
+)
 
 // ─── Streaming replication HA (design 44, phase 4) ──────────────────────────
 //
@@ -527,12 +567,13 @@ export const databaseReplicaSetEvents = pgTable(
         databaseId: uuid('database_id')
             .notNull()
             .references(() => managedDatabases.id, { onDelete: 'cascade' }),
-        /** enable | disable | reconcile | failover | promotion | fence | lease_refused | reclone */
+        /** enable | disable | reconcile | update | failover | promotion | fence | lease_refused | reclone */
         kind: text('kind')
             .$type<
                 | 'enable'
                 | 'disable'
                 | 'reconcile'
+                | 'update'
                 | 'failover'
                 | 'promotion'
                 | 'fence'

@@ -90,7 +90,14 @@ export interface SimulationDraft {
         effect: 'allow' | 'deny'
         expiresAt: string | null
         condition: {
-            kind: 'owner' | 'environment' | 'time' | 'ip'
+            kind:
+                | 'owner'
+                | 'environment'
+                | 'time'
+                | 'ip'
+                | 'cidr'
+                | 'ip-range'
+                | 'weekday'
             params: Record<string, unknown>
         } | null
     }
@@ -337,7 +344,14 @@ class AccessRolesServiceImpl {
         effect: 'allow' | 'deny'
         expiresAt: string | null
         condition: {
-            kind: 'owner' | 'environment' | 'time' | 'ip'
+            kind:
+                | 'owner'
+                | 'environment'
+                | 'time'
+                | 'ip'
+                | 'cidr'
+                | 'ip-range'
+                | 'weekday'
             params: Record<string, unknown>
         } | null
         reason: string | null

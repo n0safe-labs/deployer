@@ -1,10 +1,14 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import type { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { parseTraefikAccessLogLine } from '../requests.parser'
-import { RequestsRepositoryPort } from '../requests.ports'
+import {
+    RequestsRepositoryPort,
+    type RequestsRepositoryShape,
+} from '../requests.ports'
+import { resolveRequestRetention } from '../requests.retention'
 import {
     REQUEST_EVENT_COLLECT_INTERVAL_MS,
     REQUEST_EVENT_FIRST_TAIL,
@@ -43,6 +47,58 @@ export type RequestsCollectorOptions = {
     readonly now?: () => number
     readonly intervalMs?: number
     readonly initialLookbackMs?: number
+}
+
+/**
+ * Apply retention without failing the collection tick.
+ *
+ * Retention is independent of the access-log source: a policy read failure
+ * logs a warning and skips deletion, and a disabled/unusable policy deletes
+ * nothing rather than guessing a window.
+ */
+function pruneRequests(
+    repository: RequestsRepositoryShape,
+    now: Date
+): Effect.Effect<void> {
+    return Effect.gen(function* () {
+        const loaded = yield* Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const policy = await repository.readRetentionPolicy()
+                signal.throwIfAborted()
+                return policy
+            },
+            catch: (error) => error,
+        }).pipe(Effect.result)
+        if (Result.isFailure(loaded)) {
+            yield* Effect.logWarning(
+                `Requests retention policy could not be read; skipping prune: ${String(loaded.failure)}`
+            )
+            return
+        }
+        const resolution = resolveRequestRetention(loaded.success)
+        if (!resolution.enabled) return
+        if (!resolution.usable) {
+            yield* Effect.logWarning(
+                `Requests retention policy is unusable; skipping prune: ${resolution.configurationError ?? 'unknown configuration error'}`
+            )
+            return
+        }
+        yield* Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                await repository.prune(now, resolution)
+                signal.throwIfAborted()
+            },
+            catch: (error) => error,
+        }).pipe(
+            Effect.catch((error) =>
+                Effect.logWarning(
+                    `Requests retention prune failed: ${String(error)}`
+                )
+            )
+        )
+    })
 }
 
 /**
@@ -115,7 +171,7 @@ export class RequestsCollector extends Context.Service<
                 ) {
                     // Retention is independent of the source: an ingress that stopped
                     // emitting logs must not pin its old rows forever.
-                    yield* Effect.promise(() => repository.prune(now))
+                    yield* pruneRequests(repository, now)
                     return {
                         parsed: 0,
                         stored: 0,
@@ -165,7 +221,7 @@ export class RequestsCollector extends Context.Service<
                               repository.recordEvents(parsed)
                           )
 
-                yield* Effect.promise(() => repository.prune(now))
+                yield* pruneRequests(repository, now)
 
                 // Overlap by two seconds: Docker's `since` has second precision
                 // and a line written at the boundary can appear twice. The

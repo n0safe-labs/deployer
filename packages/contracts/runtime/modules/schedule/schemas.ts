@@ -121,6 +121,55 @@ export const serviceScheduleStepSchema = z
     .strict()
 export type ServiceScheduleStep = z.infer<typeof serviceScheduleStepSchema>
 
+export const serviceSchedulePlacementProviderSchema = z.enum([
+    'docker',
+    'kubernetes',
+    'nomad',
+])
+export type ServiceSchedulePlacementProvider = z.infer<
+    typeof serviceSchedulePlacementProviderSchema
+>
+
+const placementNameSchema = z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(
+        /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/,
+        'letters, digits, ., _ and -, starting with a letter or digit'
+    )
+
+/**
+ * Where a schedule's one-shot steps execute. Docker keeps the existing local
+ * container / one-shot Swarm path; Kubernetes and Nomad carry placement targets
+ * validated by the runtime's plan (missing required fields produce a typed
+ * refusal on the run instead of a fake success).
+ */
+export const serviceSchedulePlacementSchema = z.discriminatedUnion('provider', [
+    z.object({ provider: z.literal('docker') }).strict(),
+    z
+        .object({
+            provider: z.literal('kubernetes'),
+            clusterId: placementNameSchema.optional(),
+            namespace: placementNameSchema.optional(),
+            jobName: placementNameSchema.optional(),
+        })
+        .strict(),
+    z
+        .object({
+            provider: z.literal('nomad'),
+            clusterId: placementNameSchema.optional(),
+            namespace: placementNameSchema.optional(),
+            datacenter: placementNameSchema.optional(),
+            jobName: placementNameSchema.optional(),
+        })
+        .strict(),
+])
+export type ServiceSchedulePlacement = z.infer<
+    typeof serviceSchedulePlacementSchema
+>
+
 export const MAX_SERVICE_SCHEDULE_STEPS = 16
 
 export const serviceScheduleStepsSchema = z
@@ -154,6 +203,8 @@ export const serviceScheduleSchema = z.object({
     command: z.string().nullable(),
     /** Ordered steps; null/empty means the single `command` is the whole schedule. */
     steps: z.array(serviceScheduleStepSchema).nullable(),
+    /** Where the one-shot runs; Docker/Swarm when absent. */
+    placement: serviceSchedulePlacementSchema.optional(),
     retries: z.number().int().min(0),
     /** A paused schedule never fires; a manual run is refused until it resumes. */
     pausedAt: z.string().nullable(),
@@ -302,6 +353,8 @@ export const serviceScheduleCreateBodySchema = z
         command: z.string().min(1).max(1024).optional(),
         /** Ordered steps; replaces `command` when present. */
         steps: serviceScheduleStepsSchema.optional(),
+        /** Where the one-shot runs; defaults to Docker/Swarm. */
+        placement: serviceSchedulePlacementSchema.optional(),
         retries: z.number().int().min(0).max(10).default(0),
         /** What a clock-missed occurrence does; `catch_up` is deliberately absent. */
         missedRunPolicy:
@@ -343,6 +396,8 @@ export const serviceScheduleUpdateBodySchema = z
         command: z.string().min(1).max(1024).optional(),
         /** Replaces `command`; ordered steps. */
         steps: serviceScheduleStepsSchema.optional(),
+        /** Replaces the stored placement; Docker/Swarm when omitted. */
+        placement: serviceSchedulePlacementSchema.optional(),
         retries: z.number().int().min(0).max(10).optional(),
         missedRunPolicy: serviceScheduleMissedRunPolicySchema.optional(),
         retryBackoffSeconds: z.number().int().min(0).max(3600).optional(),

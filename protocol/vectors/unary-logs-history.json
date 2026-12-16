@@ -1,0 +1,50 @@
+{
+    "name": "unary-logs-history",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/history?level=info&limit=10",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "lines": [
+                {
+                    "id": "hist_1",
+                    "at": "2026-01-01T00:00:01.000Z",
+                    "level": "info",
+                    "stream": "stdout",
+                    "message": "checkout started",
+                    "fields": {
+                        "route": "/checkout"
+                    },
+                    "source": "store"
+                },
+                {
+                    "id": "hist_3",
+                    "at": "2026-01-01T00:00:03.000Z",
+                    "level": "info",
+                    "stream": "stdout",
+                    "message": "checkout completed",
+                    "fields": {
+                        "route": "/checkout",
+                        "status": 200
+                    },
+                    "source": "store"
+                }
+            ],
+            "nextCursor": null,
+            "truncated": false,
+            "retentionFrom": "2026-01-01T00:00:00.000Z",
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

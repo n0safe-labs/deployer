@@ -680,6 +680,11 @@ export const projectServiceCreateInputSchema = z.object({
     repositoryUrl: z.string().trim().max(500).optional(),
     /** For `git`: the GitHub app (or PAT row) that may read a private repository. */
     providerAppId: z.string().trim().max(100).optional(),
+    /**
+     * For `git`: which git provider owns the repository. Absent keeps the
+     * historical `github` default for older callers.
+     */
+    provider: z.enum(['github', 'gitlab', 'bitbucket', 'gitea']).optional(),
     branch: z.string().trim().max(200).optional(),
     dockerfilePath: z.string().trim().max(300).optional(),
     /** For `image`: the container image reference. */

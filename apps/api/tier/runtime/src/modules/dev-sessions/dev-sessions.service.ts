@@ -1,5 +1,7 @@
 import { Cause, Context, Effect, Exit } from 'effect'
 
+import { boundTerminalHistoryData } from '../docker/domains/containers/runtime/terminal-history/terminal-redaction'
+
 import { hashDevSessionToken } from './dev-session-token'
 import {
     DevSessionInvalid,
@@ -22,6 +24,9 @@ import {
     DEV_SESSION_SESSION_TTL_MS,
     DEV_SESSION_TOKEN_TTL_MS,
     toCapabilityView,
+    type DevSessionHistoryCommandView,
+    type DevSessionHistoryEventView,
+    type DevSessionHistoryResult,
     type DevSessionLedgerEventType,
     type DevSessionRecord,
     type DevSessionState,
@@ -90,6 +95,22 @@ export type DevSessionsServiceShape = {
         unknown,
         DevSessionsServiceRequirements
     >
+    readonly getHistory: (input: {
+        readonly serviceId: string
+        readonly sessionId: string
+        readonly actor: string
+        readonly limit?: number
+    }) => Effect.Effect<
+        DevSessionHistoryResult,
+        unknown,
+        DevSessionsServiceRequirements
+    >
+    readonly recordCommand: (input: {
+        readonly sessionId: string
+        readonly actor: string
+        readonly command: string
+        readonly exitCode?: number
+    }) => Effect.Effect<void, unknown, DevSessionsServiceRequirements>
     readonly getCurrent: (
         serviceId: string,
         actor?: string
@@ -214,7 +235,8 @@ export class DevSessionsService extends Context.Service<
             eventType: DevSessionLedgerEventType,
             actor: string,
             reason: string | null,
-            at: Date
+            at: Date,
+            metadata?: Record<string, unknown>
         ): Effect.Effect<
             void,
             unknown,
@@ -231,6 +253,7 @@ export class DevSessionsService extends Context.Service<
                     actor,
                     reason,
                     at,
+                    ...(metadata === undefined ? {} : { metadata }),
                 })
             })
         }
@@ -813,6 +836,159 @@ export class DevSessionsService extends Context.Service<
                 return yield* this.view(
                     stopped ?? { ...target, state: 'stopped' }
                 )
+            })
+        }
+
+        getHistory(input: {
+            readonly serviceId: string
+            readonly sessionId: string
+            readonly actor: string
+            readonly limit?: number
+        }) {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.assertAccess(input.serviceId, input.actor, 'read')
+                const repository = yield* DevSessionRepositoryPort
+                const record = yield* repository.findById(input.sessionId)
+                if (record === null || record.serviceId !== input.serviceId) {
+                    return yield* Effect.fail(
+                        new DevSessionRefused({
+                            code: 'dev_session_not_found',
+                            reason: `Dev session '${input.sessionId}' was not found for service '${input.serviceId}'.`,
+                        })
+                    )
+                }
+                const limit = Math.max(1, Math.min(500, input.limit ?? 200))
+                const stored = yield* repository.listEvents(record.id)
+                const bounded = stored.slice(-limit)
+                const redactValue = (value: unknown): unknown => {
+                    if (typeof value === 'string') {
+                        return boundTerminalHistoryData(value).text
+                    }
+                    if (Array.isArray(value)) return value.map(redactValue)
+                    if (typeof value === 'object' && value !== null) {
+                        return Object.fromEntries(
+                            Object.entries(value).map(([key, entry]) => [
+                                key,
+                                redactValue(entry),
+                            ])
+                        )
+                    }
+                    return value
+                }
+                const events: DevSessionHistoryEventView[] = bounded.map(
+                    (event) => {
+                        const metadata =
+                            event.metadata === undefined ||
+                            event.metadata === null
+                                ? null
+                                : (redactValue(event.metadata) as Record<
+                                      string,
+                                      unknown
+                                  >)
+                        const reason =
+                            event.reason === null
+                                ? null
+                                : boundTerminalHistoryData(event.reason).text
+                        return {
+                            id: event.id,
+                            sessionId: event.sessionId,
+                            eventType: event.eventType,
+                            actor: event.actor,
+                            reason,
+                            at: event.at.toISOString(),
+                            metadata,
+                        }
+                    }
+                )
+                const commands: DevSessionHistoryCommandView[] = []
+                for (const event of events) {
+                    const timestamp = event.at
+                    const metadata = event.metadata ?? {}
+                    if (event.eventType === 'command') {
+                        commands.push({
+                            id: event.id,
+                            sessionId: event.sessionId,
+                            command:
+                                typeof metadata.command === 'string'
+                                    ? metadata.command
+                                    : null,
+                            exitCode: null,
+                            at: timestamp,
+                        })
+                    } else if (event.eventType === 'exit') {
+                        const exitCode =
+                            typeof metadata.exitCode === 'number'
+                                ? metadata.exitCode
+                                : null
+                        const last = commands.at(-1)
+                        if (last !== undefined && last.exitCode === null) {
+                            commands[commands.length - 1] = {
+                                ...last,
+                                exitCode,
+                            }
+                        } else {
+                            commands.push({
+                                id: event.id,
+                                sessionId: event.sessionId,
+                                command: null,
+                                exitCode,
+                                at: timestamp,
+                            })
+                        }
+                    }
+                }
+                const session = yield* this.view(record)
+                return {
+                    session,
+                    events,
+                    commands,
+                } satisfies DevSessionHistoryResult
+            })
+        }
+
+        recordCommand(input: {
+            readonly sessionId: string
+            readonly actor: string
+            readonly command: string
+            readonly exitCode?: number
+        }) {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* DevSessionRepositoryPort
+                const clock = yield* DevSessionClockPort
+                const record = yield* repository.findById(input.sessionId)
+                if (record === null) {
+                    return yield* Effect.fail(
+                        new DevSessionRefused({
+                            code: 'dev_session_not_found',
+                            reason: `Dev session '${input.sessionId}' was not found.`,
+                        })
+                    )
+                }
+                yield* this.assertAccess(record.serviceId, input.actor, 'write')
+                const now = yield* clock.now()
+                const bounded = boundTerminalHistoryData(input.command)
+                yield* this.appendEvent(
+                    record.id,
+                    'command',
+                    input.actor,
+                    null,
+                    now,
+                    {
+                        command: bounded.text,
+                        redacted: bounded.redacted,
+                        truncated: bounded.truncated,
+                    }
+                )
+                if (input.exitCode !== undefined) {
+                    yield* this.appendEvent(
+                        record.id,
+                        'exit',
+                        input.actor,
+                        null,
+                        now,
+                        { exitCode: input.exitCode }
+                    )
+                }
             })
         }
 

@@ -1,0 +1,187 @@
+---
+title: Runtime SDK (Go)
+description: 'Standard-library Go client for the Deployer Runtime API v1 over the local Unix socket: tokenFile auth, canonical errors, SSE and vector runner.'
+order: 9
+---
+
+The Go SDK lives in `sdks/go` (module
+`github.com/n0safe-labs/deployer/sdks/go`) and uses **only the standard
+library**: no third-party modules, no TCP, no control-plane credentials.
+
+## Use it
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"net/url"
+
+	runtimesdk "github.com/n0safe-labs/deployer/sdks/go"
+)
+
+func main() {
+	client := runtimesdk.New(runtimesdk.Options{})
+	defer client.Close()
+	if !client.IsAvailable() {
+		log.Fatal("not running on a Deployer runtime")
+	}
+	ctx := context.Background()
+	info, err := client.Info(ctx)    // GET /api/v1/meta
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(info.ProtocolVersion, info.Features)
+	me, err := client.Whoami(ctx)    // GET /api/v1/meta/whoami
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(me.ServiceID, me.Environment, me.Scopes)
+
+	stream, err := client.Stream(ctx, "/api/v1/logs/stream", runtimesdk.StreamOptions{
+		Query: url.Values{"follow": {"false"}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer stream.Close()
+	for {
+		event, nextErr := stream.Next()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			log.Fatal(nextErr)
+		}
+		fmt.Println(event.Event, event.ID, event.JSON())
+	}
+}
+```
+
+Explicit configuration:
+
+```go
+client := runtimesdk.New(runtimesdk.Options{
+	SocketPath: "/run/deployer-runtime/runtime.sock",
+	TokenFile:  "/run/deployer-runtime-token/token",
+	Timeout:    30 * time.Second,
+})
+```
+
+Resolution order: `Options.SocketPath`, then `DEPLOYER_RUNTIME_SOCKET`, then
+`/run/deployer-runtime/runtime.sock`. Token order: `Options.Token`, then
+`DEPLOYER_RUNTIME_TOKEN`, then the token file (`Options.TokenFile`,
+`DEPLOYER_RUNTIME_TOKEN_FILE`, fallback `/run/deployer-runtime/token`).
+Deployer mounts the token directory read-only at
+`/run/deployer-runtime-token` and sets
+`DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token` (with the
+previous credential at `/run/deployer-runtime-token/token.previous` for
+rotation overlap). The file is re-read and trimmed on every call so rotation
+is picked up without rebuilding the client. The token is only sent as
+`Authorization: Bearer` and redacted from error messages/details.
+
+## Errors
+
+Every failure is `*runtimesdk.Error` with `Message`, `Code`, `Status`,
+`Reason`, `Details`, `RequestID`, `Retryable`, and for transport failures
+`Errno`/`SocketPath`. Canonical codes match the protocol (`INVALID_ARGUMENT`,
+`UNAUTHENTICATED`, `PERMISSION_DENIED`, `NOT_FOUND`, `CONFLICT`,
+`FAILED_PRECONDITION`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`,
+`DEADLINE_EXCEEDED`, `INTERNAL`, `ABORTED`). Missing socket/token returns
+`Code: "UNAVAILABLE"` with `Reason: "missing-socket"` / `"missing-token"`
+before any I/O; `IsAvailable()` is the synchronous hint.
+
+```go
+raw, err := client.Call(ctx, "GET", "/api/v1/config", runtimesdk.CallOptions{})
+var sdkErr *runtimesdk.Error
+if errors.As(err, &sdkErr) && sdkErr.Code == "PERMISSION_DENIED" {
+	// ...
+}
+```
+
+`Call` accepts GET/POST/DELETE and per-call query, JSON body, headers,
+`IdempotencyKey`, `SubjectID`, `Traceparent`, `LastEventID` and `Timeout`.
+Paths may be `/api/v1/...` or relative `/v1/...`.
+
+## Streams
+
+`Client.Stream` returns a `*Stream` with `Next() (Event, error)` and
+`Close() error`; `io.EOF` ends the stream. Events expose `Event`, `ID`, `Data`
+and `JSON()`. `SSEParser` / `ParseSSE` are exported for custom transports and
+handle CRLF, comments, multi-line data and chunk splits.
+
+## Peer workload auth and access log
+
+`Call` covers the G05 procedures with the same paths, scopes and canonical
+errors as the other SDKs:
+
+```go
+minted, err := client.Call(ctx, "POST", "/v1/auth/peer-assertion", runtimesdk.CallOptions{
+	Body: map[string]any{
+		"audience":        "peer",
+		"targetServiceId": "svc_worker",
+		"scopes":          []string{"peer.read"},
+		"ttlSeconds":      60,
+	},
+	IdempotencyKey: "peer-mint-1",
+})
+if err != nil {
+	log.Fatal(err)
+}
+var mint struct {
+	Assertion string `json:"assertion"`
+}
+if err := json.Unmarshal(minted, &mint); err != nil {
+	log.Fatal(err)
+}
+verified, err := client.Call(ctx, "POST", "/v1/auth/peer/verify", runtimesdk.CallOptions{
+	Body: map[string]any{"assertion": mint.Assertion, "audience": "peer"},
+})
+logs, err := client.Call(ctx, "GET", "/v1/access-log", runtimesdk.CallOptions{
+	Query: url.Values{"window": {"1h"}, "hostname": {"api.example.com"}, "limit": {"50"}},
+})
+```
+
+- Peer auth (`auth` feature; scopes `auth.peer`/`auth.verify`): assertions are
+  short-lived (60 s default, 120 s max) and audience-bound to a granted target
+  service; the source identity always comes from the workload token. Fail-closed
+  errors are `401 UNAUTHENTICATED` (malformed/signature/expiry/key), `403
+PERMISSION_DENIED` (audience, grant, target/identity/scope, revoked) and `503
+UNAVAILABLE` (platform secret/key store). Errors never echo the assertion or
+  key material.
+- Access log (`access_log` feature; scope `access_log.read`): returns the
+  caller's own service aggregates plus a redacted event sample. Typed refusals:
+  `400 INVALID_ARGUMENT` (`invalid_window`/`invalid_cursor`), `403
+PERMISSION_DENIED` (`invalid_host`/`host_not_owned`), `412
+FAILED_PRECONDITION` (`cursor_expired`/`access_log_source_unconfigured` with
+  `details.dependency`/`details.manualPath`) and retryable `503 UNAVAILABLE`
+  (`access_log_unavailable`).
+
+See `docs/protocol/runtime-v1.md` §4.16–4.17 and the
+[protocol guide](/docs/guides/runtime-protocol).
+
+## Conformance vectors
+
+```go
+run, err := runtimesdk.RunVectors(ctx, socketPath, runtimesdk.VectorRunOptions{
+	Names:            []string{"auth-whoami-success", "unary-204"},
+	IncludeFakeAgent: false,
+})
+```
+
+The runner supports the unary/error/auth/socket subset (including SSE body
+assertions); fake-agent fixture vectors (including G05 peer auth and access-log
+vectors) are `skip` (exit code 2) unless `IncludeFakeAgent: true` is passed.
+`Summary.ExitCode()` matches the conformance CLI (0 pass, 1 fail, 2 incomplete).
+
+## Tests
+
+```bash
+cd sdks/go && go test ./...
+```
+
+Tests use an in-process `net.Listen("unix", ...)` HTTP server. See
+[`sdks/go/README.md`](../../../sdks/go/README.md).

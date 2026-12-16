@@ -276,6 +276,7 @@ function toView(row: Row): GitProviderConnectionView {
         appId: row.appId,
         clientId: row.clientId,
         installationId: row.installationId,
+        legacyAppId: row.legacyAppId,
         capabilities: row.capabilities,
         status:
             row.status === 'connected' ||

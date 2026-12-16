@@ -90,8 +90,11 @@ export function ApprovalDecisionSheet({
     const cancelRef = useRef<HTMLButtonElement>(null)
     const state = approvalStateMark(approval.status)
     const awaitingDecision = approval.status === 'pending'
+    const serverCanApprove = approval.canApprove
     const approveShown =
-        awaitingDecision && !viewerHasVoted && (canApprove || !roleKnown)
+        awaitingDecision &&
+        !viewerHasVoted &&
+        (serverCanApprove || canApprove || !roleKnown)
     const rejectShown = awaitingDecision && (canApprove || !roleKnown)
     const breakGlassShown =
         awaitingDecision && (approval.canBreakGlass || canBreakGlass)
@@ -100,7 +103,7 @@ export function ApprovalDecisionSheet({
         ? 'Your role on this project could not be checked. Reload before deciding.'
         : approval.requestedByYou
           ? 'You asked for this deployment, so a different approver has to decide it.'
-          : null
+          : 'Only a project owner or maintainer can decide a deployment approval.'
 
     return (
         <Sheet
@@ -165,12 +168,13 @@ export function ApprovalDecisionSheet({
                                 variant="primary"
                                 loading={pending}
                                 disabled={
-                                    pending ||
-                                    offline ||
-                                    !roleKnown ||
-                                    approval.requestedByYou
+                                    pending || offline || !serverCanApprove
                                 }
-                                title={disabledReason ?? undefined}
+                                title={
+                                    serverCanApprove
+                                        ? undefined
+                                        : (disabledReason ?? undefined)
+                                }
                                 onClick={onApprove}
                             >
                                 {`Approve ${title}`}
@@ -228,7 +232,7 @@ export function ApprovalDecisionSheet({
                         </div>
                     </dl>
 
-                    {awaitingDecision && !roleKnown ? (
+                    {awaitingDecision && !roleKnown && !serverCanApprove ? (
                         <InlineAlert
                             tone="warn"
                             title="Your role could not be checked"
@@ -237,13 +241,29 @@ export function ApprovalDecisionSheet({
                         </InlineAlert>
                     ) : null}
 
-                    {awaitingDecision && approval.requestedByYou ? (
+                    {awaitingDecision &&
+                    approval.requestedByYou &&
+                    !serverCanApprove ? (
                         <InlineAlert
                             tone="info"
                             title="This is your own request"
                         >
                             {disabledReason} You can still reject it. Nobody
-                            approves their own deployment.
+                            else can approve your own deployment unless you are
+                            the project's only member.
+                        </InlineAlert>
+                    ) : null}
+
+                    {awaitingDecision &&
+                    approval.requestedByYou &&
+                    serverCanApprove ? (
+                        <InlineAlert
+                            tone="info"
+                            title="This is your own request"
+                        >
+                            You are the only member of this project, so the
+                            platform lets you approve your own deployment. You
+                            can still reject it.
                         </InlineAlert>
                     ) : null}
 
@@ -267,11 +287,7 @@ export function ApprovalDecisionSheet({
                         </InlineAlert>
                     ) : null}
 
-                    {awaitingDecision &&
-                    canApprove &&
-                    !viewerHasVoted &&
-                    roleKnown &&
-                    !approval.requestedByYou ? (
+                    {awaitingDecision && serverCanApprove && !viewerHasVoted ? (
                         <label className="block space-y-1">
                             <span className="text-sm font-medium">
                                 Comment (optional)

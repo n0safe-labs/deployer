@@ -19,6 +19,7 @@ import {
 
 import { databaseCopy } from '../copy'
 import { useDatabaseBranch } from '../hooks/branch-hooks'
+import { engineLabel } from '../model'
 import {
     branchConnectionRows,
     branchExpiry,
@@ -55,6 +56,10 @@ function BranchDetailBody({ branch }: { branch: DatabaseBranch }) {
             label: copy.fields.databaseName,
             value: branch.databaseName,
             mono: true,
+        },
+        {
+            label: copy.fields.engine,
+            value: engineLabel(branch.engine),
         },
         {
             label: copy.fields.source,

@@ -1,0 +1,26 @@
+{
+    "name": "unary-discovery-wait",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/discovery/services/api/wait?timeoutMs=1000&pollIntervalMs=100",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "name": "api",
+            "endpoint": "http://api:3000",
+            "healthy": true,
+            "replicas": 1,
+            "deploymentId": "dep_conformance"
+        }
+    },
+    "requires": "fake-agent"
+}

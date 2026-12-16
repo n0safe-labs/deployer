@@ -349,6 +349,7 @@ export function ComponentForm({
                     }}
                     onDetected={applyDetection}
                     context={variableContext}
+                    connections={connections}
                 />
             ),
         },

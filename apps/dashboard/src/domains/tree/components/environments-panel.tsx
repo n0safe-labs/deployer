@@ -90,6 +90,7 @@ export function EnvironmentsPanel({
 }) {
     const [name, setName] = useState('')
     const [production, setProduction] = useState(false)
+    const [copyFromProduction, setCopyFromProduction] = useState(false)
     const [enforced, setEnforced] = useState(false)
     const [runMode, setRunMode] = useState<RunMode>('none')
     const [chosen, setChosen] = useState<string[]>([])
@@ -137,6 +138,7 @@ export function EnvironmentsPanel({
     function resetForm() {
         setName('')
         setProduction(false)
+        setCopyFromProduction(false)
         setEnforced(false)
         setRunMode('none')
         setChosen([])
@@ -153,6 +155,7 @@ export function EnvironmentsPanel({
                 addEnvironment(current, groupId, {
                     name: added,
                     production,
+                    copyFromProduction,
                     enforced,
                     runIn,
                 }),
@@ -595,11 +598,10 @@ export function EnvironmentsPanel({
                             description="Production environments get approvals and freeze windows, and previews never write to them. Leave it off for a place to test or stage."
                         />
                         <Switch
-                            checked={false}
-                            disabled
-                            onCheckedChange={() => undefined}
+                            checked={copyFromProduction}
+                            onCheckedChange={setCopyFromProduction}
                             label="Start from production"
-                            description="Coming soon: copy placement and domain settings. For now a new environment starts empty. It never copies secrets or data."
+                            description="Copy production-scoped placement and domain settings into this environment. It never copies secrets, data or service instances."
                         />
                         {sortedBelow.length === 0 ? null : (
                             <fieldset className="space-y-2">

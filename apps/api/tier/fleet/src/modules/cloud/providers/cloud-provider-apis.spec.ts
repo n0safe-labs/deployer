@@ -251,7 +251,7 @@ describe('DigitalOceanCloudApi', () => {
         })
     })
 
-    it('filters the reconcile list by the managed tag', async () => {
+    it('lists every droplet so reconcile and adoption can inspect unowned machines', async () => {
         const fake = await fakeApi((_seen, _request, response) => {
             json(response, 200, { droplets: [] })
         })
@@ -260,6 +260,6 @@ describe('DigitalOceanCloudApi', () => {
             baseUrl: fake.baseUrl,
         })
         await api.listServers()
-        expect(fake.seen[0]?.url).toContain('tag_name=deployer-managed')
+        expect(fake.seen[0]?.url).toBe('/droplets?per_page=200')
     })
 })

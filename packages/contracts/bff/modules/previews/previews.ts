@@ -36,6 +36,12 @@ import {
     upsertPreviewDependencyBindingInputSchema,
     upsertPreviewSecretBindingInputSchema,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
+import {
+    previewProtectionBindingSchema,
+    previewProtectionBindingsOutputSchema,
+    removePreviewProtectionBindingInputSchema,
+    upsertPreviewProtectionBindingInputSchema,
+} from '@deployer/fleet-contracts/modules/previews/protection'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -152,6 +158,18 @@ export type {
     UpsertPreviewDependencyBindingInput,
     UpsertPreviewSecretBindingInput,
 } from '@deployer/fleet-contracts/modules/git-providers/index'
+export {
+    previewProtectionBindingModeSchema,
+    previewProtectionBindingSchema,
+    previewProtectionBindingsOutputSchema,
+    previewProtectionTokenStatusSchema,
+    removePreviewProtectionBindingInputSchema,
+    upsertPreviewProtectionBindingInputSchema,
+} from '@deployer/fleet-contracts/modules/previews/protection'
+export type {
+    PreviewProtectionBinding,
+    UpsertPreviewProtectionBindingInput,
+} from '@deployer/fleet-contracts/modules/previews/protection'
 
 /** A connection write answers the saved row and the probe it ran. */
 export const previewsConnectionSavedSchema = z.object({
@@ -214,6 +232,16 @@ export const previewsRemovedSchema = z.object({
     status: pullRequestPreviewStatusSchema,
 })
 export type PreviewsRemoved = z.output<typeof previewsRemovedSchema>
+
+/** Removing a protection binding is idempotent; `alreadyGone` keeps repeats honest. */
+export const previewsProtectionBindingRemovedSchema = z.object({
+    id: z.string(),
+    removed: z.boolean(),
+    alreadyGone: z.boolean(),
+})
+export type PreviewsProtectionBindingRemoved = z.output<
+    typeof previewsProtectionBindingRemovedSchema
+>
 
 const connectionOps = standard.zod(
     gitProviderConnectionSchema,
@@ -283,6 +311,18 @@ const previewDependencyBindingOps = standard.zod(
 const previewRemoveBindingOps = standard.zod(
     previewRemoveBindingOutputSchema,
     'previewsRemoveBinding'
+)
+const previewProtectionBindingsOps = standard.zod(
+    previewProtectionBindingsOutputSchema,
+    'previewsProtectionBindings'
+)
+const previewProtectionBindingOps = standard.zod(
+    previewProtectionBindingSchema,
+    'previewsProtectionBinding'
+)
+const previewProtectionBindingRemovedOps = standard.zod(
+    previewsProtectionBindingRemovedSchema,
+    'previewsProtectionBindingRemoved'
 )
 const previewActionsOps = standard.zod(
     previewOperatorActionsOutputSchema,
@@ -597,6 +637,39 @@ export const previewsDependencyBindingRemoveContract = previewRemoveBindingOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const previewsProtectionBindingsListContract =
+    previewProtectionBindingsOps
+        .list()
+        .path('/previews/bindings/protection')
+        .input((b) => b.query(serviceBindingQuery))
+        .output(previewProtectionBindingsOutputSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const previewsProtectionBindingUpsertContract =
+    previewProtectionBindingOps
+        .create()
+        .path('/previews/bindings/protection')
+        .input((b) => b.body(upsertPreviewProtectionBindingInputSchema))
+        .output(previewProtectionBindingSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const previewsProtectionBindingRemoveContract =
+    previewProtectionBindingRemovedOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/previews/bindings/protection/${p('id', previewId)}/remove`
+                )
+                .body(removePreviewProtectionBindingInputSchema)
+        )
+        .output(previewsProtectionBindingRemovedSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 export const previewsActionsContract = previewActionsOps
     .list()
     .input((b) =>
@@ -627,6 +700,9 @@ export const previewsBffContract = oc.router({
     dependencyBindings: previewsDependencyBindingsListContract,
     upsertDependencyBinding: previewsDependencyBindingUpsertContract,
     removeDependencyBinding: previewsDependencyBindingRemoveContract,
+    protectionBindings: previewsProtectionBindingsListContract,
+    upsertProtectionBinding: previewsProtectionBindingUpsertContract,
+    removeProtectionBinding: previewsProtectionBindingRemoveContract,
     actions: previewsActionsContract,
 })
 

@@ -31,7 +31,14 @@ export const when = (
 
 // ── evaluation ───────────────────────────────────────────────────────────────
 
-const LIST_FIELDS: readonly ConditionField[] = ['label', 'path', 'team']
+const LIST_FIELDS: readonly ConditionField[] = [
+    'label',
+    'labels',
+    'path',
+    'paths',
+    'team',
+    'teams',
+]
 const BOOLEAN_FIELDS: readonly ConditionField[] = ['draft', 'fork']
 
 export function isListField(field: ConditionField): boolean {
@@ -55,6 +62,7 @@ function scalarOf(field: ConditionField, ctx: PreviewContext): string {
         case 'title':
             return ctx.title
         case 'comment':
+        case 'comments':
             return ctx.comment ?? ''
         default:
             return ''
@@ -64,10 +72,13 @@ function scalarOf(field: ConditionField, ctx: PreviewContext): string {
 function listOf(field: ConditionField, ctx: PreviewContext): string[] {
     switch (field) {
         case 'label':
+        case 'labels':
             return ctx.labels
         case 'path':
+        case 'paths':
             return ctx.changedPaths
         case 'team':
+        case 'teams':
             return ctx.teams
         default:
             return []
@@ -140,6 +151,7 @@ export function evaluate(condition: Condition, ctx: PreviewContext): boolean {
                     testOne(op, item, value as string | string[])
                 )
             }
+            if (op === 'exists') return scalarOf(field, ctx) !== ''
             return testOne(op, scalarOf(field, ctx), value as string | string[])
         }
     }
@@ -152,13 +164,17 @@ const FIELD_PHRASE: Record<ConditionField, string> = {
     branch: 'the branch',
     baseBranch: 'the target branch',
     label: 'a label',
+    labels: 'a label',
     author: 'the author',
     team: 'the author’s team',
+    teams: 'the author’s team',
     path: 'a changed file',
+    paths: 'a changed file',
     title: 'the title',
     draft: 'the pull request',
     fork: 'the pull request',
     comment: 'the comment',
+    comments: 'the comment',
 }
 
 const OP_PHRASE: Record<ConditionOp, string> = {
@@ -234,9 +250,12 @@ export function describeCondition(
             }
             if (op === 'exists')
                 return `${FIELD_PHRASE[field]} ${isListField(field) ? 'exists' : 'is set'}`
-            if (field === 'label' && (op === 'is' || op === 'in'))
+            if (
+                (field === 'label' || field === 'labels') &&
+                (op === 'is' || op === 'in')
+            )
                 return `a label is ${quote(value, field)}`
-            if (field === 'label' && op === 'is_not')
+            if ((field === 'label' || field === 'labels') && op === 'is_not')
                 return `no label is ${quote(value, field)}`
             return `${FIELD_PHRASE[field]} ${OP_PHRASE[op]} ${quote(value, field)}`
         }

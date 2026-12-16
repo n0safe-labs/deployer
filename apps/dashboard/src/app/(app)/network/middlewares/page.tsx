@@ -3,6 +3,7 @@
 import { useState } from 'react'
 
 import type {
+    IngressEnvKind,
     IngressKind,
     IngressMiddleware,
     IngressScopeKind,
@@ -40,6 +41,10 @@ import {
     useUpdateIngressMiddleware,
     useUpsertIngressValue,
 } from '@/domains/ingress/hooks'
+import {
+    INGRESS_ENV_KIND_OPTIONS,
+    parseIngressEnvKind,
+} from '@/domains/ingress/routes-model'
 import { ConfigFields } from '@/domains/ingress/schema-form'
 import { GroupPicker } from '@/domains/tree/components/groups-projects/group-picker'
 import { useTree } from '@/domains/tree/core/store'
@@ -457,7 +462,7 @@ function Values({
     const [scopeKind, setScopeKind] = useState<IngressScopeKind>('global')
     const [groupId, setGroupId] = useState('')
     const [serviceId, setServiceId] = useState('')
-    const [envKind, setEnvKind] = useState('')
+    const [envKind, setEnvKind] = useState<IngressEnvKind | null>(null)
     const [enforced, setEnforced] = useState(false)
     const [config, setConfig] = useState<Record<string, unknown>>({})
     const tree = useTree()
@@ -474,7 +479,7 @@ function Values({
                 scopeKind,
                 ...(scopeKind === 'group' ? { groupId } : {}),
                 ...(scopeKind === 'service' ? { serviceId } : {}),
-                envKind: envKind.trim() === '' ? null : envKind.trim(),
+                envKind,
                 config,
                 enforced,
             },
@@ -545,12 +550,19 @@ function Values({
                         hint="Empty means every environment."
                         optional
                     >
-                        <TextInput
-                            value={envKind}
-                            onChange={(event) => {
-                                setEnvKind(event.target.value)
+                        <Select
+                            value={envKind ?? 'all'}
+                            onValueChange={(next) => {
+                                setEnvKind(
+                                    next === 'all'
+                                        ? null
+                                        : parseIngressEnvKind(next)
+                                )
                             }}
-                            placeholder="production"
+                            options={[
+                                { value: 'all', label: 'Every environment' },
+                                ...INGRESS_ENV_KIND_OPTIONS,
+                            ]}
                         />
                     </Field>
                 </div>
@@ -654,7 +666,7 @@ function Preview({
     serviceId: string | null
 }) {
     const preview = usePreviewIngress()
-    const [envKind, setEnvKind] = useState('production')
+    const [envKind, setEnvKind] = useState<IngressEnvKind>('production')
 
     const run = () => {
         preview.mutate({
@@ -683,12 +695,13 @@ function Preview({
         >
             <div className="grid gap-3 px-4 py-4">
                 <Field label="Environment" required>
-                    <TextInput
+                    <Select
                         value={envKind}
-                        onChange={(event) => {
-                            setEnvKind(event.target.value)
+                        onValueChange={(next) => {
+                            const parsed = parseIngressEnvKind(next)
+                            if (parsed !== null) setEnvKind(parsed)
                         }}
-                        placeholder="production"
+                        options={INGRESS_ENV_KIND_OPTIONS}
                     />
                 </Field>
 

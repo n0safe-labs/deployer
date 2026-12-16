@@ -51,6 +51,41 @@ export function backupDestinationStatusMark(
     return { tone: 'motion', word: 'Not checked' }
 }
 
+/**
+ * The local durable artifact directory state (DATABASE_BACKUP_DIR). When it is
+ * unset backups/drills/restores are refused with
+ * `backup_destination_not_configured`; this screen never claims a fallback.
+ */
+export function localBackupDestinationMark(
+    local:
+        | {
+              readonly configured: boolean
+              readonly reason: string | null
+          }
+        | undefined
+): StateMark {
+    if (local === undefined) {
+        return { tone: 'motion', word: 'Not checked' }
+    }
+    return local.configured
+        ? { tone: 'live', word: 'DATABASE_BACKUP_DIR set' }
+        : { tone: 'fault', word: 'DATABASE_BACKUP_DIR not set' }
+}
+
+export function localBackupDestinationDetail(
+    local:
+        | {
+              readonly configured: boolean
+              readonly path: string | null
+              readonly reason: string | null
+          }
+        | undefined
+): string | null {
+    if (local === undefined) return null
+    if (local.configured) return local.path
+    return local.reason
+}
+
 /** The whole feature's state: local-only is a valid install, not a failure. */
 export function backupDestinationOverallMark(
     status: Pick<

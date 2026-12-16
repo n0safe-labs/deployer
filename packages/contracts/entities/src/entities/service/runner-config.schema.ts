@@ -35,6 +35,19 @@ const advancedPlacementSchema = z
     })
     .strict()
 
+/**
+ * Build-time resource limits saved on the service (`builderConfig.buildResources`).
+ * Timeout is bounded to 1 minute..2 hours; memory has a 256 MiB floor. Unknown keys
+ * are refused like every other runner-config object.
+ */
+const buildResourcesSchema = z
+    .object({
+        timeoutSeconds: z.int().min(60).max(7200).optional(),
+        cpuCores: z.number().positive().optional(),
+        memoryMiB: z.int().min(256).optional(),
+    })
+    .strict()
+
 /** `swarm updateConfig`: every key falls back to the engine default when absent. */
 const advancedUpdateConfigSchema = z
     .object({
@@ -80,6 +93,8 @@ export const composeStackRunnerConfigSchema = z
          * prebuilt image source and reports anything else `unsupported`.
          */
         autoUpdate: imageAutoUpdatePolicySchema.optional(),
+        /** Build timeout/CPU/memory metadata applied on the next build. */
+        buildResources: buildResourcesSchema.optional(),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
         /** FEAT-045: where the scheduler may place the stack's tasks. */
@@ -236,6 +251,8 @@ const executionShape = {
      * mounts. The value is resolved at build time and never becomes a build arg.
      */
     buildSecrets: z.array(z.string()).optional(),
+    /** Build timeout/CPU/memory metadata applied on the next build. */
+    buildResources: buildResourcesSchema.optional(),
     /**
      * FEAT-067: gate a release on the vulnerabilities found in the image it built.
      * Disabled by default; the resolver applies the defaults for an absent or partial row.
@@ -370,6 +387,8 @@ export const orchestratorRunnerConfigSchema = z
         securityScan: securityScanPolicySchema.optional(),
         /** FEAT-069: per-service prebuilt-image auto-update. */
         autoUpdate: imageAutoUpdatePolicySchema.optional(),
+        /** Build timeout/CPU/memory metadata applied on the next build. */
+        buildResources: buildResourcesSchema.optional(),
         composeFile: z.string().min(1).optional(),
         composeProjectName: z.string().optional(),
         profiles: z.array(z.string().min(1)).default([]),
@@ -452,6 +471,8 @@ export const staticRunnerConfigSchema = z
         securityScan: securityScanPolicySchema.optional(),
         /** FEAT-069: per-service prebuilt-image auto-update. */
         autoUpdate: imageAutoUpdatePolicySchema.optional(),
+        /** Build timeout/CPU/memory metadata applied on the next build. */
+        buildResources: buildResourcesSchema.optional(),
         outputDir: z.string().min(1).optional(),
         /** Directory index document. Defaults to `index.html`. */
         indexFile: z.string().min(1).optional(),

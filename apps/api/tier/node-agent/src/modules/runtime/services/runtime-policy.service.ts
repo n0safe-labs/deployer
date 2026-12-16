@@ -2,9 +2,11 @@ import { Context, Effect } from 'effect'
 
 import type {
     UnixPolicyDecision,
+    UnixPolicyDenied,
     UnixPolicyInput,
     UnixPolicyShape,
 } from '@deployer/effect-unix'
+import { runtimeProcedureForPath } from '@deployer/runtime-app-contracts'
 
 export type RuntimePolicyMode = 'enforce' | 'shadow'
 
@@ -16,85 +18,168 @@ export type RuntimePolicyRequirement = {
     readonly stream?: boolean
 }
 
-/**
- * Maps the runtime app door's procedure path labels to their audit action
- * and required workload scope. The same scopes the runtime controller checks
- * are enforced here at the door, before rate limiting/audit/handler.
- */
-export function runtimePolicyRequirement(
-    input: Pick<UnixPolicyInput, 'procedure'>
-): RuntimePolicyRequirement | undefined {
-    const { procedure } = input
-    if (procedure === '/v1/meta') {
-        return { action: 'meta.info', scope: null }
-    }
-    if (procedure === '/v1/meta/whoami') {
-        return { action: 'meta.whoami', scope: null }
-    }
-    if (procedure === '/v1/discovery/services') {
-        return { action: 'discovery.list', scope: 'discovery' }
-    }
-    if (
-        procedure === '/v1/discovery/services/{name}' ||
-        /^\/v1\/discovery\/services\/[^/]+$/.test(procedure)
-    ) {
-        return { action: 'discovery.resolve', scope: 'discovery' }
-    }
-    if (procedure === '/v1/logs') {
-        return { action: 'logs.query', scope: 'logs.read' }
-    }
-    if (procedure === '/v1/logs/stream') {
-        return {
-            action: 'logs.stream',
-            scope: 'logs.read',
-            stream: true,
-        }
-    }
-    return undefined
+export type RuntimeEffectivePolicy = {
+    readonly allowedFeatures: readonly string[]
+    readonly deniedProcedures: readonly string[]
+    readonly allowedScopes: readonly string[]
+}
+
+export type RuntimePolicyServiceOptions = {
+    readonly mode?: RuntimePolicyMode
+    readonly effectivePolicy?: RuntimeEffectivePolicy
+    readonly loadEffectivePolicy?: (
+        input: UnixPolicyInput
+    ) => Effect.Effect<RuntimeEffectivePolicy | null, unknown>
 }
 
 /**
- * App-door policy for the node-agent runtime socket (P0-5 helper).
+ * Maps the runtime app door's procedure path labels to their audit action
+ * and required workload scope, derived from the shared procedure registry.
+ */
+export function runtimePolicyRequirement(
+    input: Pick<UnixPolicyInput, 'procedure' | 'method'>
+): RuntimePolicyRequirement | undefined {
+    const definition = runtimeProcedureForPath(input.procedure, input.method)
+    if (definition === undefined) return undefined
+    return {
+        action: definition.action,
+        scope: definition.scope,
+        ...(definition.stream === true ? { stream: true as const } : {}),
+    }
+}
+
+/**
+ * App-door policy for the node-agent runtime socket.
  *
- * `enforce` (default) refuses a missing scope with a typed 403
- * `PERMISSION_DENIED` via the transport policy port; `shadow` returns the
- * same denial flagged as shadow mode so the transport logs it and lets the
- * request proceed. Unknown procedures pass through so the router can answer
- * 404 as before; add a mapping above when a new runtime procedure is
- * introduced.
+ * `enforce` (default) refuses with a typed 403 `PERMISSION_DENIED` via the
+ * transport policy port; `shadow` returns the same denial flagged as shadow
+ * mode so the transport logs it and lets the request proceed. Unknown
+ * procedures and a missing/failed effective policy fail closed. The effective
+ * policy (when configured or loaded) additionally restricts advertised
+ * features, denied procedures and allowed scopes.
  */
 export class RuntimePolicyServiceLive implements UnixPolicyShape {
-    constructor(private readonly mode: RuntimePolicyMode = 'enforce') {}
+    private readonly mode: RuntimePolicyMode
+    private readonly effectivePolicy: RuntimeEffectivePolicy | undefined
+    private readonly loadEffectivePolicy:
+        | ((
+              input: UnixPolicyInput
+          ) => Effect.Effect<RuntimeEffectivePolicy | null, unknown>)
+        | undefined
 
-    authorize(input: UnixPolicyInput): Effect.Effect<UnixPolicyDecision> {
-        const requirement = runtimePolicyRequirement(input)
-        if (requirement === undefined) {
-            return Effect.succeed({
-                allowed: true,
-                action: input.procedure,
-                scope: null,
-            })
+    constructor(
+        options: RuntimePolicyMode | RuntimePolicyServiceOptions = 'enforce'
+    ) {
+        if (typeof options === 'string') {
+            this.mode = options
+            this.effectivePolicy = undefined
+            this.loadEffectivePolicy = undefined
+            return
         }
-        const stream = requirement.stream === true ? { stream: true } : {}
-        if (
-            requirement.scope === null ||
-            input.workload.scopes.includes(requirement.scope)
-        ) {
-            return Effect.succeed({
-                allowed: true,
-                action: requirement.action,
-                scope: requirement.scope,
-                ...stream,
-            })
-        }
-        return Effect.succeed({
+        this.mode = options.mode ?? 'enforce'
+        this.effectivePolicy = options.effectivePolicy
+        this.loadEffectivePolicy = options.loadEffectivePolicy
+    }
+
+    private denied(
+        action: string,
+        scope: string | null,
+        stream: boolean
+    ): UnixPolicyDenied {
+        return {
             allowed: false,
-            action: requirement.action,
-            scope: requirement.scope,
-            ...stream,
+            action,
+            scope,
+            ...(stream ? { stream: true } : {}),
             ...(this.mode === 'shadow'
                 ? { mode: 'shadow' as const }
                 : { mode: 'enforce' as const }),
+        }
+    }
+
+    authorize(input: UnixPolicyInput): Effect.Effect<UnixPolicyDecision> {
+        return Effect.gen({ self: this }, function* () {
+            const requirement = runtimePolicyRequirement(input)
+            if (requirement === undefined) {
+                return this.denied(input.procedure, null, false)
+            }
+            const stream = requirement.stream === true
+
+            let policy: RuntimeEffectivePolicy | null | undefined
+            if (this.effectivePolicy !== undefined) {
+                policy = this.effectivePolicy
+            } else if (this.loadEffectivePolicy !== undefined) {
+                policy = yield* this.loadEffectivePolicy(input).pipe(
+                    Effect.catch(() => Effect.succeed(null))
+                )
+            }
+
+            if (
+                this.loadEffectivePolicy !== undefined &&
+                this.effectivePolicy === undefined &&
+                policy === null
+            ) {
+                return this.denied(
+                    requirement.action,
+                    requirement.scope,
+                    stream
+                )
+            }
+
+            if (policy !== undefined && policy !== null) {
+                if (
+                    requirement.scope !== null &&
+                    !policy.allowedScopes.includes(requirement.scope)
+                ) {
+                    return this.denied(
+                        requirement.action,
+                        requirement.scope,
+                        stream
+                    )
+                }
+                const definition = runtimeProcedureForPath(
+                    input.procedure,
+                    input.method
+                )
+                if (
+                    definition?.feature != null &&
+                    !policy.allowedFeatures.includes(definition.feature)
+                ) {
+                    return this.denied(
+                        requirement.action,
+                        requirement.scope,
+                        stream
+                    )
+                }
+                if (
+                    definition !== undefined &&
+                    policy.deniedProcedures.includes(definition.id)
+                ) {
+                    return this.denied(
+                        requirement.action,
+                        requirement.scope,
+                        stream
+                    )
+                }
+            }
+
+            if (
+                requirement.scope !== null &&
+                !input.workload.scopes.includes(requirement.scope)
+            ) {
+                return this.denied(
+                    requirement.action,
+                    requirement.scope,
+                    stream
+                )
+            }
+
+            return {
+                allowed: true,
+                action: requirement.action,
+                scope: requirement.scope,
+                ...(stream ? { stream: true } : {}),
+            }
         })
     }
 }

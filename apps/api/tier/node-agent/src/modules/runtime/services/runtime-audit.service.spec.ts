@@ -194,6 +194,40 @@ describe('RuntimeAuditService', () => {
         await run(reopened.store.close())
     })
 
+    it('stamps traceparent from the trace registry without leaking headers or tokens', async () => {
+        const dir = freshDir()
+        const store = await openRuntimeGovernanceStore(dir)
+        const traceparent =
+            '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+        const service = new RuntimeAuditService.live(store, {
+            get: (requestId) =>
+                requestId === 'req-trace' ? traceparent : undefined,
+        })
+
+        await run(service.record(entry({ requestId: 'req-trace' })))
+        await run(service.record(entry({ requestId: 'req-untraced' })))
+
+        const events = await run(service.events())
+        expect(events.map((event) => event.traceparent)).toEqual([
+            traceparent,
+            null,
+        ])
+        const jsonl = await run(service.exportJsonl())
+        expect(jsonl).toContain(traceparent)
+        expect(jsonl).not.toContain('authorization')
+        expect(await run(service.verify())).toMatchObject({
+            ok: true,
+            checked: 2,
+        })
+        await run(store.close())
+
+        const noRegistry = await serviceWithStore()
+        await run(noRegistry.service.record(entry({ requestId: 'req-1' })))
+        const eventsWithoutRegistry = await run(noRegistry.service.events())
+        expect(eventsWithoutRegistry[0]?.traceparent).toBe(null)
+        await run(noRegistry.store.close())
+    })
+
     it('maps a closed store failure to typed AuditUnavailableError', async () => {
         const { service, store } = await serviceWithStore()
         await run(store.close())

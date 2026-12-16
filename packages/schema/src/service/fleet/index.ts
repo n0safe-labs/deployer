@@ -103,3 +103,5 @@ export {
 } from '../../global/traefik/index'
 
 export { nodeDrainStates } from '../../global/fleet/node-drain-state'
+export { previewProtectionBindings } from '../../global/platform/preview-environment'
+export { cloudAccountValidations } from '../../global/fleet/cloud'

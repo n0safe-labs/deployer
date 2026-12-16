@@ -33,6 +33,16 @@ import {
 } from '@/core/ports/ingress-lanes.port'
 
 import {
+    dnsProviderCapability,
+    missingCredentialFields,
+    supportedDnsProviderTypes,
+    type DnsProviderCredentialFields,
+} from '../../../../../../shared/dns/dns-provider-capabilities'
+import {
+    verifyCloudflareToken,
+    verifyRoute53Credentials,
+} from '../../../../../../shared/dns/dns-provider-credential-validation'
+import {
     DnsProvidersStore,
     type DnsProvidersStoreShape,
 } from '../../../../../../shared/dns/repositories/dns-providers.repository'
@@ -92,6 +102,22 @@ function parseCredentials(raw: string): CloudflareCredentials | null {
         return null
     }
 }
+
+function parseJsonRecord(raw: string): Record<string, unknown> {
+    try {
+        const parsed: unknown = JSON.parse(raw)
+        return typeof parsed === 'object' &&
+            parsed !== null &&
+            !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : {}
+    } catch {
+        return {}
+    }
+}
+
+const describe = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error)
 
 function toView(row: DnsProviderRow): DnsProviderAppView {
     const features = featuresSchema.parse(row.features)
@@ -250,25 +276,104 @@ const checkStateLive = (store: DnsProvidersStoreShape, providerId: string) =>
 const liveStateOf = (
     store: DnsProvidersStoreShape,
     providerId: string,
-    force = false
+    force = false,
+    fetchImpl: typeof fetch = fetch
 ) =>
     Effect.gen(function* () {
-        // Non-Cloudflare providers have no token-verify endpoint here; their adapter
-        // reports its own errors when a zone/record call runs. A DNS row is "ok" when
-        // it is active and holds credentials the adapter can parse.
-        const row = yield* store.findById(providerId)
-        if (row !== null && row.providerType !== 'cloudflare') {
-            return {
-                status: row.isActive ? 'ok' : 'error',
-                checkedAt: new Date().toISOString(),
-                accountId: row.config.accountId ?? null,
-                tokenValid: row.isActive,
-                error: row.isActive ? null : 'Provider app is inactive',
-            } satisfies DnsProviderRuntimeState
-        }
         const cached = STATE_CACHE.get(providerId)
         if (!force && cached && Date.now() - cached.at < STATE_TTL_MS) {
             return cached.state
+        }
+        const row = yield* store.findById(providerId)
+        if (row === null) {
+            const state = yield* checkStateLive(store, providerId)
+            STATE_CACHE.set(providerId, { at: Date.now(), state })
+            yield* store.updateById(providerId, { state }).pipe(Effect.ignore)
+            return state
+        }
+        if (row.providerType !== 'cloudflare') {
+            const capability = dnsProviderCapability(row.providerType)
+            if (!capability) {
+                return {
+                    status: 'error',
+                    checkedAt: new Date().toISOString(),
+                    accountId: row.config.accountId ?? null,
+                    tokenValid: false,
+                    error: `DNS provider type '${row.providerType}' has no credential capability`,
+                } satisfies DnsProviderRuntimeState
+            }
+            if (!row.isActive) {
+                return {
+                    status: 'error',
+                    checkedAt: new Date().toISOString(),
+                    accountId: row.config.accountId ?? null,
+                    tokenValid: false,
+                    error: 'Provider app is inactive',
+                } satisfies DnsProviderRuntimeState
+            }
+            const stored = parseJsonRecord(row.credentials)
+            const missing = missingCredentialFields(capability, stored)
+            if (missing.length > 0) {
+                return {
+                    status: 'error',
+                    checkedAt: new Date().toISOString(),
+                    accountId: row.config.accountId ?? null,
+                    tokenValid: false,
+                    error: `DNS provider is missing credentials: ${missing.join(', ')}`,
+                } satisfies DnsProviderRuntimeState
+            }
+            const config = row.config as {
+                region?: string | null
+                endpoint?: string | null
+                hostedZoneId?: string | null
+            }
+            const checked = yield* verifyRoute53Credentials(
+                {
+                    accessKeyId:
+                        typeof stored.accessKeyId === 'string'
+                            ? stored.accessKeyId
+                            : '',
+                    secretAccessKey:
+                        typeof stored.secretAccessKey === 'string'
+                            ? stored.secretAccessKey
+                            : '',
+                    sessionToken:
+                        typeof stored.sessionToken === 'string'
+                            ? stored.sessionToken
+                            : null,
+                    region: config.region ?? null,
+                    endpoint: config.endpoint ?? null,
+                },
+                fetchImpl
+            ).pipe(
+                Effect.as({ ok: true as const, error: null as string | null }),
+                Effect.catch((error) =>
+                    Effect.succeed({
+                        ok: false as const,
+                        error: describe(error),
+                    })
+                )
+            )
+            const state: DnsProviderRuntimeState = checked.ok
+                ? {
+                      status: 'ok',
+                      checkedAt: new Date().toISOString(),
+                      accountId:
+                          config.hostedZoneId ?? row.config.accountId ?? null,
+                      tokenValid: true,
+                      error: null,
+                  }
+                : {
+                      status: 'error',
+                      checkedAt: new Date().toISOString(),
+                      accountId:
+                          config.hostedZoneId ?? row.config.accountId ?? null,
+                      tokenValid: false,
+                      error: checked.error,
+                  }
+            STATE_CACHE.set(providerId, { at: Date.now(), state })
+            yield* store.updateById(providerId, { state }).pipe(Effect.ignore)
+            return state
         }
         const state = yield* checkStateLive(store, providerId)
         STATE_CACHE.set(providerId, { at: Date.now(), state })
@@ -281,13 +386,17 @@ const liveStateOf = (
  * Every app, with its live state — fetched in parallel, each state TTL-cached. Shared by `listApps`
  * and `listTunnelCapableApps` so the two cannot drift.
  */
-const viewsWithState = (store: DnsProvidersStoreShape, providerType?: string) =>
+const viewsWithState = (
+    store: DnsProvidersStoreShape,
+    providerType?: string,
+    fetchImpl: typeof fetch = fetch
+) =>
     Effect.gen(function* () {
         const rows = yield* store.list(providerType)
         return yield* Effect.forEach(
             rows.map(toView),
             (view) =>
-                liveStateOf(store, view.id).pipe(
+                liveStateOf(store, view.id, false, fetchImpl).pipe(
                     Effect.map((state): DnsProviderAppView => ({
                         ...view,
                         state,
@@ -338,7 +447,7 @@ export type CloudflareAppServiceShape = {
     ) => Effect.Effect<boolean, unknown, AppRequirements>
     readonly replaceToken: (
         providerId: string,
-        apiToken: string
+        input: DnsProviderCredentialFields | string
     ) => Effect.Effect<DnsProviderAppView, unknown, AppRequirements>
     readonly getCredentials: (
         providerId: string
@@ -366,14 +475,22 @@ export class CloudflareAppService extends Context.Service<
     CloudflareAppServiceShape
 >()('fleet/CloudflareAppService') {
     static readonly live = class CloudflareAppServiceImpl implements CloudflareAppServiceShape {
+        constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+
         getAppView(
             providerId: string
         ): ReturnType<CloudflareAppServiceShape['getAppView']> {
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 const store = yield* DnsProvidersStore
                 const row = yield* store.findById(providerId)
                 if (!row) return null
-                const state = yield* liveStateOf(store, providerId)
+                const state = yield* liveStateOf(
+                    store,
+                    providerId,
+                    false,
+                    fetchImpl
+                )
                 return { ...toView(row), state } satisfies DnsProviderAppView
             })
         }
@@ -381,10 +498,12 @@ export class CloudflareAppService extends Context.Service<
         listApps(
             providerType?: string
         ): ReturnType<CloudflareAppServiceShape['listApps']> {
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 return yield* viewsWithState(
                     yield* DnsProvidersStore,
-                    providerType
+                    providerType,
+                    fetchImpl
                 )
             })
         }
@@ -402,67 +521,53 @@ export class CloudflareAppService extends Context.Service<
             hostedZoneId?: string
             features?: Partial<DnsProviderFeatures>
         }): ReturnType<CloudflareAppServiceShape['createApp']> {
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 const store = yield* DnsProvidersStore
-                const providerType = input.providerType.toLowerCase()
-                // Only implemented providers may be created. The UI may still offer
-                // google-dns rows in legacy forms — those must NEVER be persisted with
-                // Cloudflare credentials (credential-smuggling CF-2).
-                if (
-                    providerType !== 'cloudflare' &&
-                    providerType !== 'route53'
-                ) {
+                const providerType = input.providerType.trim().toLowerCase()
+                const capability = dnsProviderCapability(providerType)
+                if (!capability) {
                     return yield* new FleetInvalid({
-                        reason: `DNS provider '${input.providerType}' is not supported yet — only 'cloudflare' and 'route53' are available`,
+                        reason: `DNS provider '${input.providerType}' has no credential capability. Supported provider types: ${supportedDnsProviderTypes().join(', ')}`,
                     })
                 }
-                if (providerType === 'cloudflare') {
-                    if (input.apiToken === undefined || input.apiToken === '') {
-                        return yield* new FleetInvalid({
-                            reason: 'Cloudflare needs an API token',
-                        })
-                    }
-                    // Verify the token at runtime BEFORE persisting anything.
-                    const client = new Cloudflare({ apiToken: input.apiToken })
-                    const verify = yield* attempt(() =>
-                        client.user.tokens.verify()
-                    ).pipe(
-                        Effect.mapError(
-                            (err) =>
-                                new FleetInvalid({
-                                    reason: `Invalid Cloudflare API token: ${err instanceof Error ? err.message : 'verification failed'}`,
-                                })
-                        )
-                    )
-                    if (verify.status !== 'active') {
-                        return yield* new FleetInvalid({
-                            reason: `Token status is "${verify.status}" — expected "active"`,
-                        })
-                    }
-                } else if (
-                    input.accessKeyId === undefined ||
-                    input.secretAccessKey === undefined
-                ) {
+                const missing = missingCredentialFields(capability, input)
+                if (missing.length > 0) {
                     return yield* new FleetInvalid({
-                        reason: 'Route 53 needs an access key id and a secret access key',
+                        reason: `${capability.providerType} needs credentials: missing ${missing.join(', ')}`,
                     })
+                }
+                if (capability.validation === 'live-token') {
+                    yield* verifyCloudflareToken(input.apiToken ?? '')
+                } else if (capability.validation === 'live-hosted-zones') {
+                    yield* verifyRoute53Credentials(
+                        {
+                            accessKeyId: input.accessKeyId ?? '',
+                            secretAccessKey: input.secretAccessKey ?? '',
+                            sessionToken: input.sessionToken ?? null,
+                            region: input.region ?? null,
+                            endpoint: input.endpoint ?? null,
+                        },
+                        fetchImpl
+                    )
                 }
 
-                const credentials =
-                    providerType === 'cloudflare'
-                        ? JSON.stringify({
+                const credentials = JSON.stringify(
+                    capability.providerType === 'cloudflare'
+                        ? {
                               apiToken: input.apiToken,
                               ...(input.accountEmail
                                   ? { accountEmail: input.accountEmail }
                                   : {}),
-                          })
-                        : JSON.stringify({
+                          }
+                        : {
                               accessKeyId: input.accessKeyId,
                               secretAccessKey: input.secretAccessKey,
                               ...(input.sessionToken
                                   ? { sessionToken: input.sessionToken }
                                   : {}),
-                          })
+                          }
+                )
                 const features = featuresSchema.parse({
                     dnsManagement: true,
                     tunnelManagement: false,
@@ -470,7 +575,7 @@ export class CloudflareAppService extends Context.Service<
                 })
 
                 const row = yield* store.create({
-                    providerType,
+                    providerType: capability.providerType,
                     name: input.name,
                     isActive: true,
                     credentials,
@@ -493,10 +598,10 @@ export class CloudflareAppService extends Context.Service<
                         )
                     )
                 yield* Effect.logInfo(
-                    `DNS provider "${input.name}" created (${input.providerType})`
+                    `DNS provider "${input.name}" created (${capability.providerType})`
                 )
 
-                const state = yield* liveStateOf(store, row.id, true)
+                const state = yield* liveStateOf(store, row.id, true, fetchImpl)
                 return { ...toView(row), state } satisfies DnsProviderAppView
             })
         }
@@ -509,6 +614,7 @@ export class CloudflareAppService extends Context.Service<
                 features?: Partial<DnsProviderFeatures>
             }
         ): ReturnType<CloudflareAppServiceShape['updateApp']> {
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 const store = yield* DnsProvidersStore
                 const existing = yield* store.findById(providerId)
@@ -536,7 +642,12 @@ export class CloudflareAppService extends Context.Service<
                         reason: `DNS provider not found: ${providerId}`,
                     })
                 STATE_CACHE.delete(providerId)
-                const state = yield* liveStateOf(store, providerId, true)
+                const state = yield* liveStateOf(
+                    store,
+                    providerId,
+                    true,
+                    fetchImpl
+                )
                 return { ...toView(row), state } satisfies DnsProviderAppView
             })
         }
@@ -551,8 +662,11 @@ export class CloudflareAppService extends Context.Service<
          */
         replaceToken(
             providerId: string,
-            apiToken: string
+            input: DnsProviderCredentialFields | string
         ): ReturnType<CloudflareAppServiceShape['replaceToken']> {
+            const supplied: DnsProviderCredentialFields =
+                typeof input === 'string' ? { apiToken: input } : input
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 const store = yield* DnsProvidersStore
                 const existing = yield* store.findById(providerId)
@@ -560,45 +674,125 @@ export class CloudflareAppService extends Context.Service<
                     return yield* new FleetNotFound({
                         reason: `DNS provider not found: ${providerId}`,
                     })
-
-                const client = new Cloudflare({ apiToken })
-                const verify = yield* attempt(() =>
-                    client.user.tokens.verify()
-                ).pipe(
-                    Effect.mapError(
-                        (err) =>
-                            new FleetInvalid({
-                                reason: `Invalid Cloudflare API token: ${err instanceof Error ? err.message : 'verification failed'}`,
-                            })
-                    )
-                )
-                if (verify.status !== 'active') {
+                const providerType = existing.providerType.toLowerCase()
+                const capability = dnsProviderCapability(providerType)
+                if (!capability) {
                     return yield* new FleetInvalid({
-                        reason: `Token status is "${verify.status}" — expected "active". The existing token was kept.`,
+                        reason: `DNS provider '${providerId}' has type '${existing.providerType}', which has no credential capability`,
                     })
                 }
+                const previous = parseJsonRecord(existing.credentials)
+                const config = existing.config
 
-                const previous = parseCredentials(existing.credentials)
-                const accountId = yield* resolveAccountId(client)
-                const row = yield* store.updateById(providerId, {
-                    credentials: JSON.stringify({
-                        apiToken,
-                        ...(previous?.accountEmail
-                            ? { accountEmail: previous.accountEmail }
-                            : {}),
-                    }),
-                    config: { ...existing.config, accountId },
-                })
-                if (!row)
-                    return yield* new FleetNotFound({
-                        reason: `DNS provider not found: ${providerId}`,
+                if (capability.validation === 'live-token') {
+                    const apiToken = supplied.apiToken
+                    if (apiToken === undefined || apiToken.trim() === '') {
+                        return yield* new FleetInvalid({
+                            reason: 'Cloudflare needs a new API token',
+                        })
+                    }
+                    yield* verifyCloudflareToken(apiToken)
+                    const client = new Cloudflare({ apiToken })
+                    const accountId = yield* resolveAccountId(client)
+                    const accountEmail =
+                        supplied.accountEmail ??
+                        (typeof previous.accountEmail === 'string'
+                            ? previous.accountEmail
+                            : undefined)
+                    const row = yield* store.updateById(providerId, {
+                        credentials: JSON.stringify({
+                            apiToken,
+                            ...(accountEmail ? { accountEmail } : {}),
+                        }),
+                        config: { ...existing.config, accountId },
                     })
-                STATE_CACHE.delete(providerId)
-                yield* Effect.logInfo(
-                    `DNS provider ${providerId} token replaced`
-                )
-                const state = yield* liveStateOf(store, providerId, true)
-                return { ...toView(row), state } satisfies DnsProviderAppView
+                    if (!row)
+                        return yield* new FleetNotFound({
+                            reason: `DNS provider not found: ${providerId}`,
+                        })
+                    STATE_CACHE.delete(providerId)
+                    yield* Effect.logInfo(
+                        `DNS provider ${providerId} token replaced`
+                    )
+                    const state = yield* liveStateOf(
+                        store,
+                        providerId,
+                        true,
+                        fetchImpl
+                    )
+                    return {
+                        ...toView(row),
+                        state,
+                    } satisfies DnsProviderAppView
+                }
+
+                if (capability.validation === 'live-hosted-zones') {
+                    const nextCredentials = {
+                        accessKeyId: supplied.accessKeyId,
+                        secretAccessKey: supplied.secretAccessKey,
+                        ...(supplied.sessionToken
+                            ? { sessionToken: supplied.sessionToken }
+                            : {}),
+                    }
+                    const missing = missingCredentialFields(
+                        capability,
+                        nextCredentials
+                    )
+                    if (missing.length > 0) {
+                        return yield* new FleetInvalid({
+                            reason: `Route 53 needs new credentials: missing ${missing.join(', ')}`,
+                        })
+                    }
+                    const nextConfig = {
+                        ...config,
+                        ...(supplied.region === undefined
+                            ? {}
+                            : { region: supplied.region }),
+                        ...(supplied.endpoint === undefined
+                            ? {}
+                            : { endpoint: supplied.endpoint }),
+                        ...(supplied.hostedZoneId === undefined
+                            ? {}
+                            : { hostedZoneId: supplied.hostedZoneId }),
+                    }
+                    yield* verifyRoute53Credentials(
+                        {
+                            accessKeyId: nextCredentials.accessKeyId ?? '',
+                            secretAccessKey:
+                                nextCredentials.secretAccessKey ?? '',
+                            sessionToken: nextCredentials.sessionToken ?? null,
+                            region: nextConfig.region ?? null,
+                            endpoint: nextConfig.endpoint ?? null,
+                        },
+                        fetchImpl
+                    )
+                    const row = yield* store.updateById(providerId, {
+                        credentials: JSON.stringify(nextCredentials),
+                        config: nextConfig,
+                    })
+                    if (!row)
+                        return yield* new FleetNotFound({
+                            reason: `DNS provider not found: ${providerId}`,
+                        })
+                    STATE_CACHE.delete(providerId)
+                    yield* Effect.logInfo(
+                        `DNS provider ${providerId} credentials replaced`
+                    )
+                    const state = yield* liveStateOf(
+                        store,
+                        providerId,
+                        true,
+                        fetchImpl
+                    )
+                    return {
+                        ...toView(row),
+                        state,
+                    } satisfies DnsProviderAppView
+                }
+
+                return yield* new FleetInvalid({
+                    reason: `DNS provider type '${capability.providerType}' has no authorable credential capability`,
+                })
             })
         }
 
@@ -657,11 +851,13 @@ export class CloudflareAppService extends Context.Service<
             providerId: string,
             force = false
         ): ReturnType<CloudflareAppServiceShape['getLiveState']> {
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 return yield* liveStateOf(
                     yield* DnsProvidersStore,
                     providerId,
-                    force
+                    force,
+                    fetchImpl
                 )
             })
         }
@@ -673,10 +869,12 @@ export class CloudflareAppService extends Context.Service<
         listTunnelCapableApps(): ReturnType<
             CloudflareAppServiceShape['listTunnelCapableApps']
         > {
+            const fetchImpl = this.fetchImpl
             return Effect.gen(function* () {
                 const views = yield* viewsWithState(
                     yield* DnsProvidersStore,
-                    'cloudflare'
+                    'cloudflare',
+                    fetchImpl
                 )
                 return views.filter(
                     (v) =>

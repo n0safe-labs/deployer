@@ -59,7 +59,12 @@ export { roleRules } from '../../global/identity/permissions'
 export { analyticsReportDeliveries } from '../../global/identity/report-delivery'
 export { roles } from '../../global/identity/role'
 export { scimGroups, scimTokens, scimUsers } from '../../global/identity/scim'
-export { ssoProviders } from '../../global/identity/sso'
+export {
+    ssoConfigState,
+    ssoDomainVerifications,
+    ssoProviders,
+    ssoProviderRuntimeState,
+} from '../../global/identity/sso'
 export { stepUpEvents } from '../../global/identity/step-up'
 export {
     alertRuleStates,

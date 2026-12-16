@@ -14,6 +14,8 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    BitbucketIntegration,
+    GiteaIntegration,
     GithubAppIntegration,
     GitlabIntegration,
 } from '@/domains/integrations/components/integration-overview'
@@ -27,6 +29,7 @@ const SOURCE_LABEL = {
     github: 'GitHub',
     gitlab: 'GitLab',
     gitea: 'Gitea',
+    bitbucket: 'Bitbucket',
 } as const
 
 function BackLink() {
@@ -113,7 +116,8 @@ export default function GitIntegrationPage() {
     if (
         detail.githubApp === null &&
         detail.gitlabAccount === null &&
-        detail.giteaAccount === null
+        detail.giteaAccount === null &&
+        detail.bitbucketAccount === null
     ) {
         if (detail.denied.length > 0) {
             return (
@@ -162,6 +166,7 @@ export default function GitIntegrationPage() {
         detail.githubApp?.name ??
         detail.gitlabAccount?.name ??
         detail.giteaAccount?.name ??
+        detail.bitbucketAccount?.name ??
         'Integration'
 
     return (
@@ -173,9 +178,11 @@ export default function GitIntegrationPage() {
                         ? 'A GitLab account the platform reads repositories with.'
                         : detail.giteaAccount !== null
                           ? 'A Gitea account the platform reads repositories with.'
-                          : detail.githubApp?.kind === 'app'
-                            ? 'A GitHub App: repositories, branches and the events it receives.'
-                            : 'A GitHub access token: the repositories it can read.'
+                          : detail.bitbucketAccount !== null
+                            ? 'A Bitbucket Cloud account the platform reads repositories with.'
+                            : detail.githubApp?.kind === 'app'
+                              ? 'A GitHub App: repositories, branches and the events it receives.'
+                              : 'A GitHub access token: the repositories it can read.'
                 }
                 actions={<BackLink />}
             />
@@ -183,10 +190,9 @@ export default function GitIntegrationPage() {
                 detail.gitlabAccount !== null ? (
                     <GitlabIntegration account={detail.gitlabAccount} />
                 ) : detail.giteaAccount !== null ? (
-                    <InlineAlert title="Gitea account">
-                        This account is connected and read by the source picker;
-                        the detailed panel is not implemented for Gitea yet.
-                    </InlineAlert>
+                    <GiteaIntegration account={detail.giteaAccount} />
+                ) : detail.bitbucketAccount !== null ? (
+                    <BitbucketIntegration account={detail.bitbucketAccount} />
                 ) : null
             ) : (
                 <GithubAppIntegration app={detail.githubApp} />

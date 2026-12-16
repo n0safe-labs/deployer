@@ -84,6 +84,8 @@ export const copy = {
         rollback: 'Rollback',
         run_command: 'Run command',
         webhook: 'Webhook',
+        approval: 'Approval gate',
+        wait: 'Wait',
     },
     approval: {
         expiresIn: (value: string): string => `Expires in ${value}`,
@@ -283,7 +285,8 @@ export const copy = {
             timeoutSeconds: 'Timeout (seconds)',
             actionKind: 'Action kind',
             actionConfig: 'Config JSON',
-            actionConfigHint: 'A JSON object for this action kind.',
+            actionConfigHint:
+                'A JSON object for this action kind. Approval needs approverUserIds (non-empty) and optional ttlSeconds; wait needs seconds (1–3600).',
             continueOnFailure: 'Continue on failure',
             retries: 'Retries',
             actionTimeoutSeconds:

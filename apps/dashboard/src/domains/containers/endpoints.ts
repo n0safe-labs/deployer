@@ -12,7 +12,9 @@ import { orpc } from '@/lib/orpc'
 export const containersEndpoints = {
     detail: orpc.containers.detail,
     metrics: orpc.containers.metrics,
+    metricHistory: orpc.containers.metricHistory,
     processes: orpc.containers.processes,
+    processSignal: orpc.containers.processSignal,
     files: orpc.containers.files,
     fileRead: orpc.containers.fileRead,
     fileWrite: orpc.containers.fileWrite,
@@ -22,6 +24,9 @@ export const containersEndpoints = {
     terminalStream: orpc.containers.terminalStream,
     terminalInput: orpc.containers.terminalInput,
     terminalClose: orpc.containers.terminalClose,
+    terminalResize: orpc.containers.terminalResize,
+    terminalSessions: orpc.containers.terminalSessions,
+    terminalHistory: orpc.containers.terminalHistory,
 } as const
 
 export type ContainersEndpoints = typeof containersEndpoints

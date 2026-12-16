@@ -19,6 +19,7 @@ import {
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
 import { projectTransferContract } from '@deployer/project-contracts/modules/project-transfer/index'
+import { projectDomainAppContract } from '@deployer/runtime-app-contracts'
 import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import {
     collectControllerRoutes,
@@ -55,6 +56,7 @@ const contract = oc.router({
     projectTransfer: projectTransferContract,
     // Served here, owned by the BFF's package: the template catalogue.
     template: templateContract,
+    runtimeAppDomain: projectDomainAppContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

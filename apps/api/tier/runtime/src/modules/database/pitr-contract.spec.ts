@@ -27,6 +27,8 @@ describe('database PITR contract mapping', () => {
                 'POST /databases/{}/pitr/enable',
                 'POST /databases/{}/pitr/restore',
                 'POST /databases/{}/pitr/restore/plan',
+                'GET /databases/{}/pitr/restores',
+                'POST /databases/{}/pitr/rollback',
             ].sort()
         )
     })

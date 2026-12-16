@@ -25,13 +25,16 @@ import {
 import {
     useAccessCapabilities,
     useInvitations,
+    useResendInvitation,
     useRevokeInvitation,
 } from '@/domains/access/hooks'
+import { ACCESS_SECURITY_COPY } from '@/domains/access/models/security-actions-copy'
 import { daysUntil } from '@/domains/access-extras/model'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 
 import { InviteSheet } from '../_components/invite-sheet'
+import { SecretDialog } from '../_components/secret-dialog'
 import { StepUpNotice } from '../_components/step-up'
 
 const STATUSES = ['all', 'pending', 'used', 'expired', 'revoked'] as const
@@ -100,10 +103,34 @@ export default function InvitationsPage() {
     const caps = useAccessCapabilities()
     const [inviting, setInviting] = useState(false)
     const [target, setTarget] = useState<AccessInvitation | null>(null)
+    const [resendTarget, setResendTarget] = useState<AccessInvitation | null>(
+        null
+    )
+    const [resent, setResent] = useState<{
+        url: string
+        email: string
+        emailDelivered: boolean
+        emailReason: string | null
+    } | null>(null)
     const [details, setDetails] = useState<AccessInvitation | null>(null)
     const revoke = useRevokeInvitation(() => {
         setTarget(null)
     })
+    const resend = useResendInvitation((issued) => {
+        setResent({
+            url: `${window.location.origin}/invite/${encodeURIComponent(issued.token)}`,
+            email: issued.invitation.email,
+            emailDelivered: issued.emailDelivered,
+            emailReason: issued.emailReason,
+        })
+        setResendTarget(null)
+    })
+    const resentDescription =
+        resent === null
+            ? ''
+            : resent.emailDelivered
+              ? ACCESS_SECURITY_COPY.resentMailDelivered(resent.email)
+              : ACCESS_SECURITY_COPY.resentMailFailed(resent.emailReason)
     const data = query.data
     const canInvite = caps.can('user:create')
     const now = new Date()
@@ -301,6 +328,18 @@ export default function InvitationsPage() {
                             setDetails(row)
                         },
                     },
+                    ...(row.status === 'pending' || row.status === 'expired'
+                        ? canInvite
+                            ? [
+                                  {
+                                      label: ACCESS_SECURITY_COPY.resendInvitation,
+                                      onSelect: () => {
+                                          setResendTarget(row)
+                                      },
+                                  },
+                              ]
+                            : []
+                        : []),
                     ...(row.status === 'pending' && canInvite
                         ? [
                               {
@@ -338,6 +377,34 @@ export default function InvitationsPage() {
                         ? undefined
                         : revoke.mutateAsync({ params: { id: target.id } })
                 }
+            />
+            <ConfirmDialog
+                open={resendTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setResendTarget(null)
+                }}
+                title={ACCESS_SECURITY_COPY.resendConfirmTitle}
+                consequence={ACCESS_SECURITY_COPY.resendConfirmConsequence}
+                confirmLabel={ACCESS_SECURITY_COPY.resendConfirm}
+                destructive={false}
+                pending={resend.pending}
+                onConfirm={() =>
+                    resendTarget === null
+                        ? undefined
+                        : resend.mutateAsync({
+                              params: { id: resendTarget.id },
+                          })
+                }
+            />
+            <SecretDialog
+                open={resent !== null}
+                onClose={() => {
+                    setResent(null)
+                }}
+                title={ACCESS_SECURITY_COPY.resentTitle}
+                description={resentDescription}
+                label={ACCESS_SECURITY_COPY.resentLabel}
+                value={resent?.url ?? ''}
             />
             <Sheet
                 open={details !== null}

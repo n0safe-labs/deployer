@@ -4,9 +4,24 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod'
 import z from 'zod/v4'
 
 import {
+    runtimeAccessLogRouterContract,
+    runtimeConfigContract,
+    runtimeDatabasesContract,
     runtimeDiscoveryContract,
-    runtimeMetaContract,
+    runtimeEventsContract,
+    runtimeFlagsContract,
+    runtimeHealthContract,
+    runtimeJobsContract,
     runtimeLogsContract,
+    runtimeMetaContract,
+    runtimeMetricsContract,
+    runtimePeerContract,
+    runtimeProcessesContract,
+    runtimeProcedureRegistry,
+    runtimeSchedulesContract,
+    runtimeSecretsContract,
+    runtimeStorageContract,
+    runtimeUsageContract,
 } from '@deployer/runtime-app-contracts'
 
 import {
@@ -266,11 +281,113 @@ function componentsSection(schemas: JsonObject): JsonObject {
  * paths to `/api/v1/...` and layering the protocol's frozen headers, error
  * taxonomy, 426 response and SSE stream schema.
  */
+const SSE_STREAMS = {
+    [`${RUNTIME_API_VERSION_PREFIX}/logs/stream`]: {
+        operationId: 'logs.stream',
+        schemaName: 'RuntimeLogStream',
+        eventSchemaName: 'RuntimeLogLine',
+        summary: 'Stream runtime logs',
+        description:
+            'Live server-sent event stream of runtime log lines with durable cursors and resume.',
+        responseDescription: 'Event stream of runtime log lines',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeLogLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeLogStreamQuery',
+    },
+    [`${RUNTIME_API_VERSION_PREFIX}/logs/history/stream`]: {
+        operationId: 'logs.historyStream',
+        schemaName: 'RuntimeLogHistoryStream',
+        eventSchemaName: 'RuntimeLogHistoryLine',
+        summary: 'Stream persisted runtime log history',
+        description:
+            'Server-sent event stream of persisted runtime log history with durable cursors and live handoff.',
+        responseDescription: 'Event stream of persisted runtime log lines',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque cursor>`, `data: <runtimeLogHistoryLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeLogHistoryStreamQuery',
+    },
+    [`${RUNTIME_API_VERSION_PREFIX}/config/watch`]: {
+        operationId: 'config.watch',
+        schemaName: 'RuntimeConfigWatchStream',
+        eventSchemaName: 'RuntimeConfigWatchEvent',
+        summary: 'Watch runtime configuration changes',
+        description:
+            'Live server-sent event stream of runtime configuration revisions with durable cursors and resume.',
+        responseDescription: 'Event stream of runtime config watch events',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeConfigWatchEvent JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeConfigWatchQuery',
+    },
+    [`${RUNTIME_API_VERSION_PREFIX}/flags/watch`]: {
+        operationId: 'flags.watch',
+        schemaName: 'RuntimeFlagWatchStream',
+        eventSchemaName: 'RuntimeFlagWatchEvent',
+        summary: 'Watch runtime flag changes',
+        description:
+            'Live server-sent event stream of runtime flag snapshot revisions with durable cursors and resume.',
+        responseDescription: 'Event stream of runtime flag watch events',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeFlagWatchEvent JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeFlagWatchQuery',
+    },
+    [`${RUNTIME_API_VERSION_PREFIX}/processes/{processId}/logs`]: {
+        operationId: 'processes.logs',
+        schemaName: 'RuntimeProcessLogsStream',
+        eventSchemaName: 'RuntimeProcessLog',
+        summary: 'Stream child process logs',
+        description:
+            'Live server-sent event stream of child process log lines with durable cursors and resume.',
+        responseDescription: 'Event stream of child process log lines',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeProcessLogLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeProcessLogsQuery',
+    },
+    [`${RUNTIME_API_VERSION_PREFIX}/events/lifecycle`]: {
+        operationId: 'events.lifecycle',
+        schemaName: 'RuntimeEventLifecycleStream',
+        eventSchemaName: 'RuntimeLifecycleEvent',
+        summary: 'Stream lifecycle events',
+        description:
+            'Live server-sent event stream of ordered lifecycle, child, job, schedule and custom events with durable cursors and resume.',
+        responseDescription: 'Event stream of runtime lifecycle events',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeLifecycleEvent JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeLifecycleStreamQuery',
+    },
+} as const
+
+type SseStreamDefinition = (typeof SSE_STREAMS)[keyof typeof SSE_STREAMS]
+
+function sseStreamForPath(path: string): SseStreamDefinition | undefined {
+    return (SSE_STREAMS as Record<string, SseStreamDefinition | undefined>)[
+        path
+    ]
+}
+
+/**
+ * Generate the OpenAPI 3.1.0 document from the runtime contracts, normalising
+ * paths to `/api/v1/...` and layering the protocol's frozen headers, error
+ * taxonomy, 426 response and SSE stream schema.
+ */
 export async function generateOpenApiDocument(): Promise<JsonObject> {
     const router = oc.router({
         meta: runtimeMetaContract,
         discovery: runtimeDiscoveryContract,
         logs: runtimeLogsContract,
+        metrics: runtimeMetricsContract,
+        usage: runtimeUsageContract,
+        health: runtimeHealthContract,
+        config: runtimeConfigContract,
+        flags: runtimeFlagsContract,
+        storage: runtimeStorageContract,
+        databases: runtimeDatabasesContract,
+        secrets: runtimeSecretsContract,
+        processes: runtimeProcessesContract,
+        jobs: runtimeJobsContract,
+        schedules: runtimeSchedulesContract,
+        events: runtimeEventsContract,
+        peer: runtimePeerContract,
+        accessLog: runtimeAccessLogRouterContract,
     })
 
     const raw = (await new OpenAPIGenerator({
@@ -284,6 +401,12 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
         },
     })) as unknown as JsonObject
 
+    const operationIdByRoute = new Map(
+        runtimeProcedureRegistry.map((procedure) => [
+            `${procedure.method} ${procedure.path}`,
+            procedure.id,
+        ])
+    )
     const schemaArtifacts = generateJsonSchemaArtifacts()
     const schemas: JsonObject = {}
     for (const artifact of schemaArtifacts) {
@@ -294,13 +417,23 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
             target: 'draft-2020-12',
         })
     )
-    schemas.RuntimeLogStream = {
-        type: 'string',
-        description:
-            'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeLogLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
-        'x-deployer-sse-event': {
-            $ref: '#/components/schemas/RuntimeLogLine',
-        },
+    for (const stream of Object.values(SSE_STREAMS)) {
+        if (
+            stream.eventSchemaName === 'RuntimeProcessLog' &&
+            schemas.RuntimeProcessLog === undefined &&
+            schemas.RuntimeProcessLogLine !== undefined
+        ) {
+            schemas.RuntimeProcessLog = structuredClone(
+                schemas.RuntimeProcessLogLine
+            )
+        }
+        schemas[stream.schemaName] = {
+            type: 'string',
+            description: stream.schemaDescription,
+            'x-deployer-sse-event': {
+                $ref: `#/components/schemas/${stream.eventSchemaName}`,
+            },
+        }
     }
 
     const rawPaths = asObject(raw.paths ?? {})
@@ -316,19 +449,17 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
         paths[path] = structuredClone(rawItem)
     }
 
-    const logsStreamPath = `${RUNTIME_API_VERSION_PREFIX}/logs/stream`
-    const streamQuerySchema =
-        schemaArtifacts.find(
-            (artifact) => artifact.name === 'runtimeLogStreamQuery'
-        )?.schema ?? {}
-
-    if (paths[logsStreamPath] === undefined) {
-        paths[logsStreamPath] = {
+    for (const [streamPath, stream] of Object.entries(SSE_STREAMS)) {
+        if (paths[streamPath] !== undefined) continue
+        const streamQuerySchema =
+            schemaArtifacts.find(
+                (artifact) => artifact.name === stream.querySchemaName
+            )?.schema ?? {}
+        paths[streamPath] = {
             get: {
-                operationId: 'logs.stream',
-                summary: 'Stream runtime logs',
-                description:
-                    'Live server-sent event stream of runtime log lines with durable cursors and resume.',
+                operationId: stream.operationId,
+                summary: stream.summary,
+                description: stream.description,
                 parameters: [
                     ...queryParametersFromSchema(streamQuerySchema),
                     { $ref: '#/components/parameters/LastEventId' },
@@ -343,6 +474,10 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
             const rawOperation = item[method]
             if (rawOperation === undefined) continue
             const operation = asObject(rawOperation)
+            const registryId = operationIdByRoute.get(
+                `${method.toUpperCase()} ${path.slice(4)}`
+            )
+            if (registryId !== undefined) operation.operationId = registryId
             const existingParameters: unknown[] = Array.isArray(
                 operation.parameters
             )
@@ -358,8 +493,9 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
                 { $ref: '#/components/parameters/TimeoutMs' },
                 ...existingParameters,
             ]
-            if (path === logsStreamPath) {
-                operation.operationId = 'logs.stream'
+            const sseStream = sseStreamForPath(path)
+            if (sseStream !== undefined) {
+                operation.operationId = sseStream.operationId
                 const hasLastEventId = parameters.some(
                     (parameter) =>
                         asObject(parameter).name === 'Last-Event-ID' ||
@@ -375,14 +511,14 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
             if (!hasVersion) operation.parameters = parameters
 
             const responses = asObject(operation.responses ?? {})
-            if (path === logsStreamPath) {
+            if (sseStream !== undefined) {
                 responses['200'] = {
-                    description: 'Event stream of runtime log lines',
+                    description: sseStream.responseDescription,
                     headers: COMMON_HEADER_REFS,
                     content: {
                         'text/event-stream': {
                             schema: {
-                                $ref: '#/components/schemas/RuntimeLogStream',
+                                $ref: `#/components/schemas/${sseStream.schemaName}`,
                             },
                         },
                     },

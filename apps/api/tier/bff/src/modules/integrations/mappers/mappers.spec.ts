@@ -5,6 +5,7 @@ import {
     githubInstallUrl,
     inboundWebhookUrl,
     latestAttempts,
+    toBitbucketAccount,
     toChannel,
     toGiteaAccount,
     toGithubApp,
@@ -129,6 +130,42 @@ describe('toGiteaAccount', () => {
             webhookUrl: null,
             lastDelivery: null,
             lastPreviewUrl: null,
+        })
+    })
+})
+
+describe('toBitbucketAccount', () => {
+    it('copies the public account fields and never invents credentials', () => {
+        expect(
+            toBitbucketAccount({
+                id: 'bb-1',
+                name: 'Acme',
+                workspace: 'acme',
+                username: 'bot',
+                authType: 'app_password',
+                isActive: true,
+                status: 'webhook_missing',
+                webhookConfigured: false,
+                webhookUrl: null,
+                lastDelivery: null,
+                lastPreviewUrl: null,
+                createdAt: 'c',
+                updatedAt: 'u',
+            })
+        ).toEqual({
+            id: 'bb-1',
+            name: 'Acme',
+            workspace: 'acme',
+            username: 'bot',
+            authType: 'app_password',
+            isActive: true,
+            status: 'webhook_missing',
+            webhookConfigured: false,
+            webhookUrl: null,
+            lastDelivery: null,
+            lastPreviewUrl: null,
+            createdAt: 'c',
+            updatedAt: 'u',
         })
     })
 })

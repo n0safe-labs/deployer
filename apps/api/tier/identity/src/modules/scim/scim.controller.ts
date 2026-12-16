@@ -12,6 +12,7 @@ import {
     NotFoundException,
     Patch,
     Post,
+    Put,
     Query,
     Body,
     Param,
@@ -29,7 +30,12 @@ import {
     ScimRepositoryFailure,
     ScimUnauthorized,
 } from './scim.errors'
-import { ScimService, type ScimActor, type ScimListQuery } from './scim.service'
+import {
+    SCIM_MAX_RESULTS,
+    ScimService,
+    type ScimActor,
+    type ScimListQuery,
+} from './scim.service'
 
 /** Turn the domain failures into the SCIM client's status codes, once. */
 function publicMessageOf(error: unknown): string {
@@ -70,7 +76,7 @@ function scimFailure(error: unknown): never {
             schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
             detail: publicMessageOf(error),
             status: '400',
-            scimType: 'invalidValue',
+            scimType: error.scimType ?? 'invalidValue',
         })
     }
     if (error instanceof ScimRepositoryFailure) {
@@ -85,6 +91,26 @@ function scimFailure(error: unknown): never {
         detail: 'provisioning failed',
         status: '500',
     })
+}
+
+/** Normalise SCIM ListResponse paging query parameters (`startIndex` 1-based, `count` capped at maxResults). */
+export function parseScimListQuery(
+    startIndex?: string,
+    count?: string,
+    filter?: string
+): ScimListQuery {
+    const rawStart = Number(startIndex ?? 1)
+    const normalizedStart = Number.isFinite(rawStart) ? Math.trunc(rawStart) : 1
+    const rawCount =
+        count === undefined || count.trim() === '' ? 100 : Number(count)
+    const normalizedCount = Number.isFinite(rawCount)
+        ? Math.trunc(rawCount)
+        : 100
+    return {
+        startIndex: Math.max(normalizedStart, 1),
+        count: Math.max(0, Math.min(normalizedCount, SCIM_MAX_RESULTS)),
+        filter,
+    }
 }
 
 /**
@@ -130,7 +156,7 @@ export class ScimController {
             ],
             patch: { supported: true },
             bulk: { supported: false, maxOperations: 0, maxPayloadSize: 0 },
-            filter: { supported: true, maxResults: 200 },
+            filter: { supported: true, maxResults: SCIM_MAX_RESULTS },
             changePassword: { supported: false },
             sort: { supported: false },
             etag: { supported: false },
@@ -155,15 +181,11 @@ export class ScimController {
         @Query('count') count?: string,
         @Query('filter') filter?: string
     ) {
-        const query: ScimListQuery = {
-            startIndex: Math.max(Number(startIndex ?? 1) || 1, 1),
-            count: Math.min(Number(count ?? 100) || 100, 1000),
-            filter,
-        }
-        return this.withActor(authorization, () =>
+        const query = parseScimListQuery(startIndex, count, filter)
+        return this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                return yield* scim.listUsers(query)
+                return yield* scim.listUsers(query, actor)
             })
         )
     }
@@ -173,10 +195,10 @@ export class ScimController {
         @Headers('authorization') authorization: string | undefined,
         @Param('id') id: string
     ) {
-        return this.withActor(authorization, () =>
+        return this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                return yield* scim.getUser(id)
+                return yield* scim.getUser(id, actor)
             })
         )
     }
@@ -209,6 +231,20 @@ export class ScimController {
         )
     }
 
+    @Put('Users/:id')
+    replaceUser(
+        @Headers('authorization') authorization: string | undefined,
+        @Param('id') id: string,
+        @Body() body: Record<string, unknown>
+    ) {
+        return this.withActor(authorization, (actor) =>
+            Effect.gen(function* () {
+                const scim = yield* ScimService
+                return yield* scim.replaceUser(id, body, actor)
+            })
+        )
+    }
+
     @Delete('Users/:id')
     @HttpCode(204)
     async deleteUser(
@@ -232,15 +268,11 @@ export class ScimController {
         @Query('count') count?: string,
         @Query('filter') filter?: string
     ) {
-        const query: ScimListQuery = {
-            startIndex: Math.max(Number(startIndex ?? 1) || 1, 1),
-            count: Math.min(Number(count ?? 100) || 100, 1000),
-            filter,
-        }
-        return this.withActor(authorization, () =>
+        const query = parseScimListQuery(startIndex, count, filter)
+        return this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                return yield* scim.listGroups(query)
+                return yield* scim.listGroups(query, actor)
             })
         )
     }
@@ -250,10 +282,10 @@ export class ScimController {
         @Headers('authorization') authorization: string | undefined,
         @Param('id') id: string
     ) {
-        return this.withActor(authorization, () =>
+        return this.withActor(authorization, (actor) =>
             Effect.gen(function* () {
                 const scim = yield* ScimService
-                return yield* scim.getGroup(id)
+                return yield* scim.getGroup(id, actor)
             })
         )
     }
@@ -282,6 +314,20 @@ export class ScimController {
             Effect.gen(function* () {
                 const scim = yield* ScimService
                 return yield* scim.patchGroup(id, body, actor)
+            })
+        )
+    }
+
+    @Put('Groups/:id')
+    replaceGroup(
+        @Headers('authorization') authorization: string | undefined,
+        @Param('id') id: string,
+        @Body() body: Record<string, unknown>
+    ) {
+        return this.withActor(authorization, (actor) =>
+            Effect.gen(function* () {
+                const scim = yield* ScimService
+                return yield* scim.replaceGroup(id, body, actor)
             })
         )
     }

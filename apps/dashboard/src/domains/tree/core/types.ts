@@ -188,6 +188,8 @@ export interface NetworkPolicy {
 }
 
 export interface TreeState {
+    /** Root group version from the last tree read; sent as expectedVersion on save. */
+    version?: number
     groups: GroupNode[]
     services: ServiceNode[]
     settings: SettingEntry[]
@@ -201,6 +203,7 @@ export interface TreeState {
 }
 
 export const EMPTY_TREE: TreeState = {
+    version: 1,
     groups: [],
     services: [],
     settings: [],

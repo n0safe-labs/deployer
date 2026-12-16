@@ -77,7 +77,8 @@ export type GroupSettingsShape = {
     readonly explain: (
         ownerId: string,
         groupId: string,
-        key: string
+        key: string,
+        envKind?: string | null
     ) => Effect.Effect<GroupSettingsExplain, unknown, GroupStore | DatabasePort>
 }
 
@@ -315,7 +316,8 @@ export class GroupSettingsService extends Context.Service<
         explain(
             ownerId: string,
             groupId: string,
-            key: string
+            key: string,
+            envKind: string | null = null
         ): ReturnType<GroupSettingsShape['explain']> {
             return Effect.gen(function* () {
                 const store = yield* GroupStore
@@ -328,7 +330,7 @@ export class GroupSettingsService extends Context.Service<
                     .filter(
                         (row) =>
                             row.key === key &&
-                            row.envKind === null &&
+                            row.envKind === envKind &&
                             order.has(row.groupId)
                     )
                     .sort(

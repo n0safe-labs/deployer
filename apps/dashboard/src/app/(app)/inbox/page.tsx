@@ -32,6 +32,9 @@ import {
     useMarkSeen,
     useRestore,
 } from '@/domains/inbox/hooks'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { useSession } from '@/lib/auth'
 import { AppLink } from '@/lib/nav/app-link'
 import { humanizeStamps } from '@/lib/format/text-humanize/humanize'
@@ -76,6 +79,10 @@ const LIST = {
     approval: param.string(),
     offset: param.int(0, { min: 0 }),
     limit: param.int(20, { min: 1, max: 100 }),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 const STATE_COPY = {
@@ -420,6 +427,70 @@ export default function InboxPage() {
                                 value: ownerOption,
                                 label: ownerFilterLabel(ownerOption),
                             }))}
+                        />
+                        <SavedViewControls
+                            screen="inbox"
+                            currentFilters={serialiseFilters(
+                                savedViewAllowedFilterKeys.inbox,
+                                {
+                                    q: state.q,
+                                    state: state.state,
+                                    kind: state.kind,
+                                    source: state.source,
+                                    severity: state.severity,
+                                    owner: state.owner,
+                                    approval: state.approval,
+                                }
+                            )}
+                            filtersActive={
+                                state.q !== '' ||
+                                state.state !== 'open' ||
+                                state.kind !== 'all' ||
+                                state.source !== 'all' ||
+                                state.severity !== 'all' ||
+                                state.owner !== 'all' ||
+                                state.approval !== ''
+                            }
+                            onApply={(view) => {
+                                const filters = view.filters
+                                const nextState = savedString(filters.state)
+                                const nextKind = savedString(filters.kind)
+                                const nextSource = savedString(filters.source)
+                                const nextSeverity = savedString(
+                                    filters.severity
+                                )
+                                const nextOwner = savedString(filters.owner)
+                                set({
+                                    q: savedString(filters.q),
+                                    state: (
+                                        STATES as readonly string[]
+                                    ).includes(nextState)
+                                        ? (nextState as (typeof STATES)[number])
+                                        : 'open',
+                                    kind: (KINDS as readonly string[]).includes(
+                                        nextKind
+                                    )
+                                        ? (nextKind as (typeof KINDS)[number])
+                                        : 'all',
+                                    source: (
+                                        SOURCE_FILTERS as readonly string[]
+                                    ).includes(nextSource)
+                                        ? (nextSource as (typeof SOURCE_FILTERS)[number])
+                                        : 'all',
+                                    severity: (
+                                        SEVERITY_FILTERS as readonly string[]
+                                    ).includes(nextSeverity)
+                                        ? (nextSeverity as (typeof SEVERITY_FILTERS)[number])
+                                        : 'all',
+                                    owner: (
+                                        OWNER_FILTERS as readonly string[]
+                                    ).includes(nextOwner)
+                                        ? (nextOwner as (typeof OWNER_FILTERS)[number])
+                                        : 'all',
+                                    approval: savedString(filters.approval),
+                                    offset: 0,
+                                })
+                            }}
                         />
                     </div>
                 }

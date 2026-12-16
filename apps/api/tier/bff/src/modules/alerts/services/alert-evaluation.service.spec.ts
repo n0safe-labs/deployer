@@ -271,6 +271,7 @@ async function runOnce(input: Harness = {}) {
         owner: 'spec',
         intervalMs: 60_000,
         staleAfterMs: 300_000,
+        env: { OBSERVABILITY_BACKGROUND_API_KEY: 'spec-background-key' },
     })
     const outcome = await Effect.runPromise(
         service
@@ -476,6 +477,7 @@ describe('AlertEvaluationService.evaluateOnce', () => {
             owner: 'spec',
             intervalMs: 60_000,
             staleAfterMs: 300_000,
+            env: { OBSERVABILITY_BACKGROUND_API_KEY: 'spec-background-key' },
         })
         const evaluator = {
             claimEvaluatorLease: () => Effect.succeed(true),
@@ -510,7 +512,14 @@ describe('AlertEvaluationService.evaluateOnce', () => {
 describe('AlertEvaluationService.status', () => {
     it('reads the heartbeat and reports the last snapshot source lists', async () => {
         const service = new AlertEvaluationService.live(
-            { now: () => NOW, intervalMs: 60_000, owner: 'spec' },
+            {
+                now: () => NOW,
+                intervalMs: 60_000,
+                owner: 'spec',
+                env: {
+                    OBSERVABILITY_BACKGROUND_API_KEY: 'spec-background-key',
+                },
+            },
             { notChecked: ['fleet'], denied: ['runtime'] }
         )
 
@@ -1207,6 +1216,7 @@ describe('AlertEvaluationService.status persisted notChecked', () => {
             now: () => NOW,
             intervalMs: 60_000,
             owner: 'spec',
+            env: { OBSERVABILITY_BACKGROUND_API_KEY: 'spec-background-key' },
         })
         const status = await Effect.runPromise(
             service.status().pipe(

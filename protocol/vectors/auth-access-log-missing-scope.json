@@ -1,0 +1,20 @@
+{
+    "name": "auth-access-log-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/access-log",
+        "headers": {
+            "authorization": "Bearer tok_valid",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

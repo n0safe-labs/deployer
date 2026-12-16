@@ -56,6 +56,7 @@ import { PreviewAdmissionService } from '@/modules/previews/preview-admission.se
 import { PreviewBindingService } from '@/modules/previews/preview-binding.service'
 import { PreviewOperatorService } from '@/modules/previews/preview-operator.service'
 import { PreviewPolicyResolver } from '@/modules/previews/preview-policy.service'
+import { PreviewProtectionController } from '@/modules/previews/preview-protection.controller'
 import { PreviewProtectionService } from '@/modules/previews/preview-protection.service'
 import { PreviewEnvironmentStore } from '@/modules/providers/code/github/repositories/preview-environment.repository'
 import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
@@ -148,7 +149,11 @@ export class PreviewsModule extends createModuleContext({
         // the connection module uses it without exporting it.
         GitHubModule,
     ],
-    controllers: [PreviewsController, GitProviderWebhooksController],
+    controllers: [
+        PreviewsController,
+        GitProviderWebhooksController,
+        PreviewProtectionController,
+    ],
     providers: [
         { provide: FleetDb, useValue: FleetDb.live },
         { provide: GitHub, useExisting: GitHubService },

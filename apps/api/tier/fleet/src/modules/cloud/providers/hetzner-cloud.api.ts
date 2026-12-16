@@ -51,6 +51,11 @@ const serverSchema = z.object({
     status: z.string(),
     created: z.string().nullable().default(null),
     labels: z.record(z.string(), z.string()).default({}),
+    server_type: z.object({ name: z.string() }).optional(),
+    datacenter: z
+        .object({ location: z.object({ name: z.string() }) })
+        .optional(),
+    image: z.object({ name: z.string().nullable() }).nullable().optional(),
     public_net: z
         .object({
             ipv4: z.object({ ip: z.string() }).nullable().optional(),
@@ -77,6 +82,9 @@ function toServer(raw: z.infer<typeof serverSchema>): CloudProviderServer {
         ipv4: raw.public_net?.ipv4?.ip ?? null,
         ipv6: raw.public_net?.ipv6?.ip ?? null,
         ownership: raw.labels,
+        region: raw.datacenter?.location.name ?? null,
+        size: raw.server_type?.name ?? null,
+        image: raw.image?.name ?? null,
         createdAt: raw.created,
     }
 }

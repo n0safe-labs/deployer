@@ -1,8 +1,16 @@
 ---
-title: TypeScript SDK
-description: 'Install @deployer/sdk, call the typed BFF surface, handle normalized errors, wait for releases and resume log streams.'
+title: BFF SDK (TypeScript)
+description: 'Install @deployer/sdk, call the typed BFF control-plane surface, handle normalized errors, wait for releases and resume log streams.'
 order: 5
 ---
+
+<DocCallout tone="info" title="Control-plane SDK, not the runtime SDK">
+    This page covers `@deployer/sdk`, the TypeScript client for the public
+    Deployer BFF. Applications running inside a deployed workload talk to the
+    local node agent over a Unix socket with `@deployer/runtime-sdk` — see
+    [Runtime API v1](/docs/guides/runtime-protocol) and [Runtime SDK
+    (TypeScript)](/docs/guides/runtime-sdk).
+</DocCallout>
 
 `@deployer/sdk` is the typed TypeScript client for the public BFF. Every
 namespace and procedure is derived from `bffContract`, so a contract change is

@@ -71,7 +71,25 @@ describe('FakeRuntimeAgent', () => {
             protocolVersion: 1,
             minProtocolVersion: 1,
             maxProtocolVersion: 1,
-            features: ['identity', 'discovery', 'logs'],
+            features: [
+                'identity',
+                'discovery',
+                'config',
+                'flags',
+                'logs',
+                'metrics',
+                'usage',
+                'health',
+                'storage',
+                'database',
+                'secrets',
+                'processes',
+                'jobs',
+                'schedules',
+                'events',
+                'auth',
+                'access_log',
+            ],
         })
         await expect(client.whoami()).resolves.toEqual({
             workloadId: 'wl_conformance',
@@ -82,6 +100,8 @@ describe('FakeRuntimeAgent', () => {
             node: 'node_conformance',
             scopes: ['identity', 'discovery', 'logs.read'],
             protocolVersion: 1,
+            organizationId: '00000000-0000-4000-8000-000000000001',
+            environmentId: '00000000-0000-4000-8000-000000000002',
         })
         await expect(
             client.discovery.resolve({ params: { name: 'worker' } })
@@ -97,8 +117,71 @@ describe('FakeRuntimeAgent', () => {
             lines: expect.arrayContaining([
                 expect.objectContaining({ id: 'cur_1' }),
             ]),
-            truncated: true,
+            truncated: false,
         })
+    })
+
+    it('serves config, flags, deployment metadata and discovery wait over UDS', async () => {
+        const agent = await startAgent()
+        const client = makeClient(agent, { token: 'tok_app_full' })
+
+        await expect(client.meta.deployment()).resolves.toMatchObject({
+            projectId: 'prj_conformance',
+            deploymentId: 'dep_conformance',
+            serviceId: 'svc_conformance',
+            release: '2026.12.15-conformance',
+        })
+        await expect(
+            client.discovery.wait({ params: { name: 'worker' } })
+        ).resolves.toMatchObject({ name: 'worker', replicas: 2 })
+        await expect(client.config.all()).resolves.toMatchObject({
+            revision: 'rev_conformance_1',
+            etag: 'cfg_conformance_1',
+        })
+        await expect(
+            collect(
+                client.config.watch(undefined, {
+                    onEventId: () => undefined,
+                })
+            )
+        ).resolves.toEqual([
+            expect.objectContaining({
+                revision: 'rev_conformance_1',
+                changedKeys: ['logLevel'],
+            }),
+        ])
+        await expect(client.flags.snapshot()).resolves.toMatchObject({
+            version: 'flags_conformance_1',
+            flags: [expect.objectContaining({ key: 'checkout.new' })],
+        })
+        await expect(
+            client.flags.evaluate({
+                key: 'checkout.new',
+                fallback: false,
+            })
+        ).resolves.toMatchObject({
+            key: 'checkout.new',
+            value: true,
+            source: 'flag',
+            reason: 'matched',
+        })
+        await expect(
+            client.flags.evaluate('missing.flag', { fallback: false })
+        ).resolves.toMatchObject({
+            source: 'fallback',
+            reason: 'unknown',
+            value: false,
+        })
+        await expect(
+            collect(
+                client.flags.watch(undefined, { onEventId: () => undefined })
+            )
+        ).resolves.toEqual([
+            expect.objectContaining({
+                version: 'flags_conformance_1',
+                changedKeys: ['checkout.new'],
+            }),
+        ])
     })
 
     it('streams real eventIterator SSE frames and closes on follow=false', async () => {
@@ -202,7 +285,21 @@ describe('FakeRuntimeAgent', () => {
         expect(error.supportedFeatures).toEqual([
             'identity',
             'discovery',
+            'config',
+            'flags',
             'logs',
+            'metrics',
+            'usage',
+            'health',
+            'storage',
+            'database',
+            'secrets',
+            'processes',
+            'jobs',
+            'schedules',
+            'events',
+            'auth',
+            'access_log',
         ])
     })
 

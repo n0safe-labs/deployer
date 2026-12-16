@@ -24,6 +24,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { isForbiddenError } from '@/lib/errors/http-errors'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
 import {
     useDatabaseProjectChoices,
     useDatabases,
@@ -35,7 +36,10 @@ import {
     databaseListInput,
     databaseStatus,
     engineLabel,
+    normalizeDatabaseSort,
 } from '@/domains/databases/model'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -65,6 +69,21 @@ const STATUS_LABEL = new Map([
     ['failed', 'Failed'],
     ['removing', 'Removing'],
 ])
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
+}
+
+function parseSavedSort(value: unknown) {
+    const fallback = { id: 'updatedAt', direction: 'desc' as const }
+    if (typeof value !== 'string') return fallback
+    const at = value.lastIndexOf(':')
+    if (at <= 0) return fallback
+    return normalizeDatabaseSort({
+        id: value.slice(0, at),
+        direction: value.slice(at + 1) === 'asc' ? 'asc' : 'desc',
+    })
+}
 
 function projectLabel(
     projects: readonly { value: string; label: string }[],
@@ -251,6 +270,45 @@ export default function DatabasesPage() {
                             : project.label,
                     })),
                 ]}
+            />
+            <SavedViewControls
+                screen="databases"
+                projectId={state.project === '' ? undefined : state.project}
+                currentFilters={serialiseFilters(
+                    savedViewAllowedFilterKeys.databases,
+                    {
+                        q: state.q,
+                        engine: state.engine,
+                        status: state.status,
+                        project: state.project,
+                        sort:
+                            state.sort === null
+                                ? null
+                                : `${state.sort.id}:${state.sort.direction}`,
+                    }
+                )}
+                filtersActive={filtersActive}
+                onApply={(view) => {
+                    const filters = view.filters
+                    const engine = savedString(filters.engine)
+                    const status = savedString(filters.status)
+                    set({
+                        q: savedString(filters.q),
+                        engine: (
+                            DATABASE_ENGINE_FILTERS as readonly string[]
+                        ).includes(engine)
+                            ? (engine as (typeof DATABASE_ENGINE_FILTERS)[number])
+                            : 'all',
+                        status: (
+                            DATABASE_STATUS_FILTERS as readonly string[]
+                        ).includes(status)
+                            ? (status as (typeof DATABASE_STATUS_FILTERS)[number])
+                            : 'all',
+                        project: savedString(filters.project),
+                        sort: parseSavedSort(filters.sort),
+                        offset: 0,
+                    })
+                }}
             />
             <Button
                 variant="quiet"

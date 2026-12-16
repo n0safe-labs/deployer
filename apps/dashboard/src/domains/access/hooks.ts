@@ -259,17 +259,48 @@ export function useKeyScopeEnvironments(projectId: string) {
 }
 
 export interface AuditFilters {
-    action: string
-    actorId: string
-    targetId: string
+    action?: string | undefined
+    actorId?: string | undefined
+    targetId?: string | undefined
+    group?: 'sign-in' | 'created' | 'changed' | 'removed' | 'other' | undefined
+    resource?:
+        | 'people'
+        | 'roles'
+        | 'invitations'
+        | 'keys'
+        | 'sessions'
+        | 'other'
+        | undefined
+    outcome?: 'success' | 'refused' | undefined
+    from?: string | undefined
+    to?: string | undefined
+    correlationId?: string | undefined
+    requestId?: string | undefined
+    traceparent?: string | undefined
+}
+
+function present<T extends string>(value: T | undefined): value is T {
+    return value !== undefined && value !== ''
 }
 
 /** Blank fields are left out: the service treats a present value as an exact match. */
 function auditQuery(filters: AuditFilters) {
     return {
-        ...(filters.action === '' ? {} : { action: filters.action }),
-        ...(filters.actorId === '' ? {} : { actorId: filters.actorId }),
-        ...(filters.targetId === '' ? {} : { targetId: filters.targetId }),
+        ...(present(filters.action) ? { action: filters.action } : {}),
+        ...(present(filters.actorId) ? { actorId: filters.actorId } : {}),
+        ...(present(filters.targetId) ? { targetId: filters.targetId } : {}),
+        ...(present(filters.group) ? { group: filters.group } : {}),
+        ...(present(filters.resource) ? { resource: filters.resource } : {}),
+        ...(present(filters.outcome) ? { outcome: filters.outcome } : {}),
+        ...(present(filters.from) ? { from: filters.from } : {}),
+        ...(present(filters.to) ? { to: filters.to } : {}),
+        ...(present(filters.correlationId)
+            ? { correlationId: filters.correlationId }
+            : {}),
+        ...(present(filters.requestId) ? { requestId: filters.requestId } : {}),
+        ...(present(filters.traceparent)
+            ? { traceparent: filters.traceparent }
+            : {}),
     }
 }
 
@@ -400,6 +431,23 @@ export function useRevokeSession(onDone?: () => void) {
         label: 'Revoke session',
         success: 'Session revoked',
         onSuccess: enhanced.revokeSession.withInvalidationOnSuccess(() =>
+            onDone?.()
+        ),
+    })
+}
+
+export function useRevokeAllSessions(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...accessEndpoints.revokeAllSessions.mutationOptions(),
+        label: 'Revoke all sessions',
+        success: 'All sessions revoked',
+        onSuccess: enhanced.revokeAllSessions.withInvalidationOnSuccess(() =>
             onDone?.()
         ),
     })
@@ -570,6 +618,32 @@ export function useRevokeInvitation(onDone?: () => void) {
         success: 'Invitation revoked',
         onSuccess: enhanced.revokeInvitation.withInvalidationOnSuccess(() =>
             onDone?.()
+        ),
+    })
+}
+
+export function useResendInvitation(
+    onResent: (issued: {
+        token: string
+        invitation: AccessInvitation
+        emailDelivered: boolean
+        emailReason: string | null
+    }) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessEndpoints,
+        accessInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...accessEndpoints.resendInvitation.mutationOptions(),
+        label: 'Resend invitation',
+        success: 'Invitation resent',
+        onSuccess: enhanced.resendInvitation.withInvalidationOnSuccess(
+            (issued) => {
+                onResent(issued)
+            }
         ),
     })
 }

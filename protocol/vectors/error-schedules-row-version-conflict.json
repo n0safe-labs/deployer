@@ -1,0 +1,23 @@
+{
+    "name": "error-schedules-row-version-conflict",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/schedules/00000000-0000-4000-8000-0000000000f4/update",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"description\":\"conflict\",\"rowVersion\":999}"
+    },
+    "expect": {
+        "status": 409,
+        "errorCode": "CONFLICT",
+        "json": {
+            "code": "CONFLICT",
+            "reason": "row_version_conflict"
+        }
+    },
+    "requires": "fake-agent"
+}

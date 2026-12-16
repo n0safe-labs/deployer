@@ -69,6 +69,28 @@ export const invitationRevokeContract = invitationOps
     .build()
 
 /**
+ * Replace a pending or expired invitation's link (`user:create`).
+ *
+ * Resending rotates the token and extends expiry; the previous link stops working.
+ * The new token is shown once, and delivery reports the mail transport honestly.
+ */
+export const invitationResendContract = invitationOps
+    .create()
+    .path('/invitations/{id}/resend')
+    .input((b) => b.params(z.object({ id: z.uuid() })).body(z.object({})))
+    .output(
+        z.object({
+            invitation: invitationSchema,
+            token: z.string(),
+            emailDelivered: z.boolean(),
+            emailReason: z.string().nullable(),
+        })
+    )
+    .tags('Invitations')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
  * What a recipient sees before spending an invitation: who it is for, who sent it and whether it still works.
  *
  * Public for the same reason as `accept`: the token IS the credential, and the answer is only what the page needs to

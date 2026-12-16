@@ -4,6 +4,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type { ProvisioningOverview } from '@deployer/bff-contracts'
 import type {
+    AdoptCloudServerInput,
     CloudAccountView,
     CloudServerView,
     CreateCloudAccountInput,
@@ -103,6 +104,12 @@ export function useDeleteCloudAccount() {
 }
 
 export function useValidateCloudAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
     return useMutationToast({
         label: 'Test cloud account',
         success: (result) =>
@@ -111,6 +118,41 @@ export function useValidateCloudAccount() {
                 : (result.detail ?? 'The provider refused the token'),
         mutationFn: (id: string) =>
             fleetEndpoints.provisioningValidateAccount.call({ id }),
+        onSuccess:
+            enhanced.provisioningValidateAccount.withInvalidationOnSuccess(),
+    })
+}
+
+/** Persisted validation timeline for one cloud account, newest first. */
+export function useAccountValidations(accountId: string | null) {
+    return useQuery({
+        ...fleetEndpoints.provisioningAccountValidations.queryOptions({
+            input: {
+                query: {
+                    accountId: accountId ?? '',
+                    limit: 25,
+                },
+            },
+        }),
+        enabled: accountId !== null && accountId !== '',
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useAdoptCloudServer() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        fleetEndpoints,
+        fleetInvalidations,
+        queryClient
+    )
+    return useMutationToast<CloudServerView, Error, AdoptCloudServerInput>({
+        label: 'Adopt cloud server',
+        success: (server) =>
+            `${server.name} adopted with ownership proof ${server.providerServerId ?? ''}`.trim(),
+        mutationFn: (input) =>
+            fleetEndpoints.provisioningAdoptServer.call(input),
+        onSuccess: enhanced.provisioningAdoptServer.withInvalidationOnSuccess(),
     })
 }
 

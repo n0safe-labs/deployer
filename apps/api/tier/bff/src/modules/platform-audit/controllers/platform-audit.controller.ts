@@ -1,5 +1,6 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
+import { Effect, Result } from 'effect'
 
 import { bffContract } from '@deployer/bff-contracts'
 import { accessRequired, procedure } from '@deployer/nest-effect'
@@ -7,6 +8,8 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import { PlatformAudit } from '../platform-audit.access'
 import { platformAuditActor } from '../platform-audit.actor'
@@ -17,6 +20,17 @@ import { PlatformAuditService } from '../services/platform-audit.service'
 const contract = bffContract.audit
 
 const ADMIN_ROLES = ['superAdmin', 'admin'] as const
+
+/** Resolve the caller's organization memberships; failure fails closed with no org scope. */
+const loadOrganizationIds = Effect.gen(function* () {
+    const identity = yield* IdentityReadsPort
+    const memberships = yield* Effect.result(
+        identity.effect.organization.list()
+    )
+    return Result.isSuccess(memberships)
+        ? memberships.success.data.map((row) => row.id)
+        : []
+})
 
 /**
  * The platform audit screen's reads and its one destructive operation.
@@ -123,6 +137,7 @@ export class PlatformAuditController {
                     ...(input.scope === undefined
                         ? {}
                         : { scope: input.scope }),
+                    dryRun: input.dryRun,
                 })
                 // Manual enforcement takes the blocking lock, so a null here
                 // means the guard above changed; refusing beats a null body.
@@ -142,11 +157,12 @@ export class PlatformAuditController {
             .use(requireAuth())
             .use(requirePlatformRole([...ADMIN_ROLES]))
             .use(accessRequired(PlatformAudit.can('export')))
-            .effect(function* ({ context }) {
+            .effect(function* ({ context, input }) {
                 const enforcement = yield* PlatformAuditRetentionEnforcement
                 return yield* enforcement.enforceAll({
                     trigger: 'manual',
                     actor: platformAuditActor(context.auth.requireAuth().user),
+                    dryRun: input.dryRun,
                 })
             })
     }
@@ -168,9 +184,15 @@ export class PlatformAuditController {
         return procedure(contract.holds)
             .use(requireAuth())
             .use(accessRequired(PlatformAudit.can('read')))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
+                const organizationIds = yield* loadOrganizationIds
                 const audit = yield* PlatformAuditService
-                return yield* audit.holds(input.query ?? {})
+                return yield* audit.holds(
+                    input.query ?? {},
+                    platformAuditActor(context.auth.requireAuth().user, {
+                        organizationIds,
+                    })
+                )
             })
     }
 
@@ -181,10 +203,55 @@ export class PlatformAuditController {
             .use(requirePlatformRole([...ADMIN_ROLES]))
             .use(accessRequired(PlatformAudit.can('export')))
             .effect(function* ({ context, input }) {
+                const organizationIds = yield* loadOrganizationIds
                 const audit = yield* PlatformAuditService
                 return yield* audit.createHold(
                     input,
-                    platformAuditActor(context.auth.requireAuth().user)
+                    platformAuditActor(context.auth.requireAuth().user, {
+                        organizationIds,
+                    })
+                )
+            })
+    }
+
+    @Implement(contract.holdApprove)
+    approveHold() {
+        return procedure(contract.holdApprove)
+            .use(requireAuth())
+            .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(PlatformAudit.can('export')))
+            .effect(function* ({ context, input }) {
+                const organizationIds = yield* loadOrganizationIds
+                const audit = yield* PlatformAuditService
+                const body = input.body ?? {}
+                return yield* audit.approveHold(
+                    {
+                        id: input.params.id,
+                        ...(body.reason === undefined
+                            ? {}
+                            : { reason: body.reason }),
+                    },
+                    platformAuditActor(context.auth.requireAuth().user, {
+                        organizationIds,
+                    })
+                )
+            })
+    }
+
+    @Implement(contract.holdReject)
+    rejectHold() {
+        return procedure(contract.holdReject)
+            .use(requireAuth())
+            .use(requirePlatformRole([...ADMIN_ROLES]))
+            .use(accessRequired(PlatformAudit.can('export')))
+            .effect(function* ({ context, input }) {
+                const organizationIds = yield* loadOrganizationIds
+                const audit = yield* PlatformAuditService
+                return yield* audit.rejectHold(
+                    { id: input.params.id, reason: input.body.reason },
+                    platformAuditActor(context.auth.requireAuth().user, {
+                        organizationIds,
+                    })
                 )
             })
     }
@@ -196,10 +263,13 @@ export class PlatformAuditController {
             .use(requirePlatformRole([...ADMIN_ROLES]))
             .use(accessRequired(PlatformAudit.can('export')))
             .effect(function* ({ context, input }) {
+                const organizationIds = yield* loadOrganizationIds
                 const audit = yield* PlatformAuditService
                 return yield* audit.releaseHold(
                     { id: input.params.id, reason: input.body.reason },
-                    platformAuditActor(context.auth.requireAuth().user)
+                    platformAuditActor(context.auth.requireAuth().user, {
+                        organizationIds,
+                    })
                 )
             })
     }

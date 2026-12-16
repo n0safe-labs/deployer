@@ -21,8 +21,10 @@ import { services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import {
+    DEFAULT_SCHEDULE_PLACEMENT,
     serviceScheduleRuns,
     serviceSchedules,
+    type SchedulePlacement,
     type ScheduleStepDefinition,
     type ScheduleStepResult,
 } from '@deployer/schema/global/runtime/schedule'
@@ -55,6 +57,8 @@ export type ServiceSchedule = {
     readonly command: string | null
     /** Ordered steps; null means the single `command` is the whole schedule. */
     readonly steps: ScheduleStepDefinition[] | null
+    /** Where the one-shot steps run; Docker/Swarm when absent. */
+    readonly placement: SchedulePlacement
     readonly retries: number
     /** Set while an operator holds the schedule; a paused schedule never fires. */
     readonly pausedAt: Date | null
@@ -152,6 +156,7 @@ const toSchedule = (row: ScheduleRow): ServiceSchedule => ({
     overlap: row.overlap,
     command: row.command,
     steps: row.steps ?? null,
+    placement: row.placement ?? DEFAULT_SCHEDULE_PLACEMENT,
     retries: row.retries,
     pausedAt: row.pausedAt,
     pausedBy: row.pausedBy,
@@ -299,6 +304,7 @@ export type ServiceScheduleRepositoryShape = {
             | 'overlap'
             | 'command'
             | 'steps'
+            | 'placement'
             | 'retries'
             | 'missedRunPolicy'
             | 'retryBackoffSeconds'
@@ -325,6 +331,7 @@ export type ServiceScheduleRepositoryShape = {
                 | 'overlap'
                 | 'command'
                 | 'steps'
+                | 'placement'
                 | 'retries'
                 | 'missedRunPolicy'
                 | 'retryBackoffSeconds'
@@ -584,6 +591,7 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                     overlap: input.overlap,
                     command: input.command,
                     steps: input.steps,
+                    placement: input.placement ?? DEFAULT_SCHEDULE_PLACEMENT,
                     retries: input.retries,
                     missedRunPolicy: input.missedRunPolicy,
                     retryBackoffSeconds: input.retryBackoffSeconds,
@@ -628,6 +636,9 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                     ...(patch.steps === undefined
                         ? {}
                         : { steps: patch.steps, command: null }),
+                    ...(patch.placement === undefined
+                        ? {}
+                        : { placement: patch.placement }),
                     ...(patch.retries === undefined
                         ? {}
                         : { retries: patch.retries }),

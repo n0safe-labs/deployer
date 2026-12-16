@@ -141,6 +141,8 @@ export const deploymentQueueFailInputSchema = z.object({
     error: z.string().min(1),
     retryAt: z.string().optional(),
     retryable: z.boolean().default(true),
+    /** The persisted policy's attempt cap; absent keeps the job's enqueued cap. */
+    maxAttempts: z.number().int().min(1).max(20).optional(),
 })
 export type DeploymentQueueFailInput = z.infer<
     typeof deploymentQueueFailInputSchema

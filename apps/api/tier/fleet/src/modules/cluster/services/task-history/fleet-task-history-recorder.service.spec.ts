@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SwarmTaskRuntime } from '@deployer/contracts-entities'
@@ -157,5 +157,108 @@ describe('FleetTaskHistoryRecorder', () => {
             taskId: 'task-1',
             eventKind: 'observed',
         })
+    })
+})
+
+describe('FleetTaskHistoryRecorder Docker event stream', () => {
+    function event(over: Record<string, unknown> = {}) {
+        return {
+            Type: 'container',
+            Action: 'create',
+            time: 1_766_300_000,
+            id: 'evt-1',
+            Actor: {
+                ID: 'container-9',
+                Attributes: {
+                    'com.docker.swarm.task.id': 'task-transient',
+                    'com.docker.swarm.service.id': 'svc-1',
+                    'com.docker.swarm.service.name': 'api',
+                    'com.docker.swarm.task.slot': '1',
+                    'com.docker.swarm.node.id': 'node-1',
+                    image: 'ghcr.io/acme/api:2',
+                },
+            },
+            ...over,
+        }
+    }
+
+    function setupStream(events: readonly unknown[], failStream = false) {
+        const batches: NewDockerTaskHistoryRow[][] = []
+        const listTasks = vi.fn(() =>
+            Effect.fail(new Error('polling must not be needed'))
+        )
+        const listServices = vi.fn(() =>
+            Effect.succeed([{ id: 'svc-1', name: 'api' }])
+        )
+        const recordTaskObservations = vi.fn(
+            (rows: readonly NewDockerTaskHistoryRow[]) => {
+                batches.push([...rows])
+                return Effect.succeed(rows.length)
+            }
+        )
+        const recorder = new FleetTaskHistoryRecorder.live({
+            fleet: { listTasks, listServices } as never,
+            repo: { recordTaskObservations },
+            now: () => new Date(NOW.getTime()),
+        })
+        const stream = failStream
+            ? Stream.fail(new Error('engine stream dropped'))
+            : Stream.fromIterable(events as never[])
+        const docker = { events: { stream: vi.fn(() => stream) } }
+        const observeEvents = () =>
+            Effect.runPromise(
+                recorder
+                    .observeEventStream()
+                    .pipe(
+                        Effect.provideService(DockerEngine, docker as never),
+                        Effect.provideService(DatabasePort, {} as never)
+                    )
+            )
+        return { observeEvents, batches, listTasks, docker }
+    }
+
+    it('persists transient task events from the stream with image and previousState, without polling', async () => {
+        const harness = setupStream([
+            event(),
+            event({ Action: 'start', id: 'evt-2', time: 1_766_300_001 }),
+            event({ Action: 'die', id: 'evt-3', time: 1_766_300_002 }),
+        ])
+
+        await harness.observeEvents()
+
+        expect(harness.listTasks).not.toHaveBeenCalled()
+        expect(harness.docker.events.stream).toHaveBeenCalledWith({
+            filters: { type: ['container', 'task', 'service'] },
+            since: Math.floor(NOW.getTime() / 1000),
+        })
+        expect(harness.batches.map((batch) => batch[0])).toEqual([
+            expect.objectContaining({
+                taskId: 'task-transient',
+                state: 'new',
+                previousState: null,
+                eventKind: 'observed',
+                source: 'docker-event',
+                image: 'ghcr.io/acme/api:2',
+                containerId: 'container-9',
+                nodeId: 'node-1',
+            }),
+            expect.objectContaining({
+                state: 'running',
+                previousState: 'new',
+                eventKind: 'state-change',
+                image: 'ghcr.io/acme/api:2',
+            }),
+            expect.objectContaining({
+                state: 'shutdown',
+                previousState: 'running',
+                eventKind: 'state-change',
+            }),
+        ])
+    })
+
+    it('logs a dropped event stream and completes without throwing', async () => {
+        const harness = setupStream([], true)
+        await expect(harness.observeEvents()).resolves.toBeUndefined()
+        expect(harness.batches).toEqual([])
     })
 })

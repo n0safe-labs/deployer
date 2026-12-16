@@ -373,9 +373,7 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                     </span>
                 }
             >
-                These backups are artifacts for verification and export; this
-                screen cannot restore a managed database. Use PITR for Postgres;
-                there is no in-product restore for the other engines.
+                {databaseCopy.backup.execution.banner}
             </Banner>
 
             <BackupDestinationPanel databaseId={databaseId} />
@@ -439,7 +437,7 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
                         empty={
                             <EmptyState
                                 title="No backup schedule"
-                                hint="Add a cron schedule, or run a one-off backup with Back up now. The runtime writes each artifact to its backup directory (DATABASE_BACKUP_DIR when the deployment sets one, otherwise storage/backups on the runtime host)."
+                                hint={copy.emptyHint}
                             />
                         }
                         rowActions={(schedule) => {
@@ -511,7 +509,7 @@ export function BackupsTab({ database }: { database: ManagedDatabase }) {
             <Panel
                 title="Backup executions"
                 meta={`${String(executionRows.length)} most recent`}
-                description="Newest first. A failed execution carries the runtime's own safe sentence; the password is never part of it. Restore drills are not supported for Redis: the runtime refuses a Redis drill because an RDB snapshot has no logical scratch-database path."
+                description={databaseCopy.backup.execution.listDescription}
             >
                 <p className="text-muted-foreground px-4 pt-4 text-sm">
                     {databaseCopy.backup.execution.offsiteNote}

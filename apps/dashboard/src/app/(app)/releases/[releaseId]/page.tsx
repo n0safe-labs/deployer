@@ -746,20 +746,20 @@ function ReleaseView({
                         awaitingDecision ? (
                             <>
                                 {!viewerHasVoted &&
-                                (authority.canApprove ||
+                                (approval.canApprove ||
+                                    authority.canApprove ||
                                     !promotion.roleKnown) ? (
                                     <Button
                                         variant="primary"
-                                        disabled={
-                                            !promotion.roleKnown ||
-                                            approval.requestedByYou
-                                        }
+                                        disabled={!approval.canApprove}
                                         title={
-                                            !promotion.roleKnown
-                                                ? ROLE_UNKNOWN_REASON
+                                            approval.canApprove
+                                                ? undefined
                                                 : approval.requestedByYou
                                                   ? 'You asked for this deployment, so a different approver has to decide it.'
-                                                  : undefined
+                                                  : !promotion.roleKnown
+                                                    ? ROLE_UNKNOWN_REASON
+                                                    : 'Your project role does not allow approving this deployment.'
                                         }
                                         onClick={() => {
                                             setApproveOpen(true)
@@ -894,7 +894,9 @@ function ReleaseView({
                                 {ROLE_UNKNOWN_REASON}
                             </p>
                         ) : null}
-                        {awaitingDecision && approval.requestedByYou ? (
+                        {awaitingDecision &&
+                        approval.requestedByYou &&
+                        !approval.canApprove ? (
                             <div className="border-border rounded-lg border border-dashed px-3 py-2 text-sm">
                                 <p>
                                     You asked for this deployment, so a
@@ -911,12 +913,19 @@ function ReleaseView({
                                     >
                                         Invite a second approver
                                     </AppLink>
-                                    . The platform allows a sole member to
-                                    approve their own deployment, but this
-                                    screen cannot yet tell that case apart, so
-                                    it stays disabled.
+                                    . A sole project member can approve their
+                                    own deployment.
                                 </p>
                             </div>
+                        ) : null}
+                        {awaitingDecision &&
+                        approval.requestedByYou &&
+                        approval.canApprove ? (
+                            <p className="text-muted-foreground text-sm">
+                                You are the only member of this project, so you
+                                can approve your own deployment. You can still
+                                reject it.
+                            </p>
                         ) : null}
                     </div>
                 </Panel>

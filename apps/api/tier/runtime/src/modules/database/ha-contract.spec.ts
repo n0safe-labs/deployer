@@ -24,6 +24,7 @@ describe('database HA contract mapping', () => {
                 'POST /databases/{}/ha/disable',
                 'POST /databases/{}/ha/enable',
                 'POST /databases/{}/ha/failover',
+                'POST /databases/{}/ha/update',
             ].sort()
         )
     })

@@ -134,12 +134,12 @@ Create a new ingressChainPreview in the system
 
 ### Parameters
 
-| Location | Name        | Required | Type   |
-| -------- | ----------- | -------- | ------ |
-| params   | `id`        | yes      | string |
-| body     | `envKind`   | yes      | string |
-| body     | `groupId`   | no       | string |
-| body     | `serviceId` | no       | string |
+| Location | Name        | Required | Type                                                  |
+| -------- | ----------- | -------- | ----------------------------------------------------- |
+| params   | `id`        | yes      | string                                                |
+| body     | `envKind`   | yes      | enum (production \| staging \| development \| custom) |
+| body     | `groupId`   | no       | string                                                |
+| body     | `serviceId` | no       | string                                                |
 
 ### Response
 
@@ -151,7 +151,7 @@ Success fields: `items`, `issues`.
 curl -X POST 'https://api.example.test/ingress/chains/<id>/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{ "envKind": "<envKind>", "groupId": "<groupId>", "serviceId": "<serviceId>" }'
+  -d '{ "envKind": "production", "groupId": "<groupId>", "serviceId": "<serviceId>" }'
 ```
 
 ### TypeScript
@@ -160,7 +160,7 @@ curl -X POST 'https://api.example.test/ingress/chains/<id>/preview' \
 const result = await deployer.ingress.chains.preview({
     params: { id: '<id>' },
     body: {
-        envKind: '<envKind>',
+        envKind: 'production',
         groupId: '<groupId>',
         serviceId: '<serviceId>',
     },
@@ -252,10 +252,10 @@ Retrieve a specific ingressCompiled by their id
 
 ### Parameters
 
-| Location | Name      | Required | Type   |
-| -------- | --------- | -------- | ------ |
-| params   | `id`      | yes      | string |
-| query    | `envKind` | yes      | string |
+| Location | Name      | Required | Type                                                  |
+| -------- | --------- | -------- | ----------------------------------------------------- |
+| params   | `id`      | yes      | string                                                |
+| query    | `envKind` | yes      | enum (production \| staging \| development \| custom) |
 
 ### Response
 
@@ -264,7 +264,7 @@ Success fields: `envKind`, `snapshotId`, `hash`, `content`.
 ### curl
 
 ```bash
-curl -X GET 'https://api.example.test/ingress/compiled?envKind=<envKind>' \
+curl -X GET 'https://api.example.test/ingress/compiled?envKind=production' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
 
@@ -273,7 +273,7 @@ curl -X GET 'https://api.example.test/ingress/compiled?envKind=<envKind>' \
 ```ts
 const result = await deployer.ingress.compiled({
     params: { id: '<id>' },
-    query: { envKind: '<envKind>' },
+    query: { envKind: 'production' },
 })
 ```
 
@@ -453,12 +453,12 @@ Create a new ingressPreview in the system
 
 ### Parameters
 
-| Location | Name            | Required | Type   |
-| -------- | --------------- | -------- | ------ |
-| body     | `envKind`       | yes      | string |
-| body     | `groupId`       | no       | string |
-| body     | `serviceId`     | no       | string |
-| body     | `definitionIds` | no       | array  |
+| Location | Name            | Required | Type                                                  |
+| -------- | --------------- | -------- | ----------------------------------------------------- |
+| body     | `envKind`       | yes      | enum (production \| staging \| development \| custom) |
+| body     | `groupId`       | no       | string                                                |
+| body     | `serviceId`     | no       | string                                                |
+| body     | `definitionIds` | no       | array                                                 |
 
 ### Response
 
@@ -470,14 +470,14 @@ Success fields: `items`, `issues`.
 curl -X POST 'https://api.example.test/ingress/preview' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{ "envKind": "<envKind>", "groupId": "<groupId>", "serviceId": "<serviceId>", "definitionIds": [] }'
+  -d '{ "envKind": "production", "groupId": "<groupId>", "serviceId": "<serviceId>", "definitionIds": [] }'
 ```
 
 ### TypeScript
 
 ```ts
 const result = await deployer.ingress.preview({
-    envKind: '<envKind>',
+    envKind: 'production',
     groupId: '<groupId>',
     serviceId: '<serviceId>',
     definitionIds: [],
@@ -493,11 +493,11 @@ Create a new ingressPublishResult in the system
 
 ### Parameters
 
-| Location | Name      | Required | Type   |
-| -------- | --------- | -------- | ------ |
-| body     | `envKind` | yes      | string |
-| body     | `lane`    | no       | string |
-| body     | `reason`  | yes      | string |
+| Location | Name      | Required | Type                                                  |
+| -------- | --------- | -------- | ----------------------------------------------------- |
+| body     | `envKind` | yes      | enum (production \| staging \| development \| custom) |
+| body     | `lane`    | no       | string                                                |
+| body     | `reason`  | yes      | string                                                |
 
 ### Response
 
@@ -509,14 +509,14 @@ Success fields: `snapshotId`, `hash`, `envKind`, `createdAt`, `noop`.
 curl -X POST 'https://api.example.test/ingress/publish' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{ "envKind": "<envKind>", "lane": "<lane>", "reason": "<reason>" }'
+  -d '{ "envKind": "production", "lane": "<lane>", "reason": "<reason>" }'
 ```
 
 ### TypeScript
 
 ```ts
 const result = await deployer.ingress.publish({
-    envKind: '<envKind>',
+    envKind: 'production',
     lane: '<lane>',
     reason: '<reason>',
 })
@@ -801,10 +801,10 @@ Retrieve a list of ingressSnapshots
 
 ### Parameters
 
-| Location | Name      | Required | Type   |
-| -------- | --------- | -------- | ------ |
-| query    | `envKind` | no       | string |
-| query    | `limit`   | no       | number |
+| Location | Name      | Required | Type                                                  |
+| -------- | --------- | -------- | ----------------------------------------------------- |
+| query    | `envKind` | no       | enum (production \| staging \| development \| custom) |
+| query    | `limit`   | no       | number                                                |
 
 ### Response
 
@@ -813,7 +813,7 @@ Success fields: `items`.
 ### curl
 
 ```bash
-curl -X GET 'https://api.example.test/ingress/snapshots?envKind=<envKind>&limit=0' \
+curl -X GET 'https://api.example.test/ingress/snapshots?envKind=production&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
 
@@ -821,7 +821,7 @@ curl -X GET 'https://api.example.test/ingress/snapshots?envKind=<envKind>&limit=
 
 ```ts
 const result = await deployer.ingress.snapshots({
-    query: { envKind: '<envKind>', limit: 0 },
+    query: { envKind: 'production', limit: 0 },
 })
 ```
 
@@ -880,15 +880,15 @@ Create a new ingressValue in the system
 
 ### Parameters
 
-| Location | Name        | Required | Type                              |
-| -------- | ----------- | -------- | --------------------------------- |
-| params   | `id`        | yes      | string                            |
-| body     | `scopeKind` | no       | enum (global \| group \| service) |
-| body     | `groupId`   | no       | string                            |
-| body     | `serviceId` | no       | string                            |
-| body     | `envKind`   | no       | string                            |
-| body     | `config`    | yes      | record                            |
-| body     | `enforced`  | no       | boolean                           |
+| Location | Name        | Required | Type                                                  |
+| -------- | ----------- | -------- | ----------------------------------------------------- |
+| params   | `id`        | yes      | string                                                |
+| body     | `scopeKind` | no       | enum (global \| group \| service)                     |
+| body     | `groupId`   | no       | string                                                |
+| body     | `serviceId` | no       | string                                                |
+| body     | `envKind`   | no       | enum (production \| staging \| development \| custom) |
+| body     | `config`    | yes      | record                                                |
+| body     | `enforced`  | no       | boolean                                               |
 
 ### Response
 
@@ -900,7 +900,7 @@ Success fields: `id`, `definitionId`, `scopeKind`, `groupId`, `serviceId`, `envK
 curl -X POST 'https://api.example.test/ingress/middlewares/<id>/values' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{ "scopeKind": "global", "groupId": "<groupId>", "serviceId": "<serviceId>", "envKind": "<envKind>", "config": {}, "enforced": true }'
+  -d '{ "scopeKind": "global", "groupId": "<groupId>", "serviceId": "<serviceId>", "envKind": "production", "config": {}, "enforced": true }'
 ```
 
 ### TypeScript
@@ -912,7 +912,7 @@ const result = await deployer.ingress.upsertValue({
         scopeKind: 'global',
         groupId: '<groupId>',
         serviceId: '<serviceId>',
-        envKind: '<envKind>',
+        envKind: 'production',
         config: {},
         enforced: true,
     },

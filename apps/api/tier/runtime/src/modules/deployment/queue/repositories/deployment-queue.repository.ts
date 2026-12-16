@@ -22,6 +22,7 @@ import type {
     DeploymentQueueFailInput,
     DeploymentQueueHeartbeatInput,
     DeploymentQueueJob,
+    DeploymentRetryPolicyUpdateInput,
 } from '@deployer/contracts-entities'
 import type { DbError, DbShape } from '@deployer/effect-infra'
 import {
@@ -34,6 +35,12 @@ import type {
     ProjectLiveCount,
     ProjectLiveJobCount,
 } from '../deployment-queue-concurrency/deployment-queue-concurrency'
+import {
+    DeploymentRetryPolicyService,
+    type DeploymentRetryPolicyRecord,
+    type DeploymentRetryPolicyUpdateOutcome,
+} from '../deployment-queue-policy/deployment-retry-policy.service'
+import { drizzleDeploymentRetryPolicyStore } from '../deployment-queue-policy/deployment-retry-policy.repository'
 
 type JobRow = typeof deploymentQueueJobs.$inferSelect
 type DeadLetterRow = typeof deploymentDeadLetterJobs.$inferSelect
@@ -180,6 +187,22 @@ export type DeploymentQueueRepositoryShape = {
     readonly liveJobsForDeployment: (
         deploymentId: string
     ) => Effect.Effect<DeploymentQueueJob[], DbError>
+    /** Queued jobs of one service, excluding an idempotency key (the new job). */
+    readonly queuedJobsForService: (
+        serviceId: string,
+        excludeIdempotencyKey?: string
+    ) => Effect.Effect<DeploymentQueueJob[], DbError>
+    /** The persisted retry-policy catalogue with revision tokens. */
+    readonly listRetryPolicies: () => Effect.Effect<
+        DeploymentRetryPolicyRecord[],
+        DbError
+    >
+    /** Version-guarded update of one retry policy. */
+    readonly updateRetryPolicy: (
+        id: string,
+        input: DeploymentRetryPolicyUpdateInput,
+        updatedBy: string | null
+    ) => Effect.Effect<DeploymentRetryPolicyUpdateOutcome, DbError>
     /**
      * Live jobs of ONE project (`queued` + `claimed`/`running`; a claim counts as running).
      * `excludeIdempotencyKey` keeps a duplicate enqueue of the same key out of its own count, so a
@@ -432,8 +455,9 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
 
                 const now = new Date()
                 const attempts = held.attempts + 1
+                const maxAttempts = input.maxAttempts ?? held.maxAttempts
 
-                if (input.retryable && attempts < held.maxAttempts) {
+                if (input.retryable && attempts < maxAttempts) {
                     const retryAt =
                         input.retryAt === undefined
                             ? new Date(now.getTime() + DEFAULT_RETRY_DELAY_MS)
@@ -485,7 +509,7 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                             ? 'max_attempts_exceeded'
                             : 'non_retryable_error',
                         attempts: failedRow.attempts,
-                        maxAttempts: failedRow.maxAttempts,
+                        maxAttempts,
                         lastError: input.error,
                         movedBy: input.workerId,
                         metadata: failedRow.metadata,
@@ -718,6 +742,53 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                 )
             return rows.map(toQueueJob)
         })
+    }
+
+    queuedJobsForService(
+        serviceId: string,
+        excludeIdempotencyKey?: string
+    ): ReturnType<DeploymentQueueRepositoryShape['queuedJobsForService']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const conditions: SQL[] = [
+                eq(deploymentQueueJobs.status, 'queued'),
+                sql`${deploymentQueueJobs.payload}->>'serviceId' = ${serviceId}`,
+            ]
+            if (excludeIdempotencyKey !== undefined) {
+                conditions.push(
+                    sql`${deploymentQueueJobs.idempotencyKey} <> ${excludeIdempotencyKey}`
+                )
+            }
+            const rows = await db
+                .select()
+                .from(deploymentQueueJobs)
+                .where(and(...conditions))
+            return rows.map(toQueueJob)
+        })
+    }
+
+    listRetryPolicies(): ReturnType<
+        DeploymentQueueRepositoryShape['listRetryPolicies']
+    > {
+        const { use } = this.database
+        return use(async (db) =>
+            new DeploymentRetryPolicyService(
+                drizzleDeploymentRetryPolicyStore(db)
+            ).list()
+        )
+    }
+
+    updateRetryPolicy(
+        id: string,
+        input: DeploymentRetryPolicyUpdateInput,
+        updatedBy: string | null
+    ): ReturnType<DeploymentQueueRepositoryShape['updateRetryPolicy']> {
+        const { use } = this.database
+        return use(async (db) =>
+            new DeploymentRetryPolicyService(
+                drizzleDeploymentRetryPolicyStore(db)
+            ).update(id, input, updatedBy)
+        )
     }
 
     countLiveJobsForProject(

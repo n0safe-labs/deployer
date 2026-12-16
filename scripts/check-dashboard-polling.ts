@@ -10,9 +10,13 @@
  * `setInterval` is the same mistake one level lower.
  *
  * The approved dashboard intervals are the live clock (`src/lib/use-now.ts`),
- * which reads `Date.now()` for display, and the stream liveness watchdog in
- * `src/domains/service-config/observability-hooks.ts`, which resets a quiet SSE
- * connection and never reads platform data.
+ * which reads `Date.now()` for display, the stream liveness watchdog in
+ * `src/domains/service-config/hooks/observability-hooks.ts`, which resets a
+ * quiet SSE connection and never reads platform data, and the dev-session
+ * keepalive heartbeat in
+ * `src/app/(app)/services/[serviceId]/_components/dev-session-panel.tsx`,
+ * which re-sends a one-time session token while the session is live and stops
+ * on unmount, stop, session change, or reveal dismissal.
  *
  * ── THE LEGACY LIST IS A RATCHET ────────────────────────────────────────────
  * The files below are the polling debt that existed when the rule was written,
@@ -75,13 +79,18 @@ export const LEGACY_REFETCH_INTERVAL_SITES = {
 } as const satisfies Readonly<Record<string, number>>
 
 /**
- * Timers that are not data polling: the display clock, and the stream liveness
- * watchdog that resets a quiet SSE connection.
+ * Timers that are not data polling: the display clock, the stream liveness
+ * watchdog that resets a quiet SSE connection, and the dev-session keepalive
+ * heartbeat.
  */
 export const APPROVED_SET_INTERVAL_SITES = {
     'src/lib/state/use-now.ts': 1,
     // The stream liveness watchdog: it resets a quiet SSE connection.
     'src/domains/service-config/hooks/observability-hooks.ts': 1,
+    // Dev-session keepalive heartbeat, not data polling: sends a mutation with
+    // the one-time session token while the session is live; stops on unmount,
+    // stop, session change, or reveal dismissal.
+    'src/app/(app)/services/[serviceId]/_components/dev-session-panel.tsx': 1,
 } as const satisfies Readonly<Record<string, number>>
 
 const TOKENS: readonly PollingToken[] = ['refetchInterval', 'setInterval']

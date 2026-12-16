@@ -5,7 +5,14 @@ import {
     isFavourite,
     serialiseFilters,
     staleReason,
+    type SavedView,
 } from './models'
+
+import {
+    savedViewAllowedFilterKeys,
+    savedViewScopes,
+    savedViewScreens,
+} from '@deployer/bff-contracts/modules/saved-views'
 
 describe('serialiseFilters', () => {
     it('keeps precisely the allowed keys, verbatim', () => {
@@ -36,6 +43,114 @@ describe('staleReason', () => {
         expect(staleReason({ staleKeys: ['under', 'sort'] })).toBe(
             'No longer understood: under, sort'
         )
+    })
+})
+
+describe('newly wired screens and organization scope', () => {
+    it('lists organization scope and the list-screen filter keys', () => {
+        expect(savedViewScopes).toContain('organization')
+        for (const screen of [
+            'databases',
+            'storage',
+            'builds',
+            'previews',
+            'requests',
+            'schedules',
+            'inbox',
+        ] as const) {
+            expect(savedViewScreens).toContain(screen)
+            expect(savedViewAllowedFilterKeys[screen]).toBeDefined()
+        }
+        expect(
+            serialiseFilters(savedViewAllowedFilterKeys.databases, {
+                q: 'pg',
+                engine: 'postgres',
+                status: 'running',
+                project: 'p1',
+                sort: 'name:asc',
+                offset: 40,
+                create: true,
+            })
+        ).toEqual({
+            q: 'pg',
+            engine: 'postgres',
+            status: 'running',
+            project: 'p1',
+            sort: 'name:asc',
+        })
+        expect(
+            serialiseFilters(savedViewAllowedFilterKeys.inbox, {
+                q: 'db',
+                state: 'open',
+                kind: 'approval',
+                source: 'approvals',
+                severity: 'blocking',
+                owner: 'me',
+                approval: 'a1',
+                offset: 20,
+                limit: 50,
+            })
+        ).toEqual({
+            q: 'db',
+            state: 'open',
+            kind: 'approval',
+            source: 'approvals',
+            severity: 'blocking',
+            owner: 'me',
+            approval: 'a1',
+        })
+    })
+
+    it('round-trips the access audit screen filters', () => {
+        expect(savedViewScreens).toContain('accessAudit')
+        expect(savedViewAllowedFilterKeys.accessAudit).toEqual([
+            'action',
+            'actorId',
+            'targetId',
+            'group',
+            'resource',
+            'outcome',
+            'range',
+            'from',
+            'to',
+        ])
+        expect(
+            serialiseFilters(savedViewAllowedFilterKeys.accessAudit, {
+                action: 'role-change',
+                actorId: 'u1',
+                targetId: 'u2',
+                group: 'changed',
+                resource: 'roles',
+                outcome: 'refused',
+                range: 'custom',
+                from: '2026-11-01',
+                to: '2026-11-02',
+                extra: 'not-stored',
+            })
+        ).toEqual({
+            action: 'role-change',
+            actorId: 'u1',
+            targetId: 'u2',
+            group: 'changed',
+            resource: 'roles',
+            outcome: 'refused',
+            range: 'custom',
+            from: '2026-11-01',
+            to: '2026-11-02',
+        })
+    })
+
+    it('models an organization view with organizationId and no projectId', () => {
+        const view: Pick<SavedView, 'scope' | 'projectId' | 'organizationId'> =
+            {
+                scope: 'organization',
+                projectId: null,
+                organizationId: 'org-1',
+            }
+        expect(staleReason({ staleKeys: [] })).toBe(
+            'Some saved filters are no longer understood'
+        )
+        expect(view.organizationId).toBe('org-1')
     })
 })
 

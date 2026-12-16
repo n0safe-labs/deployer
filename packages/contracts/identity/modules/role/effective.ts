@@ -3,7 +3,7 @@ import z from 'zod/v4'
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'
 import { route } from '@deployer/orpc-utils/builder'
 
-import { roleScopeSchema } from './schema'
+import { roleGrantConditionKindSchema, roleScopeSchema } from './schema'
 
 /**
  * Effective access, explained (`AUTHZ-031`, `AUTHZ-043`).
@@ -27,7 +27,16 @@ export const roleGrantExplanationSchema = z.object({
     /** A typed condition as the evaluator sees it; null when the grant is unconditional. */
     condition: z
         .object({
-            kind: z.enum(['owner', 'environment', 'time', 'ip', 'unknown']),
+            kind: z.enum([
+                'owner',
+                'environment',
+                'time',
+                'ip',
+                'cidr',
+                'ip-range',
+                'weekday',
+                'unknown',
+            ]),
             summary: z.string(),
         })
         .nullable(),
@@ -144,7 +153,7 @@ export const roleSimulateBodySchema = z.object({
         expiresAt: z.iso.datetime().nullable().default(null),
         condition: z
             .object({
-                kind: z.enum(['owner', 'environment', 'time', 'ip']),
+                kind: roleGrantConditionKindSchema,
                 params: z.record(z.string(), z.unknown()).default({}),
             })
             .nullable()

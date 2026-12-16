@@ -15,6 +15,7 @@ import {
     all,
     describeCondition,
     isBooleanField,
+    isListField,
     not,
     validateCondition,
 } from '../core/condition'
@@ -51,6 +52,19 @@ const FIELD_CHOICES: readonly Choice<ConditionField>[] = [
     { value: 'fork', label: 'From a fork' },
     { value: 'comment', label: 'Comment' },
 ]
+
+const FIELD_PLACEHOLDER: Partial<Record<ConditionField, string>> = {
+    label: 'preview',
+    labels: 'preview',
+    author: 'grace',
+    team: 'payments',
+    teams: 'payments',
+    path: 'apps/api/**',
+    paths: 'apps/api/**',
+    title: 'checkout',
+    comment: '/preview',
+    comments: '/preview',
+}
 
 const OP_LABEL: Record<ConditionOp, string> = {
     is: 'is',
@@ -208,13 +222,22 @@ function MatchRow({
                             aria-label="Value"
                             className="min-w-40 flex-1"
                             mono={node.op === 'glob' || node.op === 'regex'}
-                            placeholder={PLACEHOLDER[node.op]}
+                            placeholder={
+                                FIELD_PLACEHOLDER[node.field] ??
+                                PLACEHOLDER[node.op]
+                            }
                             value={asText(node.value)}
                             onChange={(event) => {
                                 onChange({ ...node, value: event.target.value })
                             }}
                         />
                     )}
+                    {isListField(node.field) && node.op !== 'exists' ? (
+                        <p className="text-muted-foreground basis-full text-xs">
+                            Matches any entry; “is not” means none of the
+                            entries match.
+                        </p>
+                    ) : null}
                 </>
             )}
             {eventList ? (

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 import { Cause, Context, Effect, Exit } from 'effect'
 
@@ -49,6 +49,11 @@ import {
     type TemplateMarketplaceCard,
     type TemplateParametersValidationInput,
     type TemplateParametersValidationResult,
+    type TemplateDeploySmokeEvidence,
+    type TemplateRollout,
+    type TemplateRolloutMode,
+    type TemplateRolloutResult,
+    type TemplateVerificationAssertion,
     type TemplateVerificationRecord,
     type TemplateVerificationSummary,
     type TemplateVersionConfigManifest,
@@ -57,22 +62,29 @@ import {
     databaseContract,
     deploymentContract,
 } from '@deployer/runtime-contracts'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
+import { canonicalJson } from '@deployer/shared-utils/canonical-json'
 
+import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
+import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 import {
     ProjectConflict,
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
+import type { AttemptFailure } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
+import { ServiceEventService } from '@/modules/service/services/service-event.service'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
+import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import {
     TemplateStore,
@@ -87,6 +99,7 @@ import {
     TemplateMigrationGap,
     TemplateMigrationIncompatible,
     TemplateMigrationInvalid,
+    TemplateDependencyUnavailable,
     TemplateMigrationKindMismatch,
     TemplateMigrationSourceMismatch,
 } from '../../template.errors'
@@ -296,7 +309,12 @@ function verificationSummaryOf(
         }
     }
     return {
-        state: record.status === 'passed' ? 'verified' : 'failed',
+        state:
+            record.status === 'passed'
+                ? 'verified'
+                : record.status === 'refused'
+                  ? 'refused'
+                  : 'failed',
         version: record.version,
         checkedAt: record.checkedAt,
         evidence: record.evidence,
@@ -352,6 +370,124 @@ function migrationFailure(
  * transaction; the runtime call runs after it, and a failure removes those
  * rows again (and the project when this install created it).
  */
+function recordDeploySmokeRefusal(
+    store: TemplateStoreShape,
+    args: {
+        readonly selected: DeploymentTemplate
+        readonly checkedBy: string | null
+        readonly baseEvidence: TemplateDeploySmokeEvidence
+        readonly assertions: readonly TemplateVerificationAssertion[]
+        readonly failures: readonly string[]
+        readonly dependency: string
+        readonly reason: string
+        readonly smokeServiceId: string | null
+    }
+): Effect.Effect<
+    never,
+    TemplateDependencyUnavailable | AttemptFailure,
+    DatabasePort
+> {
+    return Effect.gen(function* () {
+        const refusedAssertions = [
+            ...args.assertions,
+            {
+                id: 'deploy-smoke',
+                label: 'Deploy smoke',
+                passed: false,
+                detail: `${args.reason} (${args.dependency})`,
+            },
+        ]
+        yield* store.recordVerification({
+            templateId: args.selected.id,
+            key: args.selected.key,
+            version: args.selected.version,
+            status: 'refused',
+            mode: 'deploy-smoke',
+            deploymentId: null,
+            smokeServiceId: args.smokeServiceId,
+            dependency: args.dependency,
+            evidence: {
+                ...args.baseEvidence,
+                serviceId: args.smokeServiceId,
+                dependency: args.dependency,
+                assertions: refusedAssertions,
+                failures: [
+                    ...args.failures,
+                    `deploy-smoke: ${args.reason} (${args.dependency})`,
+                ],
+            },
+            checkedBy: args.checkedBy,
+            finishedAt: new Date(),
+        })
+        return yield* Effect.fail(
+            new TemplateDependencyUnavailable({
+                dependency: args.dependency,
+                reason: `Deploy-smoke verification refused: ${args.reason} (${args.dependency})`,
+            })
+        )
+    })
+}
+
+function configDigestOf(config: unknown): string {
+    return createHash('sha256').update(canonicalJson(config)).digest('hex')
+}
+
+function rolloutServiceUpdate(
+    template: DeploymentTemplate,
+    migratedConfig: Record<string, unknown>,
+    service: {
+        readonly environmentVariables?: Record<string, string> | null
+        readonly secretEnvironmentVariables?: readonly string[] | null
+        readonly providerConfig?: Record<string, unknown> | null
+        readonly builderConfig?: Record<string, unknown> | null
+        readonly metadata?: Record<string, unknown> | null
+    }
+): Record<string, unknown> {
+    const metadata = {
+        ...(service.metadata ?? {}),
+        templateId: template.id,
+        templateKey: template.key,
+        templateVersion: template.version,
+    }
+    if (template.kind !== 'app') return { metadata }
+    const parsed = appTemplateConfigSchema.safeParse(migratedConfig)
+    if (!parsed.success) return { metadata }
+    const config = parsed.data
+    const env: Record<string, string> = {
+        ...(service.environmentVariables ?? {}),
+        ...config.env,
+    }
+    for (const [key, generator] of Object.entries(config.generatedSecrets)) {
+        const existing = env[key]
+        if (existing === undefined || existing === '') {
+            env[key] = secretFor(generator)
+        }
+    }
+    return {
+        metadata,
+        environmentVariables: env,
+        secretEnvironmentVariables: [
+            ...new Set([
+                ...(service.secretEnvironmentVariables ?? []),
+                ...Object.keys(config.generatedSecrets),
+            ]),
+        ],
+        providerConfig: {
+            ...(service.providerConfig ?? {}),
+            image: config.image,
+            sourceUrl: config.image,
+        },
+        builderConfig: {
+            ...(service.builderConfig ?? {}),
+            volumeMounts: templateVolumeMounts(config.mounts),
+            args: config.args,
+            ...(config.command.length > 0
+                ? { startCommand: config.command.join(' ') }
+                : {}),
+        },
+    }
+}
+
 export class TemplateServiceImpl {
     /**
      * Deadlines, injectable so a spec can prove timeout + compensation without a
@@ -921,6 +1057,417 @@ export class TemplateServiceImpl {
         })
     }
 
+    /**
+     * Roll a version migration forward AND (in apply-service mode) apply the
+     * migrated config to the linked service and trigger its deployment.
+     *
+     * ── STATES ARE PERSISTED, NEVER INFERRED ────────────────────────────────
+     * record-only leaves the rollout `config-pending`. apply-service persists a
+     * `config-pending` row before touching the service, then moves it to
+     * `applied` only after the service update and runtime trigger succeeded.
+     * A missing service/runner is persisted `refused` and raises the typed
+     * dependency refusal — never a fake `applied`.
+     */
+    rolloutVersion(
+        input: {
+            readonly templateId: string
+            readonly installationId: string
+            readonly kind: DeploymentTemplate['kind']
+            readonly direction: 'up' | 'down'
+            readonly sourceVersion: string
+            readonly targetVersion: string
+            readonly sourceConfig: TemplateVersionMigrationPreviewInput['sourceConfig']
+            readonly expectedCurrentVersion?: string
+            readonly target?: TemplateVersionMigrationPreviewInput['target']
+            readonly mode: TemplateRolloutMode
+            readonly environment?: string
+            readonly confirm: boolean
+        },
+        requesterId: string
+    ): Effect.Effect<
+        TemplateRolloutResult,
+        unknown,
+        | TemplateStore
+        | DatabasePort
+        | ProjectDb
+        | ProjectAccessService
+        | ProjectAccessRepository
+        | ServiceStore
+        | ServiceService
+        | ServiceClient
+        | HttpRequest
+        | ConfigHistoryService
+        | ConfigRevisionStore
+        | RuntimeConfigurationAccessor
+        | ServiceEventService
+    > {
+        return Effect.gen({ self: this }, function* () {
+            if (!input.confirm) {
+                return yield* Effect.fail(
+                    new TemplateMigrationConfirmationRequired({
+                        reason: `Rolling ${input.sourceVersion} -> ${input.targetVersion} to the service must be confirmed`,
+                    })
+                )
+            }
+            const store = yield* TemplateStore
+            const access = yield* ProjectAccessService
+            const installation = yield* store.findInstallationById(
+                input.installationId
+            )
+            if (installation === null) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TemplateInstallation',
+                        id: input.installationId,
+                    })
+                )
+            }
+            yield* access.assertProjectAccess(
+                installation.projectId,
+                requesterId,
+                ['owner', 'maintainer']
+            )
+            if (
+                installation.templateId !== input.templateId ||
+                installation.templateVersion !== input.sourceVersion
+            ) {
+                return yield* Effect.fail(
+                    new TemplateMigrationSourceMismatch({
+                        reason: `Installation ${installation.id} is at template ${installation.templateId}@${installation.templateVersion}, not ${input.templateId}@${input.sourceVersion}`,
+                    })
+                )
+            }
+            const template = yield* store.findById(input.templateId)
+            if (template === null) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Template',
+                        id: input.templateId,
+                    })
+                )
+            }
+            if (
+                input.expectedCurrentVersion !== undefined &&
+                template.version !== input.expectedCurrentVersion
+            ) {
+                return yield* Effect.fail(
+                    new TemplateMigrationSourceMismatch({
+                        reason: `Template is at ${template.version}, not ${input.expectedCurrentVersion}`,
+                    })
+                )
+            }
+            if (template.kind !== input.kind) {
+                return yield* Effect.fail(
+                    new TemplateMigrationKindMismatch({
+                        reason: `Template is a ${template.kind}, not a ${input.kind}`,
+                    })
+                )
+            }
+            const preview = yield* this.previewVersionMigration({
+                ...input,
+                sourceConfig: template.config,
+            })
+            if (!preview.canMigrate) {
+                const failure = migrationFailure(preview.issues)
+                return yield* Effect.fail(
+                    failure ??
+                        new TemplateMigrationInvalid({
+                            reason: 'The migration cannot be rolled out; see its issues',
+                        })
+                )
+            }
+            if (input.sourceVersion === input.targetVersion) {
+                return yield* Effect.fail(
+                    new TemplateMigrationInvalid({
+                        reason: `The installation is already at ${input.targetVersion}`,
+                    })
+                )
+            }
+            if (preview.migratedConfig === undefined) {
+                return yield* Effect.fail(
+                    new TemplateMigrationInvalid({
+                        reason: 'The migration produced no migrated config',
+                    })
+                )
+            }
+            const migratedConfig = preview.migratedConfig as Record<
+                string,
+                unknown
+            >
+            const transformIds = preview.transforms.map(
+                (transform) => transform.id
+            )
+            const baseProvenance: Record<string, unknown> = {
+                fromTemplateId: template.id,
+                fromVersion: input.sourceVersion,
+                toVersion: input.targetVersion,
+                fromConfigSha256: configDigestOf(template.config),
+                toConfigSha256: configDigestOf(migratedConfig),
+                transformIds,
+                actor: requesterId,
+                installationId: installation.id,
+                projectId: installation.projectId,
+                serviceId: installation.serviceId ?? null,
+            }
+
+            const refuseRollout = (dependency: string, reason: string) =>
+                Effect.gen(function* () {
+                    yield* store.createRollout({
+                        installationId: installation.id,
+                        templateId: template.id,
+                        projectId: installation.projectId,
+                        serviceId: installation.serviceId ?? null,
+                        fromVersion: input.sourceVersion,
+                        toVersion: input.targetVersion,
+                        transformIds,
+                        mode: input.mode,
+                        state: 'refused',
+                        deploymentId: null,
+                        provenance: {
+                            ...baseProvenance,
+                            dependency,
+                        },
+                        error: `${reason} (${dependency})`,
+                        requestedBy: requesterId,
+                    })
+                    return yield* Effect.fail(
+                        new TemplateDependencyUnavailable({
+                            dependency,
+                            reason: `Rollout refused: ${reason} (${dependency})`,
+                        })
+                    )
+                })
+
+            // The service dependency is checked before provenance moves so a
+            // refused rollout does not strand the installation at the target.
+            if (input.mode === 'apply-service') {
+                if (installation.serviceId === null) {
+                    return yield* refuseRollout(
+                        'service-target',
+                        'The installation is not linked to a service'
+                    )
+                }
+                const services = yield* ServiceStore
+                const service = yield* services.findById(installation.serviceId)
+                if (service === null) {
+                    return yield* refuseRollout(
+                        'service-target',
+                        `The linked service ${installation.serviceId} does not exist`
+                    )
+                }
+                yield* access.assertProjectAccess(
+                    service.projectId,
+                    requesterId,
+                    ['owner', 'maintainer']
+                )
+            }
+
+            const committed = yield* store.applyVersionMigration({
+                templateId: input.templateId,
+                expectedVersion: input.sourceVersion,
+                nextVersion: input.targetVersion,
+                config: migratedConfig,
+                installationId: installation.id,
+                transformIds,
+            })
+            const provenance = {
+                ...baseProvenance,
+                toTemplateId: committed.template.id,
+            }
+            const rollout = yield* store.createRollout({
+                installationId: installation.id,
+                templateId: committed.template.id,
+                projectId: installation.projectId,
+                serviceId: installation.serviceId ?? null,
+                fromVersion: input.sourceVersion,
+                toVersion: input.targetVersion,
+                transformIds,
+                mode: input.mode,
+                state: 'config-pending',
+                deploymentId: null,
+                provenance,
+                error: null,
+                requestedBy: requesterId,
+            })
+
+            if (input.mode === 'record-only') {
+                return {
+                    templateId: committed.template.id,
+                    installationId: installation.id,
+                    previousVersion: input.sourceVersion,
+                    nextVersion: input.targetVersion,
+                    installationsUpdated: committed.installationsUpdated,
+                    rollout,
+                    applied: false,
+                }
+            }
+
+            const services = yield* ServiceStore
+            const serviceService = yield* ServiceService
+            const serviceId = installation.serviceId
+            if (serviceId === null) {
+                yield* store.updateRollout(rollout.id, {
+                    state: 'refused',
+                    error: 'The installation is not linked to a service (service-target)',
+                })
+                return yield* Effect.fail(
+                    new TemplateDependencyUnavailable({
+                        dependency: 'service-target',
+                        reason: 'Rollout refused: no service is linked to this installation (service-target)',
+                    })
+                )
+            }
+            const service = yield* services.findById(serviceId)
+            if (service === null) {
+                yield* store.updateRollout(rollout.id, {
+                    state: 'refused',
+                    error: `The linked service ${serviceId} does not exist (service-target)`,
+                })
+                return yield* Effect.fail(
+                    new TemplateDependencyUnavailable({
+                        dependency: 'service-target',
+                        reason: `Rollout refused: service ${serviceId} does not exist (service-target)`,
+                    })
+                )
+            }
+            const update = rolloutServiceUpdate(
+                committed.template,
+                migratedConfig,
+                service
+            )
+            const appliedExit = yield* Effect.exit(
+                serviceService.updateService(
+                    serviceId,
+                    update as never,
+                    requesterId
+                )
+            )
+            if (Exit.isFailure(appliedExit)) {
+                const cause = causeText(Cause.squash(appliedExit.cause))
+                yield* store.updateRollout(rollout.id, {
+                    state: 'refused',
+                    error: `The service configuration could not be applied (service-config-applier): ${cause}`,
+                })
+                return yield* Effect.fail(
+                    new TemplateDependencyUnavailable({
+                        dependency: 'service-config-applier',
+                        reason: `Rollout refused: the service configuration could not be applied: ${cause} (service-config-applier)`,
+                    })
+                )
+            }
+            const clients = yield* ServiceClient
+            const headers = yield* forwardedAuthHeaders()
+            const runtime = clients.clientForWithHeaders(
+                'runtime',
+                deploymentContract,
+                () => headers
+            )
+            const environment = input.environment ?? 'stable'
+            const triggeredExit = yield* Effect.exit(
+                callRuntime((callOptions) =>
+                    runtime.trigger({ serviceId, environment }, callOptions)
+                ).pipe(
+                    Effect.timeoutOrElse({
+                        duration: this.runtimeTimeoutMs,
+                        orElse: () =>
+                            Effect.fail(
+                                new Error('deployment trigger timed out')
+                            ),
+                    })
+                )
+            )
+            if (Exit.isFailure(triggeredExit)) {
+                const cause = causeText(Cause.squash(triggeredExit.cause))
+                yield* store.updateRollout(rollout.id, {
+                    state: 'refused',
+                    error: `The deployment could not be triggered (deployment-runner): ${cause}`,
+                })
+                return yield* Effect.fail(
+                    new TemplateDependencyUnavailable({
+                        dependency: 'deployment-runner',
+                        reason: `Rollout refused: the deployment could not be triggered: ${cause} (deployment-runner)`,
+                    })
+                )
+            }
+            const triggered = triggeredExit.value
+            const appliedRollout = yield* store.updateRollout(rollout.id, {
+                state:
+                    triggered.status === 'failed' ||
+                    triggered.status === 'cancelled'
+                        ? 'failed'
+                        : 'applied',
+                deploymentId: triggered.deploymentId,
+                error:
+                    triggered.status === 'failed' ||
+                    triggered.status === 'cancelled'
+                        ? `Deployment ${triggered.deploymentId} ended ${triggered.status}`
+                        : null,
+                appliedAt: new Date(),
+            })
+            return {
+                templateId: committed.template.id,
+                installationId: installation.id,
+                previousVersion: input.sourceVersion,
+                nextVersion: input.targetVersion,
+                installationsUpdated: committed.installationsUpdated,
+                rollout: appliedRollout,
+                applied: appliedRollout.state === 'applied',
+            }
+        })
+    }
+
+    listRollouts(
+        input: {
+            readonly installationId?: string
+            readonly projectId?: string
+        },
+        requesterId: string
+    ): Effect.Effect<
+        TemplateRollout[],
+        unknown,
+        | TemplateStore
+        | DatabasePort
+        | ProjectAccessService
+        | ProjectAccessRepository
+    > {
+        return Effect.gen(function* () {
+            const store = yield* TemplateStore
+            const access = yield* ProjectAccessService
+            if (input.installationId !== undefined) {
+                const installation = yield* store.findInstallationById(
+                    input.installationId
+                )
+                if (installation === null) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'TemplateInstallation',
+                            id: input.installationId,
+                        })
+                    )
+                }
+                yield* access.assertProjectAccess(
+                    installation.projectId,
+                    requesterId,
+                    ['owner', 'maintainer', 'deployer', 'member']
+                )
+                return yield* store.listRollouts({
+                    installationId: installation.id,
+                })
+            }
+            if (input.projectId !== undefined) {
+                yield* access.assertProjectAccess(
+                    input.projectId,
+                    requesterId,
+                    ['owner', 'maintainer', 'deployer', 'member']
+                )
+                return yield* store.listRollouts({
+                    projectId: input.projectId,
+                })
+            }
+            return []
+        })
+    }
+
     // ── Marketplace (D03) ───────────────────────────────────────────────────
 
     /**
@@ -1142,9 +1689,14 @@ export class TemplateServiceImpl {
     runVerification(
         templateId: string,
         version: string,
-        checkedBy: string | null
+        checkedBy: string | null,
+        options?: {
+            readonly mode?: 'install-shape' | 'deploy-smoke'
+            readonly serviceId?: string
+            readonly environment?: string
+        }
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const store = yield* TemplateStore
             const template = yield* store.findById(templateId)
             if (template === null)
@@ -1203,7 +1755,7 @@ export class TemplateServiceImpl {
                     ? configFailure.publicMessage()
                     : 'Config does not parse'
 
-            const assertions = [
+            const assertions: TemplateVerificationAssertion[] = [
                 {
                     id: 'config-parses',
                     label: 'Config parses',
@@ -1269,18 +1821,211 @@ export class TemplateServiceImpl {
                 .filter((assertion) => !assertion.passed)
                 .map((assertion) => `${assertion.id}: ${assertion.detail}`)
 
+            const mode = options?.mode ?? 'install-shape'
+            if (mode === 'install-shape') {
+                return yield* store.recordVerification({
+                    templateId: selected.id,
+                    key: selected.key,
+                    version: selected.version,
+                    status: failures.length === 0 ? 'passed' : 'failed',
+                    mode: 'install-shape',
+                    evidence: {
+                        mode: 'install-shape',
+                        resources: creates.resources,
+                        assertions,
+                        failures,
+                    },
+                    checkedBy,
+                })
+            }
+
+            // ── deploy-smoke: a real service deployment, never a fake pass ──
+            const baseEvidence: TemplateDeploySmokeEvidence = {
+                mode: 'deploy-smoke',
+                serviceId: options?.serviceId ?? null,
+                deploymentId: null,
+                dependency: null,
+                deploymentStatus: null,
+                resources: creates.resources,
+                assertions,
+                failures: [...failures],
+            }
+            if (failures.length > 0) {
+                return yield* store.recordVerification({
+                    templateId: selected.id,
+                    key: selected.key,
+                    version: selected.version,
+                    status: 'failed',
+                    mode: 'deploy-smoke',
+                    deploymentId: null,
+                    smokeServiceId: options?.serviceId ?? null,
+                    dependency: null,
+                    evidence: baseEvidence,
+                    checkedBy,
+                    finishedAt: new Date(),
+                })
+            }
+
+            if (options?.serviceId === undefined) {
+                return yield* recordDeploySmokeRefusal(store, {
+                    selected,
+                    checkedBy,
+                    baseEvidence,
+                    assertions,
+                    failures,
+                    dependency: 'deployment-runner',
+                    reason: 'Deploy-smoke verification requires a target service and a reachable deployment runner',
+                    smokeServiceId: null,
+                })
+            }
+            const serviceId = options.serviceId
+            const services = yield* ServiceStore
+            const service = yield* services.findById(serviceId)
+            if (service === null) {
+                return yield* recordDeploySmokeRefusal(store, {
+                    selected,
+                    checkedBy,
+                    baseEvidence,
+                    assertions,
+                    failures,
+                    dependency: 'service-target',
+                    reason: `The target service ${serviceId} does not exist`,
+                    smokeServiceId: serviceId,
+                })
+            }
+            const access = yield* ProjectAccessService
+            yield* access.assertProjectAccess(
+                service.projectId,
+                checkedBy ?? '',
+                ['owner', 'maintainer', 'deployer']
+            )
+
+            const clients = yield* ServiceClient
+            const headers = yield* forwardedAuthHeaders()
+            const runtime = clients.clientForWithHeaders(
+                'runtime',
+                deploymentContract,
+                () => headers
+            )
+            const environment = options.environment ?? 'stable'
+            const startedExit = yield* Effect.exit(
+                callRuntime((callOptions) =>
+                    runtime.trigger({ serviceId, environment }, callOptions)
+                ).pipe(
+                    Effect.timeoutOrElse({
+                        duration: this.runtimeTimeoutMs,
+                        orElse: () =>
+                            Effect.fail(
+                                new Error('deployment trigger timed out')
+                            ),
+                    })
+                )
+            )
+            if (Exit.isFailure(startedExit)) {
+                return yield* recordDeploySmokeRefusal(store, {
+                    selected,
+                    checkedBy,
+                    baseEvidence,
+                    assertions,
+                    failures,
+                    dependency: 'deployment-runner',
+                    reason: `The deployment runner did not accept the smoke deployment: ${causeText(Cause.squash(startedExit.cause))}`,
+                    smokeServiceId: serviceId,
+                })
+            }
+            const started = startedExit.value
+            const deploymentId = started.deploymentId
+            let deploymentStatus = started.status as string
+            const terminal = new Set(['success', 'failed', 'cancelled'])
+            for (
+                let attempt = 0;
+                attempt < 20 && !terminal.has(deploymentStatus);
+                attempt += 1
+            ) {
+                if (attempt > 0) yield* Effect.sleep('250 millis')
+                const found = yield* Effect.exit(
+                    callRuntime((callOptions) =>
+                        runtime.findById(
+                            { params: { id: deploymentId } },
+                            callOptions
+                        )
+                    ).pipe(
+                        Effect.timeoutOrElse({
+                            duration: 2_000,
+                            orElse: () =>
+                                Effect.fail(
+                                    new Error('deployment read timed out')
+                                ),
+                        })
+                    )
+                )
+                if (Exit.isFailure(found)) {
+                    return yield* recordDeploySmokeRefusal(store, {
+                        selected,
+                        checkedBy,
+                        baseEvidence,
+                        assertions,
+                        failures,
+                        dependency: 'deployment-runner',
+                        reason: `The smoke deployment outcome could not be read: ${causeText(Cause.squash(found.cause))}`,
+                        smokeServiceId: serviceId,
+                    })
+                }
+                if (
+                    found.value !== null &&
+                    typeof found.value === 'object' &&
+                    'status' in found.value &&
+                    typeof found.value.status === 'string'
+                ) {
+                    deploymentStatus = found.value.status
+                }
+            }
+            if (!terminal.has(deploymentStatus)) {
+                return yield* recordDeploySmokeRefusal(store, {
+                    selected,
+                    checkedBy,
+                    baseEvidence,
+                    assertions,
+                    failures,
+                    dependency: 'deployment-runner',
+                    reason: `The smoke deployment did not reach a terminal state: ${deploymentStatus}`,
+                    smokeServiceId: serviceId,
+                })
+            }
+            const smokePassed = deploymentStatus === 'success'
+            const smokeAssertion: TemplateVerificationAssertion = {
+                id: 'deploy-smoke',
+                label: 'Deploy smoke',
+                passed: smokePassed,
+                detail: smokePassed
+                    ? `Deployment ${deploymentId} succeeded`
+                    : `Deployment ${deploymentId} ended ${deploymentStatus}`,
+            }
+            const smokeAssertions = [...assertions, smokeAssertion]
+            const smokeFailures = smokeAssertions
+                .filter((assertion) => !assertion.passed)
+                .map((assertion) => `${assertion.id}: ${assertion.detail}`)
             return yield* store.recordVerification({
                 templateId: selected.id,
                 key: selected.key,
                 version: selected.version,
-                status: failures.length === 0 ? 'passed' : 'failed',
+                status: smokePassed ? 'passed' : 'failed',
+                mode: 'deploy-smoke',
+                deploymentId,
+                smokeServiceId: serviceId,
+                dependency: null,
                 evidence: {
-                    mode: 'install-shape',
+                    mode: 'deploy-smoke',
+                    serviceId,
+                    deploymentId,
+                    dependency: null,
+                    deploymentStatus,
                     resources: creates.resources,
-                    assertions,
-                    failures,
+                    assertions: smokeAssertions,
+                    failures: smokeFailures,
                 },
                 checkedBy,
+                finishedAt: new Date(),
             })
         })
     }

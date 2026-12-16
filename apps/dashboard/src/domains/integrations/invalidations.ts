@@ -51,6 +51,30 @@ export const integrationsInvalidations = defineInvalidations(
             keys.gitProvidersList(),
             keys.gitProvidersGet(),
         ],
+        giteaAccountCreate: ({ keys }) => [
+            keys.gitProvidersList(),
+            keys.gitProvidersGet(),
+        ],
+        giteaAccountUpdate: ({ keys }) => [
+            keys.gitProvidersList(),
+            keys.gitProvidersGet(),
+        ],
+        giteaAccountDelete: ({ keys }) => [
+            keys.gitProvidersList(),
+            keys.gitProvidersGet(),
+        ],
+        bitbucketAccountCreate: ({ keys }) => [
+            keys.gitProvidersList(),
+            keys.gitProvidersGet(),
+        ],
+        bitbucketAccountUpdate: ({ keys }) => [
+            keys.gitProvidersList(),
+            keys.gitProvidersGet(),
+        ],
+        bitbucketAccountDelete: ({ keys }) => [
+            keys.gitProvidersList(),
+            keys.gitProvidersGet(),
+        ],
         channelCreate: ({ keys }) => [
             keys.channels(),
             keys.webhooks(),

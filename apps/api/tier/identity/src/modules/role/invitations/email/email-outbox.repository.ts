@@ -57,6 +57,8 @@ export type EnqueueEmailInput = {
     readonly payload?: Readonly<Record<string, unknown>>
     /** One message per key: a retried invitation create does not send twice. */
     readonly dedupeKey: string
+    /** Replace an existing outbox row (invitation resend rotates the link and re-sends). */
+    readonly refresh?: boolean
 }
 
 export type EmailOutboxRepositoryShape = {
@@ -120,21 +122,42 @@ export class EmailOutboxRepository extends Context.Service<
         ): ReturnType<EmailOutboxRepositoryShape['enqueue']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
+                const values = {
+                    kind: input.kind,
+                    template: input.template,
+                    recipient: input.recipient,
+                    subject: input.subject,
+                    bodyText: input.bodyText,
+                    bodyHtml: input.bodyHtml,
+                    ...(input.payload === undefined
+                        ? {}
+                        : { payload: input.payload }),
+                    dedupeKey: input.dedupeKey,
+                }
+                if (input.refresh === true) {
+                    const refreshed = yield* attempt(() =>
+                        db
+                            .insert(authEmailOutbox)
+                            .values(values)
+                            .onConflictDoUpdate({
+                                target: authEmailOutbox.dedupeKey,
+                                set: {
+                                    ...values,
+                                    status: 'pending',
+                                    attempts: 0,
+                                    nextAttemptAt: new Date(),
+                                    lastError: null,
+                                    sentAt: null,
+                                },
+                            })
+                            .returning({ id: authEmailOutbox.id })
+                    )
+                    return { id: refreshed[0]?.id ?? '' }
+                }
                 const rows = yield* attempt(() =>
                     db
                         .insert(authEmailOutbox)
-                        .values({
-                            kind: input.kind,
-                            template: input.template,
-                            recipient: input.recipient,
-                            subject: input.subject,
-                            bodyText: input.bodyText,
-                            bodyHtml: input.bodyHtml,
-                            ...(input.payload === undefined
-                                ? {}
-                                : { payload: input.payload }),
-                            dedupeKey: input.dedupeKey,
-                        })
+                        .values(values)
                         .onConflictDoNothing({
                             target: authEmailOutbox.dedupeKey,
                         })

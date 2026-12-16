@@ -1,7 +1,10 @@
 import { Effect, PubSub } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { RuntimeNotFound } from '../../../../../../core/runtime.errors'
+import {
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../../../core/runtime.errors'
 
 import { TERMINAL_SESSION_IDLE_TIMEOUT_MS } from '../container-runtime-helpers/container-runtime-helpers'
 import { TerminalSessionManager } from './docker-terminal-session-manager'
@@ -96,5 +99,88 @@ describe('terminal idle timeout (CLUSTER-065)', () => {
                 input: 'ls',
             })
         ).rejects.toBeInstanceOf(RuntimeNotFound)
+    })
+
+    it('refuses terminal resize typed when no docker-exec-resize handle exists, never faking success', async () => {
+        const manager = new TerminalSessionManager()
+        const value = session()
+        value.stream = {
+            write: vi.fn(),
+            on: vi.fn(),
+            destroy: vi.fn(),
+        } as never
+        ;(
+            manager as unknown as {
+                terminalSessions: Map<string, TerminalSession>
+            }
+        ).terminalSessions.set(value.sessionId, value)
+
+        await expect(
+            manager.resizeContainerTerminalSession({
+                sessionId: value.sessionId,
+                cols: 120,
+                rows: 30,
+            })
+        ).rejects.toMatchObject({
+            _tag: 'RuntimeInvalid',
+            reason: expect.stringContaining('docker-exec-resize') as string,
+        })
+        await expect(
+            manager.resizeContainerTerminalSession({
+                sessionId: value.sessionId,
+                cols: 120,
+                rows: 30,
+            })
+        ).rejects.toMatchObject({
+            reason: expect.stringContaining('Manual path') as string,
+        })
+    })
+
+    it('resizes through a stream that really exposes resize or setWindow', async () => {
+        const manager = new TerminalSessionManager()
+        const value = session()
+        const resize = vi.fn()
+        value.stream = {
+            write: vi.fn(),
+            on: vi.fn(),
+            destroy: vi.fn(),
+            resize,
+        } as never
+        ;(
+            manager as unknown as {
+                terminalSessions: Map<string, TerminalSession>
+            }
+        ).terminalSessions.set(value.sessionId, value)
+
+        await expect(
+            manager.resizeContainerTerminalSession({
+                sessionId: value.sessionId,
+                cols: 100,
+                rows: 40,
+            })
+        ).resolves.toMatchObject({ ok: true })
+        expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 40 })
+
+        const setWindow = vi.fn()
+        value.stream = {
+            write: vi.fn(),
+            on: vi.fn(),
+            destroy: vi.fn(),
+            setWindow,
+        } as never
+        await manager.resizeContainerTerminalSession({
+            sessionId: value.sessionId,
+            cols: 80,
+            rows: 24,
+        })
+        expect(setWindow).toHaveBeenCalledWith(24, 80)
+
+        await expect(
+            manager.resizeContainerTerminalSession({
+                sessionId: value.sessionId,
+                cols: 1,
+                rows: 24,
+            })
+        ).rejects.toBeInstanceOf(RuntimeInvalid)
     })
 })

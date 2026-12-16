@@ -30,6 +30,7 @@ export class ServiceObservabilityController {
                     serviceId: input.params.serviceId,
                     deploymentId: input.query.deploymentId,
                     containers: input.query.containers,
+                    nodeId: input.query.nodeId,
                     since: input.query.since,
                     limit: input.query.limit,
                 })
@@ -47,6 +48,7 @@ export class ServiceObservabilityController {
                     serviceId: input.params.serviceId,
                     deploymentId: input.query.deploymentId,
                     environment: input.query.environment,
+                    nodeId: input.query.nodeId,
                     containers: input.query.containers,
                     levels: input.query.levels,
                     search: input.query.search,
@@ -69,6 +71,7 @@ export class ServiceObservabilityController {
                     serviceId: input.params.serviceId,
                     deploymentId: input.query?.deploymentId,
                     containers: input.query?.containers,
+                    nodeId: input.query?.nodeId,
                 })
             })
     }
@@ -84,6 +87,43 @@ export class ServiceObservabilityController {
                     serviceId: input.params.serviceId,
                     deploymentId: input.query?.deploymentId,
                     containers: input.query?.containers,
+                })
+            })
+    }
+
+    @Implement(bffContract.serviceObservability.metricsHistory)
+    metricsHistory() {
+        return procedure(bffContract.serviceObservability.metricsHistory)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.metricsHistory({
+                    serviceId: input.params.serviceId,
+                    from: input.query.from,
+                    to: input.query.to,
+                    metric: input.query.metric,
+                    environment: input.query.environment,
+                    stepSeconds: input.query.stepSeconds,
+                })
+            })
+    }
+
+    @Implement(bffContract.serviceObservability.traceQuery)
+    traceQuery() {
+        return procedure(bffContract.serviceObservability.traceQuery)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.traceQuery({
+                    serviceId: input.params.serviceId,
+                    service: input.query.service,
+                    operation: input.query.operation,
+                    minDurationMs: input.query.minDurationMs,
+                    from: input.query.from,
+                    to: input.query.to,
+                    limit: input.query.limit,
                 })
             })
     }

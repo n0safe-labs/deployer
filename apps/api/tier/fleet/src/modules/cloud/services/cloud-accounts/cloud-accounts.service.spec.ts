@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import type { CloudAccountRow } from '@deployer/schema/global/fleet/cloud'
+import type {
+    CloudAccountRow,
+    CloudAccountValidationRow,
+} from '@deployer/schema/global/fleet/cloud'
 
 import {
     FleetConflict,
@@ -49,6 +52,35 @@ function setup(
     options: { rows?: CloudAccountRow[]; servers?: unknown[] } = {}
 ) {
     const rows = options.rows ?? [row()]
+    const validations: CloudAccountValidationRow[] = []
+    const recordValidation = vi.fn(
+        (values: {
+            accountId: string
+            valid: boolean
+            detail?: string | null
+            checkedAt?: Date
+            actorId?: string | null
+        }) => {
+            const created: CloudAccountValidationRow = {
+                id: `val-${String(validations.length + 1)}`,
+                accountId: values.accountId,
+                valid: values.valid,
+                detail: values.detail ?? null,
+                checkedAt: values.checkedAt ?? now,
+                actorId: values.actorId ?? null,
+                createdAt: now,
+            }
+            validations.push(created)
+            return Effect.succeed(created)
+        }
+    )
+    const listValidations = vi.fn((accountId: string, limit = 50) =>
+        Effect.succeed(
+            validations
+                .filter((entry) => entry.accountId === accountId)
+                .slice(0, limit)
+        )
+    )
     const store = {
         list: vi.fn(() => Effect.succeed(rows)),
         findById: vi.fn((id: string) =>
@@ -78,6 +110,8 @@ function setup(
             )
         ),
         deleteById: vi.fn(() => Effect.succeed(1)),
+        recordValidation,
+        listValidations,
     }
     const servers = {
         listByAccount: vi.fn(() => Effect.succeed(options.servers ?? [])),
@@ -107,7 +141,16 @@ function setup(
                 )
             ) as Effect.Effect<unknown>
     )
-    return { service, store, servers, apis, validateToken }
+    return {
+        service,
+        store,
+        servers,
+        apis,
+        validateToken,
+        validations,
+        recordValidation,
+        listValidations,
+    }
 }
 
 describe('CloudAccountsService', () => {
@@ -189,6 +232,67 @@ describe('CloudAccountsService', () => {
         const { service } = setup({ rows: [] })
         await expect(
             run(service.validate('11111111-1111-4111-8111-111111111111'))
+        ).rejects.toBeInstanceOf(FleetNotFound)
+    })
+
+    it('persists every validation attempt, redacted, and lists the timeline', async () => {
+        const { service, validations } = setup()
+        await run(service.validate('11111111-1111-4111-8111-111111111111'))
+        expect(validations).toHaveLength(1)
+        expect(validations[0]).toMatchObject({
+            accountId: '11111111-1111-4111-8111-111111111111',
+            valid: true,
+            detail: null,
+        })
+
+        const invalid = setup()
+        invalid.validateToken.mockRejectedValueOnce(
+            new CloudProviderError('unauthorized', 'revoked tok-secret', 401)
+        )
+        await run(
+            invalid.service.validate('11111111-1111-4111-8111-111111111111')
+        )
+        expect(invalid.validations[0]).toMatchObject({ valid: false })
+        expect(invalid.validations[0]?.detail).toContain('revoked')
+        expect(JSON.stringify(invalid.validations)).not.toContain('tok-secret')
+
+        const listed = await run(
+            invalid.service.listValidations(
+                '11111111-1111-4111-8111-111111111111'
+            )
+        )
+        expect(listed).toHaveLength(1)
+        expect(listed[0]).toMatchObject({
+            accountId: '11111111-1111-4111-8111-111111111111',
+            valid: false,
+        })
+    })
+
+    it('records token checks made during create and update', async () => {
+        const { service, validations } = setup()
+        await run(
+            service.create({
+                provider: 'hetzner',
+                label: 'prod',
+                apiToken: 'tok-new',
+            })
+        )
+        expect(validations).toHaveLength(1)
+        expect(validations[0]).toMatchObject({ valid: true })
+
+        await run(
+            service.update('11111111-1111-4111-8111-111111111111', {
+                apiToken: 'tok-rotated',
+            })
+        )
+        expect(validations).toHaveLength(2)
+        expect(validations[1]).toMatchObject({ valid: true })
+    })
+
+    it('refuses to list validations for a missing account', async () => {
+        const { service } = setup({ rows: [] })
+        await expect(
+            run(service.listValidations('11111111-1111-4111-8111-111111111111'))
         ).rejects.toBeInstanceOf(FleetNotFound)
     })
 })

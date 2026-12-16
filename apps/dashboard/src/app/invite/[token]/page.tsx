@@ -97,6 +97,9 @@ function acceptProblem(error: unknown): string {
     ) {
         return 'An account already uses this email address. Sign in with it instead, or ask whoever invited you for a new invitation for a different address.'
     }
+    if (lower.includes('too many') || lower.includes('rate')) {
+        return 'Too many attempts on this invitation link. Wait a few minutes and try again.'
+    }
     return message
 }
 

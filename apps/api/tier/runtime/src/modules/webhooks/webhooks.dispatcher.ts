@@ -11,6 +11,8 @@ import { WebhookNotFoundError } from './webhooks.errors'
 import {
     buildWebhookDeliveryPayload,
     webhookEventTypesFor,
+    webhookEventScope,
+    webhookSubscriptionMatchesScope,
 } from './webhooks.events'
 import { redactWebhookError } from './webhooks.redaction'
 import { webhookBackoffMs } from './webhooks.rules'
@@ -116,10 +118,12 @@ export class WebhookDispatcher extends Context.Service<
             const eventTypes = webhookEventTypesFor(event)
             if (eventTypes.length === 0) return
             const subscriptions = await this.store.list()
+            const scope = webhookEventScope(event)
             const matched = subscriptions.filter(
                 (subscription) =>
                     subscription.enabled &&
                     subscription.active &&
+                    webhookSubscriptionMatchesScope(subscription, scope) &&
                     subscription.eventTypes.some((type) =>
                         eventTypes.some((candidate) => candidate === type)
                     )

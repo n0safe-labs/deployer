@@ -16,12 +16,14 @@ import {
 } from '@deployer/shared/core/utils/actor.utils'
 
 import { AuditService } from '@identity/modules/audit/audit.service'
+import { AttemptThrottle } from '@identity/modules/role/invitations/identity-attempt-throttle.service'
 
 import {
     OrganizationConflict,
     OrganizationForbidden,
     OrganizationInvitationInvalid,
     OrganizationInvitationNotFound,
+    OrganizationInvitationRateLimited,
     type OrganizationFailure,
 } from '../organization.errors'
 import {
@@ -97,6 +99,20 @@ export type OrganizationInvitationServiceShape = {
         | OrganizationRepository
         | OrganizationInvitationRepository
         | AuditService
+    >
+    readonly resend: (
+        organizationId: string,
+        invitationId: string
+    ) => Effect.Effect<
+        IssuedOrganizationInvitation,
+        OrganizationFailure,
+        | Ambient
+        | DatabasePort
+        | OrganizationRepository
+        | OrganizationInvitationRepository
+        | AuditService
+        | AttemptThrottle
+        | OrganizationEmailService
     >
     readonly preview: (
         token: string
@@ -330,6 +346,133 @@ export class OrganizationInvitationService extends Context.Service<
                     targetId: invitationId,
                     detail: { organizationId },
                 })
+            })
+        }
+
+        resend(
+            organizationId: string,
+            invitationId: string
+        ): ReturnType<OrganizationInvitationServiceShape['resend']> {
+            return Effect.gen({ self: this }, function* () {
+                const scope = yield* this.adminScope(organizationId)
+                const repository = yield* OrganizationRepository
+                const invitations = yield* OrganizationInvitationRepository
+                const now = new Date()
+                const existing = yield* invitations.findById(
+                    organizationId,
+                    invitationId,
+                    now
+                )
+                if (existing === null) {
+                    return yield* new OrganizationInvitationNotFound({
+                        id: invitationId,
+                    })
+                }
+                if (
+                    existing.status !== 'pending' &&
+                    existing.status !== 'expired'
+                ) {
+                    return yield* new OrganizationInvitationInvalid({
+                        reason: 'that invitation is accepted, declined or revoked',
+                    })
+                }
+                if (!canChangeRole(scope.role, existing.role)) {
+                    return yield* new OrganizationForbidden({
+                        reason: `a ${scope.role} may not resend a ${existing.role} invitation`,
+                    })
+                }
+
+                const throttle = yield* AttemptThrottle
+                const cooldown = yield* throttle.consume({
+                    key: `organization-invitation-resend:${organizationId}:${invitationId}:cooldown`,
+                    limit: 1,
+                    windowMs: 60_000,
+                    now,
+                })
+                if (!cooldown.allowed) {
+                    return yield* new OrganizationInvitationRateLimited({
+                        retryAfterSeconds: cooldown.retryAfterSeconds,
+                        reason: `wait ${String(cooldown.retryAfterSeconds)} seconds before resending this invitation`,
+                    })
+                }
+                const perInvitation = yield* throttle.consume({
+                    key: `organization-invitation-resend:${organizationId}:${invitationId}:hour`,
+                    limit: 5,
+                    windowMs: 60 * 60_000,
+                    now,
+                })
+                if (!perInvitation.allowed) {
+                    return yield* new OrganizationInvitationRateLimited({
+                        retryAfterSeconds: perInvitation.retryAfterSeconds,
+                        reason: `this invitation has been resent too often; retry in ${String(perInvitation.retryAfterSeconds)} seconds`,
+                    })
+                }
+                const perInviter = yield* throttle.consume({
+                    key: `organization-invitation-resend:actor:${scope.actor.userId}:hour`,
+                    limit: 10,
+                    windowMs: 60 * 60_000,
+                    now,
+                })
+                if (!perInviter.allowed) {
+                    return yield* new OrganizationInvitationRateLimited({
+                        retryAfterSeconds: perInviter.retryAfterSeconds,
+                        reason: `too many invitation resends from this account; retry in ${String(perInviter.retryAfterSeconds)} seconds`,
+                    })
+                }
+
+                const token = mintOrganizationInvitationToken()
+                const expiresAt = new Date(
+                    now.getTime() + ORGANIZATION_INVITATION_TTL_MS
+                )
+                const rotated = yield* invitations.resend({
+                    organizationId,
+                    invitationId,
+                    tokenHash: hashOrganizationInvitationToken(token),
+                    expiresAt,
+                    now,
+                })
+                if (rotated === null) {
+                    return yield* new OrganizationInvitationInvalid({
+                        reason: 'that invitation is already accepted, declined or revoked',
+                    })
+                }
+                const invitation: OrganizationInvitationRow = {
+                    ...rotated,
+                    invitedByEmail: existing.invitedByEmail,
+                }
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'organization-invitation-created',
+                    actorId: scope.actor.userId,
+                    targetId: invitationId,
+                    detail: {
+                        organizationId,
+                        email: invitation.email,
+                        role: invitation.role,
+                        resend: true,
+                    },
+                })
+
+                const mailer = yield* OrganizationEmailService
+                const organization = yield* repository.findById(organizationId)
+                const emailed = yield* mailer.queueOrganizationInvitation({
+                    invitationId,
+                    organizationName: organization?.name ?? 'your organization',
+                    email: invitation.email,
+                    role: invitation.role,
+                    invitedBy: existing.invitedByEmail,
+                    expiresAt,
+                    token,
+                    refresh: true,
+                })
+
+                return {
+                    invitation,
+                    token,
+                    emailDelivered: emailed.delivered,
+                    emailReason: emailed.reason,
+                }
             })
         }
 

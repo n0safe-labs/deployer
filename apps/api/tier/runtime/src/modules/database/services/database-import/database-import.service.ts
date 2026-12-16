@@ -1,4 +1,6 @@
-import { Cause, Context, Effect, Exit, Ref, Stream } from 'effect'
+import { randomUUID } from 'node:crypto'
+
+import { Cause, Context, Effect, Exit, Option, Ref, Stream } from 'effect'
 
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import type {
@@ -28,6 +30,7 @@ import {
     DatabaseImportStore,
     type DatabaseImportStoreShape,
 } from '../../repositories/database-import.repository'
+import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 
 import { DatabaseImportJobs } from '../database-import-jobs.service'
@@ -78,6 +81,9 @@ type ImportJob = {
     readonly mode: DatabaseImportExecution['mode']
     readonly archive: 'none' | 'plain' | 'gzip'
     readonly executionId: string
+    /** Durable operation row id when DatabaseOperationStore is available. */
+    readonly operationId: string | null
+    readonly leaseOwner: string | null
 }
 
 /**
@@ -202,6 +208,28 @@ export class DatabaseImportServiceImpl {
 
             const docker = yield* DockerEngine
             const jobs = yield* DatabaseImportJobs
+            const optionalOperations = yield* Effect.serviceOption(
+                DatabaseOperationStore
+            )
+            let operationId: string | null = null
+            let leaseOwner: string | null = null
+            if (!Option.isNone(optionalOperations)) {
+                const operations = optionalOperations.value
+                const operation = yield* operations.insert({
+                    projectId: database.projectId,
+                    databaseId: database.id,
+                    serviceId: database.serviceId,
+                    databaseName: database.name,
+                    kind: 'import',
+                    actor: null,
+                    params: { executionId: execution.id },
+                })
+                leaseOwner = `import:${randomUUID()}`
+                yield* operations
+                    .claim(operation.id, leaseOwner, 30 * 60 * 1_000)
+                    .pipe(Effect.ignore)
+                operationId = operation.id
+            }
             yield* jobs.start(
                 execution.id,
                 this.run({
@@ -215,6 +243,8 @@ export class DatabaseImportServiceImpl {
                     mode: validated.mode,
                     archive: validated.archive,
                     executionId: execution.id,
+                    operationId,
+                    leaseOwner,
                 })
             )
 
@@ -303,9 +333,46 @@ export class DatabaseImportServiceImpl {
                         Effect.flatMap((done) =>
                             done
                                 ? Effect.void
-                                : input.ledger
-                                      .finish(input.executionId, result)
-                                      .pipe(Effect.asVoid)
+                                : Effect.gen(function* () {
+                                      yield* input.ledger
+                                          .finish(input.executionId, result)
+                                          .pipe(Effect.asVoid)
+                                      if (input.operationId !== null) {
+                                          const optionalOperations =
+                                              yield* Effect.serviceOption(
+                                                  DatabaseOperationStore
+                                              )
+                                          if (
+                                              !Option.isNone(optionalOperations)
+                                          ) {
+                                              const operations =
+                                                  optionalOperations.value
+                                              if (
+                                                  result.status === 'succeeded'
+                                              ) {
+                                                  yield* operations
+                                                      .succeed(
+                                                          input.operationId,
+                                                          {
+                                                              executionId:
+                                                                  input.executionId,
+                                                              status: 'succeeded',
+                                                          }
+                                                      )
+                                                      .pipe(Effect.ignore)
+                                              } else {
+                                                  yield* operations
+                                                      .fail(
+                                                          input.operationId,
+                                                          'import_failed',
+                                                          result.error ??
+                                                              'The import failed without a reason'
+                                                      )
+                                                      .pipe(Effect.ignore)
+                                              }
+                                          }
+                                      }
+                                  })
                         ),
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
@@ -359,7 +426,7 @@ export class DatabaseImportServiceImpl {
             if (engine === 'redis') {
                 return yield* Effect.fail(
                     new RuntimeInvalid({
-                        reason: 'Redis does not accept a dump import.',
+                        reason: "engine_unsupported: dump import is not supported for 'redis' databases",
                     })
                 )
             }

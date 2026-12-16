@@ -8,6 +8,7 @@ import {
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
+import { recordDockerNetworkAudit } from '../docker-networks-audit'
 import { type TlsAuditActor } from '../network-tls-audit'
 import { NetworkReadService } from '../services/network-read.service'
 import { NetworkWriteService } from '../services/network-write.service'
@@ -84,6 +85,17 @@ export class NetworkController {
             })
     }
 
+    @Implement(bffContract.network.tunnelDetail)
+    tunnelDetail() {
+        return procedure(bffContract.network.tunnelDetail)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* (_, input) {
+                const reads = yield* NetworkReadService
+                return yield* reads.tunnelDetail(input.query)
+            })
+    }
+
     @Implement(bffContract.network.dnsProviders)
     dnsProviders() {
         return procedure(bffContract.network.dnsProviders)
@@ -92,6 +104,17 @@ export class NetworkController {
             .effect(function* () {
                 const reads = yield* NetworkReadService
                 return yield* reads.dnsProviders()
+            })
+    }
+
+    @Implement(bffContract.network.dockerNetworks)
+    dockerNetworks() {
+        return procedure(bffContract.network.dockerNetworks)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.dockerNetworks()
             })
     }
 
@@ -557,6 +580,88 @@ export class NetworkController {
                     swarmActor(context, '/network/swarm/data/unmount')
                 )
                 return unmounted
+            })
+    }
+
+    // ─── Docker networks ──────────────────────────────────────────────────
+
+    @Implement(bffContract.network.createDockerNetwork)
+    createDockerNetwork() {
+        return procedure(bffContract.network.createDockerNetwork)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const created = yield* writes.createDockerNetwork(input)
+                yield* recordDockerNetworkAudit(
+                    { action: 'create', networkName: created.name },
+                    swarmActor(context, '/network/docker/networks/create')
+                )
+                return created
+            })
+    }
+
+    @Implement(bffContract.network.removeDockerNetwork)
+    removeDockerNetwork() {
+        return procedure(bffContract.network.removeDockerNetwork)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const removed = yield* writes.removeDockerNetwork(input)
+                yield* recordDockerNetworkAudit(
+                    {
+                        action: 'remove',
+                        networkName: input.networkIdOrName,
+                    },
+                    swarmActor(context, '/network/docker/networks/remove')
+                )
+                return removed
+            })
+    }
+
+    @Implement(bffContract.network.connectDockerNetwork)
+    connectDockerNetwork() {
+        return procedure(bffContract.network.connectDockerNetwork)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const connected = yield* writes.connectDockerNetwork(input)
+                yield* recordDockerNetworkAudit(
+                    {
+                        action: 'connect',
+                        networkName: input.networkIdOrName,
+                        containerId: input.containerId,
+                    },
+                    swarmActor(context, '/network/docker/networks/connect')
+                )
+                return connected
+            })
+    }
+
+    @Implement(bffContract.network.disconnectDockerNetwork)
+    disconnectDockerNetwork() {
+        return procedure(bffContract.network.disconnectDockerNetwork)
+            .use(requireAuth())
+            .use(requirePlatformRole([...SWARM_OPERATOR_ROLES]))
+            .use(accessDelegated(SWARM_DATA_DELEGATED))
+            .effect(function* ({ context, input }) {
+                const writes = yield* NetworkWriteService
+                const disconnected =
+                    yield* writes.disconnectDockerNetwork(input)
+                yield* recordDockerNetworkAudit(
+                    {
+                        action: 'disconnect',
+                        networkName: input.networkIdOrName,
+                        containerId: input.containerId,
+                    },
+                    swarmActor(context, '/network/docker/networks/disconnect')
+                )
+                return disconnected
             })
     }
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from 'drizzle-orm'
+import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { AuthAuditAction } from '@deployer/auth/audit'
@@ -16,6 +16,111 @@ export type AuditResult = 'success' | 'refused'
 const resultOf = (detail: Record<string, unknown>): AuditResult =>
     detail.result === 'refused' ? 'refused' : 'success'
 
+// ── Action classification ────────────────────────────────────────────────────
+//
+// The auth-audit screen groups actions into a verb family and a resource noun with
+// heuristics on the action name. Those heuristics live here as pure functions and as
+// SQL predicates built from the same patterns, so the server-side filters agree with
+// the old client-side ones for every action.
+
+export const AUDIT_ACTION_PATTERNS = {
+    signIn: '(login|log-in|sign-?in|sign-?out|logout|passkey|auth)',
+    removed: '(delete|remove|revoke|disable)',
+    created: '(create|issue|invite|mint|add|accept)',
+    changed: '(change|update|set|suspen|reinstate|rotate|edit|reset)',
+} as const
+
+export const AUDIT_RESOURCE_PATTERNS = {
+    keys: '(api-?key|apikey|key)',
+    people: '(user|account|person|password|suspen|login|sign)',
+} as const
+
+export type AuditGroup = 'sign-in' | 'created' | 'changed' | 'removed' | 'other'
+export type AuditResource =
+    'people' | 'roles' | 'invitations' | 'keys' | 'sessions' | 'other'
+
+const signInPattern = new RegExp(AUDIT_ACTION_PATTERNS.signIn)
+const removedPattern = new RegExp(AUDIT_ACTION_PATTERNS.removed)
+const createdPattern = new RegExp(AUDIT_ACTION_PATTERNS.created)
+const changedPattern = new RegExp(AUDIT_ACTION_PATTERNS.changed)
+const keysPattern = new RegExp(AUDIT_RESOURCE_PATTERNS.keys)
+const peoplePattern = new RegExp(AUDIT_RESOURCE_PATTERNS.people)
+
+/** The verb family of an action name ("role-change" is `changed`). Heuristic on the name. */
+export function actionGroupOf(action: string): AuditGroup {
+    const name = action.toLowerCase()
+    if (signInPattern.test(name)) return 'sign-in'
+    if (removedPattern.test(name)) return 'removed'
+    if (createdPattern.test(name)) return 'created'
+    if (changedPattern.test(name)) return 'changed'
+    return 'other'
+}
+
+/** The noun family of an action name ("invitation-create" is `invitations`). */
+export function resourceOf(action: string): AuditResource {
+    const name = action.toLowerCase()
+    if (name.includes('invit')) return 'invitations'
+    if (name.includes('role')) return 'roles'
+    if (keysPattern.test(name)) return 'keys'
+    if (name.includes('session')) return 'sessions'
+    if (peoplePattern.test(name)) return 'people'
+    return 'other'
+}
+
+const lowerAction = sql`lower(${authAuditEvents.action})`
+
+function matchesActionPattern(pattern: string) {
+    return sql`${lowerAction} ~ ${pattern}`
+}
+
+function actionContains(fragment: string) {
+    return sql`strpos(${lowerAction}, ${fragment}) > 0`
+}
+
+function actionGroupCondition(group: AuditGroup) {
+    const signIn = matchesActionPattern(AUDIT_ACTION_PATTERNS.signIn)
+    const removed = matchesActionPattern(AUDIT_ACTION_PATTERNS.removed)
+    const created = matchesActionPattern(AUDIT_ACTION_PATTERNS.created)
+    const changed = matchesActionPattern(AUDIT_ACTION_PATTERNS.changed)
+    switch (group) {
+        case 'sign-in':
+            return signIn
+        case 'removed':
+            return sql`NOT (${signIn}) AND ${removed}`
+        case 'created':
+            return sql`NOT (${signIn}) AND NOT (${removed}) AND ${created}`
+        case 'changed':
+            return sql`NOT (${signIn}) AND NOT (${removed}) AND NOT (${created}) AND ${changed}`
+        case 'other':
+            return sql`NOT (${signIn}) AND NOT (${removed}) AND NOT (${created}) AND NOT (${changed})`
+    }
+}
+
+function resourceCondition(resource: AuditResource) {
+    const invitations = actionContains('invit')
+    const roles = actionContains('role')
+    const keys = matchesActionPattern(AUDIT_RESOURCE_PATTERNS.keys)
+    const sessions = actionContains('session')
+    const people = matchesActionPattern(AUDIT_RESOURCE_PATTERNS.people)
+    switch (resource) {
+        case 'invitations':
+            return invitations
+        case 'roles':
+            return sql`NOT (${invitations}) AND ${roles}`
+        case 'keys':
+            return sql`NOT (${invitations}) AND NOT (${roles}) AND ${keys}`
+        case 'sessions':
+            return sql`NOT (${invitations}) AND NOT (${roles}) AND NOT (${keys}) AND ${sessions}`
+        case 'people':
+            return sql`NOT (${invitations}) AND NOT (${roles}) AND NOT (${keys}) AND NOT (${sessions}) AND ${people}`
+        case 'other':
+            return sql`NOT (${invitations}) AND NOT (${roles}) AND NOT (${keys}) AND NOT (${sessions}) AND NOT (${people})`
+    }
+}
+
+const dateOf = (value: string | Date): Date =>
+    value instanceof Date ? value : new Date(value)
+
 /** One audit row, as the viewer reads it. */
 export type AuditRow = {
     readonly id: number
@@ -27,6 +132,9 @@ export type AuditRow = {
     readonly ip: string | null
     readonly userAgent: string | null
     readonly detail: Record<string, unknown>
+    readonly correlationId: string | null
+    readonly requestId: string | null
+    readonly traceparent: string | null
     readonly createdAt: Date
 }
 
@@ -34,6 +142,14 @@ export type AuditQuery = {
     readonly action?: string
     readonly actorId?: string
     readonly targetId?: string
+    readonly group?: AuditGroup
+    readonly resource?: AuditResource
+    readonly outcome?: AuditResult
+    readonly from?: string | Date
+    readonly to?: string | Date
+    readonly correlationId?: string
+    readonly requestId?: string
+    readonly traceparent?: string
     readonly limit: number
     readonly beforeId?: number
 }
@@ -52,6 +168,9 @@ export type NewAuditEvent = {
     readonly ip?: string | undefined
     readonly userAgent?: string | undefined
     readonly detail?: Record<string, unknown> | undefined
+    readonly correlationId?: string | null | undefined
+    readonly requestId?: string | null | undefined
+    readonly traceparent?: string | null | undefined
 }
 
 export type AuditRepositoryShape = {
@@ -95,6 +214,9 @@ export class AuditRepository extends Context.Service<
                         targetId: event.targetId ?? null,
                         ip: event.ip ?? null,
                         userAgent: event.userAgent ?? null,
+                        correlationId: event.correlationId ?? null,
+                        requestId: event.requestId ?? null,
+                        traceparent: event.traceparent ?? null,
                         // The result lives in `detail`: adding a column would need a migration for a
                         // value the reader can already derive, and the table stays append-only.
                         detail: {
@@ -120,6 +242,52 @@ export class AuditRepository extends Context.Service<
                         ...(query.targetId === undefined
                             ? []
                             : [eq(authAuditEvents.targetId, query.targetId)]),
+                        ...(query.group === undefined
+                            ? []
+                            : [actionGroupCondition(query.group)]),
+                        ...(query.resource === undefined
+                            ? []
+                            : [resourceCondition(query.resource)]),
+                        ...(query.outcome === undefined
+                            ? []
+                            : [
+                                  sql`COALESCE(${authAuditEvents.detail}->>'result', 'success') = ${query.outcome}`,
+                              ]),
+                        ...(query.from === undefined
+                            ? []
+                            : [
+                                  gte(
+                                      authAuditEvents.createdAt,
+                                      dateOf(query.from)
+                                  ),
+                              ]),
+                        ...(query.to === undefined
+                            ? []
+                            : [
+                                  lte(
+                                      authAuditEvents.createdAt,
+                                      dateOf(query.to)
+                                  ),
+                              ]),
+                        ...(query.correlationId === undefined
+                            ? []
+                            : [
+                                  eq(
+                                      authAuditEvents.correlationId,
+                                      query.correlationId
+                                  ),
+                              ]),
+                        ...(query.requestId === undefined
+                            ? []
+                            : [eq(authAuditEvents.requestId, query.requestId)]),
+                        ...(query.traceparent === undefined
+                            ? []
+                            : [
+                                  eq(
+                                      authAuditEvents.traceparent,
+                                      query.traceparent
+                                  ),
+                              ]),
                         ...(query.beforeId === undefined
                             ? []
                             : [lt(authAuditEvents.id, query.beforeId)]),
@@ -147,6 +315,9 @@ export class AuditRepository extends Context.Service<
                                 ip: row.ip,
                                 userAgent: row.userAgent,
                                 detail: row.detail,
+                                correlationId: row.correlationId,
+                                requestId: row.requestId,
+                                traceparent: row.traceparent,
                                 createdAt: row.createdAt,
                             })
                         ),

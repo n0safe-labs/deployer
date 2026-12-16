@@ -13,12 +13,17 @@ import { accessExtrasEndpoints, type AccessExtrasEndpoints } from './endpoints'
  */
 type ReviewQueryKeyFactories = Pick<
     { [K in keyof AccessExtrasEndpoints]: () => QueryKey },
-    'reviewList' | 'reviewDetail'
+    'reviewList' | 'reviewDetail' | 'reviewReminders'
 >
 
 const reviewQueryKeys = (keys: ReviewQueryKeyFactories): QueryKey[] => [
     keys.reviewList(),
     keys.reviewDetail(),
+]
+
+const reviewReminderKeys = (keys: ReviewQueryKeyFactories): QueryKey[] => [
+    keys.reviewDetail(),
+    keys.reviewReminders(),
 ]
 
 export const accessExtrasInvalidations = defineInvalidations(
@@ -30,5 +35,6 @@ export const accessExtrasInvalidations = defineInvalidations(
         completeReview: ({ keys }) => reviewQueryKeys(keys),
         retryReview: ({ keys }) => reviewQueryKeys(keys),
         cancelReview: ({ keys }) => reviewQueryKeys(keys),
+        remindReview: ({ keys }) => reviewReminderKeys(keys),
     }
 )

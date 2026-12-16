@@ -104,3 +104,26 @@ deployer deployments list --json --limit 5
 
 `DEPLOYER_TOKEN` is read before the credential file; a `dk_…` API key is sent as
 both `Authorization: Bearer` and `x-api-key`.
+
+## Local runtime debugging
+
+On a node or inside a deployed workload, the CLI can talk to the local
+node-agent Unix socket directly (no BFF login):
+
+```bash
+deployer runtime info
+deployer runtime whoami
+deployer runtime call GET /api/v1/meta
+deployer runtime call POST /api/v1/logs/emit --body '{"level":"info","message":"hello"}'
+```
+
+Connection settings come from `DEPLOYER_RUNTIME_SOCKET` and
+`DEPLOYER_RUNTIME_TOKEN`/`DEPLOYER_RUNTIME_TOKEN_FILE`, or from `--socket`,
+`--token`, `--token-file` and `--timeout-ms`. Paths may be `/api/v1/...` or
+`/v1/...`; `--body` is JSON.
+
+When the socket or token is missing, the command fails with the typed
+`RUNTIME_UNAVAILABLE` error (`exit 2`) naming the missing dependency, never a
+fake success. Non-2xx runtime answers surface the canonical runtime error code
+and message with the workload token redacted. See
+[Runtime API v1](/docs/guides/runtime-protocol).

@@ -1,11 +1,156 @@
+import { join } from 'node:path'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     NODE_AGENT_RUNTIME_DIR,
     NODE_AGENT_RUNTIME_SOCKET,
     NODE_AGENT_RUNTIME_VOLUME,
 } from '../node-agent-runtime.consts'
+import { resolveRuntimeSocketOwnership } from './runtime-socket-ownership'
+import { failedPrecondition } from './workload-hardening'
 
 import type { EnvService } from '@deployer/shared/config/env/env.module'
+
+/**
+ * Dedicated directory for the per-deployment runtime token files. Kept apart
+ * from `/run/deployer-runtime` (the node-agent socket volume) so Docker,
+ * Swarm, Compose, Kubernetes and Nomad can mount both without a target
+ * collision, while the SDK reads the env-pointed `DEPLOYER_RUNTIME_TOKEN_FILE`.
+ */
+export const WORKLOAD_TOKEN_MOUNT_DIR = '/run/deployer-runtime-token'
+
+export type WorkloadMountLike = {
+    readonly type: string
+    readonly source: string
+    readonly target: string
+    readonly readOnly?: boolean
+}
+
+export type WorkloadTokenMountContext = {
+    readonly deploymentId: string
+    readonly serviceId: string
+    readonly env?:
+        EnvService | { readonly get?: (name: string) => unknown } | undefined
+}
+
+type RuntimeEnvLike =
+    EnvService | { readonly get?: (name: string) => unknown } | undefined
+
+/** True for any target under the runtime socket or token mount directories. */
+export function isRuntimeDoorMountTarget(target: string): boolean {
+    return (
+        target === NODE_AGENT_RUNTIME_DIR ||
+        target.startsWith(`${NODE_AGENT_RUNTIME_DIR}/`) ||
+        target === WORKLOAD_TOKEN_MOUNT_DIR ||
+        target.startsWith(`${WORKLOAD_TOKEN_MOUNT_DIR}/`)
+    )
+}
+
+const safeTokenSegment = (value: string): string =>
+    value.replace(/[^A-Za-z0-9_.-]/g, '_')
+
+/** Per-deployment host directory carrying the workload token files. */
+export function workloadTokenHostDirectory(input: {
+    readonly baseDir: string
+    readonly deploymentId: string
+    readonly serviceId: string
+}): string {
+    return join(
+        input.baseDir,
+        safeTokenSegment(input.deploymentId),
+        safeTokenSegment(input.serviceId)
+    )
+}
+
+function workloadTokenBaseDir(env: RuntimeEnvLike): string {
+    const configured = stringOrUndefined(
+        envValue(env, 'DEPLOYER_RUNTIME_TOKEN_DIR')
+    )
+    if (configured !== undefined && configured !== '') return configured
+    const workspace = stringOrUndefined(envValue(env, 'WORKSPACE_DIR'))
+    return workspace !== undefined && workspace !== ''
+        ? join(workspace, 'runtime-tokens')
+        : '/var/lib/deployer/runtime-tokens'
+}
+
+export function workloadTokenMountSource(input: {
+    readonly deploymentId: string
+    readonly serviceId: string
+    readonly env?: RuntimeEnvLike
+}): string {
+    return workloadTokenHostDirectory({
+        baseDir: workloadTokenBaseDir(input.env),
+        deploymentId: input.deploymentId,
+        serviceId: input.serviceId,
+    })
+}
+
+/**
+ * Platform-owned token-file mount: a read-only bind of THIS deployment's
+ * host token directory at the dedicated token target. Anything else (wrong
+ * source, target, type or read-write) is user input and stays behind the
+ * normal mount-source guard.
+ */
+export function isTrustedWorkloadTokenFileMount(
+    mount: WorkloadMountLike,
+    context: WorkloadTokenMountContext
+): boolean {
+    if (
+        mount.type !== 'bind' ||
+        mount.target !== WORKLOAD_TOKEN_MOUNT_DIR ||
+        mount.readOnly !== true
+    ) {
+        return false
+    }
+    if (
+        mount.source.includes('\0') ||
+        mount.source.split(/[\\/]/).includes('..')
+    ) {
+        return false
+    }
+    return (
+        mount.source ===
+        workloadTokenMountSource({
+            deploymentId: context.deploymentId,
+            serviceId: context.serviceId,
+            env: context.env,
+        })
+    )
+}
+
+export function selectWorkloadTokenFileMount(
+    mounts: readonly WorkloadMountLike[] | undefined,
+    context: WorkloadTokenMountContext
+): WorkloadMountLike | null {
+    for (const mount of mounts ?? []) {
+        if (isTrustedWorkloadTokenFileMount(mount, context)) return mount
+    }
+    return null
+}
+
+/**
+ * Refuse a run whose env requests token-file delivery but whose platform mount
+ * was not supplied (never silently start without the credential file).
+ */
+export function workloadTokenFileDeliveryViolation(input: {
+    readonly provisioning: WorkloadRuntimeProvisioning
+    readonly environmentVariables: Readonly<Record<string, string>> | undefined
+    readonly tokenMount: WorkloadMountLike | null
+    readonly deploymentId: string
+    readonly serviceId: string
+}): RuntimeInvalid | null {
+    if (!input.provisioning.enabled) return null
+    const requested =
+        input.environmentVariables?.DEPLOYER_RUNTIME_TOKEN_FILE !== undefined ||
+        input.environmentVariables?.DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS !==
+            undefined
+    if (requested && input.tokenMount === null) {
+        return failedPrecondition(
+            `workload token-file delivery is requested but no trusted token-directory mount at ${WORKLOAD_TOKEN_MOUNT_DIR} was provided for deployment ${input.deploymentId} service ${input.serviceId}`
+        )
+    }
+    return null
+}
 
 /**
  * The workload runtime door provisioning resolved from the runtime tier's environment. Disabled is the default and
@@ -18,6 +163,11 @@ export type WorkloadRuntimeProvisioning =
           readonly enabled: true
           readonly socketPath: string
           readonly volumeName: string
+          readonly socketUid: number
+          readonly socketGid: number
+          readonly socketMode: number
+          readonly tokenPath: string
+          readonly tokenMode: number
       }
 
 const NAMED_VOLUME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
@@ -31,9 +181,9 @@ const RESERVED_VOLUME_NAMES = new Set([
 const RUNTIME_ENV_PREFIX = 'DEPLOYER_RUNTIME_'
 const RUNTIME_ENV_EXACT = new Set(['DEPLOYER_PLATFORM'])
 
-function envValue(env: EnvService, key: string): unknown {
+function envValue(env: RuntimeEnvLike, key: string): unknown {
     try {
-        const read = (env as { readonly get?: (name: string) => unknown }).get
+        const read = env?.get
         if (typeof read === 'function') {
             const value = read.call(env, key)
             if (value !== undefined) return value
@@ -56,17 +206,14 @@ function truthySwitch(value: unknown): boolean {
     return normalized === 'true' || normalized === '1'
 }
 
-function validateOwnerEnv(
-    env: EnvService,
-    name: 'NODE_AGENT_SOCKET_UID' | 'NODE_AGENT_SOCKET_GID'
-): void {
-    const raw = stringOrUndefined(envValue(env, name))
-    if (raw === undefined || raw === '') return
-    if (!/^\d+$/.test(raw) || Number(raw) > 2_147_483_647) {
-        throw new RuntimeInvalid({
-            reason: `${name}=${raw} is not a valid non-negative socket owner id for the workload runtime door`,
-        })
-    }
+function resolveRuntimeDoorOwnership(env: EnvService) {
+    return resolveRuntimeSocketOwnership({
+        uid: stringOrUndefined(envValue(env, 'NODE_AGENT_SOCKET_UID')),
+        gid: stringOrUndefined(envValue(env, 'NODE_AGENT_SOCKET_GID')),
+        tokenPath: stringOrUndefined(
+            envValue(env, 'NODE_AGENT_RUNTIME_TOKEN_PATH')
+        ),
+    })
 }
 
 /**
@@ -127,10 +274,18 @@ export function resolveWorkloadRuntimeProvisioning(
         })
     }
 
-    validateOwnerEnv(env, 'NODE_AGENT_SOCKET_UID')
-    validateOwnerEnv(env, 'NODE_AGENT_SOCKET_GID')
+    const ownership = resolveRuntimeDoorOwnership(env)
 
-    return { enabled: true, socketPath, volumeName }
+    return {
+        enabled: true,
+        socketPath,
+        volumeName,
+        socketUid: ownership.uid,
+        socketGid: ownership.gid,
+        socketMode: ownership.socketMode,
+        tokenPath: ownership.tokenPath,
+        tokenMode: ownership.tokenMode,
+    }
 }
 
 /**
@@ -153,6 +308,16 @@ export function workloadRuntimeEnvironment(
                 reason: `DEPLOYER_RUNTIME_SOCKET=${JSON.stringify(suppliedSocket)} does not match the enabled workload runtime socket ${provisioning.socketPath}`,
             })
         }
+        const suppliedTokenPath =
+            environmentVariables.DEPLOYER_RUNTIME_TOKEN_PATH
+        if (
+            suppliedTokenPath !== undefined &&
+            suppliedTokenPath !== provisioning.tokenPath
+        ) {
+            throw new RuntimeInvalid({
+                reason: `DEPLOYER_RUNTIME_TOKEN_PATH=${JSON.stringify(suppliedTokenPath)} does not match the enabled workload runtime token path ${provisioning.tokenPath}`,
+            })
+        }
         return { ...environmentVariables }
     }
     const filtered: Record<string, string> = {}
@@ -163,4 +328,44 @@ export function workloadRuntimeEnvironment(
         filtered[key] = value
     }
     return filtered
+}
+
+/**
+ * Compose-model variant of {@link workloadRuntimeEnvironment}: takes `K=V`
+ * entries, filters runtime-door keys while disabled and validates the socket /
+ * token path pair against the resolved enabled door.
+ */
+export function workloadRuntimeEnvEntries(
+    provisioning: WorkloadRuntimeProvisioning,
+    entries: readonly string[] | Readonly<Record<string, string>> | undefined
+): string[] {
+    const record: Record<string, string> = {}
+    const bare: string[] = []
+    const list: readonly string[] = Array.isArray(entries)
+        ? (entries as readonly string[])
+        : entries === undefined || entries === null
+          ? []
+          : Object.entries(entries as Readonly<Record<string, string>>).map(
+                ([key, value]) => `${key}=${String(value)}`
+            )
+    for (const entry of list) {
+        const separator = entry.indexOf('=')
+        if (separator <= 0) {
+            bare.push(entry)
+            continue
+        }
+        record[entry.slice(0, separator)] = entry.slice(separator + 1)
+    }
+    const filtered = workloadRuntimeEnvironment(provisioning, record) ?? {}
+    return [
+        ...bare.filter((entry) => {
+            if (provisioning.enabled) return true
+            const key = entry.trim()
+            return (
+                !key.startsWith(RUNTIME_ENV_PREFIX) &&
+                !RUNTIME_ENV_EXACT.has(key)
+            )
+        }),
+        ...Object.entries(filtered).map(([key, value]) => `${key}=${value}`),
+    ]
 }

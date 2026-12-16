@@ -3,6 +3,8 @@ import type {
     TemplateCreates,
     TemplateParameter,
     TemplateParameterFieldError,
+    TemplateRollout,
+    TemplateRolloutState,
     TemplateVerificationSummary,
     TemplateVersionConfigManifest,
     TemplateVersionDescriptor,
@@ -973,6 +975,8 @@ export function verifiedBadgeView(
     if (state === 'verified') return { tone: 'live', word: 'Verified' }
     if (state === 'failed')
         return { tone: 'fault', word: 'Verification failed' }
+    if (state === 'refused')
+        return { tone: 'fault', word: 'Verification refused' }
     return { tone: 'idle', word: 'Not verified' }
 }
 
@@ -993,4 +997,163 @@ export function createsLines(
         lines.push(line)
     }
     return lines
+}
+
+// ── G07-F5: verification modes, registry trust and rollout states ───────────
+
+export interface VerificationModeView {
+    mode: 'install-shape' | 'deploy-smoke' | 'unknown'
+    label: string
+    dependency: string | null
+    deploymentId: string | null
+    deploymentStatus: string | null
+    refusal: string | null
+}
+
+/**
+ * What a verification summary really proves. install-shape is a preflight,
+ * deploy-smoke names the deployment evidence, and a refused row carries the
+ * missing dependency instead of a pass.
+ */
+export function verificationModeView(
+    summary: TemplateVerificationSummary | undefined | null
+): VerificationModeView {
+    const evidence = summary?.evidence
+    if (!isRecord(evidence)) {
+        return {
+            mode: 'unknown',
+            label: 'No verification evidence',
+            dependency: null,
+            deploymentId: null,
+            deploymentStatus: null,
+            refusal: null,
+        }
+    }
+    const mode =
+        evidence.mode === 'deploy-smoke'
+            ? 'deploy-smoke'
+            : evidence.mode === 'install-shape'
+              ? 'install-shape'
+              : 'unknown'
+    const dependency =
+        typeof evidence.dependency === 'string' && evidence.dependency !== ''
+            ? evidence.dependency
+            : null
+    const deploymentId =
+        typeof evidence.deploymentId === 'string' &&
+        evidence.deploymentId !== ''
+            ? evidence.deploymentId
+            : null
+    const deploymentStatus =
+        typeof evidence.deploymentStatus === 'string' &&
+        evidence.deploymentStatus !== ''
+            ? evidence.deploymentStatus
+            : null
+    const refusal =
+        summary?.state === 'refused' && dependency !== null
+            ? `Refused: dependency ${dependency} is unavailable`
+            : null
+    return {
+        mode,
+        label:
+            mode === 'deploy-smoke'
+                ? 'Deploy smoke (real deployment)'
+                : mode === 'install-shape'
+                  ? 'Install shape preflight (no deployment)'
+                  : 'Unknown evidence mode',
+        dependency,
+        deploymentId,
+        deploymentStatus,
+        refusal,
+    }
+}
+
+export interface RolloutStateView {
+    tone: 'live' | 'fault' | 'idle' | 'motion'
+    word: string
+}
+
+export function rolloutStateView(
+    state: TemplateRolloutState
+): RolloutStateView {
+    switch (state) {
+        case 'applied':
+            return { tone: 'live', word: 'Rollout applied' }
+        case 'config-pending':
+            return { tone: 'motion', word: 'Rollout config-pending' }
+        case 'refused':
+            return { tone: 'fault', word: 'Rollout refused' }
+        case 'failed':
+            return { tone: 'fault', word: 'Rollout failed' }
+    }
+}
+
+export function latestRolloutFor(
+    rollouts: readonly TemplateRollout[] | undefined,
+    installationId: string
+): TemplateRollout | null {
+    return (
+        rollouts?.find(
+            (rollout) => rollout.installationId === installationId
+        ) ?? null
+    )
+}
+
+export interface RolloutProvenanceView {
+    fromVersion: string
+    toVersion: string
+    mode: TemplateRollout['mode']
+    state: TemplateRollout['state']
+    deploymentId: string | null
+    transformIds: string[]
+    fromConfigSha256: string | null
+    toConfigSha256: string | null
+    actor: string | null
+    error: string | null
+}
+
+function shortDigest(value: unknown): string | null {
+    return typeof value === 'string' && value.length > 0
+        ? value.slice(0, 12)
+        : null
+}
+
+/**
+ * Safe provenance lines for a rollout: ids/digests/versions only. Raw config
+ * values are never read here, even if an older row stored them by mistake.
+ */
+export function rolloutProvenanceView(
+    rollout: TemplateRollout
+): RolloutProvenanceView {
+    const provenance = isRecord(rollout.provenance) ? rollout.provenance : {}
+    return {
+        fromVersion: rollout.fromVersion,
+        toVersion: rollout.toVersion,
+        mode: rollout.mode,
+        state: rollout.state,
+        deploymentId: rollout.deploymentId,
+        transformIds: rollout.transformIds,
+        fromConfigSha256: shortDigest(provenance.fromConfigSha256),
+        toConfigSha256: shortDigest(provenance.toConfigSha256),
+        actor: rollout.requestedBy,
+        error: rollout.error,
+    }
+}
+
+/** Registry management and template authoring are platform-operator actions. */
+export function canManageTemplateCatalogue(
+    platformRole: string | null | undefined
+): boolean {
+    return platformRole === 'superAdmin' || platformRole === 'admin'
+}
+
+/** One row per registry event for the management panel; error text is kept. */
+export function registryEventStateWord(
+    status: 'succeeded' | 'failed' | 'refused'
+): string {
+    return status === 'succeeded'
+        ? 'Succeeded'
+        : status === 'refused'
+          ? 'Refused'
+          : 'Failed'
 }

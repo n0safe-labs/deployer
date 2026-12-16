@@ -38,6 +38,7 @@ import { PlatformModule } from './modules/platform/platform.module'
 import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
 import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
+import { FleetRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
 import { StatusChecksModule } from './modules/status-checks/status-checks.module'
 
@@ -173,6 +174,7 @@ export class FleetServiceModule extends createModuleContext({
         PreviewsModule,
         ProviderSchemaModule,
         ReachabilityModule,
+        FleetRuntimeAppRouteModule,
         StatusChecksModule,
     ],
 }) {}

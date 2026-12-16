@@ -5,13 +5,17 @@ import {
     errorMessage,
     Field,
     FormSheet,
+    Select,
     rules,
     TextInput,
     Textarea,
     useFormState,
+    type FormErrors,
 } from '@deployer/ui/dashboard'
 
 import {
+    useCreateBitbucketAccount,
+    useCreateGiteaAccount,
     useCreateGithubApp,
     useCreateGithubToken,
     useCreateGitlabAccount,
@@ -394,6 +398,261 @@ export function AddGitlabSheet({ open, onOpenChange }: SheetProps) {
             <Field
                 label="Webhook secret"
                 hint="Optional. Paste the same secret token you configure on the GitLab project webhook; without it, deliveries are rejected."
+                error={form.error('webhookSecret')}
+            >
+                <TextInput
+                    {...form.bind('webhookSecret')}
+                    type="password"
+                    autoComplete="off"
+                />
+            </Field>
+        </FormSheet>
+    )
+}
+
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
+type GiteaValues = {
+    name: string
+    url: string
+    accessToken: string
+    webhookSecret: string
+}
+
+/** Add a Gitea account: an instance address, an access token, and the webhook secret. */
+export function AddGiteaSheet({ open, onOpenChange }: SheetProps) {
+    const form = useFormState<GiteaValues>({
+        initial: {
+            name: '',
+            url: '',
+            accessToken: '',
+            webhookSecret: '',
+        },
+        rules: {
+            name: [rules.required('Enter a name')],
+            url: [
+                rules.required('Enter the Gitea address'),
+                (value: string) =>
+                    value.trim() === '' || /^https?:\/\/\S+$/.test(value.trim())
+                        ? undefined
+                        : 'Start with https://, for example https://gitea.example.com',
+            ],
+            accessToken: [rules.required('Paste the access token')],
+        },
+    })
+    const create = useCreateGiteaAccount()
+
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) {
+                    form.reset()
+                    create.reset()
+                }
+                onOpenChange(next)
+            }}
+            title="Add a Gitea account"
+            description="An access token with read access to the repositories you deploy. It is stored encrypted and never shown again."
+            submitLabel="Add Gitea account"
+            pending={create.pending}
+            error={create.error ? errorMessage(create.error) : undefined}
+            onSubmit={form.submit((values) => {
+                create.mutate(
+                    {
+                        name: values.name.trim(),
+                        url: values.url.trim(),
+                        accessToken: values.accessToken,
+                        ...(values.webhookSecret.trim() === ''
+                            ? {}
+                            : { webhookSecret: values.webhookSecret.trim() }),
+                    },
+                    {
+                        onSuccess: () => {
+                            form.reset()
+                            onOpenChange(false)
+                        },
+                    }
+                )
+            })}
+        >
+            <Field label="Name" error={form.error('name')} required>
+                <TextInput {...form.bind('name')} autoComplete="off" />
+            </Field>
+            <Field
+                label="Gitea address"
+                hint="The instance, for example https://gitea.example.com."
+                error={form.error('url')}
+                required
+            >
+                <TextInput
+                    {...form.bind('url')}
+                    mono
+                    inputMode="url"
+                    autoComplete="off"
+                />
+            </Field>
+            <Field
+                label="Access token"
+                hint="A token with read access to the repositories you deploy."
+                error={form.error('accessToken')}
+                required
+            >
+                <TextInput
+                    {...form.bind('accessToken')}
+                    type="password"
+                    autoComplete="off"
+                />
+            </Field>
+            <Field
+                label="Webhook secret"
+                hint="Optional. Configure the same secret on the Gitea webhook; without it, deliveries are rejected."
+                error={form.error('webhookSecret')}
+            >
+                <TextInput
+                    {...form.bind('webhookSecret')}
+                    type="password"
+                    autoComplete="off"
+                />
+            </Field>
+        </FormSheet>
+    )
+}
+
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- useFormState's Record constraint needs the implicit index signature of an object-literal type
+type BitbucketValues = {
+    name: string
+    workspace: string
+    username: string
+    authType: 'app_password' | 'access_token'
+    accessToken: string
+    webhookSecret: string
+}
+
+/** Add a Bitbucket Cloud account: workspace, credential and optional webhook secret. */
+export function AddBitbucketSheet({ open, onOpenChange }: SheetProps) {
+    const form = useFormState<BitbucketValues>({
+        initial: {
+            name: '',
+            workspace: '',
+            username: '',
+            authType: 'app_password',
+            accessToken: '',
+            webhookSecret: '',
+        },
+        rules: {
+            name: [rules.required('Enter a name')],
+            workspace: [rules.required('Enter the Bitbucket workspace')],
+            accessToken: [
+                rules.required('Paste the app password or access token'),
+            ],
+        },
+        validate: (values) => {
+            const errors: FormErrors<BitbucketValues> = {}
+            if (
+                values.authType === 'app_password' &&
+                values.username.trim() === ''
+            ) {
+                errors.username = 'Enter the Bitbucket username'
+            }
+            return errors
+        },
+    })
+    const create = useCreateBitbucketAccount()
+
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) {
+                    form.reset()
+                    create.reset()
+                }
+                onOpenChange(next)
+            }}
+            title="Add a Bitbucket Cloud account"
+            description="A workspace and app password or access token. The credential is stored encrypted and never shown again."
+            submitLabel="Add Bitbucket account"
+            pending={create.pending}
+            error={create.error ? errorMessage(create.error) : undefined}
+            onSubmit={form.submit((values) => {
+                create.mutate(
+                    {
+                        name: values.name.trim(),
+                        workspace: values.workspace.trim(),
+                        authType: values.authType,
+                        ...(values.authType === 'app_password' &&
+                        values.username.trim() !== ''
+                            ? { username: values.username.trim() }
+                            : {}),
+                        accessToken: values.accessToken,
+                        ...(values.webhookSecret.trim() === ''
+                            ? {}
+                            : { webhookSecret: values.webhookSecret.trim() }),
+                    },
+                    {
+                        onSuccess: () => {
+                            form.reset()
+                            onOpenChange(false)
+                        },
+                    }
+                )
+            })}
+        >
+            <Field label="Name" error={form.error('name')} required>
+                <TextInput {...form.bind('name')} autoComplete="off" />
+            </Field>
+            <Field
+                label="Workspace"
+                hint="The workspace slug, as in bitbucket.org/<workspace>."
+                error={form.error('workspace')}
+                required
+            >
+                <TextInput
+                    {...form.bind('workspace')}
+                    mono
+                    autoComplete="off"
+                />
+            </Field>
+            <Field label="Credential kind" required>
+                <Select
+                    value={form.values.authType}
+                    onValueChange={(value) => {
+                        form.set(
+                            'authType',
+                            value === 'access_token'
+                                ? 'access_token'
+                                : 'app_password'
+                        )
+                    }}
+                    options={[
+                        { value: 'app_password', label: 'App password' },
+                        { value: 'access_token', label: 'Access token' },
+                    ]}
+                />
+            </Field>
+            {form.values.authType === 'app_password' ? (
+                <Field label="Username" error={form.error('username')} required>
+                    <TextInput {...form.bind('username')} autoComplete="off" />
+                </Field>
+            ) : null}
+            <Field
+                label={
+                    form.values.authType === 'app_password'
+                        ? 'App password'
+                        : 'Access token'
+                }
+                error={form.error('accessToken')}
+                required
+            >
+                <TextInput
+                    {...form.bind('accessToken')}
+                    type="password"
+                    autoComplete="off"
+                />
+            </Field>
+            <Field
+                label="Webhook secret"
+                hint="Optional. Configure the same secret on the Bitbucket webhook; without it, deliveries are rejected."
                 error={form.error('webhookSecret')}
             >
                 <TextInput

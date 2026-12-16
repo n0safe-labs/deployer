@@ -1,0 +1,24 @@
+{
+    "name": "unary-storage-presign-provider-unconfigured",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/presign/get",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "unavailable"
+        },
+        "body": "{\"key\":\"uploads/a.txt\"}"
+    },
+    "expect": {
+        "status": 503,
+        "errorCode": "UNAVAILABLE",
+        "json": {
+            "code": "UNAVAILABLE",
+            "reason": "not_configured"
+        }
+    },
+    "requires": "fake-agent"
+}

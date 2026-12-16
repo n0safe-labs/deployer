@@ -112,3 +112,20 @@ export const previewsContract = {
 }
 
 export type PreviewsContract = typeof previewsContract
+
+export {
+    listPreviewProtectionBindingsContract,
+    previewProtectionBindingModeSchema,
+    previewProtectionBindingSchema,
+    previewProtectionBindingsContract,
+    previewProtectionBindingsOutputSchema,
+    previewProtectionTokenStatusSchema,
+    removePreviewProtectionBindingContract,
+    removePreviewProtectionBindingInputSchema,
+    upsertPreviewProtectionBindingContract,
+    upsertPreviewProtectionBindingInputSchema,
+} from './protection'
+export type {
+    PreviewProtectionBinding,
+    UpsertPreviewProtectionBindingInput,
+} from './protection'

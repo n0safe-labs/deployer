@@ -65,10 +65,21 @@ export const PROVIDER_KINDS: readonly ProviderKindInfo[] = [
         type: 'route53',
         label: 'Route 53',
         blurb: 'DNS zones and records in Amazon Route 53.',
-        gives: [],
-        tokenNeeds: [],
-        tokenNeedsBy: {},
-        available: false,
+        gives: [
+            'Browse and edit DNS zones and records',
+            'Verify the AWS credentials before they are stored',
+        ],
+        tokenNeeds: [
+            'Route 53: ListHostedZones',
+            'Route 53: ChangeResourceRecordSets',
+        ],
+        tokenNeedsBy: {
+            zones: [
+                'Route 53: ListHostedZones',
+                'Route 53: ChangeResourceRecordSets',
+            ],
+        },
+        available: true,
     },
     {
         type: 'gandi',
@@ -187,6 +198,67 @@ export function providerHref(
     }
     const base = NetworkProvidersProviderIdTunnels({ providerId })
     return rest === undefined ? base : `${base}/${encodeURIComponent(rest)}`
+}
+
+export type DnsCredentialField =
+    | 'apiToken'
+    | 'accessKeyId'
+    | 'secretAccessKey'
+    | 'sessionToken'
+    | 'region'
+    | 'endpoint'
+    | 'hostedZoneId'
+
+/** Write-only credential fields a provider kind accepts (shown in the add/replace forms). */
+export function credentialFieldsOf(providerType: string): DnsCredentialField[] {
+    return providerType.trim().toLowerCase() === 'route53'
+        ? [
+              'accessKeyId',
+              'secretAccessKey',
+              'sessionToken',
+              'region',
+              'endpoint',
+              'hostedZoneId',
+          ]
+        : ['apiToken']
+}
+
+/**
+ * Why the credentials typed for a provider kind are incomplete, or null. Mirrors the fleet's
+ * capability requirements so the form refuses missing fields before a request; the fleet still
+ * verifies them live and remains the enforcement point.
+ */
+export function credentialInputProblem(
+    providerType: string,
+    values: Partial<Record<DnsCredentialField, string | undefined>>
+): string | null {
+    const kind = providerType.trim().toLowerCase()
+    if (kind === 'unsupported' || kind === '') {
+        return 'Choose a supported provider'
+    }
+    if (kind === 'route53') {
+        if ((values.accessKeyId ?? '').trim() === '') {
+            return 'Enter the access key id'
+        }
+        if ((values.secretAccessKey ?? '').trim() === '') {
+            return 'Enter the secret access key'
+        }
+        const endpoint = (values.endpoint ?? '').trim()
+        if (endpoint !== '') {
+            try {
+                new URL(endpoint)
+            } catch {
+                return 'Enter the endpoint as a full URL'
+            }
+        }
+        return null
+    }
+    if (kind === 'cloudflare') {
+        return (values.apiToken ?? '').trim() === ''
+            ? 'Enter the API token'
+            : null
+    }
+    return `DNS provider '${providerType}' has no credential capability`
 }
 
 export const PROVIDERS_HREF = NetworkProviders()

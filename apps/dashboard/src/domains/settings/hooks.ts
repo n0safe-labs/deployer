@@ -7,6 +7,10 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 
+import {
+    AuthRequestError,
+    credentialErrorMessage,
+} from '@/domains/identity-security/credential-errors'
 import { authClient, SESSION_QUERY_KEY } from '@/lib/auth'
 import {
     withInvalidationOnSuccess,
@@ -37,16 +41,40 @@ import {
 /** What a Better Auth client call answers: a value or an error, never a throw. */
 interface AuthResult {
     data?: unknown
-    error?: { message?: string | undefined } | null | undefined
+    error?:
+        | {
+              message?: string | undefined
+              code?: string | undefined
+              status?: number | undefined
+          }
+        | null
+        | undefined
 }
 
 /** Turn a Better Auth `{ error }` answer into a thrown error the toast can report. */
 function unwrap(result: AuthResult | undefined, fallback: string): unknown {
-    if (result?.error) throw new Error(result.error.message ?? fallback)
+    if (result?.error) {
+        throw new AuthRequestError(result.error.message ?? fallback, {
+            ...(result.error.code === undefined
+                ? {}
+                : { code: result.error.code }),
+            ...(result.error.status === undefined
+                ? {}
+                : { status: result.error.status }),
+        })
+    }
     return result?.data
 }
 
 // ─── Account (BFF) ──────────────────────────────────────────────────────────
+
+/** Whether the deployment has a mail transport (recovery / email change). */
+export function useRecoveryStatus() {
+    return useQuery({
+        ...settingsEndpoints.recoveryStatus.queryOptions({ input: {} }),
+        placeholderData: keepPreviousData,
+    })
+}
 
 /** The profile and the step-up state in one call. */
 export function useAccount() {
@@ -369,8 +397,9 @@ export interface TwoFactor {
     start: (password: string) => Promise<boolean>
     /** Confirm the first code from the app: only then is it on. */
     confirm: (code: string) => Promise<boolean>
-    turnOff: () => Promise<boolean>
-    newBackupCodes: () => Promise<boolean>
+    /** Better Auth requires the current password; the server also requires fresh passkey step-up. */
+    turnOff: (password: string) => Promise<boolean>
+    newBackupCodes: (password: string) => Promise<boolean>
     clear: () => void
 }
 
@@ -400,11 +429,7 @@ export function useTwoFactor(): TwoFactor {
                 onData(unwrap(result, 'The request failed'))
                 return true
             } catch (caught) {
-                setError(
-                    caught instanceof Error
-                        ? caught.message
-                        : 'The request failed'
-                )
+                setError(credentialErrorMessage(caught))
                 return false
             } finally {
                 setBusy(false)
@@ -443,17 +468,17 @@ export function useTwoFactor(): TwoFactor {
                     refreshSession()
                 }
             ),
-        turnOff: () =>
+        turnOff: (password) =>
             run(
-                () => authClient.twoFactor.disable({}),
+                () => authClient.twoFactor.disable({ password }),
                 () => {
                     setBackupCodes([])
                     refreshSession()
                 }
             ),
-        newBackupCodes: () =>
+        newBackupCodes: (password) =>
             run(
-                () => authClient.twoFactor.generateBackupCodes({}),
+                () => authClient.twoFactor.generateBackupCodes({ password }),
                 (data) => {
                     const codes = (data as { backupCodes?: string[] } | null)
                         ?.backupCodes

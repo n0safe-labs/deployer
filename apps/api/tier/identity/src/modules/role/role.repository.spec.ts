@@ -67,6 +67,37 @@ describe('role repository helpers', () => {
                 )
             ).toEqual({ ownerId: 'u1', kind: 'owner' })
         })
+
+        it('writes the widened cidr, ip-range and weekday kinds', () => {
+            expect(
+                grantConditionJson(
+                    'allow',
+                    { kind: 'cidr', params: { cidr: '10.0.0.0/8' } },
+                    null
+                )
+            ).toEqual({ cidr: '10.0.0.0/8', kind: 'cidr' })
+            expect(
+                grantConditionJson(
+                    'allow',
+                    {
+                        kind: 'ip-range',
+                        params: { from: '10.0.0.1', to: '10.0.0.9' },
+                    },
+                    null
+                )
+            ).toEqual({
+                from: '10.0.0.1',
+                to: '10.0.0.9',
+                kind: 'ip-range',
+            })
+            expect(
+                grantConditionJson(
+                    'allow',
+                    { kind: 'weekday', params: { days: [1, 3] } },
+                    null
+                )
+            ).toEqual({ days: [1, 3], kind: 'weekday' })
+        })
     })
 
     describe('parseGrantCondition', () => {
@@ -112,6 +143,29 @@ describe('role repository helpers', () => {
                 params: { ip: '10.0.0.1' },
                 reason: null,
             })
+        })
+
+        it('recognizes the widened cidr, ip-range and weekday kinds from sibling or jsonb', () => {
+            for (const [kind, params] of [
+                ['cidr', { cidr: '10.0.0.0/8' }],
+                ['ip-range', { from: '10.0.0.1', to: '10.0.0.9' }],
+                ['weekday', { days: [1, 3] }],
+            ] as const) {
+                expect(
+                    parseGrantCondition({
+                        conditionJson: null,
+                        conditionKind: kind,
+                        conditionParams: params,
+                        conditionReason: null,
+                    })
+                ).toEqual({ kind, params, reason: null })
+                expect(
+                    parseGrantCondition({
+                        ...emptyRow,
+                        conditionJson: { ...params, kind },
+                    })
+                ).toEqual({ kind, params, reason: null })
+            }
         })
     })
 

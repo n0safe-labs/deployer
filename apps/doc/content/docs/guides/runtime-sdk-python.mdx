@@ -1,0 +1,169 @@
+---
+title: Runtime SDK (Python)
+description: 'Standard-library Python client for the Deployer Runtime API v1 over the local Unix socket: tokenFile auth, canonical errors, SSE and vector runner.'
+order: 8
+---
+
+The Python SDK lives in `sdks/python` and has **no third-party dependencies**
+(Python 3.9+ standard library only). It speaks the same runtime protocol v1
+over the local node-agent Unix socket as `@deployer/runtime-sdk`.
+
+## Install / use from source
+
+```bash
+pip install ./sdks/python
+# or run directly from the repo
+PYTHONPATH=sdks/python python3 your_app.py
+```
+
+## Quick start
+
+```python
+from deployer_runtime import RuntimeClient, RuntimeHttpError, PlatformAbsentError
+
+with RuntimeClient() as runtime:
+    if not runtime.is_available():
+        raise SystemExit("not running on a Deployer runtime")
+    print(runtime.info())          # GET /api/v1/meta
+    print(runtime.whoami())        # GET /api/v1/meta/whoami
+    print(runtime.deployment())    # GET /api/v1/meta/deployment
+
+    config = runtime.call("GET", "/api/v1/config")
+    print(config.get("revision"))
+```
+
+Explicit configuration:
+
+```python
+runtime = RuntimeClient(
+    socket_path="/run/deployer-runtime/runtime.sock",
+    token_file="/run/deployer-runtime-token/token",  # re-read and trimmed per request
+    timeout=30.0,
+)
+```
+
+Order: `socket_path`, then `DEPLOYER_RUNTIME_SOCKET`, then
+`/run/deployer-runtime/runtime.sock`. Token order: `token`, then
+`DEPLOYER_RUNTIME_TOKEN`, then the token file (`token_file`,
+`DEPLOYER_RUNTIME_TOKEN_FILE`, fallback `/run/deployer-runtime/token`).
+Deployer mounts the token directory read-only at
+`/run/deployer-runtime-token` and sets
+`DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token` (with the
+previous credential at `/run/deployer-runtime-token/token.previous` for
+rotation overlap). The token file is re-read for every request so rotated
+tokens are picked up; the token is never placed in a URL, log line or error
+message.
+
+## Errors
+
+All failures derive from `deployer_runtime.RuntimeError` (alias
+`RuntimeAPIError`; fields `code`, `status`, `reason`, `details`, `message`,
+`request_id`, `retryable`):
+
+- `RuntimeHttpError` — non-2xx response with canonical code/message/status;
+- `RuntimeNetworkError` — socket error with `errno` (e.g. `ENOENT`) and
+  `socket_path`;
+- `RuntimeTimeoutError` — local deadline exceeded;
+- `PlatformAbsentError` — not on a Deployer runtime (missing socket/token)
+  before any I/O; `is_available()` is the synchronous hint.
+
+```python
+try:
+    runtime.call("GET", "/api/v1/logs")
+except RuntimeHttpError as error:
+    if error.code == "PERMISSION_DENIED" and error.status == 403:
+        ...
+    print(error.reason, error.details)
+```
+
+## SSE streams
+
+```python
+for event in runtime.stream_sse(
+    "/api/v1/logs/stream",
+    query={"follow": "false"},
+    last_event_id=None,
+):
+    if event.event == "message":
+        print(event.id, event.json)
+    elif event.event == "close":
+        break
+```
+
+`SseParser` / `parse_sse` handle CR/LF/CRLF, comments (heartbeats),
+multi-line `data`, `event`, `id` and `retry` across arbitrary chunk boundaries.
+
+## Peer workload auth and access log
+
+The generic `call` method covers the G05 procedures with the same paths,
+scopes and canonical errors as the TypeScript SDK:
+
+```python
+minted = runtime.call(
+    "POST",
+    "/api/v1/auth/peer-assertion",
+    body={
+        "audience": "peer",
+        "targetServiceId": "svc_worker",
+        "scopes": ["peer.read"],
+        "ttlSeconds": 60,
+    },
+    headers={"Idempotency-Key": "peer-mint-1"},  # or use idempotency key header
+)
+verified = runtime.call(
+    "POST",
+    "/api/v1/auth/peer/verify",
+    body={"assertion": minted["assertion"], "audience": "peer"},
+)
+logs = runtime.call(
+    "GET",
+    "/api/v1/access-log",
+    query={"window": "1h", "hostname": "api.example.com", "limit": 50},
+)
+```
+
+- Peer auth: `POST /api/v1/auth/peer-assertion` (`auth.peer`) and
+  `POST /api/v1/auth/peer/verify` (`auth.verify`) are feature `auth`; caller
+  identity comes only from the verified workload token. Assertions are
+  short-lived (60 s default, 120 s max) and audience-bound. Fail-closed
+  refusals are `401 UNAUTHENTICATED` (malformed/signature/expiry/key), `403
+PERMISSION_DENIED` (audience, grant, target/identity/scope, revoked) and
+  `503 UNAVAILABLE` (platform secret/key store); errors never echo the
+  assertion or key material.
+- Access log: `GET /api/v1/access-log` (`access_log.read`) is feature
+  `access_log` and returns only the caller's own service aggregates plus a
+  redacted event sample. Typed refusals: `400 INVALID_ARGUMENT` (`invalid_window`
+  / `invalid_cursor`), `403 PERMISSION_DENIED` (`invalid_host` /
+  `host_not_owned`), `412 FAILED_PRECONDITION` (`cursor_expired` /
+  `access_log_source_unconfigured` with `details.dependency` and
+  `details.manualPath`) and retryable `503 UNAVAILABLE`
+  (`access_log_unavailable`).
+
+See `docs/protocol/runtime-v1.md` §4.16–4.17 and the
+[protocol guide](/docs/guides/runtime-protocol).
+
+## Conformance vectors
+
+`deployer_runtime.vectors` reads `protocol/vectors/*.json` and runs the
+unary/error/auth/socket subset against any Unix socket:
+
+```python
+from deployer_runtime import run_vectors
+
+run = run_vectors("/run/deployer-runtime/runtime.sock", include_fake_agent=False)
+print(run.summary.passed, run.summary.failed, run.summary.skipped, run.summary.exit_code)
+```
+
+Vectors requiring the reference fake-agent fixtures (including the peer auth
+and access-log vectors) are reported as `skip` (exit code 2) unless
+`include_fake_agent=True` is passed against a target that serves those
+fixtures.
+
+## Tests
+
+```bash
+PYTHONPATH=sdks/python python3 -m unittest discover -s sdks/python/tests
+```
+
+The tests use an in-process Unix-socket fake HTTP server; no network or
+external services are required. See [`sdks/python/README.md`](../../../sdks/python/README.md).

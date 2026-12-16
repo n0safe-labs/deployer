@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, gt, lte } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, lte } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
@@ -122,6 +122,32 @@ export type OrganizationInvitationRepositoryShape = {
         now: Date
     ) => Effect.Effect<
         'revoked' | 'missing' | 'inactive',
+        OrganizationRepositoryFailure,
+        DatabasePort
+    >
+    /** One invitation scoped to its organization, with its inviter's email. */
+    readonly findById: (
+        organizationId: string,
+        invitationId: string,
+        now: Date
+    ) => Effect.Effect<
+        OrganizationInvitationRow | null,
+        OrganizationRepositoryFailure,
+        DatabasePort
+    >
+    /**
+     * Rotate the token hash and expiry for a pending or expired invitation.
+     * Returns the updated row, or null when it is already spent or was never
+     * pending (a racing accept/revoke loses cleanly).
+     */
+    readonly resend: (input: {
+        readonly organizationId: string
+        readonly invitationId: string
+        readonly tokenHash: string
+        readonly expiresAt: Date
+        readonly now: Date
+    }) => Effect.Effect<
+        OrganizationInvitationRow | null,
         OrganizationRepositoryFailure,
         DatabasePort
     >
@@ -565,6 +591,87 @@ export class OrganizationInvitationRepository extends Context.Service<
                     return pending.length > 0
                         ? ('missing' as const)
                         : ('inactive' as const)
+                })
+            })
+        }
+
+        findById(
+            organizationId: string,
+            invitationId: string,
+            now: Date
+        ): ReturnType<OrganizationInvitationRepositoryShape['findById']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({
+                            invitation: organizationInvitation,
+                            inviterEmail: user.email,
+                        })
+                        .from(organizationInvitation)
+                        .leftJoin(
+                            user,
+                            eq(user.id, organizationInvitation.inviterId)
+                        )
+                        .where(
+                            and(
+                                eq(
+                                    organizationInvitation.organizationId,
+                                    organizationId
+                                ),
+                                eq(organizationInvitation.id, invitationId)
+                            )
+                        )
+                        .limit(1)
+                    const found = rows[0]
+                    return found === undefined
+                        ? null
+                        : toRow(
+                              found.invitation,
+                              found.inviterEmail ?? null,
+                              now
+                          )
+                })
+            })
+        }
+
+        resend(
+            input: Parameters<
+                OrganizationInvitationRepositoryShape['resend']
+            >[0]
+        ): ReturnType<OrganizationInvitationRepositoryShape['resend']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .update(organizationInvitation)
+                        .set({
+                            tokenHash: input.tokenHash,
+                            expiresAt: input.expiresAt,
+                            status: 'pending',
+                            updatedAt: input.now,
+                        })
+                        .where(
+                            and(
+                                eq(
+                                    organizationInvitation.organizationId,
+                                    input.organizationId
+                                ),
+                                eq(
+                                    organizationInvitation.id,
+                                    input.invitationId
+                                ),
+                                inArray(organizationInvitation.status, [
+                                    'pending',
+                                    'expired',
+                                ])
+                            )
+                        )
+                        .returning()
+                    const updated = rows[0]
+                    return updated === undefined
+                        ? null
+                        : toRow(updated, null, input.now)
                 })
             })
         }

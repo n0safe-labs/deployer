@@ -21,10 +21,27 @@ import { execFile } from 'node:child_process'
 import { Effect } from 'effect'
 
 import type { ComposeModel } from '@deployer/contracts-entities'
+import type Docker from 'dockerode'
 import type { DockerEngineShape } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
+import {
+    isRuntimeDoorMountTarget,
+    WORKLOAD_TOKEN_MOUNT_DIR,
+    workloadRuntimeEnvEntries,
+} from '../base/workload-runtime.guard'
+import {
+    buildWorkloadHardening,
+    dockerHardeningHostConfig,
+} from '../base/workload-hardening'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
+
+import type { WorkloadHardeningSpec } from '../base/workload-hardening'
+import type {
+    WorkloadMountLike,
+    WorkloadRuntimeProvisioning,
+} from '../base/workload-runtime.guard'
 
 export type LocalComposeInput = {
     readonly projectId: string
@@ -51,6 +68,12 @@ export type LocalComposeInput = {
               readonly canaryPauseSeconds?: number | undefined
           }
         | undefined
+    /** Workload runtime door provisioning; disabled default mounts nothing, filters env in the runner. */
+    readonly runtimeProvisioning?: WorkloadRuntimeProvisioning | undefined
+    /** Trusted workflow token-directory mount, mounted read-only beside the socket volume when enabled. */
+    readonly tokenFileMount?: WorkloadMountLike | null | undefined
+    /** Shared workload hardening; defaults to the hardened non-root spec. */
+    readonly hardening?: WorkloadHardeningSpec | undefined
 }
 
 export type LocalComposeService = {
@@ -307,17 +330,52 @@ export function executeLocalCompose(
 
                 const podConfigMounts = service.mounts.filter(isPodConfigMount)
                 const userMounts = service.mounts.filter(
-                    (mount) => !isPodConfigMount(mount)
+                    (mount) =>
+                        !isPodConfigMount(mount) &&
+                        !isRuntimeDoorMountTarget(mount.target)
                 )
                 const mountViolation = mountSourceViolation(userMounts)
                 if (mountViolation !== null) {
                     return yield* Effect.fail(mountViolation)
                 }
-                const binds = userMounts.map((mount) =>
-                    mount.type === 'tmpfs'
-                        ? `${mount.target}:${mount.target}:ro`
-                        : `${mount.source}:${mount.target}${mount.readOnly ? ':ro' : ''}`
+                const binds = userMounts
+                    .filter((mount) => mount.type !== 'volume')
+                    .map((mount) =>
+                        mount.type === 'tmpfs'
+                            ? `${mount.target}:${mount.target}:ro`
+                            : `${mount.source}:${mount.target}${mount.readOnly ? ':ro' : ''}`
+                    )
+                const hardening = input.hardening ?? buildWorkloadHardening()
+                const runtimeProvisioning = input.runtimeProvisioning
+                const serviceEnv = workloadRuntimeEnvEntries(
+                    runtimeProvisioning ?? { enabled: false },
+                    service.env
                 )
+                const tokenFileMount =
+                    runtimeProvisioning?.enabled === true
+                        ? (input.tokenFileMount ?? null)
+                        : null
+                const runtimeMounts: Docker.MountSettings[] =
+                    runtimeProvisioning?.enabled === true
+                        ? [
+                              ...(tokenFileMount === null
+                                  ? []
+                                  : [
+                                        {
+                                            Type: 'bind' as const,
+                                            Source: tokenFileMount.source,
+                                            Target: WORKLOAD_TOKEN_MOUNT_DIR,
+                                            ReadOnly: true,
+                                        },
+                                    ]),
+                              {
+                                  Type: 'volume' as const,
+                                  Source: runtimeProvisioning.volumeName,
+                                  Target: NODE_AGENT_RUNTIME_DIR,
+                                  ReadOnly: false,
+                              },
+                          ]
+                        : []
 
                 const createdContainer = yield* docker.containers.create({
                     Image: image,
@@ -341,9 +399,7 @@ export function executeLocalCompose(
                     ...(service.args.length > 0 && service.command.length === 0
                         ? { Cmd: [...service.args] }
                         : {}),
-                    ...(service.env.length > 0
-                        ? { Env: [...service.env] }
-                        : {}),
+                    ...(serviceEnv.length > 0 ? { Env: serviceEnv } : {}),
                     ...(Object.keys(exposedPorts).length > 0
                         ? { ExposedPorts: exposedPorts }
                         : {}),
@@ -351,6 +407,14 @@ export function executeLocalCompose(
                         ? {}
                         : { Healthcheck: healthcheck }),
                     HostConfig: {
+                        ...dockerHardeningHostConfig(hardening),
+                        ...(runtimeProvisioning?.enabled === true
+                            ? {
+                                  GroupAdd: [
+                                      String(runtimeProvisioning.socketGid),
+                                  ],
+                              }
+                            : {}),
                         NetworkMode: input.network,
                         RestartPolicy: {
                             Name:
@@ -366,6 +430,9 @@ export function executeLocalCompose(
                             ? { PortBindings: portBindings }
                             : {}),
                         ...(binds.length > 0 ? { Binds: binds } : {}),
+                        ...(runtimeMounts.length > 0
+                            ? { Mounts: runtimeMounts }
+                            : {}),
                     },
                     // Aliases must be set when the container joins the network:
                     // connecting an already-attached container later is a no-op,
@@ -485,21 +552,56 @@ export function executeLocalCompose(
     })
 }
 
+export const COMPOSE_MODES = ['auto', 'local', 'swarm'] as const
+export type ComposeMode = (typeof COMPOSE_MODES)[number]
+
 /**
  * Whether the compose runner should execute on plain containers. A swarm engine
  * keeps the swarm realizer; anything else (Kiri, a laptop engine) gets this one.
- * `DEPLOYER_COMPOSE_MODE=local|swarm` overrides the detection for tests.
+ * `DEPLOYER_COMPOSE_MODE=auto|local|swarm` overrides the detection for tests;
+ * an unknown value is a typed refusal naming the allowed values, never a
+ * silent fall-through to auto-detection.
+ */
+export function resolveLocalComposeMode(
+    info: Readonly<Record<string, unknown>> | null
+): Effect.Effect<boolean, RuntimeInvalid> {
+    return Effect.suspend(() => {
+        const configured = env('DEPLOYER_COMPOSE_MODE').toLowerCase()
+        const mode: ComposeMode =
+            configured === 'local' || configured === 'swarm'
+                ? configured
+                : 'auto'
+        if (configured !== '' && configured !== mode) {
+            return Effect.fail(
+                new RuntimeInvalid({
+                    reason: `DEPLOYER_COMPOSE_MODE=${JSON.stringify(configured)} is not a supported compose mode; allowed values are auto, local, swarm`,
+                })
+            )
+        }
+        if (mode === 'local') return Effect.succeed(true)
+        if (mode === 'swarm') return Effect.succeed(false)
+        const swarm = info?.Swarm
+        const state =
+            typeof swarm === 'object' && swarm !== null
+                ? (swarm as { LocalNodeState?: unknown }).LocalNodeState
+                : undefined
+        return Effect.succeed(state !== 'active')
+    })
+}
+
+/**
+ * Synchronous compatibility wrapper: same validation, throws RuntimeInvalid
+ * for unsupported mode values.
  */
 export function localComposeMode(
     info: Readonly<Record<string, unknown>> | null
 ): boolean {
-    const configured = env('DEPLOYER_COMPOSE_MODE').toLowerCase()
-    if (configured === 'local') return true
-    if (configured === 'swarm') return false
-    const swarm = info?.Swarm
-    const state =
-        typeof swarm === 'object' && swarm !== null
-            ? (swarm as { LocalNodeState?: unknown }).LocalNodeState
-            : undefined
-    return state !== 'active'
+    try {
+        return Effect.runSync(resolveLocalComposeMode(info))
+    } catch (cause) {
+        if (cause instanceof RuntimeInvalid) throw cause
+        throw new RuntimeInvalid({
+            reason: cause instanceof Error ? cause.message : String(cause),
+        })
+    }
 }

@@ -1,0 +1,29 @@
+{
+    "name": "unary-logs-emit",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/logs/emit",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-logs-emit-vector"
+        },
+        "body": "{\"lines\":[{\"level\":\"debug\",\"stream\":\"stdout\",\"message\":\"emit one\",\"fields\":{\"k\":\"v\"}},{\"level\":\"debug\",\"stream\":\"stderr\",\"message\":\"emit two\"}]}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "accepted": 2,
+            "duplicates": 0,
+            "firstId": "emitted_1",
+            "lastId": "emitted_2",
+            "receivedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

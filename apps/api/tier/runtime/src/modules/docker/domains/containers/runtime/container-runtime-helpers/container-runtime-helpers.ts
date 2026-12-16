@@ -86,7 +86,8 @@ export function buildInteractiveShellCommand(
 export function emitTerminalEvent(
     session: TerminalSession,
     type: TerminalSessionEvent['type'],
-    data: string
+    data: string,
+    onStored?: (event: TerminalSessionStoredEvent) => void
 ): void {
     const event: TerminalSessionEvent = {
         sessionId: session.sessionId,
@@ -110,6 +111,7 @@ export function emitTerminalEvent(
     }
 
     PubSub.publishUnsafe(event)(session.events)
+    onStored?.(storedEvent)
 }
 
 export function escapeShellArg(value: string): string {

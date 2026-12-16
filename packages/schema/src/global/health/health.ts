@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     pgTable,
     uuid,
@@ -7,6 +8,7 @@ import {
     integer,
     jsonb,
     index,
+    check,
 } from 'drizzle-orm/pg-core'
 
 /**
@@ -133,3 +135,92 @@ export const healthCheckJobs = pgTable('health_check_jobs', {
         .notNull()
         .defaultNow(),
 })
+
+/**
+ * Structured runtime health reports (`G02`): liveness/readiness observation
+ * from a workload runner plus component and dependency detail.
+ *
+ * `service_id`, `project_id` and `environment_id` are plain uuids: this
+ * database has no FK across service databases.
+ */
+export const runtimeHealthReports = pgTable(
+    'runtime_health_reports',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        organizationId: text('organization_id').notNull(),
+        projectId: uuid('project_id'),
+        serviceId: uuid('service_id').notNull(),
+        deploymentId: text('deployment_id').notNull(),
+        environmentId: uuid('environment_id'),
+        environment: text('environment').notNull(),
+        nodeId: text('node_id'),
+        runner: text('runner').notNull(),
+        liveness: text('liveness').notNull(),
+        readiness: text('readiness').notNull(),
+        previousReadiness: text('previous_readiness'),
+        transition: text('transition').notNull().default('first'),
+        components: jsonb('components')
+            .$type<unknown[]>()
+            .notNull()
+            .default([]),
+        dependencies: jsonb('dependencies')
+            .$type<unknown[]>()
+            .notNull()
+            .default([]),
+        details: jsonb('details'),
+        reportedAt: timestamp('reported_at', {
+            withTimezone: true,
+        }).notNull(),
+        receivedAt: timestamp('received_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        index('runtime_health_reports_org_service_received_idx').on(
+            table.organizationId,
+            table.serviceId,
+            table.receivedAt.desc()
+        ),
+        index('runtime_health_reports_deployment_received_idx').on(
+            table.deploymentId,
+            table.receivedAt.desc()
+        ),
+        index('runtime_health_reports_service_env_received_idx').on(
+            table.serviceId,
+            table.environmentId,
+            table.receivedAt.desc()
+        ),
+        index('runtime_health_reports_service_received_id_idx').on(
+            table.serviceId,
+            table.receivedAt.desc(),
+            table.id.desc()
+        ),
+        check(
+            'runtime_health_reports_liveness_check',
+            sql`${table.liveness} IN ('alive', 'dead', 'unknown')`
+        ),
+        check(
+            'runtime_health_reports_readiness_check',
+            sql`${table.readiness} IN ('ready', 'degraded', 'not_ready', 'unknown')`
+        ),
+        check(
+            'runtime_health_reports_previous_readiness_check',
+            sql`${table.previousReadiness} IS NULL OR ${table.previousReadiness} IN ('ready', 'degraded', 'not_ready', 'unknown')`
+        ),
+        check(
+            'runtime_health_reports_transition_check',
+            sql`${table.transition} IN ('first', 'changed', 'unchanged')`
+        ),
+        check(
+            'runtime_health_reports_components_array_check',
+            sql`jsonb_typeof(${table.components}) = 'array'`
+        ),
+        check(
+            'runtime_health_reports_dependencies_array_check',
+            sql`jsonb_typeof(${table.dependencies}) = 'array'`
+        ),
+    ]
+)
+
+export type RuntimeHealthReportRow = typeof runtimeHealthReports.$inferSelect
+export type NewRuntimeHealthReportRow = typeof runtimeHealthReports.$inferInsert

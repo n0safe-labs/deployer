@@ -21,6 +21,7 @@ import { IngressController } from './modules/ingress/controllers/ingress.control
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
 import { PlatformController } from './modules/platform/controllers/platform.controller'
+import { PreviewProtectionController } from './modules/previews/preview-protection.controller'
 import { ProviderSchemaController } from './modules/provider-schema/controllers/provider-schema.controller'
 import { GitHubAppsController } from './modules/providers/code/github/controllers/github-account.controller'
 import { GithubWebhooksController } from './modules/providers/code/github/controllers/github.webhooks.controller'
@@ -104,6 +105,7 @@ const converted = new Map<string, AccessAudit>([
                 'gitProviders'
             ),
             auditController(new PreviewsController(), 'gitProviders'),
+            auditController(new PreviewProtectionController(), 'gitProviders'),
             auditController(new GitProviderWebhooksController(), 'gitProviders')
         ),
     ],
@@ -159,7 +161,7 @@ describe('fleet authz declarations', () => {
             [...converted].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['cluster', 36],
-            ['cloud', 13],
+            ['cloud', 15],
             ['nodes', 14],
             ['previews', 3],
             ['platform', 11],
@@ -169,8 +171,8 @@ describe('fleet authz declarations', () => {
             ['secrets', 4],
             ['ingress', 25],
             ['statusChecks', 4],
-            // 9 connection procedures + 3 previews + 1 public webhook.
-            ['gitProviders', 28],
+            // 9 connection procedures + 3 previews + 3 protection bindings + 1 public webhook.
+            ['gitProviders', 31],
         ])
     })
 

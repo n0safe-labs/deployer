@@ -1,0 +1,21 @@
+{
+    "name": "error-access-log-host-not-owned",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/access-log?hostname=other.example.com",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED",
+            "reason": "host_not_owned"
+        }
+    },
+    "requires": "fake-agent"
+}

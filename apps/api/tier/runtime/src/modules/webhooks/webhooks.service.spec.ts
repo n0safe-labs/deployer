@@ -26,10 +26,14 @@ const subscription = (
     name: 'Deploy hooks',
     url: 'https://hooks.example.com/deployer',
     eventTypes: ['deployment.failed'],
+    projectId: null,
+    environmentId: null,
     enabled: true,
     active: true,
     headers: { 'X-Tenant': 'tenant-a' },
     secret: 'old-signing-secret-value-1234',
+    previousSecret: null,
+    previousSecretExpiresAt: null,
     secretRotatedAt: null,
     timeoutMs: 10_000,
     retry: { maxAttempts: 5, backoffBaseMs: 1000, backoffMaxMs: 60_000 },
@@ -110,6 +114,8 @@ class FakeStore implements WebhookServiceStore {
         name: string
         url: string
         eventTypes: readonly string[]
+        projectId: string | null
+        environmentId: string | null
         enabled: boolean
         active: boolean
         headers: Readonly<Record<string, string>> | null
@@ -136,10 +142,14 @@ class FakeStore implements WebhookServiceStore {
             name?: string
             url?: string
             eventTypes?: readonly string[]
+            projectId?: string | null
+            environmentId?: string | null
             enabled?: boolean
             active?: boolean
             headers?: Readonly<Record<string, string>> | null
             secret?: string
+            previousSecret?: string | null
+            previousSecretExpiresAt?: Date | null
             secretRotatedAt?: Date
             timeoutMs?: number
             retry?: WebhookSubscription['retry']
@@ -157,10 +167,22 @@ class FakeStore implements WebhookServiceStore {
             ...(input.eventTypes === undefined
                 ? {}
                 : { eventTypes: [...input.eventTypes] }),
+            ...(input.projectId === undefined
+                ? {}
+                : { projectId: input.projectId }),
+            ...(input.environmentId === undefined
+                ? {}
+                : { environmentId: input.environmentId }),
             ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
             ...(input.active === undefined ? {} : { active: input.active }),
             ...(input.headers === undefined ? {} : { headers: input.headers }),
             ...(input.secret === undefined ? {} : { secret: input.secret }),
+            ...(input.previousSecret === undefined
+                ? {}
+                : { previousSecret: input.previousSecret }),
+            ...(input.previousSecretExpiresAt === undefined
+                ? {}
+                : { previousSecretExpiresAt: input.previousSecretExpiresAt }),
             ...(input.secretRotatedAt === undefined
                 ? {}
                 : { secretRotatedAt: input.secretRotatedAt }),
@@ -533,5 +555,51 @@ describe('WebhookService', () => {
         expect(
             await Effect.runPromise(Effect.flip(missing.test('missing')))
         ).toBeInstanceOf(RuntimeNotFound)
+    })
+    it('persists project/environment scope and refuses env-scope without project', async () => {
+        const store = new FakeStore([])
+        const service = makeService(store)
+        const projectId = '11111111-1111-4111-8111-111111111111'
+        const environmentId = '22222222-2222-4222-8222-222222222222'
+        const created = await Effect.runPromise(
+            service.create(body({ projectId, environmentId }))
+        )
+        expect(created.webhook.projectId).toBe(projectId)
+        expect(created.webhook.environmentId).toBe(environmentId)
+        const error = await Effect.runPromise(
+            Effect.flip(service.create(body({ environmentId })))
+        )
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        expect((error as RuntimeInvalid).reason).toMatch(/projectId/)
+        const cleared = await Effect.runPromise(
+            service.update(created.webhook.id, {
+                projectId: null,
+                environmentId: null,
+            })
+        )
+        expect(cleared.projectId).toBeNull()
+        expect(cleared.environmentId).toBeNull()
+    })
+
+    it('keeps the previous secret only for the bounded rotation grace', async () => {
+        const store = new FakeStore()
+        const service = makeService(store)
+        const oldSecret = store.subscriptions[0]!.secret
+        const rotated = await Effect.runPromise(
+            service.rotateSecret('subscription-1', { graceSeconds: 300 })
+        )
+        expect(store.subscriptions[0]!.previousSecret).toBe(oldSecret)
+        const expires = store.subscriptions[0]!.previousSecretExpiresAt
+        expect(expires).not.toBeNull()
+        expect(rotated.webhook.previousSecretExpiresAt).toBe(
+            expires!.toISOString()
+        )
+        expect(JSON.stringify(rotated.webhook)).not.toContain(oldSecret)
+        expect(JSON.stringify(rotated.webhook)).not.toContain(rotated.secret)
+        const noGrace = await Effect.runPromise(
+            service.rotateSecret('subscription-1', { graceSeconds: 0 })
+        )
+        expect(store.subscriptions[0]!.previousSecret).toBeNull()
+        expect(noGrace.webhook.previousSecretExpiresAt).toBeNull()
     })
 })

@@ -50,6 +50,8 @@ export function WebhookSheet({
             maxAttempts: String(webhook?.retry.maxAttempts ?? 5),
             backoffBaseMs: String(webhook?.retry.backoffBaseMs ?? 1000),
             backoffMaxMs: String(webhook?.retry.backoffMaxMs ?? 60_000),
+            projectId: webhook?.projectId ?? '',
+            environmentId: webhook?.environmentId ?? '',
         },
         rules: {
             name: [rules.required('Enter a name for this webhook')],
@@ -94,6 +96,33 @@ export function WebhookSheet({
                         mono
                         inputMode="url"
                         placeholder="https://hooks.example.com/deployer"
+                        autoComplete="off"
+                    />
+                </Field>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                    label="Project ID"
+                    hint="Optional UUID. Leave blank for a platform-wide subscription; a project scope only receives matching events."
+                    error={form.error('projectId')}
+                >
+                    <TextInput
+                        {...form.bind('projectId')}
+                        mono
+                        placeholder="Platform-wide"
+                        autoComplete="off"
+                    />
+                </Field>
+                <Field
+                    label="Environment ID"
+                    hint="Optional UUID within the project. Requires a project ID; leave blank for every environment in the project."
+                    error={form.error('environmentId')}
+                >
+                    <TextInput
+                        {...form.bind('environmentId')}
+                        mono
+                        placeholder="All project environments"
                         autoComplete="off"
                     />
                 </Field>

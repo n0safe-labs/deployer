@@ -71,7 +71,9 @@ export const fleetEndpoints = {
     provisioningUpdateAccount: orpc.provisioning.updateAccount,
     provisioningDeleteAccount: orpc.provisioning.deleteAccount,
     provisioningValidateAccount: orpc.provisioning.validateAccount,
+    provisioningAccountValidations: orpc.provisioning.accountValidations,
     provisioningCreateServer: orpc.provisioning.createServer,
+    provisioningAdoptServer: orpc.provisioning.adoptServer,
     provisioningDestroyServer: orpc.provisioning.destroyServer,
     provisioningReconcile: orpc.provisioning.reconcile,
 } as const

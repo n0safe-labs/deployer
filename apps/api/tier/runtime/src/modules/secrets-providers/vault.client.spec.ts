@@ -237,4 +237,54 @@ describe('Vault KV v2 client', () => {
         )
         await expect(client.test()).rejects.not.toThrow(/super-secret-id/)
     })
+    it('writes a KV v2 secret with POST and returns the new version', async () => {
+        const { transport, calls } = fakeTransport(() =>
+            response(200, { data: { version: 7 } })
+        )
+        const client = createVaultClient(config(), transport)
+
+        await expect(
+            client.writeSecret('prod/database', { password: 'new-value' })
+        ).resolves.toEqual({
+            mount: 'secret',
+            path: 'prod/database',
+            version: 7,
+        })
+
+        expect(calls).toHaveLength(1)
+        expect(calls[0]).toMatchObject({
+            url: 'https://vault.test/v1/secret/data/prod/database',
+            method: 'POST',
+            headers: { 'x-vault-token': 'vault-token' },
+        })
+        expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
+            data: { password: 'new-value' },
+        })
+    })
+
+    it('reads KV v2 version metadata and reports write refusals with the manual path', async () => {
+        const { transport } = fakeTransport((request) =>
+            request.method === 'GET'
+                ? response(200, {
+                      data: {
+                          current_version: 7,
+                          versions: { '6': {}, '7': {} },
+                      },
+                  })
+                : response(403, {})
+        )
+        const client = createVaultClient(config(), transport)
+        await expect(client.versionMetadata('prod/database')).resolves.toEqual({
+            currentVersion: 7,
+            versions: [6, 7],
+        })
+        await expect(
+            client.writeSecret('prod/database', { password: 'v' })
+        ).rejects.toThrow(
+            /write API refused secret 'prod\/database' \(HTTP 403\)/
+        )
+        await expect(
+            client.writeSecret('prod/database', { password: 'v' })
+        ).rejects.toThrow(/rotate it manually in Vault/)
+    })
 })

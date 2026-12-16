@@ -1,0 +1,24 @@
+{
+    "name": "unary-database-branch-create-engine-unsupported",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/databases/branches",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "engine-unsupported"
+        },
+        "body": "{\"name\":\"feature-b\"}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "engine_unsupported"
+        }
+    },
+    "requires": "fake-agent"
+}

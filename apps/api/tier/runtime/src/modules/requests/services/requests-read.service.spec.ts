@@ -5,6 +5,7 @@ import { DockerEngine } from '@deployer/docker'
 import type { RequestsQuery } from '@deployer/runtime-contracts/modules/requests'
 
 import { RequestsRepositoryPort } from '../requests.ports'
+import type { StoredRequestRetentionPolicy } from '../requests.retention'
 import {
     REQUEST_EVENT_MAX_ROWS,
     statusClassOf,
@@ -70,6 +71,8 @@ function setup(options?: {
     ingress?: TraefikIngress | null
     reason?: string | null
     latest?: Date | null
+    policy?: StoredRequestRetentionPolicy | null
+    policyError?: unknown
 }) {
     const listEvents = vi.fn(
         (
@@ -93,6 +96,11 @@ function setup(options?: {
         recordCaptures: vi.fn(() => Promise.resolve(0)),
         findEvent: vi.fn(() => Promise.resolve(null)),
         findCapture: vi.fn(() => Promise.resolve(null)),
+        readRetentionPolicy: vi.fn(() =>
+            options?.policyError !== undefined
+                ? Promise.reject(options.policyError)
+                : Promise.resolve(options?.policy ?? null)
+        ),
         prune: vi.fn(() => Promise.resolve(undefined)),
     }
     const source: TraefikAccessLogSourceShape = {
@@ -209,6 +217,51 @@ describe('RequestsReadService', () => {
             reason: 'The Traefik ingress is running without access logs.',
             ingress: 'deployer-traefik',
         })
+    })
+
+    it('reports the persisted retention window when the row is valid', async () => {
+        const { run } = setup({
+            policy: {
+                enabled: true,
+                retentionDays: 30,
+                retentionHours: null,
+                maxRows: null,
+            },
+        })
+
+        const read = await run(query())
+
+        expect(read.source).toMatchObject({
+            retentionDays: 30,
+            maxRows: REQUEST_EVENT_MAX_ROWS,
+        })
+    })
+
+    it('reports the default window for disabled, invalid or unreadable policies without failing the read', async () => {
+        for (const options of [
+            {
+                policy: {
+                    enabled: false,
+                    retentionDays: 30,
+                    retentionHours: null,
+                    maxRows: null,
+                },
+            },
+            {
+                policy: {
+                    enabled: true,
+                    retentionDays: 3_651,
+                    retentionHours: null,
+                    maxRows: null,
+                },
+            },
+            { policyError: new Error('policy read failed') },
+        ]) {
+            const { run } = setup({ rows: [event()], ...options })
+            const read = await run(query())
+            expect(read.events).toHaveLength(1)
+            expect(read.source.retentionDays).toBe(7)
+        }
     })
 
     it('reports a missing ingress as unknown, not as no traffic', async () => {

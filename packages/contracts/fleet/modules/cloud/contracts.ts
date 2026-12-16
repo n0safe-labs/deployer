@@ -54,6 +54,27 @@ export type CloudAccountValidation = z.infer<
     typeof cloudAccountValidationSchema
 >
 
+/** One persisted validation attempt; `detail` is redacted and never carries the token. */
+export const cloudAccountValidationRecordSchema = z.object({
+    id: z.uuid(),
+    accountId: z.uuid(),
+    valid: z.boolean(),
+    detail: z.string().nullable(),
+    checkedAt: z.string(),
+    actorId: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type CloudAccountValidationRecord = z.infer<
+    typeof cloudAccountValidationRecordSchema
+>
+
+export const cloudAccountValidationsSchema = z.object({
+    validations: z.array(cloudAccountValidationRecordSchema),
+})
+export type CloudAccountValidations = z.infer<
+    typeof cloudAccountValidationsSchema
+>
+
 export const cloudRegionSchema = z.object({
     id: z.string().min(1),
     name: z.string().min(1),
@@ -110,6 +131,9 @@ export const cloudServerSchema = z.object({
     lastError: z.string().nullable(),
     ipv4: z.string().nullable(),
     ipv6: z.string().nullable(),
+    /** Set only when the machine was adopted with a verified provider-side ownership proof. */
+    adoptedAt: z.string().nullable(),
+    adoptedBy: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
     destroyedAt: z.string().nullable(),
@@ -164,6 +188,21 @@ export type CreateCloudServerInput = z.infer<
     typeof createCloudServerInputSchema
 >
 
+/**
+ * Adopt an unowned provider server into this platform.
+ *
+ * Ownership proof is an operator-supplied nonce written to the provider's label/tag
+ * (`deployer-adopt-proof` on Hetzner; `deployer-adopt-proof:<proof>` on DigitalOcean). The
+ * fleet verifies it against the provider-reported labels before writing any local row.
+ */
+export const adoptCloudServerInputSchema = z.object({
+    accountId: z.uuid(),
+    providerServerId: z.string().trim().min(1).max(256),
+    /** Non-secret proof marker; must match the provider-reported label/tag. */
+    proof: z.string().trim().min(8).max(256),
+})
+export type AdoptCloudServerInput = z.infer<typeof adoptCloudServerInputSchema>
+
 export const destroyCloudServerInputSchema = z.object({
     serverId: z.uuid(),
     /** Deliberately a literal: a client cannot send `false` and call it confirmation. */
@@ -216,6 +255,11 @@ const cloudAccountValidationOps = standard.zod(
     cloudAccountValidationSchema,
     'cloudAccountValidation'
 )
+const cloudAccountValidationsOps = standard.zod(
+    cloudAccountValidationsSchema,
+    'cloudAccountValidations'
+)
+const adoptCloudServerOps = standard.zod(cloudServerSchema, 'adoptCloudServer')
 const cloudRegionOps = standard.zod(cloudRegionSchema, 'cloudRegion')
 const cloudSizeOps = standard.zod(cloudSizeSchema, 'cloudSize')
 const cloudImageOps = standard.zod(cloudImageSchema, 'cloudImage')
@@ -271,6 +315,21 @@ export const cloudAccountsValidateContract = cloudAccountValidationOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const cloudAccountsValidationsContract = cloudAccountValidationsOps
+    .list()
+    .input((b) =>
+        b
+            .params((p) => p`/cloud/accounts/${p('id', z.uuid())}/validations`)
+            .query(
+                z.object({
+                    limit: z.coerce.number().int().min(1).max(200).default(50),
+                })
+            )
+    )
+    .output(cloudAccountValidationsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const cloudRegionsContract = cloudRegionOps
     .list()
     .path('/cloud/regions')
@@ -311,6 +370,14 @@ export const cloudServersCreateContract = cloudServerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const cloudServersAdoptContract = adoptCloudServerOps
+    .create()
+    .path('/cloud/servers/adopt')
+    .input((b) => b.body(adoptCloudServerInputSchema))
+    .output(cloudServerSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const cloudServersDestroyContract = cloudServerOps
     .create()
     .path('/cloud/servers/destroy')
@@ -342,6 +409,7 @@ export const cloudContract = {
         update: cloudAccountsUpdateContract,
         delete: cloudAccountsDeleteContract,
         validate: cloudAccountsValidateContract,
+        validations: cloudAccountsValidationsContract,
     },
     regions: cloudRegionsContract,
     sizes: cloudSizesContract,
@@ -349,6 +417,7 @@ export const cloudContract = {
     servers: {
         list: cloudServersListContract,
         create: cloudServersCreateContract,
+        adopt: cloudServersAdoptContract,
         destroy: cloudServersDestroyContract,
         reconcile: cloudServersReconcileContract,
     },

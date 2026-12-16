@@ -44,6 +44,15 @@ const dropletSchema = z.object({
     status: z.string(),
     created_at: z.string().nullable().default(null),
     tags: z.array(z.string()).default([]),
+    region: z.object({ slug: z.string() }).optional(),
+    size_slug: z.string().optional(),
+    image: z
+        .object({
+            slug: z.string().nullable().default(null),
+            name: z.string().nullable().default(null),
+        })
+        .nullable()
+        .optional(),
     networks: z
         .object({
             v4: z
@@ -89,6 +98,9 @@ function toServer(raw: z.infer<typeof dropletSchema>): CloudProviderServer {
         ipv4: firstPublic(raw.networks.v4),
         ipv6: firstPublic(raw.networks.v6),
         ownership: ownershipOf(raw.tags),
+        region: raw.region?.slug ?? null,
+        size: raw.size_slug ?? null,
+        image: raw.image?.slug ?? raw.image?.name ?? null,
         createdAt: raw.created_at,
     }
 }
@@ -202,11 +214,7 @@ export class DigitalOceanCloudApi implements CloudProviderApi {
     async listServers(): Promise<CloudProviderServer[]> {
         const body = z
             .object({ droplets: z.array(dropletSchema) })
-            .parse(
-                await this.http.request(
-                    '/droplets?tag_name=deployer-managed&per_page=200'
-                )
-            )
+            .parse(await this.http.request('/droplets?per_page=200'))
         return body.droplets.map(toServer)
     }
 

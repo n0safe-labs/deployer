@@ -1,0 +1,73 @@
+{
+    "name": "unary-health-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/health",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "state": "ready",
+            "source": "report",
+            "latestReport": {
+                "id": "hrec_1",
+                "runner": "node-agent",
+                "liveness": "alive",
+                "readiness": "ready",
+                "transition": "first",
+                "previousReadiness": null,
+                "environmentId": "00000000-0000-4000-8000-000000000002"
+            },
+            "latestProbe": {
+                "status": "healthy",
+                "checkedAt": "2026-01-01T00:00:00.000Z",
+                "source": "probe"
+            },
+            "reports": [
+                {
+                    "id": "hrec_1",
+                    "serviceId": "svc_conformance",
+                    "deploymentId": "dep_conformance",
+                    "environment": "test",
+                    "environmentId": "00000000-0000-4000-8000-000000000002",
+                    "runner": "node-agent",
+                    "liveness": "alive",
+                    "readiness": "ready",
+                    "transition": "first",
+                    "previousReadiness": null,
+                    "components": [
+                        {
+                            "name": "api",
+                            "liveness": "alive",
+                            "readiness": "ready"
+                        }
+                    ],
+                    "dependencies": [
+                        {
+                            "name": "db",
+                            "status": "healthy"
+                        }
+                    ],
+                    "details": null,
+                    "reportedAt": "2026-01-01T00:00:00.000Z",
+                    "receivedAt": "2026-01-01T00:00:00.000Z"
+                }
+            ],
+            "nextCursor": null,
+            "truncated": false,
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -4,6 +4,9 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import { logSearchContract } from './log-search'
+import { serviceMetricHistoryContract } from './metrics-history'
+
 /**
  * The per-service scrape descriptor a Prometheus/VM job consumes.
  *
@@ -59,6 +62,8 @@ export const runtimeLogLineSchema = z.object({
     id: z.uuid(),
     containerId: z.string(),
     containerName: z.string(),
+    /** The fleet node that collected the line; null when no node identity was bound. */
+    nodeId: z.string().nullable(),
     serviceId: z.uuid().nullable(),
     deploymentId: z.uuid().nullable(),
     projectId: z.uuid().nullable(),
@@ -72,6 +77,8 @@ export type RuntimeLogLine = z.output<typeof runtimeLogLineSchema>
 
 export const runtimeLogsQuerySchema = z.object({
     serviceId: z.uuid(),
+    /** Narrow to lines collected on one node; absent means every node. */
+    nodeId: z.string().trim().min(1).max(128).optional(),
     /** Absent means every replica of the service. */
     deploymentId: z.uuid().optional(),
     environment: z.string().trim().min(1).max(100).optional(),
@@ -116,6 +123,8 @@ export const observabilityContract = oc
     .router({
         scrape: observabilityScrapeContract,
         logs: observabilityLogsContract,
+        metricHistory: serviceMetricHistoryContract,
+        logSearch: logSearchContract,
     })
 
 export type ObservabilityContract = typeof observabilityContract

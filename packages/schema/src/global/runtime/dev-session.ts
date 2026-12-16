@@ -72,6 +72,8 @@ export const DEV_SESSION_EVENT_TYPES = [
     'token_revoked',
     'capability_checked',
     'failed',
+    'command',
+    'exit',
 ] as const
 export type DevSessionEventType = (typeof DEV_SESSION_EVENT_TYPES)[number]
 
@@ -180,7 +182,7 @@ export const devSessionEvents = pgTable(
         index('dev_session_events_service_id_idx').on(table.serviceId),
         check(
             'dev_session_events_event_type_check',
-            sql`${table.eventType} IN ('requested', 'provisioning_started', 'running', 'heartbeat', 'stopping', 'stopped', 'expired', 'reaped', 'token_issued', 'token_revoked', 'capability_checked', 'failed')`
+            sql`${table.eventType} IN ('requested', 'provisioning_started', 'running', 'heartbeat', 'stopping', 'stopped', 'expired', 'reaped', 'token_issued', 'token_revoked', 'capability_checked', 'failed', 'command', 'exit')`
         ),
     ]
 )

@@ -152,7 +152,14 @@ export function toAssignmentRow(
         notBefore?: DateLike | null | undefined
         condition?:
             | {
-                  kind: 'owner' | 'environment' | 'time' | 'ip'
+                  kind:
+                      | 'owner'
+                      | 'environment'
+                      | 'time'
+                      | 'ip'
+                      | 'cidr'
+                      | 'ip-range'
+                      | 'weekday'
                   params: Record<string, unknown>
                   summary: string
               }
@@ -668,6 +675,9 @@ export interface LedgerAuditRow {
     ip: string | null
     userAgent: string | null
     detail: Record<string, unknown>
+    correlationId?: string | null | undefined
+    requestId?: string | null | undefined
+    traceparent?: string | null | undefined
     createdAt: DateLike
 }
 
@@ -688,6 +698,9 @@ export function toAuditEntry(row: LedgerAuditRow): AccessAuditEntry {
         ip: row.ip,
         userAgent: row.userAgent,
         detail: redactDetail(row.detail),
+        correlationId: row.correlationId ?? null,
+        requestId: row.requestId ?? null,
+        traceparent: row.traceparent ?? null,
         createdAt: toIso(row.createdAt),
     }
 }
@@ -771,7 +784,15 @@ export interface IdentityRoleGrant {
     expiresAt: DateLike | null
     notBefore: DateLike | null
     condition: {
-        kind: 'owner' | 'environment' | 'time' | 'ip' | 'unknown'
+        kind:
+            | 'owner'
+            | 'environment'
+            | 'time'
+            | 'ip'
+            | 'cidr'
+            | 'ip-range'
+            | 'weekday'
+            | 'unknown'
         summary: string
     } | null
     inherited: boolean

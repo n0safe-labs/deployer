@@ -198,17 +198,19 @@ export function connectionStatusLabel(status: GitConnectionStatus): string {
  * a generic failure stand in for the typed state.
  */
 export function connectionUnavailableLabel(
-    status: GitConnectionStatus
+    status: GitConnectionStatus,
+    provider?: GitProvider
 ): string | null {
+    const who = provider === undefined ? 'Provider' : providerLabel(provider)
     switch (status) {
         case 'connected':
             return null
         case 'not_configured':
-            return 'Provider not connected'
+            return `${who} not connected`
         case 'unauthorized':
-            return 'Provider refused the credential'
+            return `${who} refused the credential`
         case 'error':
-            return 'The provider did not answer as configured'
+            return `${who} did not answer as configured`
     }
 }
 

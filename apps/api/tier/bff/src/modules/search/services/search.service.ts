@@ -15,9 +15,13 @@ import {
     toDatabaseCandidate,
     toDomainCandidate,
     toIncidentCandidates,
+    toPreviewCandidate,
     toProjectCandidate,
     toReleaseCandidate,
+    toRunbookCandidate,
+    toScheduleCandidate,
     toServiceCandidate,
+    toTemplateCandidate,
     type SearchCandidate,
     type SearchInput,
 } from '../search.model'
@@ -70,6 +74,10 @@ class SearchServiceImpl implements SearchServiceShape {
                 databaseRows,
                 domainRows,
                 incidentRows,
+                scheduleRows,
+                previewRows,
+                runbookRows,
+                templateRows,
             ] = yield* Effect.all(
                 [
                     repository.projects(scope, pattern),
@@ -78,6 +86,10 @@ class SearchServiceImpl implements SearchServiceShape {
                     repository.databases(scope, pattern),
                     repository.domains(scope, pattern),
                     repository.incidents(scope, pattern),
+                    repository.schedules(scope, pattern),
+                    repository.previews(scope, pattern),
+                    repository.runbooks(scope, pattern),
+                    repository.templates(scope, pattern),
                 ] as const,
                 { concurrency: 'unbounded' }
             )
@@ -89,11 +101,21 @@ class SearchServiceImpl implements SearchServiceShape {
                 ...databaseRows.map(toDatabaseCandidate),
                 ...domainRows.map(toDomainCandidate),
                 ...toIncidentCandidates(incidentRows),
+                ...scheduleRows.map(toScheduleCandidate),
+                ...previewRows.map(toPreviewCandidate),
+                ...runbookRows.map(toRunbookCandidate),
+                ...templateRows.map(toTemplateCandidate),
             ]
             return composeSearchResults({
                 query,
                 limitPerKind: clampLimitPerKind(input.limitPerKind),
                 candidates,
+                ...(input.kind === undefined ? {} : { kind: input.kind }),
+                ...(input.projectId === undefined
+                    ? {}
+                    : { projectId: input.projectId }),
+                ...(input.offset === undefined ? {} : { offset: input.offset }),
+                ...(input.limit === undefined ? {} : { limit: input.limit }),
             })
         })
     }

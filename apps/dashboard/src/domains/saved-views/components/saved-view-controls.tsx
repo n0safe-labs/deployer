@@ -19,6 +19,8 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { useActiveOrganization } from '@/domains/organizations/hooks'
+
 import {
     useCreateSavedView,
     useDeleteSavedView,
@@ -35,10 +37,12 @@ import type {
 } from '@deployer/bff-contracts/modules/saved-views'
 
 /**
- * The filter-bar saved-views control shared by the services, releases,
- * incidents, logs and audit lists: a "Views" popover listing the caller's
- * views for this screen (apply, rename, remove) and a "Save view" sheet
- * naming the current URL filter set.
+ * The filter-bar saved-views control shared by the list screens: a "Views"
+ * popover listing the caller's views for this screen (apply, rename, remove)
+ * and a "Save view" sheet naming the current URL filter set. Scope options
+ * are Myself, Project (when the screen knows a project) and Organization
+ * (when the caller has an active organization, read from the organizations
+ * context hook; the server still derives the tenant and checks membership).
  *
  * The URL stays the state: saving posts the caller's serialised filter
  * map verbatim, applying hands the stored view back to the screen,
@@ -72,6 +76,7 @@ export function SavedViewControls({
     allowStaleApply?: boolean
 }) {
     const views = useSavedViews({ screen, projectId: projectId ?? undefined })
+    const { active } = useActiveOrganization()
     const items = views.data?.items ?? []
     const [saving, setSaving] = useState(false)
     const [scope, setScope] = useState<SavedViewScope>('user')
@@ -99,6 +104,15 @@ export function SavedViewControls({
 
     const projectKnown =
         projectId !== undefined && projectId !== null && projectId !== ''
+    const organizationKnown = active !== null && active.id !== ''
+
+    const scopeOptions = [
+        { value: 'user', label: 'Myself' },
+        ...(projectKnown ? [{ value: 'project', label: 'Project' }] : []),
+        ...(organizationKnown
+            ? [{ value: 'organization', label: 'Organization' }]
+            : []),
+    ]
 
     return (
         <>
@@ -197,10 +211,12 @@ export function SavedViewControls({
                                                     <span className="truncate">
                                                         {view.name}
                                                     </span>
-                                                    {view.scope ===
-                                                    'project' ? (
+                                                    {view.scope !== 'user' ? (
                                                         <span className="text-muted-foreground shrink-0 text-xs">
-                                                            Project
+                                                            {view.scope ===
+                                                            'project'
+                                                                ? 'Project'
+                                                                : 'Organization'}
                                                         </span>
                                                     ) : null}
                                                 </Button>
@@ -305,23 +321,25 @@ export function SavedViewControls({
                 >
                     <TextInput {...form.bind('name')} autoComplete="off" />
                 </Field>
-                {projectKnown ? (
+                {projectKnown || organizationKnown ? (
                     <Field
                         label="Who can see it"
-                        hint="Myself keeps it on your account. Project shares it with everyone who can read this project."
+                        hint="Myself keeps it on your account. Project shares it with everyone who can read this project. Organization shares it with members of the active organization."
                     >
                         <SegmentedControl
                             aria-label="View scope"
                             value={scope}
                             onValueChange={(next) => {
                                 setScope(
-                                    next === 'project' ? 'project' : 'user'
+                                    next === 'project' && projectKnown
+                                        ? 'project'
+                                        : next === 'organization' &&
+                                            organizationKnown
+                                          ? 'organization'
+                                          : 'user'
                                 )
                             }}
-                            options={[
-                                { value: 'user', label: 'Myself' },
-                                { value: 'project', label: 'Project' },
-                            ]}
+                            options={scopeOptions}
                         />
                     </Field>
                 ) : null}

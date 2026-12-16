@@ -1,0 +1,23 @@
+{
+    "name": "error-events-conflict",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/events",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"eventId\":\"evt_seed_1\",\"type\":\"app.deploy.changed\",\"category\":\"lifecycle\",\"payload\":{\"phase\":\"changed\"}}"
+    },
+    "expect": {
+        "status": 409,
+        "errorCode": "CONFLICT",
+        "json": {
+            "code": "CONFLICT",
+            "reason": "event_conflict"
+        }
+    },
+    "requires": "fake-agent"
+}

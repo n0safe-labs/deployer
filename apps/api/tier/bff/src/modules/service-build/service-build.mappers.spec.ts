@@ -92,6 +92,29 @@ describe('toServiceBuildSettings', () => {
         expect(settings.buildCpu).toBeNull()
         expect(settings.buildMemoryMiB).toBeNull()
     })
+
+    it('reads saved build resources from builderConfig.buildResources', () => {
+        const settings = toServiceBuildSettings({
+            id: '1b6e6f4c-0000-4000-8000-000000000001',
+            name: 'api',
+            projectId: '1b6e6f4c-0000-4000-8000-000000000002',
+            type: 'application',
+            providerId: 'github',
+            builderId: 'manual',
+            port: 3000,
+            providerConfig: {},
+            builderConfig: {
+                buildResources: {
+                    timeoutSeconds: 600,
+                    cpuCores: 4,
+                    memoryMiB: 2048,
+                },
+            },
+        })
+        expect(settings.timeoutMinutes).toBe(10)
+        expect(settings.buildCpu).toBe(4)
+        expect(settings.buildMemoryMiB).toBe(2048)
+    })
 })
 
 describe('toServiceBuildTrigger', () => {

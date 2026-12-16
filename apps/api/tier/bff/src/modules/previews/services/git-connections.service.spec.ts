@@ -18,6 +18,7 @@ const connection = {
     appId: '123',
     clientId: 'cid',
     installationId: '9',
+    legacyAppId: 'legacy-1',
     capabilities: {
         repositoryRead: true,
         branchRead: true,
@@ -80,6 +81,7 @@ describe('the git-connection delegation', () => {
         expect(effectFor).toHaveBeenCalledWith('fleet', expect.anything())
         expect(connections.list).toHaveBeenCalledWith({})
         expect(result).toEqual({ connections: [connection] })
+        expect(result.connections[0]?.legacyAppId).toBe('legacy-1')
     })
 
     it('creates with the exact input and answers the saved row plus its probe', async () => {

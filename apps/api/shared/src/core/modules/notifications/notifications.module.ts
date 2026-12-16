@@ -1,9 +1,16 @@
-import { Effect } from 'effect'
+import { Context, Effect } from 'effect'
 
 import type { ApiEnv } from '@deployer/env'
 import { createGlobalModule } from '@deployer/nest-effect'
+import { runbookSystemDispatchContract } from '@deployer/runtime-contracts/modules/automation'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
+import { ServiceClient } from '../../../server/service-client/service-client'
+import { PlatformSecret, type PlatformSecretShape } from '../auth/orpc/secrets'
+import {
+    signSystemActorClaim,
+    SYSTEM_ACTOR_HEADER,
+} from '../auth/system-actor/system-actor'
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 import { EventConsumerRegistry } from '../events/consumers/event-consumer-registry'
@@ -32,7 +39,6 @@ import { NotificationRepository } from './repository'
 
 import type { NotificationControlRepositoryShape } from './control.repository'
 import type { NotificationRepositoryShape } from './repository'
-import type { Context } from 'effect'
 
 /** The consumer name a stuck notification pipeline is identified by in logs and lag. */
 export const NOTIFICATION_CONSUMER_NAME = 'notifications.dispatch'
@@ -103,7 +109,8 @@ export const NotificationsModule = createGlobalModule({
                 repository: NotificationRepositoryShape,
                 adapters: Context.Service.Shape<typeof ChannelAdapterRegistry>,
                 control: NotificationControlRepositoryShape,
-                alerts: AlertRuleRepositoryShape
+                alerts: AlertRuleRepositoryShape,
+                secrets: PlatformSecretShape
             ) =>
                 new NotificationDispatcher.live(
                     repository,
@@ -112,13 +119,82 @@ export const NotificationsModule = createGlobalModule({
                     undefined,
                     undefined,
                     control,
-                    alerts
+                    alerts,
+                    (input) => {
+                        const triggerRunbooks = Effect.gen(function* () {
+                            const secret = yield* secrets.get()
+                            if (secret === null || secret === '') {
+                                yield* Effect.logWarning(
+                                    `runbook dispatch for '${input.eventType}' (${input.dedupeKey}) skipped: platform secret unavailable`
+                                )
+                                return
+                            }
+                            const token = yield* Effect.try({
+                                try: () =>
+                                    signSystemActorClaim(
+                                        {
+                                            source: 'identity-notification-dispatcher',
+                                            deliveryId: input.eventId,
+                                            aud: 'runtime',
+                                        },
+                                        secret
+                                    ),
+                                catch: (cause) => cause,
+                            }).pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.logWarning(
+                                        `runbook dispatch for '${input.eventType}' skipped: system-actor claim could not be signed: ${String(cause)}`
+                                    ).pipe(Effect.as(null))
+                                )
+                            )
+                            if (token === null) return
+                            const headers: Readonly<Record<string, string>> = {
+                                [SYSTEM_ACTOR_HEADER]: token,
+                            }
+                            const services = new ServiceClient.live()
+                            const client = services.clientForWithHeaders(
+                                'runtime',
+                                runbookSystemDispatchContract,
+                                () => headers
+                            )
+                            yield* Effect.tryPromise({
+                                try: async (signal) => {
+                                    signal.throwIfAborted()
+                                    await client({
+                                        trigger: input.trigger,
+                                        dedupeKey: input.dedupeKey,
+                                        reason: input.reason,
+                                        eventType: input.eventType,
+                                        ...(input.projectId === null
+                                            ? {}
+                                            : { projectId: input.projectId }),
+                                        ...(input.serviceId === null
+                                            ? {}
+                                            : {
+                                                  serviceId: input.serviceId,
+                                              }),
+                                    })
+                                },
+                                catch: (cause) => cause,
+                            }).pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.logWarning(
+                                        `runbook dispatch for '${input.eventType}' (${input.dedupeKey}) failed: ${String(cause)}`
+                                    )
+                                )
+                            )
+                        })
+                        return triggerRunbooks.pipe(
+                            Effect.provideService(PlatformSecret, secrets)
+                        )
+                    }
                 ),
             inject: [
                 NotificationRepository,
                 ChannelAdapterRegistry,
                 NotificationControlRepository,
                 AlertRuleRepository,
+                PlatformSecret,
             ],
         },
         {

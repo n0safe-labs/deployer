@@ -7,6 +7,7 @@ import {
 import { clientServicesModule } from './client/client-services.module'
 import { ClientCommandsModule } from './commands/client/client-commands.module'
 import { LocalCommandsModule } from './commands/local/local-commands.module'
+import { RuntimeCommandsModule } from './commands/runtime/runtime-commands.module'
 import { SetupCommandsModule } from './commands/setup/setup-commands.module'
 import { localServicesModule } from './local/local-services.module'
 import { cliRuntimeModule } from './runtime/cli-runtime.module'
@@ -27,6 +28,7 @@ export function cliModule(config: DeployerConfig) {
             cliRuntimeModule(config),
             LocalCommandsModule,
             ClientCommandsModule,
+            RuntimeCommandsModule,
             SetupCommandsModule,
             localServicesModule(config),
             clientServicesModule(config),

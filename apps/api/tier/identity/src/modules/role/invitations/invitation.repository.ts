@@ -111,6 +111,26 @@ export type InvitationRepositoryShape = {
     readonly inviterRole: (
         id: string
     ) => Effect.Effect<string | null, InvitationRepositoryFailure, DatabasePort>
+    /** Look up one invitation by id, including its inviter name and last delivery answer. */
+    readonly findById: (
+        id: string,
+        now: Date
+    ) => Effect.Effect<
+        InvitationRow | null,
+        InvitationRepositoryFailure,
+        DatabasePort
+    >
+    /** Rotate the token hash and extend expiry for a pending/expired invitation. */
+    readonly resend: (input: {
+        readonly id: string
+        readonly tokenHash: string
+        readonly expiresAt: Date
+        readonly now: Date
+    }) => Effect.Effect<
+        InvitationRow | null,
+        InvitationRepositoryFailure,
+        DatabasePort
+    >
     /** Retire an unused invitation. `missing` and `inactive` are different answers, so the caller can 404. */
     readonly revoke: (
         id: string,
@@ -283,6 +303,71 @@ export class InvitationRepository extends Context.Service<
                             row.emailStatus ?? null
                         )
                     )
+                })
+            })
+        }
+
+        findById(
+            id: string,
+            now: Date
+        ): ReturnType<InvitationRepositoryShape['findById']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({
+                            invitation: invitations,
+                            inviterName: user.name,
+                            emailStatus: authEmailOutbox.status,
+                        })
+                        .from(invitations)
+                        .leftJoin(user, eq(user.id, invitations.createdBy))
+                        .leftJoin(
+                            authEmailOutbox,
+                            and(
+                                eq(authEmailOutbox.kind, 'invite'),
+                                eq(
+                                    authEmailOutbox.dedupeKey,
+                                    sql`'invite:' || ${invitations.id} || ':' || ${invitations.email}`
+                                )
+                            )
+                        )
+                        .where(eq(invitations.id, id))
+                        .limit(1)
+                    const found = rows[0]
+                    if (found === undefined) return null
+                    return toRow(
+                        found.invitation,
+                        now,
+                        found.inviterName ?? null,
+                        found.emailStatus ?? null
+                    )
+                })
+            })
+        }
+
+        resend(
+            input: Parameters<InvitationRepositoryShape['resend']>[0]
+        ): ReturnType<InvitationRepositoryShape['resend']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const updated = await db
+                        .update(invitations)
+                        .set({
+                            tokenHash: input.tokenHash,
+                            expiresAt: input.expiresAt,
+                        })
+                        .where(
+                            and(
+                                eq(invitations.id, input.id),
+                                isNull(invitations.usedAt),
+                                isNull(invitations.revokedAt)
+                            )
+                        )
+                        .returning()
+                    const row = updated[0]
+                    return row === undefined ? null : toRow(row, input.now)
                 })
             })
         }

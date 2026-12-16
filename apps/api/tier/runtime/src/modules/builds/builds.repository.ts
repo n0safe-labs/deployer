@@ -53,6 +53,41 @@ const failureStageOf = (value: string): BuildFailureStage =>
         ? (value as BuildFailureStage)
         : 'build'
 
+function buildLimitsOf(
+    metadata: BuildAttemptRow['metadata']
+): BuildAttempt['buildLimits'] {
+    if (
+        typeof metadata !== 'object' ||
+        metadata === null ||
+        typeof metadata.buildLimits !== 'object' ||
+        metadata.buildLimits === null
+    ) {
+        return null
+    }
+    const raw = metadata.buildLimits as Record<string, unknown>
+    const timeoutMs = raw.timeoutMs
+    if (
+        typeof timeoutMs !== 'number' ||
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs <= 0
+    ) {
+        return null
+    }
+    const cpuCores =
+        typeof raw.cpuCores === 'number' &&
+        Number.isFinite(raw.cpuCores) &&
+        raw.cpuCores > 0
+            ? raw.cpuCores
+            : null
+    const memoryMiB =
+        typeof raw.memoryMiB === 'number' &&
+        Number.isInteger(raw.memoryMiB) &&
+        raw.memoryMiB > 0
+            ? raw.memoryMiB
+            : null
+    return { timeoutMs, cpuCores, memoryMiB }
+}
+
 export function buildAttemptRecord(row: BuildAttemptRow): BuildAttempt {
     return {
         id: row.id,
@@ -77,6 +112,7 @@ export function buildAttemptRecord(row: BuildAttemptRow): BuildAttempt {
                       reason: row.failureReason ?? '',
                       logTail: row.failureLogTail ?? '',
                   },
+        buildLimits: buildLimitsOf(row.metadata),
         lastLogSeq: row.lastLogSeq,
         startedAt: iso(row.startedAt),
         completedAt: iso(row.completedAt),

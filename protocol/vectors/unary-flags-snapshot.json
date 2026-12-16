@@ -1,0 +1,36 @@
+{
+    "name": "unary-flags-snapshot",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/flags",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "version": "flags_conformance_1",
+            "etag": "flags_conformance_1",
+            "generatedAt": "2026-01-01T00:00:00.000Z",
+            "subjectId": null,
+            "flags": [
+                {
+                    "id": "flag_1",
+                    "key": "checkout.new",
+                    "kind": "boolean",
+                    "value": true,
+                    "enabled": true,
+                    "scopeKind": "platform",
+                    "rolloutPercentage": 100
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

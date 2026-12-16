@@ -1,12 +1,12 @@
 /**
- * F05 — preview access protection.
+ * G09 / F05 — preview access protection.
  *
- * The canonical policy names three modes: `none` (open), `sign-in` (an auth
- * provider plus preview-route auth middleware) and `token` (a preview access
- * token plus the same middleware). Fleet has neither an auth provider binding
- * nor a preview route auth middleware (Traefik) to enforce the latter two, so
- * those modes are recorded as refused with the exact dependency they lack —
- * never recorded as active without enforcement.
+ * `none` stays open. `sign-in` and `token` resolve the service's persisted
+ * protection binding through the dedicated adapter, validate the real Traefik
+ * auth middleware definition, attach it to the preview route and record the
+ * enforced result. A missing or unusable binding (auth-provider ref, Traefik
+ * middleware/route, token hash/status) is persisted as `refused` with
+ * `enforced=false` and admission refuses the preview.
  */
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
@@ -21,16 +21,23 @@ import type { DatabasePort } from '@deployer/shared/core/modules/database/storag
 
 import { FleetDb } from '@/core/database/fleet-db'
 
+import { enforcePreviewProtection } from './preview-protection.adapter'
+
+export { previewProtectionRefusalReason } from './preview-protection.adapter'
+
 export type PreviewAccessStateView = {
     previewId: string
     mode: PreviewAccessStateRow['mode']
     status: PreviewAccessStateRow['status']
     enforced: boolean
     reason: string | null
+    authProviderRef: string | null
+    middlewareRef: string | null
+    routerRef: string | null
     updatedAt: string
 }
 
-/** Map one stored access-state row to the wire view. */
+/** Map one stored access-state row to the wire view (never carries a token). */
 export function toPreviewAccessStateView(
     row: PreviewAccessStateRow
 ): PreviewAccessStateView {
@@ -40,26 +47,10 @@ export function toPreviewAccessStateView(
         status: row.status,
         enforced: row.enforced,
         reason: row.reason,
+        authProviderRef: row.authProviderRef ?? null,
+        middlewareRef: row.middlewareRef ?? null,
+        routerRef: row.routerRef ?? null,
         updatedAt: row.updatedAt.toISOString(),
-    }
-}
-
-/**
- * The typed refusal for a protection mode that cannot be enforced. `none` has
- * no refusal; any other mode names the missing dependency in one sentence.
- */
-export function previewProtectionRefusalReason(
-    mode: PreviewPolicy['protection']
-): string | null {
-    switch (mode) {
-        case 'none':
-            return null
-        case 'sign-in':
-            return "preview protection 'sign-in' requires an auth provider config and preview route auth middleware (Traefik); not available, so the preview was refused"
-        case 'token':
-            return "preview protection 'token' requires preview access token config and preview route auth middleware (Traefik); not available, so the preview was refused"
-        default:
-            return `preview protection '${String(mode)}' is not supported, so the preview was refused`
     }
 }
 
@@ -93,16 +84,49 @@ export class PreviewProtectionService extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* FleetDb
                 const mode = input.policy.protection
-                const reason = previewProtectionRefusalReason(mode)
-                const refused = reason !== null
+
+                if (mode === 'none') {
+                    const values = {
+                        mode,
+                        status: 'active' as const,
+                        enforced: true,
+                        reason: null,
+                        tokenHash: null,
+                        authProviderRef: null,
+                        middlewareRef: null,
+                        routerRef: null,
+                        updatedAt: new Date(),
+                    }
+                    yield* database.use(async (db) => {
+                        await db
+                            .insert(previewAccessStates)
+                            .values({
+                                previewId: input.preview.id,
+                                ...values,
+                            })
+                            .onConflictDoUpdate({
+                                target: previewAccessStates.previewId,
+                                set: values,
+                            })
+                    })
+                    return { decision: 'allow' as const, reason: null }
+                }
+
+                const resolution = yield* database.use((db) =>
+                    enforcePreviewProtection(db, {
+                        mode,
+                        preview: input.preview,
+                    })
+                )
                 const values = {
                     mode,
-                    status: refused
-                        ? ('refused' as const)
-                        : ('active' as const),
-                    enforced: !refused,
-                    reason,
-                    tokenHash: null,
+                    status: resolution.status,
+                    enforced: resolution.enforced,
+                    reason: resolution.reason,
+                    tokenHash: resolution.tokenHash,
+                    authProviderRef: resolution.authProviderRef,
+                    middlewareRef: resolution.middlewareRef,
+                    routerRef: resolution.routerRef,
                     updatedAt: new Date(),
                 }
                 yield* database.use(async (db) => {
@@ -117,9 +141,13 @@ export class PreviewProtectionService extends Context.Service<
                             set: values,
                         })
                 })
-                return refused
-                    ? { decision: 'refuse' as const, reason }
-                    : { decision: 'allow' as const, reason: null }
+                if (resolution.decision === 'refuse') {
+                    return {
+                        decision: 'refuse' as const,
+                        reason: resolution.reason,
+                    }
+                }
+                return { decision: 'allow' as const, reason: null }
             })
         }
 

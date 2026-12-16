@@ -118,7 +118,10 @@ export default function PreviewDetailPage() {
     const preview = query.data
     const expired = isExpired(preview, now)
     const check = preview.statusCheck
-    const refusal = check === null ? null : refusalLabel(check.refusalReason)
+    const refusal =
+        check === null
+            ? null
+            : refusalLabel(check.refusalReason, preview.provider)
     const href = deploymentHref(preview)
 
     return (

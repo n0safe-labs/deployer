@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 
 import {
     toCapabilityView,
+    toDevSessionHistory,
     toDevSessionRefusal,
     toDevSessionView,
 } from '../dev-session-mappers'
@@ -9,6 +10,7 @@ import { DevSessionsRuntimePort } from '../dev-sessions.ports'
 
 import type {
     CurrentDevSessionResult,
+    DevSessionHistoryResult,
     DevSessionView,
     HeartbeatDevSessionResult,
     ServiceEnvironmentCapabilityView,
@@ -170,6 +172,26 @@ class DevSessionsServiceImpl {
                     : toCapabilityView(capabilityRecord.capability)
             const result: CurrentDevSessionResult = { session, capability }
             return result
+        })
+    }
+
+    history(
+        serviceId: string,
+        sessionId: string,
+        actorUserId: string,
+        limit?: number
+    ) {
+        return Effect.gen(function* () {
+            const runtime = yield* DevSessionsRuntimePort
+            const raw = yield* mapped(
+                runtime.history({
+                    serviceId,
+                    sessionId,
+                    actor: actorUserId,
+                    ...(limit === undefined ? {} : { limit }),
+                })
+            )
+            return toDevSessionHistory(raw) satisfies DevSessionHistoryResult
         })
     }
 

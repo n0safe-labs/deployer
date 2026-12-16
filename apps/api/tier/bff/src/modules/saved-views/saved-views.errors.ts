@@ -3,12 +3,14 @@ import { domainError } from '@n0safe-labs/effect-core'
 /**
  * The saved-view errors.
  *
- * Two of the four answers are deliberately indistinguishable from absence:
- * `SavedViewNotFoundError` covers a missing id, another person's user view
- * and a project the caller can no longer read, and
- * `SavedViewProjectNotFoundError` covers a missing or unreadable project.
- * A view list is a discovery surface; neither answer may become an oracle
- * for whose views or projects exist.
+ * Most answers are deliberately indistinguishable from absence:
+ * `SavedViewNotFoundError` covers a missing id, another person's user view, a
+ * project the caller can no longer read and an organization view outside the
+ * active tenant or without membership, and `SavedViewProjectNotFoundError`
+ * covers a missing or unreadable project. A view list is a discovery surface;
+ * neither answer may become an oracle for whose views or projects exist.
+ * Creating an organization view without membership is a typed forbidden
+ * answer because the active tenant is known to the caller.
  */
 
 /** No view with this id answers to this caller. */
@@ -28,6 +30,16 @@ export class SavedViewProjectNotFoundError extends domainError(
 )<{ readonly projectId: string | null }>() {
     override publicMessage() {
         return 'That project is not one you can read.'
+    }
+}
+
+/** The caller is not a member of the active tenant an organization view needs. */
+export class SavedViewOrganizationForbiddenError extends domainError(
+    'SavedViewOrganizationForbiddenError',
+    'forbidden'
+)<{ readonly organizationId: string }>() {
+    override publicMessage() {
+        return 'You are not a member of the active organization.'
     }
 }
 

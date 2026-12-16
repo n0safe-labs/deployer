@@ -120,4 +120,20 @@ export class HaController {
                 )
             })
     }
+
+    @Implement(databaseContract.haUpdate)
+    update() {
+        return procedure(databaseContract.haUpdate)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const ha = yield* HaService
+                return yield* ha.update(
+                    input.params.id,
+                    input.body ?? {},
+                    callerId(context)
+                )
+            })
+    }
 }

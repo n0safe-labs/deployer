@@ -149,6 +149,10 @@ function policyOf(state: TreeState, serviceId: string): PreviewPolicy {
         secrets: {
             ...policy.secrets,
             source: safe?.secrets ?? defaults.secrets.value,
+            inheritance:
+                (safe?.secrets ?? defaults.secrets.value) === 'inherit-baseline'
+                    ? { mode: 'all', allowKeys: [] }
+                    : { mode: 'none', allowKeys: [] },
         },
     }
 }

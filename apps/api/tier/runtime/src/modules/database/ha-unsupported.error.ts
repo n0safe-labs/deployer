@@ -8,6 +8,7 @@ import { domainError } from '@n0safe-labs/effect-core'
  */
 export type HaUnsupportedCode =
     | 'invalid_engine'
+    | 'engine_unsupported'
     | 'invalid_topology'
     | 'single_node'
     | 'not_enough_nodes'

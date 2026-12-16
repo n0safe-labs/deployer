@@ -1,0 +1,23 @@
+{
+    "name": "unary-health-report-unsupported-runner",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/health/report",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"runner\":\"bogus\",\"components\":[{\"name\":\"api\",\"liveness\":\"alive\",\"readiness\":\"ready\"}]}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "unsupported_runner"
+        }
+    },
+    "requires": "fake-agent"
+}

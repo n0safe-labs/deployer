@@ -85,6 +85,121 @@ describe('DockerContainerOps', () => {
         ).toEqual(["mv '/a' '/b c'", "rm -rf '/a'"])
     })
 
+    it('writes base64 binary content byte-for-byte and rejects invalid/oversize base64 typed', async () => {
+        const execRun = vi.fn(() => Effect.succeed({ output: '', exitCode: 0 }))
+        const engine = engineWith({ exec: { run: execRun } })
+        const ack = await run(
+            new DockerContainerOps.live().writeFile({
+                containerId: 'c1',
+                path: '/bin/data.bin',
+                content: Buffer.from([0, 255, 1]).toString('base64'),
+                encoding: 'base64',
+            }),
+            engine
+        )
+        expect(ack.ok).toBe(true)
+        expect(
+            (execRun.mock.calls[0] as unknown as [string, string[]])[1][2]
+        ).toContain(
+            `printf %s '${Buffer.from([0, 255, 1]).toString('base64')}' | base64 -d > '/bin/data.bin'`
+        )
+
+        await expect(
+            run(
+                new DockerContainerOps.live().writeFile({
+                    containerId: 'c1',
+                    path: '/bin/bad',
+                    content: 'not base64!',
+                    encoding: 'base64',
+                }),
+                engine
+            )
+        ).rejects.toMatchObject({
+            _tag: 'RuntimeInvalid',
+            reason: expect.stringContaining('Invalid base64') as string,
+        })
+
+        await expect(
+            run(
+                new DockerContainerOps.live().writeFile({
+                    containerId: 'c1',
+                    path: '/bin/huge',
+                    content: 'a'.repeat(5_000_001),
+                }),
+                engine
+            )
+        ).rejects.toMatchObject({
+            _tag: 'RuntimeInvalid',
+            reason: expect.stringContaining('limit') as string,
+        })
+    })
+
+    it('signals a process with an allowed signal and quoted pid, mapping failures typed', async () => {
+        const execRun = vi.fn(() => Effect.succeed({ output: '', exitCode: 0 }))
+        const engine = engineWith({ exec: { run: execRun } })
+        const ack = await run(
+            new DockerContainerOps.live().signalProcess({
+                containerId: 'c1',
+                pid: 42,
+                signal: 'SIGTERM',
+            }),
+            engine
+        )
+        expect(ack).toMatchObject({
+            ok: true,
+            containerId: 'c1',
+            pid: 42,
+            signal: 'SIGTERM',
+        })
+        expect(
+            (execRun.mock.calls[0] as unknown as [string, string[]])[1]
+        ).toEqual(['sh', '-lc', "kill -s 'SIGTERM' -- '42'"])
+
+        const missing = engineWith({
+            exec: {
+                run: vi.fn(() =>
+                    Effect.fail(new Error('kill: (999) - No such process'))
+                ),
+            },
+        })
+        await expect(
+            run(
+                new DockerContainerOps.live().signalProcess({
+                    containerId: 'c1',
+                    pid: 999,
+                    signal: 'SIGKILL',
+                }),
+                missing
+            )
+        ).rejects.toMatchObject({
+            _tag: 'RuntimeNotFound',
+            reason: expect.stringContaining('No such process') as string,
+        })
+
+        const unsupported = engineWith({
+            exec: {
+                run: vi.fn(() =>
+                    Effect.fail(
+                        new Error('docker exec is unsupported by proxy')
+                    )
+                ),
+            },
+        })
+        await expect(
+            run(
+                new DockerContainerOps.live().signalProcess({
+                    containerId: 'c1',
+                    pid: 1,
+                    signal: 'SIGTERM',
+                }),
+                unsupported
+            )
+        ).rejects.toMatchObject({
+            _tag: 'RuntimeInvalid',
+            reason: expect.stringContaining('docker exec') as string,
+        })
+    })
+
     it('reads the logs the engine returns as entries', async () => {
         const read = vi.fn(() =>
             Effect.succeed('2026-10-01T10:00:00.000Z hello\n')

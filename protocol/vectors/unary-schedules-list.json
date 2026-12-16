@@ -1,0 +1,23 @@
+{
+    "name": "unary-schedules-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/schedules",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        },
+        "bodyContains": "00000000-0000-4000-8000-0000000000f4"
+    },
+    "requires": "fake-agent"
+}

@@ -1,0 +1,22 @@
+{
+    "name": "auth-logs-emit-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/logs/emit",
+        "headers": {
+            "x-deployer-runtime-version": "1",
+            "authorization": "Bearer tok_limited",
+            "content-type": "application/json"
+        },
+        "body": "{\"lines\":[{\"level\":\"info\",\"message\":\"denied\"}]}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

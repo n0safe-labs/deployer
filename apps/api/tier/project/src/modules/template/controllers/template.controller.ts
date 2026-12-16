@@ -485,7 +485,16 @@ export class TemplateController {
                     return yield* templates.runVerification(
                         input.templateId,
                         input.version,
-                        actor.userId
+                        actor.userId,
+                        {
+                            mode: input.mode,
+                            ...(input.serviceId === undefined
+                                ? {}
+                                : { serviceId: input.serviceId }),
+                            ...(input.environment === undefined
+                                ? {}
+                                : { environment: input.environment }),
+                        }
                     )
                 })
         )
@@ -500,6 +509,143 @@ export class TemplateController {
                 assertOperator(context)
                 const registry = yield* TemplateRegistryService
                 return yield* registry.importManifest(input)
+            })
+    }
+
+    // ── G07-F5: registry trust/sync/publish + project-scoped rollouts ──────
+
+    @Implement(templateContract.listRegistrySources)
+    listRegistrySources() {
+        return procedure(templateContract.listRegistrySources)
+            .use(requireAuth())
+            .use(inputless(accessRequired(Settings.can('manage'))))
+            .effect(function* ({ context }) {
+                assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.listSources()
+            })
+    }
+
+    @Implement(templateContract.createRegistrySource)
+    createRegistrySource() {
+        return procedure(templateContract.createRegistrySource)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.createSource(input, actor.userId)
+            })
+    }
+
+    @Implement(templateContract.updateRegistrySource)
+    updateRegistrySource() {
+        return procedure(templateContract.updateRegistrySource)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.updateSource(input.body)
+            })
+    }
+
+    @Implement(templateContract.deleteRegistrySource)
+    deleteRegistrySource() {
+        return procedure(templateContract.deleteRegistrySource)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.deleteSource(input.body.sourceId)
+            })
+    }
+
+    @Implement(templateContract.listRegistryEvents)
+    listRegistryEvents() {
+        return procedure(templateContract.listRegistryEvents)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.listEvents(input.query ?? {})
+            })
+    }
+
+    @Implement(templateContract.syncRegistrySource)
+    syncRegistrySource() {
+        return procedure(templateContract.syncRegistrySource)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.syncSource(input, actor.userId)
+            })
+    }
+
+    @Implement(templateContract.publishRegistryManifest)
+    publishRegistryManifest() {
+        return procedure(templateContract.publishRegistryManifest)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.publishManifest(input, actor.userId)
+            })
+    }
+
+    @Implement(templateContract.verifyRegistrySignature)
+    verifyRegistrySignature() {
+        return procedure(templateContract.verifyRegistrySignature)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const registry = yield* TemplateRegistryService
+                return yield* registry.verifySignature(input, actor.userId)
+            })
+    }
+
+    @Implement(templateContract.rolloutVersion)
+    rolloutVersion() {
+        return procedure(templateContract.rolloutVersion)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    'the service proves owner/maintainer access on the installation project before any rollout',
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const templates = yield* TemplateService
+                return yield* templates.rolloutVersion(input, actor.userId)
+            })
+    }
+
+    @Implement(templateContract.listRollouts)
+    listRollouts() {
+        return procedure(templateContract.listRollouts)
+            .use(requireAuth())
+            .use(
+                accessSelf(
+                    'the service proves project read access through the installation or project before listing rollouts',
+                    ({ context }) => context.auth.user.id
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const templates = yield* TemplateService
+                return {
+                    rollouts: yield* templates.listRollouts(
+                        input.query ?? {},
+                        actor.userId
+                    ),
+                }
             })
     }
 }

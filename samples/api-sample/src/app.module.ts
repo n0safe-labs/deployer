@@ -17,6 +17,7 @@ import { EffectRuntimeModule } from './effect/runtime.module'
 import { AuthFeatureModule } from './modules/auth/auth.module'
 import { DemoModule } from './modules/demo/demo.module'
 import { DocsModule } from './modules/docs/docs.module'
+import { HealthModule } from './modules/health/health.module'
 import { PlanetModule } from './modules/planet/planet.module'
 import { StreamModule } from './modules/stream/stream.module'
 import type { AppContext } from './orpc/context'
@@ -93,6 +94,7 @@ import { RxJSHandlerPlugin } from './orpc/rxjs-handler.plugin'
         StreamModule,
         DemoModule,
         DocsModule,
+        HealthModule,
     ],
 })
 export class AppModule {}

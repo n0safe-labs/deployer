@@ -13,7 +13,7 @@ export type {
     SearchResultItem,
 } from '@deployer/bff-contracts/modules/search'
 
-/** How each result kind reads as a group heading in the palette. */
+/** How each result kind reads as a group heading in the palette and the results page. */
 export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
     project: 'Projects',
     service: 'Services',
@@ -21,6 +21,21 @@ export const SEARCH_KIND_LABELS: Record<SearchKind, string> = {
     database: 'Databases',
     domain: 'Domains',
     incident: 'Incidents',
+    schedule: 'Schedules',
+    preview: 'Previews',
+    runbook: 'Runbooks',
+    template: 'Templates',
+}
+
+/** `all` plus every kind, for the results page's kind filter. */
+export const SEARCH_KIND_FILTERS = ['all', ...searchKinds] as const
+export type SearchKindFilter = (typeof SEARCH_KIND_FILTERS)[number]
+
+/** A URL filter value as a search kind, or undefined for `all`/unknown. */
+export function searchKindOf(value: string): SearchKind | undefined {
+    return value === 'all'
+        ? undefined
+        : searchKinds.find((kind) => kind === value)
 }
 
 /** The empty answer: what an empty query settles to without a request. */

@@ -1232,7 +1232,9 @@ export function isExplicitlyRecorded(method: string, path: string): boolean {
             normalized === '/audit/evidence' ||
             normalized === '/audit/dsar/export' ||
             normalized === '/audit/dsar/erasure' ||
-            /^\/audit\/holds\/[^/]+\/release$/.test(normalized))
+            /^\/audit\/holds\/[^/]+\/(?:approve|reject|release)$/.test(
+                normalized
+            ))
     ) {
         return true
     }

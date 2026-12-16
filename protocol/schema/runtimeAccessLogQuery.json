@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cursor": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+    },
+    "hostname": {
+      "maxLength": 253,
+      "minLength": 1,
+      "type": "string"
+    },
+    "limit": {
+      "default": 100,
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "window": {
+      "default": "1h",
+      "enum": [
+        "1h",
+        "6h",
+        "24h",
+        "7d"
+      ],
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
