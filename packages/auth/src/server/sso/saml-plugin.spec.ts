@@ -51,7 +51,9 @@ const ctxOf = (overrides: {
         baseURL: 'https://api.acme.test/api/auth',
         trustedOrigins: ['https://app.acme.test'],
         isTrustedOrigin: (url: string) =>
-            url.startsWith('/') || url.startsWith('https://app.acme.test'),
+            url.startsWith('/') ||
+            url === 'https://app.acme.test' ||
+            url.startsWith('https://app.acme.test/'),
         internalAdapter: {
             createVerificationValue: vi.fn(() => Promise.resolve({})),
             consumeVerificationValue: vi.fn(() => Promise.resolve(null)),

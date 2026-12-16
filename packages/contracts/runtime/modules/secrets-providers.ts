@@ -122,6 +122,36 @@ export function parseSecretsProviderUrl(
 }
 
 /** A CA is optional; when present it must look like one or more PEM certificates. */
+const PEM_BEGIN = '-----BEGIN CERTIFICATE-----'
+const PEM_END = '-----END CERTIFICATE-----'
+
+function trimLeadingSlashes(value: string): string {
+    let start = 0
+    while (start < value.length && value[start] === '/') start += 1
+    return value.slice(start)
+}
+
+function trimTrailingSlashes(value: string): string {
+    let end = value.length
+    while (end > 0 && value[end - 1] === '/') end -= 1
+    return value.slice(0, end)
+}
+
+function isCertificateBase64(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        const ok =
+            (code >= 65 && code <= 90) ||
+            (code >= 97 && code <= 122) ||
+            (code >= 48 && code <= 57) ||
+            code === 43 ||
+            code === 47 ||
+            code === 61
+        if (!ok) return false
+    }
+    return true
+}
+
 export function secretsProviderCaProblem(
     value: string | null | undefined
 ): string | null {
@@ -129,25 +159,40 @@ export function secretsProviderCaProblem(
         return null
     }
     const pem = value.trim()
-    const blocks = pem.match(
-        /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g
-    )
-    if (blocks === null || blocks.length === 0) {
+    const blocks: string[] = []
+    let outside = ''
+    let cursor = 0
+    while (cursor < pem.length) {
+        const start = pem.indexOf(PEM_BEGIN, cursor)
+        if (start === -1) {
+            outside += pem.slice(cursor)
+            break
+        }
+        const end = pem.indexOf(PEM_END, start + PEM_BEGIN.length)
+        if (end === -1) {
+            return 'Enter a PEM certificate bundle (-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----)'
+        }
+        outside += pem.slice(cursor, start)
+        const blockEnd = end + PEM_END.length
+        blocks.push(pem.slice(start, blockEnd))
+        cursor = blockEnd
+    }
+    if (blocks.length === 0) {
         return 'Enter a PEM certificate bundle (-----BEGIN CERTIFICATE----- … -----END CERTIFICATE-----)'
     }
-    const withoutBlocks = pem.replace(
-        /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
-        ''
-    )
-    if (withoutBlocks.trim() !== '') {
+    if (outside.trim() !== '') {
         return 'The CA bundle contains text outside the PEM certificate blocks'
     }
     for (const block of blocks) {
-        const body = block
-            .replace(/-----BEGIN CERTIFICATE-----/, '')
-            .replace(/-----END CERTIFICATE-----/, '')
-            .replace(/\s+/g, '')
-        if (body === '' || !/^[A-Za-z0-9+/=]+$/.test(body)) {
+        const inner = block.slice(
+            PEM_BEGIN.length,
+            block.length - PEM_END.length
+        )
+        let body = ''
+        for (const char of inner) {
+            if (!/\s/.test(char)) body += char
+        }
+        if (body === '' || !isCertificateBase64(body)) {
             return 'The CA bundle contains an invalid base64 certificate body'
         }
     }
@@ -579,7 +624,7 @@ export function parseInfisicalExternalSecretReference(
     if (!value.startsWith('infisical://') || WHITESPACE.test(value)) {
         return null
     }
-    const rest = value.slice('infisical://'.length).replace(/^\/+/, '')
+    const rest = trimLeadingSlashes(value.slice('infisical://'.length))
     const segments = rest.split('/')
     const key = segments.pop()
     if (key === undefined || !REFERENCE_KEY.test(key)) return null
@@ -616,14 +661,14 @@ export function vaultExternalSecretReference(input: {
     path: string
     key: string
 }): string {
-    return `vault://${input.mount}/${input.path.replace(/^\/+/, '')}#${input.key}`
+    return `vault://${input.mount}/${trimLeadingSlashes(input.path)}#${input.key}`
 }
 
 export function infisicalExternalSecretReference(input: {
     path: string
     key: string
 }): string {
-    const path = input.path.replace(/^\/+|\/+$/g, '')
+    const path = trimTrailingSlashes(trimLeadingSlashes(input.path))
     return path === ''
         ? `infisical://${input.key}`
         : `infisical://${path}/${input.key}`

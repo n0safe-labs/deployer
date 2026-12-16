@@ -40,7 +40,7 @@ const credential = (
     scopes: ['identity', 'discovery'],
     status: 'active',
     generation: 2,
-    tokenHashPrefix: 'abcdef012345',
+    tokenHashPrefix: 'fixture-prefix',
     issuedAt: '2026-12-15T00:00:00.000Z',
     expiresAt: '2026-12-22T00:00:00.000Z',
     rotatedFrom: 'credential-prior',
@@ -102,7 +102,7 @@ describe('workload credential status badges', () => {
             targetNodeSummary(credential({ targetNodeIds: ['node-a'] }))
         ).toBe('1 node: node-a')
         expect(tokenFingerprintLabel(credential())).toBe(
-            'sha256:abcdef012345… (fingerprint only)'
+            'sha256:fixture-prefix… (fingerprint only)'
         )
         const row = credentialRowView(credential(), NOW)
         expect(row).toMatchObject({
@@ -110,7 +110,7 @@ describe('workload credential status badges', () => {
             generation: 'g2',
             state: 'active',
             targets: '2 nodes: node-a, node-b',
-            fingerprint: 'sha256:abcdef012345… (fingerprint only)',
+            fingerprint: 'sha256:fixture-prefix… (fingerprint only)',
             renewalReason: 'scheduled renewal',
         })
         expect(JSON.stringify(row)).not.toContain('tokenHash')

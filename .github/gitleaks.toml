@@ -51,6 +51,9 @@ paths = [
     '''apps/api/tier/fleet/src/modules/git-providers/services/git-provider-client(/git-provider-client)?\.registry\.spec\.ts''',
     '''build-log-pipeline(/build-log-pipeline)?\.spec\.ts''',
     '''packages/runtime-sdk/src/errors(-v1)?\.spec\.ts''',
+    # G06 SAML test fixtures: generated RSA key/cert material for assertion
+    # signature specs (valid 2026-2126); no real IdP credential.
+    '''packages/auth/src/server/sso/saml-test-fixtures\.ts''',
     # F03 certificate fixtures: generated test PEM material and placeholder PEMs
     # the specs assert are parsed, matched or refused; no credential.
     '''apps/api/shared/src/core/modules/domain/certificates/(certificate-pem|custom-certificate\.service)\.spec\.ts''',

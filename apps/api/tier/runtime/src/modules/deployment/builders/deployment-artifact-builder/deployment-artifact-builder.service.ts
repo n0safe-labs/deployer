@@ -616,45 +616,43 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // Dockerfile); only artifact production lives in a strategy.
                 stage('build')
                 const builderRegistry = yield* BuilderRegistry
-                const strategy = yield* (
-                    builderRegistry
-                        .resolve(effectiveBuilder, {
-                            // A generated Dockerfile does not need the builder's toolchain.
-                            allowUnavailable: customDockerfileName !== null,
-                        })
-                        // The registry knows whether the toolchain is installed; the caller knows WHY this
-                        // builder was picked. One message answers both ("detected Node… installed?").
-                        // C05: a missing toolchain is the typed `builder_unavailable`
-                        // refusal (the attempt records `unavailable` at detect, with the
-                        // install hint plus the manual path) — never a failed build and
-                        // never a synthetic image. An unknown builder is a caller bug:
-                        // it stays a plain refusal and classifies as failed at detect.
-                        .pipe(
-                            Effect.catch(
-                                (
-                                    error
-                                ): Effect.Effect<
-                                    never,
-                                    RuntimeInvalid | BuilderUnavailable
-                                > => {
-                                    if (!isBuilderUnavailable(error)) {
-                                        state.stage = 'detect'
-                                        return Effect.fail(error)
-                                    }
-                                    const reason = `${builderSelection.reason}. ${error.reason} ${BUILD_TOOLCHAIN_MANUAL_PATH}`
-                                    state.unavailableReason = reason
-                                    return Effect.fail(
-                                        builderUnavailable({
-                                            builderType: error.builderType,
-                                            tool: error.tool,
-                                            installHint: error.installHint,
-                                            reason,
-                                        })
-                                    )
+                const strategy = yield* builderRegistry
+                    .resolve(effectiveBuilder, {
+                        // A generated Dockerfile does not need the builder's toolchain.
+                        allowUnavailable: customDockerfileName !== null,
+                    })
+                    // The registry knows whether the toolchain is installed; the caller knows WHY this
+                    // builder was picked. One message answers both ("detected Node… installed?").
+                    // C05: a missing toolchain is the typed `builder_unavailable`
+                    // refusal (the attempt records `unavailable` at detect, with the
+                    // install hint plus the manual path) — never a failed build and
+                    // never a synthetic image. An unknown builder is a caller bug:
+                    // it stays a plain refusal and classifies as failed at detect.
+                    .pipe(
+                        Effect.catch(
+                            (
+                                error
+                            ): Effect.Effect<
+                                never,
+                                RuntimeInvalid | BuilderUnavailable
+                            > => {
+                                if (!isBuilderUnavailable(error)) {
+                                    state.stage = 'detect'
+                                    return Effect.fail(error)
                                 }
-                            )
+                                const reason = `${builderSelection.reason}. ${error.reason} ${BUILD_TOOLCHAIN_MANUAL_PATH}`
+                                state.unavailableReason = reason
+                                return Effect.fail(
+                                    builderUnavailable({
+                                        builderType: error.builderType,
+                                        tool: error.tool,
+                                        installHint: error.installHint,
+                                        reason,
+                                    })
+                                )
+                            }
                         )
-                )
+                    )
 
                 const builder = effectiveBuilder
                 // Read once: the build's base images resolve against every credential, and the push

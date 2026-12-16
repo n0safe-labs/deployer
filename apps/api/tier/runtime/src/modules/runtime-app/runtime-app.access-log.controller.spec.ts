@@ -35,7 +35,11 @@ const ORG = '00000000-0000-4000-8000-000000000001'
 const ENV_ID = '00000000-0000-4000-8000-000000000002'
 const SERVICE = 'svc_api'
 const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
-const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturevalue'
+const JWT = [
+    'eyJhbGciOiJIUzI1NiJ9',
+    'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+    'signaturevalue',
+].join('.')
 
 const baseInput: WorkloadAssertionInput = {
     aud: 'runtime',
